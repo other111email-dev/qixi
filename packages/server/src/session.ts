@@ -119,7 +119,7 @@ import {
   designKey,
   refOfSymbol,
   SIM_KEEP_RAW_DEFAULT,
-  checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, ROOM_WATCH_PATH, type WholeBom, type Transaction } from "@zhinu/core";
+  checkFootprints, compareFootprintPads, footprintPadNumbers, partCellOf, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, ROOM_WATCH_PATH, type WholeBom, type Transaction } from "@zhinu/core";
 import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isStepFile, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { isAbsolute, join } from "node:path";
 import { agentGoesTo, agentService } from "./ai/goes-to.ts";
@@ -188,11 +188,13 @@ import { DELETE_CAPABILITIES, deleteHandlers } from "./delete-host.ts";
 import { openDialogHandlers } from "./open-dialog-host.ts";
 import { moveToTrash, restoreTrash, whoOf } from "./trash.ts";
 import { POUR_CAPABILITIES, pourHandlers } from "./pour-host.ts";
+import { TOUCHUP_CAPABILITIES, touchupHandlers } from "./touchup-host.ts";
 import { poursStale, renamePours } from "./pour-state.ts";
 import { keptCopper, parasiticsHandlers } from "./parasitics.ts";
 import { layoutMeasureHandlers } from "./layout-measure.ts";
 import { routeHandlers } from "./route-host.ts";
 import { attachBoard, boardFiles, boardJsonOffThread, boardStepFile, readStep, withFills } from "./board.ts";
+import { drawnModel } from "./drawn-model.ts";
 import { ensureStepMesh } from "./step-mesh.ts";
 import { UnitContextHost } from "./context/index.ts";
 import { unitHandlers } from "./context/handlers.ts";
@@ -328,7 +330,7 @@ METHOD_CAPABILITIES["schematic.remove"] = "edit_design";
 // A cell's text: notes, programs and Verilog (D0534).
 for (const m of ["files.write", "code.write", "sim.verilog.set"]) METHOD_CAPABILITIES[m] = "edit_design";
 // Copper pours (D0287): a refill changes the stored fills.
-for (const m of POUR_CAPABILITIES) METHOD_CAPABILITIES[m] = "edit_design";
+for (const m of [...POUR_CAPABILITIES, ...TOUCHUP_CAPABILITIES]) METHOD_CAPABILITIES[m] = "edit_design";
 // Routing: proposals and files in the design's folder (plan and rules only read).
 for (const m of ["layout.route.autoroute", "layout.route.exportDsn", "layout.route.importSes", "layout.route.freeroute"]) METHOD_CAPABILITIES[m] = "edit_design";
 METHOD_CAPABILITIES["sketch.expand"] = "edit_design";
@@ -5851,6 +5853,7 @@ export class Session {
       return this.setPrefs(personOf(client.actor), prefs);
     },
     "voice.status": (_p, client) => {
+      if (!this.isOwner(client.id)) return this.voice.statusForOthers(); // on many pages at once: the model waits for the first to speak
       this.voice.warm(); // someone may talk soon: load the model now
       return this.voice.status((host) => this.consent.allowed(this.named(client), "voice", host));
     },
@@ -5861,8 +5864,13 @@ export class Session {
     // Audio leaves the computer only after the person said yes for that host (D0145).
     "voice.transcribe": ({ audio, mime, words }, client) => {
       const r = this.voice.route();
+      // Everybody's, while it is written down here (Qixi Q0520); a service costs its owner money.
+      if (!this.isOwner(client.id)) {
+        if (client.actor.kind !== "human") throw new Error("Only a person speaks here");
+        if (r.where !== "local" || this.voice.settings().engine !== "local") throw new Error("Speech isn't set up for you on this Qixi");
+      }
       if (r.host && !this.consent.allowed(this.named(client), "voice", r.host)) throw consentNeeded("voice", r.host, r.label);
-      return this.voice.transcribe(audio, mime, words === true);
+      return this.voice.transcribe(audio, mime, words === true, personOf(client.actor), this.isOwner(client.id));
     },
     "cloud.consent": ({ what, host: to }, client) => {
       if (client.actor.kind !== "human") throw new Error("Only the person can agree to send their own images or voice off this computer");
@@ -5945,18 +5953,26 @@ export class Session {
       if (!ref || !this.engine) return { footprint };
       return { footprint, issues: compareFootprintPads(partSymbol(this.engine.state, ref), libId, { padNumbers: footprintPadNumbers(footprint.pads) }) };
     },
-    "footprint.model": async ({ path, mesh }) => {
+    "footprint.model": async ({ path, mesh, value }) => {
       const d = this.design, ws = this.workspace;
       const own = d && ws ? designDir(ws, d.id) : undefined;
       const project = d && !d.own ? d.dir : own;
       const r0 = this.modelFiles.resolve(path, { ...(project ? { project } : {}), others: [own, ws].filter((x): x is string => !!x), fetched: fetchedKicadDirs(ws) });
-      if (!r0.found) return r0;
+      if (!r0.found) {
+        // KiCad's file isn't here: a common part is drawn from its footprint (0550).
+        const drawn = r0.fetchable && drawnModel(r0.fetchable, (id) => this.footprints.get(id), value);
+        if (!drawn) return r0;
+        const m = mesh ? await ensureStepMesh(drawn.file).catch(() => undefined) : undefined;
+        return { found: true as const, file: drawn.file, drawn: true as const, fetchable: r0.fetchable!, ...(m ? { mesh: readFileSync(m.file).toString("base64") } : { base64: Buffer.from(drawn.step).toString("base64") }) };
+      }
       // A model recorded in the workspace (D0425): its record's line for the view's note.
       const rec = recordForFile(ws, r0.file, { path, bytes: Buffer.from(r0.base64, "base64") });
       // Its mesh instead of the STEP (batch 41 m1): made once in the mesh thread, beside it in the workspace or in the cache.
       const m = mesh && isStepFile(r0.file) ? await ensureStepMesh(r0.file, ws ? { kbRoot: ws } : {}).catch(() => undefined) : undefined;
       const { base64, ...rest } = r0;
-      const r = m ? { ...rest, mesh: readFileSync(m.file).toString("base64") } : { ...rest, base64 };
+      // One that Qixi's own generators drew (0550), when no record says so: a library's own shape.
+      const made = !rec && /'zhinu-[a-z-]+ v\d+ for /.test(Buffer.from(base64.slice(0, 2732), "base64").toString("latin1"));
+      const r = { ...rest, ...(m ? { mesh: readFileSync(m.file).toString("base64") } : { base64 }), ...(made ? { drawn: true as const } : {}) };
       return rec ? { ...r, record: { id: rec.record.id, footprint: rec.footprint, line: modelRecordLine(rec.record), level: rec.record.provenance.verification.level } } : r;
     },
     // 3D model records (D0425–D0428): packages/server/src/model-records.ts.
@@ -5964,6 +5980,15 @@ export class Session {
       workspace: () => this.workspace,
       footprint: (libId) => this.footprints.get(libId),
       partNumbers: (ref) => (this.engine ? partNumbersOf(this.engine.state, ref) : []),
+      cellModel: (ref) => {
+        const b = this.engine && partCellOf(this.engine.state, ref);
+        try {
+          const file = b && this.partLibraries.get(b.library).cells[b.cell]?.views.model3d?.stored?.file;
+          return file ? `libraries/${b.library}/${file}` : undefined;
+        } catch {
+          return undefined; // its library isn't here
+        }
+      },
       changed: (footprint) => {
         this.modelFiles.clear();
         this.broadcast("models3d", { footprint, at: new Date().toISOString() });
@@ -6075,6 +6100,7 @@ export class Session {
     }),
     // Copper pours (D0286, D0287): packages/server/src/pour-host.ts.
     ...pourHandlers(this.layoutEd, () => this.drcEnv(), () => this.jobs),
+    ...touchupHandlers(this.layoutEd, () => this.drcEnv(), () => this.jobs),
     // Routing (D0281–D0285): packages/server/src/route-host.ts; the router is @zhinu/board's.
     ...routeHandlers({ layout: this.layoutEd, env: () => this.drcEnv(), jobs: () => this.jobs, folder: () => (this.workspace && this.design ? this.folderFor(this.design) : undefined) }),
     // Technology files (D0410–D0413): packages/server/src/technology-host.ts.

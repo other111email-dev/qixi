@@ -24,6 +24,8 @@ export interface TimedStroke<R = unknown> {
   /** The chip's words ("circled R4"). */
   chip: string;
   ref?: R;
+  /** Pointed at, not drawn (talk-points.ts, Q0530). */
+  point?: true;
 }
 
 /**
@@ -71,10 +73,12 @@ export function alignTalk(text: string, words: SpokenWord[] | undefined, strokes
 // ---------- Strokes drawn while the talk key is held ----------
 
 /** Strokes kept with performance.now() times until the recording's start is known. */
-let session: { t0: number; strokes: { start: number; end: number; chip: string; ref?: unknown }[] } | undefined;
+let session: { t0: number; strokes: { start: number; end: number; chip: string; ref?: unknown; point?: true }[] } | undefined;
+
+const seconds = (s: typeof session): TimedStroke[] => (s ? s.strokes.map((x) => ({ ...x, start: Math.max(0, (x.start - s.t0) / 1000), end: Math.max(0, (x.end - s.t0) / 1000) })) : []);
 
 export const talkInk = {
-  /** Push-to-talk started with Draw on. */
+  /** Push-to-talk started. */
   begin(now = performance.now()) {
     session = { t0: now, strokes: [] };
   },
@@ -85,15 +89,30 @@ export const talkInk = {
   get active() {
     return !!session;
   },
+  /** Something was drawn or pointed at so far: only then the words' times are needed. */
+  get any() {
+    return !!session?.strokes.length;
+  },
+  /** Something was tapped, dragged or circled (performance.now() times). */
+  point(start: number, end: number, chip: string) {
+    session?.strokes.push({ start, end, chip, point: true });
+  },
   /** A stroke drawn (performance.now() times); its chip and what it stands for. */
   add<R>(start: number, end: number, chip: string, ref?: R) {
     session?.strokes.push({ start, end, chip, ...(ref !== undefined ? { ref } : {}) });
+  },
+  /** Push-to-talk released: this talk's own strokes, to be taken once its words are there; one begun meanwhile has its own. */
+  release(): () => TimedStroke[] {
+    const s = session;
+    return () => {
+      if (session === s) session = undefined;
+      return seconds(s);
+    };
   },
   /** Push-to-talk released: the strokes drawn meanwhile, in seconds from the recording's start (none if it wasn't on). */
   end(): TimedStroke[] {
     const s = session;
     session = undefined;
-    if (!s) return [];
-    return s.strokes.map((x) => ({ ...x, start: Math.max(0, (x.start - s.t0) / 1000), end: Math.max(0, (x.end - s.t0) / 1000) }));
+    return seconds(s);
   },
 };

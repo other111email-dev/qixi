@@ -107,7 +107,8 @@ export class PrefsStore {
 
   /** What the person chose. `agentEdits` is filled with the server's default when they haven't (D0380). */
   get(person: string): Prefs {
-    const p = this.all[person] ?? {};
+    // QIXI_WELCOME=0: nobody is greeted (Qixi's own browser tests).
+    const p = process.env["QIXI_WELCOME"] === "0" ? { ...this.all[person], welcomed: true } : (this.all[person] ?? {});
     return p.agentEdits ? p : { ...p, agentEdits: agentEditsDefault() };
   }
 
@@ -210,6 +211,7 @@ export class PrefsStore {
       if (typeof patch.phoneMic !== "boolean") throw new Error("phoneMic is true or false");
       clean.phoneMic = patch.phoneMic;
     }
+    if (patch.welcomed !== undefined) clean.welcomed = patch.welcomed === true;
     if (patch.clearTalk !== undefined) {
       const given: unknown = patch.clearTalk, ids = TALK_WINDOWS.map((w) => w.id);
       if (!Array.isArray(given) || given.some((x) => !ids.includes(x))) throw new Error(`clearTalk is a list of: ${ids.join(", ")}`);

@@ -20,6 +20,7 @@ import { BOARD_SKETCH_TOOLS } from "./board-sketch-tools.ts";
 import { LAYOUT_TOOLS } from "./layout-tools.ts";
 import { DRC_TOOLS } from "./drc-tools.ts";
 import { POUR_TOOLS } from "./pour-tools.ts";
+import { TOUCHUP_TOOLS } from "./touchup-tools.ts";
 import { LAYOUT_MEASURE_TOOLS } from "./layout-measure-tools.ts";
 import { PARASITICS_TOOLS } from "./parasitics-tools.ts";
 import { LAYOUT_FAB_TOOLS } from "./layout-fab-tools.ts";
@@ -2300,6 +2301,7 @@ export const TOOLS: ToolDef[] = [
   ...inModule("layout", BOARD_DELETE_TOOLS),
   ...inModule("layout", DRC_TOOLS),
   ...inModule("layout", POUR_TOOLS),
+  ...inModule("layout", TOUCHUP_TOOLS),
   ...inModule("layout", LAYOUT_MEASURE_TOOLS),
   ...inModule("parasitics", PARASITICS_TOOLS),
   ...inModule("layout", LAYOUT_FAB_TOOLS),

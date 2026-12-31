@@ -48,8 +48,10 @@ import { withLength } from "../pcb-extras.ts";
  * unchanged (the field is optional); an older Zhinü refuses a v9 file rather than leave a block's copper out.
  * v10 (2026-12-26): a block's cell may hold blocks, a block may be on the other side of the board (`mirror`) and may be
  * not fitted (`block.dnp`) (batch 49 item 6). v9 reads as v10 unchanged: it had none of these.
+ * v11 (2026-12-31): a teardrop zone keeps what it was made with (`teardropShape`), and a via may belong to a set of
+ * stitching vias (`stitch`) (D0551). v10 reads as v11 unchanged (both fields are optional).
  */
-export const LAYOUT_SCHEMA_VERSION = 10;
+export const LAYOUT_SCHEMA_VERSION = 11;
 
 /** Integer nanometres. */
 export const Nm = z.number().int();
@@ -382,6 +384,25 @@ export const Instance = z.object({
 });
 export type Instance = z.infer<typeof Instance>;
 
+/** What a set of stitching vias was made with (v11, D0551, stitching.ts). The same record on every via of the set. */
+export const ViaStitch = z.object({
+  /** The set's name, unique on the board ("GND stitching 1"). */
+  set: z.string(),
+  /** `grid`: filling an area; `track`: rows beside tracks; `edge`: a row inside a pour's edge. */
+  kind: z.enum(["grid", "track", "edge"]),
+  pitch: Nm,
+  /** Every other row moved by half a pitch. */
+  stagger: z.boolean().optional(),
+  /** Rows beside tracks or a pour's edge: the gap from the track's or pour's edge to the via's copper. */
+  gap: Nm.optional(),
+  /** Vias inside parts' courtyards allowed. */
+  underParts: z.boolean().optional(),
+  /** Ids of the pours or tracks it was made for; none: every pour of the net. */
+  of: z.array(z.string()).optional(),
+  area: z.array(NmPoint).optional(),
+});
+export type ViaStitch = z.infer<typeof ViaStitch>;
+
 export const LayoutVia = z.object({
   /** Stable id (v8, D0483). */
   id: z.string().optional(),
@@ -396,6 +417,8 @@ export const LayoutVia = z.object({
   tented: z.array(z.enum(["top", "bottom"])).default([]),
   /** Via type, per-layer sizes, unused-layer removal (D0272). */
   details: LayoutViaDetails.optional(),
+  /** A stitching or fence via (v11, D0551): which set it is in and what the set was made with, to make it again or take it off as one. */
+  stitch: ViaStitch.optional(),
 });
 export type LayoutVia = z.infer<typeof LayoutVia>;
 
@@ -494,7 +517,7 @@ export type Layout = z.infer<typeof Layout>;
 interface ZoneV1 { layer: string; net: string | null; polygons: NmPoint[][] }
 
 /**
- * Read a stored layout of any known version (D0013): v1 to v10. A v1 zone (one layer, fill only) becomes
+ * Read a stored layout of any known version (D0013): v1 to v11. A v1 zone (one layer, fill only) becomes
  * a v2 zone on that layer with the same fill and no outline or settings (it was imported without them).
  * A newer file is refused with a message rather than misread.
  */
@@ -525,7 +548,9 @@ export function migrateLayout(raw: unknown): Layout {
   if (v === 8) (raw = { ...(raw as object), layoutSchemaVersion: 9 }), (v = 9);
   // v9 → v10: blocks inside blocks, on the other side, not fitted (D0541); nothing to change here. Footprints flipped
   // before v10 may have wrong pads: whoever reads a file corrects and says that with `readOldLayout` (old-layout.ts).
-  if (v === 9) raw = { ...(raw as object), layoutSchemaVersion: 10 };
+  if (v === 9) (raw = { ...(raw as object), layoutSchemaVersion: 10 }), (v = 10);
+  // v10 → v11: optional fields on teardrop zones and vias (D0551); nothing to change.
+  if (v === 10) raw = { ...(raw as object), layoutSchemaVersion: 11 };
   else if (v !== LAYOUT_SCHEMA_VERSION) throw new Error(`Layout schema version ${String(v)} is not one this Zhinü reads (it reads 1 to ${LAYOUT_SCHEMA_VERSION})`);
   return Layout.parse(raw);
 }

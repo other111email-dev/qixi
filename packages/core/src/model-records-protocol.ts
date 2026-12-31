@@ -50,7 +50,7 @@ export interface Models3dMethods {
    */
   "models3d.chosenFor": {
     params: { parts: { footprint?: string; mpns?: string[]; ref?: string }[] };
-    result: { chosen: ({ footprint: string; model: string; path: string; line: string; placement?: Model3dRecord["placement"]; mpn?: string } | null)[] };
+    result: { chosen: ({ footprint: string; model: string; path: string; line: string; placement?: Model3dRecord["placement"]; mpn?: string; } | null)[] };
   };
   /** A person verifies or disputes a model (D0016: only people verify; anyone may dispute with a reason). */
   "models3d.verify": { params: { footprint: string; model: string; level: "verified" | "disputed"; note: string }; result: { record: Model3dRecord } };

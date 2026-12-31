@@ -54,6 +54,10 @@ export interface RoomCall {
   follow?: true;
 }
 
+/** What somebody may put on a message with one tap, as Signal's (Ben, 2026-12-31). A person has one on each. */
+export const ROOM_REACTIONS = ["\u2764\ufe0f", "\ud83d\udc4d", "\ud83d\udc4e", "\ud83d\ude02", "\ud83d\ude2e", "\ud83d\ude22"] as const;
+export interface RoomReaction { emoji: string; /** Names, in the order they came. */ by: string[]; mine?: true }
+
 export interface RoomMessage {
   id: string;
   at: string;
@@ -90,6 +94,8 @@ export interface RoomMessage {
   blocked?: true;
   /** What became of the calls of AIs that this message has (Q0220). */
   turns?: RoomTurn[];
+  /** To a person only: an agent could take a thumb for a yes. */
+  reactions?: RoomReaction[];
   /** Taken back: words and files are gone. */
   removed?: true;
   /** The reader may take it back. */
@@ -257,6 +263,8 @@ export interface RoomsMethods {
   "rooms.set": { params: { room: string; title?: string; finished?: boolean }; result: RoomSummary };
   /** Takes one's own message back (an owner: anybody's). */
   "rooms.remove": { params: { room: string; message: string }; result: null };
+  /** A person's one reaction to a message, one of ROOM_REACTIONS; null takes it off. */
+  "rooms.react": { params: { room: string; message: string; emoji: string | null }; result: null };
   /** Deletes a thread with everything in it: for a person, their own (an owner: any). */
   "rooms.delete": { params: { room: string }; result: null };
   "rooms.people": { params: { room: string }; result: RoomPerson[] };

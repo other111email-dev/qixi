@@ -1095,7 +1095,15 @@ export class Viewer {
     this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
   }
 
-  private pick(e: PointerEvent): Hit | undefined {
+  /** What is at a screen point, without anything being picked by it (what one points at while talking, Q0530). */
+  hitAt(clientX: number, clientY: number): Hit | undefined {
+    const was = this.lastFacePoint;
+    const hit = this.pick({ clientX, clientY, shiftKey: false });
+    this.lastFacePoint = was;
+    return hit;
+  }
+
+  private pick(e: Pick<PointerEvent, "clientX" | "clientY" | "shiftKey">): Hit | undefined {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);

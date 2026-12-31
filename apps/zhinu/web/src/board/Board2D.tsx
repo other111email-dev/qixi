@@ -18,7 +18,7 @@ import { boardBounds, hitTest, type Hit } from "./geometry.ts";
 export interface PointerTool {
   cursor?: string;
   /** Board mm. True: the tool takes this pointer. */
-  down(p: Point, e: { shiftKey: boolean; ctrlKey: boolean; metaKey?: boolean; altKey: boolean; detail: number }): boolean;
+  down(p: Point, e: { shiftKey: boolean; ctrlKey: boolean; metaKey?: boolean; altKey: boolean; detail: number; pointerType?: string }): boolean;
   move?(p: Point, e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean }): void;
   up?(p: Point, e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean }): void;
   /** No button held. */
@@ -26,7 +26,15 @@ export interface PointerTool {
   dblclick?(p: Point): void;
   /** The browser took the pointer away mid-press (pointercancel): drop what the press was doing. */
   cancel?(): void;
+  /**
+   * A finger at `p`. `drag`: where a drag from here takes hold, or undefined when it pans instead; without this, a tool
+   * that follows a drag (it has `move`) gets it from where it began. A tap: what the finger most likely meant near it.
+   */
+  finger?(p: Point, drag: boolean): Point | undefined;
 }
+
+/** How far a finger may wander and still be tapping, px (as the schematic's Viewer.tsx). */
+const TOUCH_SLOP = 8;
 
 export interface ViewHandle {
   fit(): void;
@@ -240,19 +248,29 @@ export function Board2D({ board, side, visible, highlight, background, grid, hig
   const moved = useRef(false);
   /** The pointer the tool took, if any. */
   const toolPointer = useRef<number | undefined>(undefined);
+  /** A finger that is down and not yet a tap, a drag or a pinch: the tool hears of it only once that is known. */
+  const waiting = useRef<{ id: number; x: number; y: number } | undefined>(undefined);
+  /** Where the tool took hold, seen from where the finger was (board mm). */
+  const hold = useRef({ x: 0, y: 0 });
   const local = (e: { clientX: number; clientY: number }) => {
     const r = canvasRef.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  const zoomAt = (sx: number, sy: number, factor: number) => {
+  /** `pan`: how far the point itself went, for two fingers that move while they pinch. */
+  const zoomAt = (sx: number, sy: number, factor: number, pan = { x: 0, y: 0 }) => {
     userMoved.current = true;
     setCam((c) => {
       const scale = clampScale(c.scale, factor, limits);
       // Keep the board point under the cursor fixed.
       const before = toBoard(sx, sy);
       const dx = (sx - size.w / 2) / scale, dy = (sy - size.h / 2) / scale;
-      return { scale, cx: before.x - (flip ? -dx : dx), cy: before.y - dy };
+      const px = pan.x / scale, py = pan.y / scale;
+      return { scale, cx: before.x - (flip ? -dx : dx) - (flip ? -px : px), cy: before.y - dy - py };
     });
+  };
+  const held = (p: { x: number; y: number }) => {
+    const q = toBoard(p.x, p.y);
+    return { x: q.x + hold.current.x, y: q.y + hold.current.y };
   };
 
   return (
@@ -274,6 +292,23 @@ export function Board2D({ board, side, visible, highlight, background, grid, hig
         if (e.pointerType === "mouse") {
           pointers.current.clear();
           toolPointer.current = undefined;
+          waiting.current = undefined;
+        }
+        hold.current = { x: 0, y: 0 };
+        if (e.pointerType === "touch") {
+          // One finger waits: it may become a pinch, which must neither pick, draw nor move anything. A second finger
+          // drops what the first one had begun.
+          const p = local(e);
+          if (pointers.current.size) {
+            waiting.current = undefined;
+            moved.current = true;
+            if (toolPointer.current !== undefined) (toolPointer.current = undefined), tool?.cancel?.();
+          } else {
+            waiting.current = { id: e.pointerId, ...p };
+            moved.current = false;
+          }
+          pointers.current.set(e.pointerId, p);
+          return;
         }
         if (tool && e.button === 0 && !pointers.current.size && toolPointer.current === undefined) {
           const q = local(e);
@@ -288,7 +323,21 @@ export function Board2D({ board, side, visible, highlight, background, grid, hig
       onPointerMove={(e) => {
         const p = local(e);
         viewer.emitPointer(toBoard(p.x, p.y));
-        if (tool && toolPointer.current === e.pointerId) return tool.move?.(toBoard(p.x, p.y), e);
+        const w = waiting.current;
+        if (w?.id === e.pointerId) {
+          if (Math.hypot(p.x - w.x, p.y - w.y) < TOUCH_SLOP) return;
+          waiting.current = undefined;
+          const from = toBoard(w.x, w.y);
+          const at = tool && (tool.finger ? tool.finger(from, true) : tool.move ? from : undefined);
+          if (tool && at && tool.down(at, e)) {
+            toolPointer.current = e.pointerId;
+            hold.current = { x: at.x - from.x, y: at.y - from.y };
+          }
+        }
+        if (tool && toolPointer.current === e.pointerId) {
+          if (e.pointerType === "touch") pointers.current.set(e.pointerId, p); // where a second finger's pinch starts from
+          return tool.move?.(held(p), e);
+        }
         const prev = pointers.current.get(e.pointerId);
         if (tool && !prev) tool.hover?.(toBoard(p.x, p.y));
         if (!prev) {
@@ -304,7 +353,8 @@ export function Board2D({ board, side, visible, highlight, background, grid, hig
           const [a0, b0] = [...pointers.current.values()] as [typeof p, typeof p];
           const [a, b] = [...pointers.current.entries()].map(([id, q]) => (id === e.pointerId ? p : q)) as [typeof p, typeof p];
           const d0 = Math.hypot(a0.x - b0.x, a0.y - b0.y), d1 = Math.hypot(a.x - b.x, a.y - b.y);
-          if (d0 > 0) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d1 / d0);
+          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          if (d0 > 0) zoomAt(mid.x, mid.y, d1 / d0, { x: mid.x - (a0.x + b0.x) / 2, y: mid.y - (a0.y + b0.y) / 2 });
           moved.current = true;
         }
         pointers.current.set(e.pointerId, p);
@@ -312,8 +362,17 @@ export function Board2D({ board, side, visible, highlight, background, grid, hig
       onPointerUp={(e) => {
         if (tool && toolPointer.current === e.pointerId) {
           toolPointer.current = undefined;
-          const p = local(e);
-          return tool.up?.(toBoard(p.x, p.y), e);
+          pointers.current.delete(e.pointerId);
+          return tool.up?.(held(local(e)), e);
+        }
+        const tapped = waiting.current?.id === e.pointerId;
+        if (tapped) waiting.current = undefined;
+        if (tapped && tool) {
+          pointers.current.delete(e.pointerId);
+          const q = local(e), at = toBoard(q.x, q.y), near = tool.finger?.(at, false) ?? at;
+          tool.hover?.(near);
+          if (tool.down(near, e)) tool.up?.(near, e);
+          return;
         }
         const wasTap = pointers.current.size === 1 && !moved.current;
         pointers.current.delete(e.pointerId);
@@ -330,6 +389,7 @@ export function Board2D({ board, side, visible, highlight, background, grid, hig
       }}
       onPointerCancel={(e) => {
         pointers.current.delete(e.pointerId);
+        if (waiting.current?.id === e.pointerId) waiting.current = undefined;
         if (toolPointer.current === e.pointerId) (toolPointer.current = undefined), tool?.cancel?.();
       }}
       onPointerLeave={() => {

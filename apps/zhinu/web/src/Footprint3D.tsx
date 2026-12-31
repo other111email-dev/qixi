@@ -24,7 +24,7 @@ import { boardObjects, createScene, disposeGroup, fitCamera, stepMeshes, webglAv
 import { boardBounds } from "./board/geometry.ts";
 import { fileName, forgetModels, loadModel, type ModelRead } from "./board/models3d.ts";
 
-type State = { kind: "loading" } | { kind: "model"; files: string[]; missing: string[]; records: string[] } | { kind: "box"; reason?: string; fetchable?: string[] };
+type State = { kind: "loading" } | { kind: "model"; files: string[]; missing: string[]; records: string[]; drawn?: string[] } | { kind: "box"; reason?: string; fetchable?: string[] };
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 
 export function Footprint3D({ fp, client }: { fp: Footprint; client?: SessionClient }) {
@@ -90,7 +90,7 @@ export function Footprint3D({ fp, client }: { fp: Footprint; client?: SessionCli
       Promise.all(wanted.map((m) => loadModel(client, m.path, { urgent: true }).then((r) => ({ m, r }), (e: Error) => ({ m, r: { missing: e.message } }))))
         .then((all) => {
           if (cancelled) return;
-          const found = all.filter((x): x is { m: FootprintModel; r: { result: OcctResult; file: string; ms: number; record?: string } } => "result" in x.r);
+          const found = all.filter((x): x is { m: FootprintModel; r: Extract<ModelRead, { result: OcctResult }> } => "result" in x.r);
           const missing = all.flatMap((x) => ("missing" in x.r ? [`${fileName(x.m.path)}: ${x.r.missing}`] : []));
           const fetchable = all.flatMap((x) => ("missing" in x.r && (x.r as Extract<ModelRead, { missing: string }>).fetchable ? [x.m.path] : []));
           if (!found.length) {
@@ -119,7 +119,7 @@ export function Footprint3D({ fp, client }: { fp: Footprint; client?: SessionCli
           fit = () => fitCamera(t, span, "top", 1.7, 0.5 + Math.max(0, box.max.z), 0.35);
           t.renderer.domElement.ondblclick = fit;
           fit();
-          setState({ kind: "model", files: found.map((x) => fileName(x.r.file)), missing, records: found.flatMap((x) => (x.r.record ? [x.r.record] : [])) });
+          setState({ kind: "model", files: found.map((x) => fileName(x.r.file)), missing, records: found.flatMap((x) => (x.r.record ? [x.r.record] : [])), ...(found.some((x) => x.r.drawn) ? { drawn: found.flatMap((x) => (x.r.drawn && x.r.fetchable ? [x.m.path] : [])) } : {}) });
         });
     }
     t.render();
@@ -140,10 +140,11 @@ export function Footprint3D({ fp, client }: { fp: Footprint; client?: SessionCli
       <div ref={host} className="fp-3d" data-state={state.kind} role="img" aria-label={`Footprint ${fp.name} in 3D`}>
         <canvas ref={canvas} className="board-canvas" />
       </div>
-      <div className={`fp-3d-status muted${(state.kind === "model" && state.records.length) || (state.kind === "box" && state.fetchable) ? " wrap" : ""}`}>
+      <div className={`fp-3d-status muted${(state.kind === "model" && state.records.length) || (state.kind === "box" && state.fetchable) || (state.kind === "model" && state.drawn) ? " wrap" : ""}`}>
         {state.kind === "loading" && "Reading the 3D model…"}
         {state.kind === "box" && <>{state.fetchable && <><button className="mini" disabled={fetching} title={`From KiCad's 3D library (gitlab.com, CC-BY-SA 4.0 with its design exception) into this knowledge base, with a record of where it came from`} onClick={() => void fetchKicad(state.fetchable!)}>{fetching ? "Fetching…" : "Fetch KiCad's model"}</button>{" "}</>}{noModelNote(board.footprints[0]?.height)}{state.reason ? ` (${state.reason})` : ""}</>}
-        {state.kind === "model" && <>{state.records.length ? <span className="fp-3d-record" data-records={state.records.length}>{state.records.join(" · ")}</span> : state.files.join(", ")}{state.missing.length ? ` · not found: ${state.missing.join("; ")}` : ""}</>}
+        {state.kind === "model" && state.drawn && <>{state.drawn.length > 0 && <><button className="mini" disabled={fetching} title="From KiCad's 3D library (gitlab.com, CC-BY-SA 4.0 with its design exception) into this knowledge base, with a record of where it came from" onClick={() => void fetchKicad(state.drawn!)}>{fetching ? "Fetching…" : "Fetch KiCad's model"}</button>{" "}</>}drawn by Qixi from the footprint{state.missing.length ? ` · not found: ${state.missing.join("; ")}` : ""}</>}
+        {state.kind === "model" && !state.drawn && <>{state.records.length ? <span className="fp-3d-record" data-records={state.records.length}>{state.records.join(" · ")}</span> : state.files.join(", ")}{state.missing.length ? ` · not found: ${state.missing.join("; ")}` : ""}</>}
       </div>
     </div>
   );

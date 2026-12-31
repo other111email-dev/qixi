@@ -33,6 +33,11 @@ export interface DrawTarget {
   name(space: InkSpace): string;
   /** Design places: the ink in words by what it marks (the view knows its netlist and board). */
   describe?(overlays: Overlay[]): InkDescription;
+  /**
+   * What is at a screen point, by name, where the window knows its things but has no design places (Niulang's 3D view;
+   * Q0530). `among`: asked for a circle round several, so whole parts rather than their sides.
+   */
+  thingAt?(clientX: number, clientY: number, among?: boolean): string | undefined;
   /** Other places: size and the words under the ink. */
   info?(space: InkSpace): PlaceInfo;
   /** Canvases that make the picture (default: every canvas in the area). */
@@ -167,6 +172,9 @@ export function useDrawTarget(spec: DrawTarget | undefined): void {
       get info() {
         return ref.current?.info;
       },
+      get thingAt() {
+        return ref.current?.thingAt;
+      },
       get under() {
         return ref.current?.under;
       },
@@ -219,7 +227,7 @@ export function areaTarget(id: string, el: () => Element | null | undefined, spa
     info: () => {
       const e = el();
       const r = e?.getBoundingClientRect();
-      return { name: `the ${space.title ?? space.view} window`, ...(r ? { size: { w: r.width, h: r.height } } : {}), ...(e ? { wordsIn: (b) => wordsUnder(e, { left: b.min.x + origin().x, top: b.min.y + origin().y, right: b.max.x + origin().x, bottom: b.max.y + origin().y }) } : {}) };
+      return { name: `the ${space.title ?? space.view} window`, ...(r ? { size: { w: r.width, h: r.height } } : {}), ...(e ? { wordsIn: (b, not) => wordsUnder(e, { left: b.min.x + origin().x, top: b.min.y + origin().y, right: b.max.x + origin().x, bottom: b.max.y + origin().y }, 12, not) } : {}) };
     },
   };
 }
@@ -229,12 +237,12 @@ export function areaTarget(id: string, el: () => Element | null | undefined, spa
  * text layer, labels) that the box mostly covers, top to bottom. For describing ink in places
  * with no design objects (D0107); read from the screen, so only what's visible.
  */
-export function wordsUnder(root: Element, box: { left: number; top: number; right: number; bottom: number }, max = 12): string[] {
+export function wordsUnder(root: Element, box: { left: number; top: number; right: number; bottom: number }, max = 12, not?: string): string[] {
   const out: { y: number; x: number; t: string }[] = [];
   const all = root.querySelectorAll("*");
   for (let i = 0; i < all.length && out.length < 200; i++) {
     const e = all[i]!;
-    if (e.childElementCount || e.closest(".uink")) continue;
+    if (e.childElementCount || e.closest(".uink") || (not && e.closest(not))) continue;
     const t = e.textContent?.trim();
     if (!t) continue;
     const r = e.getBoundingClientRect();

@@ -60,6 +60,7 @@ import type { TrashEvents, TrashMethods } from "./trash-protocol.ts";
 import type { ProjectCopyMethods } from "./project-copy.ts";
 import type { OpenDialogMethods } from "./open-protocol.ts";
 import type { PourMethods } from "./pour-protocol.ts";
+import type { TouchupMethods } from "./touchup-protocol.ts";
 import type { ParasiticsEvents, ParasiticsMethods } from "./parasitics-protocol.ts";
 import type { LayoutMeasureEvents, LayoutMeasureMethods } from "./layout-measure-protocol.ts";
 import type { RouteMethods } from "./route-protocol.ts";
@@ -704,7 +705,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, OwnCallsMethods, SafetyMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, TouchupMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, OwnCallsMethods, SafetyMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -1025,7 +1026,11 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * the server once) in `mesh` instead of the STEP in `base64`, so the page never reads a STEP (occt-import-js). A
    * model that couldn't be meshed (not a STEP, unreadable) still comes as `base64`.
    */
-  "footprint.model": { params: { path: string; mesh?: boolean }; result: { found: true; file: string; base64?: string; mesh?: string; record?: { id: string; footprint: string; line: string; level: string } } | { found: false; reason: string; tried: string[]; fetchable?: { library: string; name: string; tag: string } } };
+  /**
+   * `value` (additive): the part's value, for an LED's colour. `drawn` (additive): KiCad's file isn't here, so Qixi drew
+   * the part from its footprint (0550); `fetchable` then still says KiCad's own can be fetched.
+   */
+  "footprint.model": { params: { path: string; mesh?: boolean; value?: string }; result: { found: true; file: string; base64?: string; mesh?: string; drawn?: true; fetchable?: { library: string; name: string; tag: string }; record?: { id: string; footprint: string; line: string; level: string } } | { found: false; reason: string; tried: string[]; fetchable?: { library: string; name: string; tag: string } } };
   "footprint.check": { params: { refs?: string[] }; result: { available: boolean; parts: FootprintCheck[] } };
   /** Voice input on this machine (D0036): is it set up? */
   "voice.status": { params: Record<string, never>; result: VoiceStatus };

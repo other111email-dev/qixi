@@ -225,13 +225,13 @@ export function planeFanout(db: Layout, rulesFor: (net: string) => FanoutRules, 
 /**
  * The refill a route proposal carries (D0323): after `ops`, every plane and every zone that was filled is filled
  * again round the new copper; the result is `set_zone` commands (one per zone whose fill changed) to append to
- * the proposal, so keeping it leaves the board filled, and undo takes the old fills back. `failed`: in words, the
- * zones that couldn't be filled and keep their old fill, which the new copper may then touch.
+ * the proposal (teardrops are not among them: applyPlaceOps makes and fills those, D0551), so keeping it leaves the board filled, and undo takes the old fills back. `failed`: in words, the
+ * zones that couldn't be filled and keep their old fill, which the new copper may then touch. `want`: which zones, when the caller knows that the others can't have changed.
  */
-export function refillOps(db: Layout, ops: PlaceOp[], rules: RuleSet, apply: (db: Layout, ops: PlaceOp[]) => Layout): { ops: PlaceOp[]; failed: string[] } {
+export function refillOps(db: Layout, ops: PlaceOp[], rules: RuleSet, apply: (db: Layout, ops: PlaceOp[]) => Layout, want: (z: LayoutZone, after: Layout) => boolean = (z, after) => z.fills.length > 0 || isPlane(after, z)): { ops: PlaceOp[]; failed: string[] } {
   const after = apply(db, ops);
   const top = topCell(after);
-  const zones = (top.zones ?? []).map((z, i) => ({ z, i })).filter(({ z }) => !z.keepout && z.net && (z.fills.length > 0 || isPlane(after, z))).map(({ i }) => i);
+  const zones = (top.zones ?? []).map((z, i) => ({ z, i })).filter(({ z }) => !z.keepout && !z.teardrop && z.net && want(z, after)).map(({ i }) => i);
   if (!zones.length) return { ops: [], failed: [] };
   const r = fillZones(after, rules, { zones }), filled = topCell(r.db).zones ?? [];
   const out: PlaceOp[] = [];

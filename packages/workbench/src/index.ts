@@ -45,7 +45,7 @@ export * from "./chat/Chat.tsx";
 export * from "./chat/is-owner.ts";
 export * from "./chat/AiPicker.tsx";
 export { AddAiHost } from "./add-ai/AddAiHost.tsx";
-export { openAddAi } from "./add-ai/open.ts";
+export { openAddAi, openWelcome } from "./add-ai/open.ts";
 // An agent points at a button by its name (Qixi Q0127).
 export * from "./point/follow.ts";
 export * from "./chat/ChatChats.tsx";
@@ -121,6 +121,7 @@ export * from "./settings/commands.ts";
 export { applyViewCube, setViewCubeShown, useViewCubeShown, viewCubeShown } from "./shell/view-cube-shown.ts";
 export { noteError, watchErrors } from "./settings/problem.ts";
 export * from "./media/talk-ink.ts";
+export * from "./media/talk-points.ts";
 export * from "./media/talk-send.ts";
 
 // The library view's inputs → output → card, shared by Zhinü and Niulang (Zhinü D0376, Niulang D0130).

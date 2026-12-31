@@ -101,6 +101,24 @@ it("two programs over one folder see each other's messages and undo none", async
   expect((await rooms(dir)["rooms.mine"]({}, v)).whenCalled).toBe("off");
 });
 
+it("one reaction for each person, kept over a restart, none for agents, and gone with the message", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rooms-")), h = rooms(dir), up = "\u{1f44d}", laugh = "\u{1f602}";
+  const seen = async (x: typeof h, c: typeof b) => (await x["rooms.read"]({ room: "general" }, c)).messages[0]!.reactions;
+  const m = await h["rooms.write"]({ room: "general", text: "one" }, b), on = (emoji: string | null, c: typeof b) => h["rooms.react"]({ room: "general", message: m.id, emoji }, c);
+  await on(laugh, v);
+  await on(up, v);
+  await on(up, b);
+  expect(await seen(h, b)).toMatchObject([{ emoji: up, by: [expect.any(String), expect.any(String)], mine: true }]);
+  expect(await seen(rooms(dir), b)).toEqual(await seen(h, b));
+  await on(null, b);
+  const left = await seen(rooms(dir), b);
+  expect([left!.length, left![0]!.mine]).toEqual([1, undefined]);
+  expect(await why(() => on("x", b))).toMatch(/no such reaction/);
+  await h["rooms.remove"]({ room: "general", message: m.id }, b);
+  expect(await seen(rooms(dir), v)).toBeUndefined();
+  expect(readFileSync(join(dir, "rooms/general/messages.jsonl"), "utf8")).not.toContain(up);
+});
+
 it("answers, settings and renames are counted, and the same one again writes nothing", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rooms-")), h = rooms(dir);
   const m = await h["rooms.write"]({ room: "general", text: "@Ann's agent x" }, b), file = join(dir, "rooms/general/messages.jsonl"), before = statSync(file).size;

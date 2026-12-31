@@ -23,7 +23,7 @@ import { agentCall, agentsNamed, type AiAsk, aiNames, ALL_AGENTS, allAgents, EVE
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
-  type AccessLevel, type Actor, GENERAL_ROOM, PERSON_COLOURS, ROOM_LIMITS as MOST, type RoomAbout, type RoomFile, roomFileKind, roomFileSize, roomPicture, type RoomCallState, type RoomMessage, type RoomPerson,
+  type AccessLevel, type Actor, GENERAL_ROOM, PERSON_COLOURS, ROOM_LIMITS as MOST, ROOM_REACTIONS, type RoomAbout, type RoomFile, roomFileKind, roomFileSize, roomPicture, type RoomCallState, type RoomMessage, type RoomReaction, type RoomPerson,
   type RoomPersonAi, type RoomsMethods, type RoomsNews, type RoomSummary, type WhenCalled,
 } from "@zhinu/core";
 import { type Ais, type Caller as AiCaller, MEMBER_LIMITS, type Member, Members, ownWords, type Said, Told, type Turn, type Who } from "@zhinu/rooms-core";
@@ -490,17 +490,30 @@ export class Rooms {
 
   private shown(room: Room, m: KeptMessage, w: RoomsWho, colours: Map<string, number>, turns: readonly Turn[] = [], kept = this.withheld(room, w), old = this.older(room, w)): RoomMessage {
     // Whom somebody blocked: their page folds it and can open it; their agent is told that it is there and not what it says.
-    const shut = this.shut(w, m), hide = kept.has(m.id) || (shut && w.program !== undefined), people = this.host.people(), of = m.ai?.of ?? writer(m), its = hide ? [] : turns.filter((t) => t.message === m.id);
+    const faces = this.reactions(m, w), shut = this.shut(w, m), hide = kept.has(m.id) || (shut && w.program !== undefined), people = this.host.people(), of = m.ai?.of ?? writer(m), its = hide ? [] : turns.filter((t) => t.message === m.id);
     return {
       id: m.id, at: m.discord?.at ?? m.at, by: m.by, ...(m.discord ? { discord: true as const, ...(m.discord.edited ? { edited: true as const } : {}), ...(m.discord.quote && !hide ? { quote: w.program === undefined ? m.discord.quote : "(an answer to another message there)" } : {}), ...(m.note ? { note: true as const } : {}), ...(m.discord.is ? { is: { name: m.discord.is.name, ...(sameWhom(m.discord.is, w) ? { you: true as const } : {}) } } : {}) } : {}), colour: colours.get(whomKey(writer(m))) ?? 1, text: hide ? "" : m.text,
       ...(m.ai ? { ai: { model: m.program ?? "", of: m.ai.of.name, ...(sameWhom(m.ai.of, w) ? { yours: true as const } : {}) } } : m.program !== undefined ? { agent: { program: m.program, ...(w.program !== undefined && m.program !== w.program && sameWhom(writer(m), w) ? { other: true as const } : {}) } } : {}), ...(sameWhom(writer(m), w) ? { mine: true as const } : {}),
       ...(people && !m.discord && !people.some((p) => sameWhom(p, of)) ? { left: true as const } : {}),
       ...(m.files?.length && !hide ? { files: m.files } : {}), ...(m.helpers?.length && !hide ? { helpers: m.helpers } : {}),
       ...(m.calls?.length ? { calls: m.calls.map((c) => ({ name: c.name, ...(c.agent ? { agent: true as const } : {}), ...(c.ai ? { ai: c.ai.name } : {}), ...(c.as && !hide ? { as: c.as } : {}), ...(c.program && !hide ? { program: c.program.name } : {}), ...(!sameWhom(c, w) ? {} : !c.agent || meant(c, w) ? { you: true as const } : { other: true as const }), ...(c.state ? { state: c.state } : {}), ...(c.follow ? { follow: true as const } : {}) })) } : {}),
-      ...(m.everyone ? { everyone: true as const } : {}),
+      ...(m.everyone ? { everyone: true as const } : {}), ...(faces.length ? { reactions: faces } : {}),
       ...(its.length ? { turns: its.map((t) => ({ member: t.member, name: t.name, state: t.state, ...(t.goesTo ? { goesTo: t.goesTo } : {}), ...(t.why ? { why: t.why } : {}) })) } : {}),
       ...(m.removed ? { removed: true as const } : w.program === undefined && (sameWhom(of, w) || w.level === "owner") ? { mayRemove: true as const } : {}), ...(shut ? { blocked: true as const } : {}), ...(hide ? { withheld: true as const } : {}), ...(old.has(m.id) ? { older: true as const } : {}),
     };
+  }
+  /** For a person: without those whom they blocked. */
+  private reactions(m: KeptMessage, w: RoomsWho): RoomReaction[] {
+    const out: RoomReaction[] = [];
+    for (const x of w.program === undefined && !m.removed ? m.reactions ?? [] : []) {
+      const mine = sameWhom(x, w);
+      if (!mine && this.host.blocked(w, { person: x.person })) continue;
+      let r = out.find((o) => o.emoji === x.emoji);
+      if (!r) out.push((r = { emoji: x.emoji, by: [] }));
+      r.by.push(x.name);
+      if (mine) r.mine = true;
+    }
+    return out;
   }
   /** Each writer's colour in a room, in the order they came. */
   private colours(room: Room): Map<string, number> {
@@ -1266,6 +1279,17 @@ export class Rooms {
         this.withAis((a) => a.taken(r.meta.id, m.id), undefined);
         this.changed(r.meta.id);
         if (!m.discord) this.toDiscord(r.meta.id);
+        return null;
+      },
+      "rooms.react": ({ room, message, emoji }, c) => {
+        const w = this.who(c), { room: r, general } = this.find(room), m = r.messages().find((x) => x.id === message);
+        if (w.program !== undefined) throw new Error("Reacting to a message is for a person to do: write what you think of it");
+        if (!general) edits(w);
+        // No words, one of six: the rules for writing to others (Q0420) needn't be read for it.
+        if (!m || m.removed || m.note) throw new Error("There is no such message");
+        if (emoji !== null && !(ROOM_REACTIONS as readonly string[]).includes(emoji)) throw new Error("There is no such reaction");
+        this.mayChange(w);
+        if (r.react(m.id, { name: w.name, ...(w.person !== undefined ? { person: w.person } : {}) }, emoji ?? undefined)) this.changed(r.meta.id);
         return null;
       },
       "rooms.delete": ({ room }, c) => {

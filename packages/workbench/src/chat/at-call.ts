@@ -75,9 +75,11 @@ export const filledIn = (c: ChatCalls | undefined): string => (c?.known && c.pri
 /** `text`: what stands in the box, without the filled-in @. `plain`: that one was taken out. */
 export function whoIsCalled(text: string, plain: boolean, c: ChatCalls | undefined): Called {
   if (!c?.known) return { note: !!c && plain, to: {}, ais: [], words: text };
-  const { named, gone, not } = callsIn(text, c), first = named[0], leads = !!first && !text.slice(0, first.at).trim();
+  // An answer begins with what it answers; whom it calls comes after that.
+  const lead = /^(?:>.*(?:\n|$))*/.exec(text)![0].length;
+  const { named, gone, not } = callsIn(text, c), first = named[0], leads = !!first && !text.slice(lead, first.at).trim();
   // Nobody else gets what was meant for one that isn't here.
-  if (gone && (plain || !c.primary || !text.slice(0, gone.at).trim())) return { note: true, to: {}, ais: [], words: text, missing: gone.missing };
+  if (gone && (plain || !c.primary || !text.slice(lead, gone.at).trim())) return { note: true, to: {}, ais: [], words: text, missing: gone.missing };
   const of = (n: (typeof named)[number]) => (n.ai ? c.ais.find((a) => a.id === n.ai!.id) : c.primary);
   // One that is written at once after the filled-in one takes its place.
   const all = [...(!plain && !leads ? [c.primary] : []), ...named.map(of)].filter((x) => x !== undefined), ais = all.filter((x, i) => all.findIndex((y) => y.id === x.id) === i), ai = ais[0];
@@ -86,7 +88,7 @@ export function whoIsCalled(text: string, plain: boolean, c: ChatCalls | undefin
   const bare = named.reduceRight((t, n) => t.slice(0, n.at) + t.slice(n.end), text), cant = ais.find((a) => a.why !== undefined);
   const own = ais.filter((a) => a.own), [here, ...next] = ais.filter(isHere);
   // The call it begins with is said beside the message; one of a program, before an AI that answers here, stays in the words.
-  const words = named.length && !/[\p{L}\p{N}]/u.test(bare) ? "" : leads && !(here && ai.own) ? text.slice(first!.end).replace(/^[,:]?\s/, "") : text;
+  const words = named.length && !/[\p{L}\p{N}]/u.test(bare) ? "" : leads && !lead && !(here && ai.own) ? text.slice(first!.end).replace(/^[,:]?\s/, "") : text;
   if (!here) return { note: false, to: {}, ais, words, own, ...(not ? { not: not.missing } : {}) };
   return { note: false, to: { ai: here.id, called: here.name, ...(next.length ? { next: next.map((a) => ({ ai: a.id, called: a.name })) } : {}), ...(own.length ? { programs: own.map((a) => ({ id: a.id, called: a.name })) } : {}) }, ais, words, ...(cant ? { cant } : {}), ...(not ? { not: not.missing } : {}) };
 }

@@ -45,7 +45,8 @@ function geometryPrint(db: Layout): string {
   // The copper of cells' layouts placed here (D0541) counts where it lies; a pour there is copper already filled.
   const all = expandBlocks(db), top = topCell(all), own = topCell(db).zones?.length ?? 0;
   const shapes = (l: Layout["cells"][number]["shapes"] | undefined) => (l ?? []).filter((s) => !off.has(s.layer)).map((s) => once(s, ({ id: _i, ord: _o, ...x }) => x));
-  const zone = (z: LayoutZone) => once(z, ({ fills: _f, filled: _d, ord: _o, name: _n, ...x }) => sorted(x));
+  // A teardrop's id says nothing: it gets one when it is saved, after its pours were filled (D0551).
+  const zone = (z: LayoutZone) => once(z, ({ fills: _f, filled: _d, ord: _o, name: _n, id, ...x }) => sorted(x.teardrop ? x : { ...x, id }));
   const used = new Set(top.instances.map((i) => i.cell));
   const h = createHash("sha1");
   h.update(JSON.stringify([
@@ -73,16 +74,16 @@ const fillPrint = (z: LayoutZone): string => (z.fills.length ? once(z.fills, (f)
  * filled again and comes out different, this one is old.
  */
 function zonePrint(db: Layout, z: LayoutZone, index: number): string {
-  const others = (topCell(db).zones ?? []).flatMap((o, i) => (looksAt(db, z, index, o, i) ? [`${zoneKey(o, i)}=${fillPrint(o)}`] : []));
+  const others = (topCell(db).zones ?? []).flatMap((o, i) => (looksAt(db, z, index, o, i) ? [`${o.teardrop ? "teardrop" : zoneKey(o, i)}=${fillPrint(o)}`] : []));
   return `${geometryPrint(db)}:${fillPrint(z)}${others.length ? `:${sha1(others.sort().join("\n"))}` : ""}`;
 }
 
 /** Copper that came without its outline (from Gerbers, or an old layout): it stays as it was read, nothing can fill it again. */
 const fixed = (z: LayoutZone) => (z.outline?.length ?? 0) < 3;
-/** The zones that get copper: on a conductor layer, not a keep-out. */
+/** The zones that get copper: on a conductor layer, not a keep-out. Not teardrops: every edit keeps theirs right (teardrops.ts, D0551). */
 const pours = (db: Layout): { z: LayoutZone; index: number; key: string; layers: string[] }[] =>
   (topCell(db).zones ?? []).flatMap((z, index) => {
-    if (z.keepout) return [];
+    if (z.keepout || z.teardrop) return [];
     const layers = zoneLayers(db, z);
     return layers.length ? [{ z, index, key: zoneKey(z, index), layers }] : [];
   });

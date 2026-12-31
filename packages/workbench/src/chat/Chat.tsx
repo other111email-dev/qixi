@@ -23,12 +23,13 @@ import { MAYBE_DONE, plainError } from "../plain-error.ts";
 import { blobOf, imageFiles, pdfFiles } from "./images.ts";
 import { Markdown } from "./Markdown.tsx";
 import type { ChatAi } from "./AiPicker.tsx";
-import { backInBox, type CallAi, callPieces, type CallTo, callList, type ChatCalls, filledIn, type HereAi, isHere, typedInto, whoIsCalled } from "./at-call.ts";
+import { backInBox, beginsWithCall, type CallAi, callPieces, type CallTo, callList, type ChatCalls, filledIn, type HereAi, isHere, typedInto, whoIsCalled } from "./at-call.ts";
 import { CallLine } from "./CallLine.tsx";
 import { typedCall } from "./rooms/call-list.ts";
 import { AGENT_MODES, type AgentMode, agentModeInfo } from "./agent-modes.ts";
 import { askQueue, chatQueue, onChatQueued } from "./queue.ts";
 import { boxText } from "./box-text.ts";
+import { boxQuote, quoteOf, QuoteStrip, replyItem } from "./quote.tsx";
 import { ChatChats } from "./ChatChats.tsx";
 import { useMenu } from "./use-menu.ts";
 import { writerWords } from "./model-words.ts";
@@ -1067,6 +1068,41 @@ export function fromOf(items: readonly ChatItem[], at: number): string | undefin
   return writerWords(it.by);
 }
 
+/** Into one's own chat's box. `call`: the program whose answer it is gets the reply, and nobody else. */
+const reply = (call?: string, known?: ChatCalls) => (quote: string) => {
+  const calls = (t: string) => beginsWithCall(`${t.trimStart()} `, known);
+  const { body } = boxQuote(boxText.get());
+  // Whoever is called there already stays called; else words that stand there go to that program with the quote, and not to the AI the box had.
+  boxText.put(`${quote}${call && !calls(body) ? `@${call} ` : ""}${body}`, !!call || boxText.plain());
+};
+
+/** What a program of the person's own answered. */
+function FromOwn({ it, calls }: { it: Extract<ChatItem, { kind: "program" }>; calls: ChatCalls | undefined }) {
+  const [failed, setFailed] = useState("");
+  return (
+    <div className="room-msg">
+      <div className="msg-from">{it.name}{it.of && ` · to “${it.of}”`}</div>
+      <Markdown className="msg msg-ai" text={it.text} />
+      <MoreMenu items={[replyItem(it.name, it.text, reply(it.name, calls)), copyItem(it.text, setFailed)]} />
+      {failed && <div className="msg-info" role="alert">{failed}</div>}
+    </div>
+  );
+}
+
+/** What the person wrote. `words`: how it is drawn, when not letter for letter. */
+function Said({ text, note, before, words, children }: { text: string; note?: boolean | undefined; before?: ReactNode; words?: (t: string) => ReactNode; children?: ReactNode }) {
+  const [failed, setFailed] = useState(""), { quote, rest } = quoteOf(text);
+  return (
+    <div className={`msg msg-user chat-said${note ? " msg-note" : ""}`}>
+      {quote && <div className="muted room-quote">{quote}</div>}
+      {before}{words ? words(rest) : rest}
+      {children}
+      {text.trim() && <MoreMenu items={[replyItem("Me", text, reply()), copyItem(text, setFailed)]} />}
+      {failed && <div className="msg-info" role="alert">{failed}</div>}
+    </div>
+  );
+}
+
 /** An answer's question. */
 const askedBefore = (items: readonly ChatItem[], i: number): string | undefined => {
   const q = items.slice(0, i).findLast((x) => x.kind === "user");
@@ -1080,7 +1116,7 @@ function Answer({ it, p, from, safety, question }: { it: Extract<ChatItem, { kin
       {from && <div className="msg-from">{from}</div>}
       <Markdown className="msg msg-ai" text={it.text} />
       {it.actions && p.renderActions?.(it.actions)}
-      {ai && !report && <MoreMenu items={[copyItem(it.text, setFailed), ...(safety ? [{ label: "Report this answer…", line: "To the server admins. You see first what goes", run: () => setReport(true) }] : [])]} />}
+      {ai && !report && <MoreMenu items={[replyItem(ai, it.text, reply()), copyItem(it.text, setFailed), ...(safety ? [{ label: "Report this answer…", line: "To the server admins. You see first what goes", run: () => setReport(true) }] : [])]} />}
       {failed && <div className="msg-info" role="alert">{failed}</div>}
       {safety && ai && report && <ReportForm about={{ answer: { ai, text: it.text.slice(0, REPORT_LIMITS.answer) } }} question={question?.slice(0, REPORT_LIMITS.answer)} safety={safety} close={() => setReport(false)} />}
     </div>
@@ -1093,7 +1129,7 @@ function ToOwn({ text, to, takeBack }: { text: string; to: ToProgram; takeBack?:
   const says = s === "waits" ? `Waits for ${to.name}, which hasn't looked yet.` : s === "held" ? "Held back, since you took back your OK for your own agent. Call it again to say OK, and this goes too." : s === "has" ? `${to.name} has it.` : s === "gone" ? `${to.name} isn't connected to this Qixi any more, so it doesn't get this.` : s === "none" ? `No answer came from ${to.name}.` : s === "back" ? `You took it back from ${to.name}.` : to.with && s === "answered" ? `${to.name} answered.` : "";
   return (
     <>
-      {!to.beside && <div className="msg msg-user"><span className="room-at">@{to.name} </span>{text}</div>}
+      {!to.beside && <Said text={text} before={<span className="room-at">@{to.name} </span>} />}
       {says && (
         <div className="msg-info" role="status">
           {says}{" "}
@@ -1110,19 +1146,14 @@ function DefaultItem({ it, p, from, onAgain, safety, question }: { it: ChatItem;
   if (it.kind === "user" && it.follows) return <div className="msg-info">Then <span className="room-at">@{it.called}</span></div>;
   if (it.kind === "note" && it.to) return <ToOwn text={it.text} to={it.to} takeBack={p.host?.takeBack} />;
   if (it.kind === "program")
-    return (
-      <div>
-        <div className="msg-from">{it.name}{it.of && ` · to “${it.of}”`}</div>
-        <Markdown className="msg msg-ai" text={it.text} />
-      </div>
-    );
+    return <FromOwn it={it} calls={p.ai?.calls} />;
   if (it.kind === "user" || it.kind === "note")
     return (
-      <div className={`msg msg-user${it.kind === "note" ? " msg-note" : ""}`}>
-        {it.kind === "user" && it.called !== undefined && !(it.text.startsWith("@") && it.text.toLowerCase().includes(`@${it.called.toLowerCase()}`)) && <span className="room-at">@{it.called} </span>}
-        {it.kind === "note" ? it.text : callPieces(it.text, p.ai?.calls).map((x, i) => (x.call ? <span key={i} className="room-at">{x.text}</span> : x.text))}
+      <Said text={it.text} note={it.kind === "note"}
+        before={it.kind === "user" && it.called !== undefined && !(it.text.startsWith("@") && it.text.toLowerCase().includes(`@${it.called.toLowerCase()}`)) && <span className="room-at">@{it.called} </span>}
+        {...(it.kind === "note" ? {} : { words: (t: string) => callPieces(t, p.ai?.calls).map((x, i) => (x.call ? <span key={i} className="room-at">{x.text}</span> : x.text)) })}>
         {it.attachments?.length ? <Attachments list={it.attachments} loadSaved={p.loadSaved} extra={p.attachmentExtra} /> : null}
-      </div>
+      </Said>
     );
   if (it.kind === "text")
     return <Answer it={it} p={p} from={from} safety={safety} question={question} />;
@@ -1205,14 +1236,16 @@ function AiPlace({ el }: { el: HTMLElement | undefined }) {
 
 export function ChatInput({ running, hasPending, onSend, onStop, placeholder, insert = noInsert, leading, calls, children }: { leading?: ReactNode; /** Who can be called: the box fills in the chosen one's @ (Qixi Q0450). */ calls?: ChatCalls | undefined; running: boolean; hasPending: boolean; onSend: (t: string, how: { queue?: boolean; scanned?: boolean }) => boolean | Promise<boolean>; onStop: () => void; placeholder: string; insert?: ChatInsert | undefined; children?: ReactNode }) {
   // The box can be drawn anew in another place (a phone turned, Q0126): the words go with it.
-  const text = useSyncExternalStore(boxText.subscribe, boxText.get), setText = boxText.set, plain = useSyncExternalStore(boxText.subscribe, boxText.plain);
+  const kept = useSyncExternalStore(boxText.subscribe, boxText.get), setText = boxText.set, plain = useSyncExternalStore(boxText.subscribe, boxText.plain);
+  // What is answered stands over the box, not in it.
+  const { quote, body: text } = boxQuote(kept);
   const box = useRef<HTMLTextAreaElement>(null);
   const call = filledIn(calls), prefix = plain ? "" : call, shown = prefix + text;
   /** Where the cursor stands in what is shown; `caret`: where it goes with the next text, when that isn't what was typed. */
   const [cursor, setCursor] = useState(0), caret = useRef<number>(undefined);
   const change = (next: string, at: number) => {
     const now = typedInto(next, { text, plain }, call, calls), is = (now.plain ? "" : call) + now.text;
-    boxText.put(now.text, now.plain);
+    boxText.put(quote + now.text, now.plain);
     if (!next) keyTimes.current = [];
     const to = Math.max(0, at - (next.length - is.length));
     setCursor(to);
@@ -1272,6 +1305,7 @@ export function ChatInput({ running, hasPending, onSend, onStop, placeholder, in
     el.style.height = `${Math.min(el.scrollHeight, INPUT_MAX)}px`;
   }, [shown]);
   const send = async (queue = false) => {
+    if (quote && !text.trim() && !hasPending) return; // a quote alone says nothing
     if (await boxText.send((t) => onSend(t, { queue, scanned: scannerTimed(keyTimes.current) && keyTimes.current.length === t.trim().length }))) keyTimes.current = [];
   };
   const canSend = !!whoIsCalled(text, plain, calls).words.trim() || hasPending;
@@ -1290,6 +1324,7 @@ export function ChatInput({ running, hasPending, onSend, onStop, placeholder, in
         void send(running);
       }}
     >
+      <QuoteStrip quote={quote} drop={() => (boxText.put(text, plain), box.current?.focus())} />
       <div className="chat-box" onClick={(e) => { if (e.target === e.currentTarget) box.current?.focus(); }}>
         {choices.length > 0 && (
           <div className="chat-menu chat-menu-up room-calls" role="listbox" aria-label="Call an AI">

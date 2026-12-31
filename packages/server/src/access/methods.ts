@@ -84,13 +84,13 @@ export const METHOD_ACCESS = {
 
   // The computer it runs on, AI, voice.
   "session.map": "owner", "jobs.list": "editor", "jobs.cancel": "editor", // a job of their own (GUARDS)
-  "voice.status": "owner", "voice.configure": "owner", "voice.transcribe": "owner",
+  "voice.status": "viewer", "voice.configure": "owner", "voice.transcribe": "viewer", // Whisper on the server itself; a cloud service is the owner's: the handlers check (Q0520)
   "cloud.consent": "viewer", // for the AI they use themselves (the handler checks which)
   // A chat is its person's own, and its agent may do what they may (Q0079). A viewer's chat reads and explains.
   "chat.status": "viewer", "chat.send": "viewer", "chat.note": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.now": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
   // Shared rooms (Q0122). Words are no design change, so who may only look writes them in General; a thread and files ask for
   // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
-  "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",
+  "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.react": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",
   // A program of one's own, called in one's own chat (Q0490): a person's list and taking back, and the program's answer. The handlers check which.
   "rooms.own.programs": "viewer", "rooms.own.back": "viewer", "rooms.own.answer": "viewer",
   // AIs in a room (Q0220): for whoever may write in it, a person only, their own AIs only. The handlers check all three.
@@ -125,7 +125,7 @@ export const METHOD_ACCESS = {
   // The layout.
   "layout.file": "viewer", "layout.fills": "viewer", "layout.step": "viewer", "layout.get": "viewer", "layout.history": "viewer", "layout.technologies": "viewer", "layout.technology.list": "viewer", "layout.technology.get": "viewer", "layout.measure": "viewer", "layout.measure.get": "viewer", "layout.drc.get": "viewer", "layout.drc.rules": "viewer", "layout.fab.get": "viewer", "layout.pour.list": "viewer", "layout.route.rules": "viewer",
   "layout.start": "editor", "layout.setTechnology": "editor", "layout.edit": "editor", "layout.placeBySchematic": "editor", "layout.syncNets": "editor", "layout.placeCells": "editor", "layout.updateCells": "editor", "layout.undo": "editor", "layout.redo": "editor", "layout.autoplace": "editor", "layout.propose": "editor", "layout.decide": "editor", "layout.exportKicad": "editor", "layout.placement.plan": "editor",
-  "layout.measure.keep": "editor", "layout.measure.remove": "editor", "layout.pour.fill": "editor", "layout.review": "editor", "layout.drc.run": "editor", "layout.drc.waive": "editor", "layout.drc.keepWaiver": "editor", "layout.drc.unwaive": "editor",
+  "layout.measure.keep": "editor", "layout.measure.remove": "editor", "layout.pour.fill": "editor", "layout.teardrops": "editor", "layout.stitch": "editor", "layout.review": "editor", "layout.drc.run": "editor", "layout.drc.waive": "editor", "layout.drc.keepWaiver": "editor", "layout.drc.unwaive": "editor",
   "layout.route.plan": "editor", "layout.route.autoroute": "editor", "layout.route.exportDsn": "editor",
   "layout.route.importSes": "editor", "layout.fab.write": "editor", // a path or folder is the owner's (GUARDS)
   "layout.route.freeroute": "owner", // starts Freerouting, a program of the server's
@@ -170,7 +170,7 @@ export const METHOD_ACCESS = {
 
 /** Work that can keep a core busy: on a server, one of these at a time for each person who isn't an owner (Limits.longWork). */
 export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
-  "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
+  "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.teardrops", "layout.stitch", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
   "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "parasitics.run", "knowledge.wikiExport", "kb.check",
   "project.copy.make", "addons.tool.run", "tasks.changes", "datasheet.read", "models3d.check", "models3d.generate",
 ]);
@@ -190,7 +190,7 @@ export function changesOpenCell(method: string, params: unknown): boolean {
 }
 
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
-export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "chat.note", "rooms.own.answer", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine", "rooms.discord.code", "rooms.discord.me", "rooms.discord.isMe", "rooms.discord.notMe"]);
+export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "chat.note", "rooms.own.answer", "rooms.write", "rooms.start", "rooms.set", "rooms.react", "rooms.answer", "rooms.mine", "rooms.discord.code", "rooms.discord.me", "rooms.discord.isMe", "rooms.discord.notMe"]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {
@@ -264,9 +264,11 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   "sim.firmware.set": (p, c) => {
     if (p["path"] !== undefined) readable({ root: "kb", path: p["path"] }, c);
   },
-  "footprint.model": (p) => {
+  "footprint.model": (p, c) => {
     // Only where KiCad's models and the design's own are, never a path of the server's disk.
     const path = String(p["path"]);
+    // A shape in a library of the knowledge base, which `models3d.chosenFor` names (0550): as they may read any file there.
+    if (/^libraries\/.+\.(step|stp|stpz|wrl)$/i.test(path) && plainRelativePath(path)) return readable({ root: "kb", path }, c);
     if (!/^\$\{(KICAD\d*_3DMODEL_DIR|KISYS3DMOD|KIPRJMOD)\}\//.test(path) || path.split(/[\\/]/).includes("..") || !/\.(step|stp|stpz|wrl)$/i.test(path)) refuse("That 3D model file");
   },
   // Settings → Python names a program of the server's that runs their setup's outputs, and whether it is contained.

@@ -18,12 +18,12 @@ import { type AddAiAsk, addAiAway } from "./open.ts";
 import { CLAUDE_PHONE_HOW, CONNECT_RUNS_ON, CONNECT_SYSTEMS, isLocal, isOpenAi, type KeyOf, makers, type Mark, OPENAI, ownKind, type System, SYSTEMS, systemOf, type Way } from "./ways.ts";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
-interface Here { client: Client; mine: AiMine; set(m: AiMine): void; start(choice: AiChoice): void; phone: boolean }
+interface Here { client: Client; mine: AiMine; set(m: AiMine): void; start(choice: AiChoice): void; /** Shows them round, by that AI, in the chat (Q0127). */ round(choice: AiChoice): void; /** Somebody new here (Q0540): the tour comes first. */ welcome: boolean; phone: boolean }
 
 const sentence = (s: string) => `${s}.`.replace(/([.?!])\.$/, "$1");
 const copyText = (text: string, done: () => void, failed: (why: string) => void) => void Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(done, () => failed("The browser didn't copy it: press Copy beside it, or select the text and copy that."));
 
-export function AddAi({ client, at, close, chat, models }: { client: Client; at: AddAiAsk; close(): void; chat(): void; /** To the settings of this computer's own model, or of the server and its AIs. */ models(section?: "chat" | "people"): void }) {
+export function AddAi({ client, at, close, chat, tour, example, models }: { client: Client; at: AddAiAsk; close(): void; chat(): void; tour(): void; example?: (() => void) | undefined; /** To the settings of this computer's own model, or of the server and its AIs. */ models(section?: "chat" | "people"): void }) {
   const [mine, setMine] = useState<AiMine>(), [error, setError] = useState("");
   const [maker, setMaker] = useState(at.maker), [way, setWay] = useState(at.way);
   const [phone] = useState(touchOnly);
@@ -46,20 +46,29 @@ export function AddAi({ client, at, close, chat, models }: { client: Client; at:
   // Connect asks which computer, unless one answers already.
   const asks = !!w && "connect" in w.does && !mine?.connect?.has;
   const back = w && !one ? () => setWay(undefined) : m ? () => (setMaker(undefined), setWay(undefined)) : undefined;
-  const start = (choice: AiChoice) => {
-    if (mine?.choice === choice) return chat();
-    void client.call("ai.choose", { choice }).then(chat, (e: Error) => setError(plainError(e)));
+  const then = (go: () => void) => (choice: AiChoice) => {
+    if (mine?.choice === choice) return go();
+    void client.call("ai.choose", { choice }).then(go, (e: Error) => setError(plainError(e)));
   };
-  const here = mine && { client, mine, set: setMine, start, phone };
+  const start = then(chat), round = then(tour), welcome = !!at.welcome;
+  const here = mine && { client, mine, set: setMine, start, round, welcome, phone };
   return (
-    <Dialog title="Add an AI" onClose={close} actions={<>{back && <button type="button" className="mini" onClick={() => (addAiAway.done(), setError(""), back())}>Back</button>}<button type="button" className="mini" onClick={close}>Close</button></>}>
-      <div className="add-ai">
-        {!mine ? <p role={error ? "alert" : "status"}>{error || "Loading…"}</p> : !m ? (
+    <Dialog title={welcome && !m ? `Welcome to Qixi${client.hello.access?.person ? `, ${client.hello.access.person}` : ""}` : "Add an AI"} onClose={close} actions={<>{back && <button type="button" className="mini" onClick={() => (addAiAway.done(), setError(""), back())}>Back</button>}{welcome && !m && example && <button type="button" className="mini" onClick={example}>Look at an example first</button>}<button type="button" className="mini" onClick={close}>{welcome && !m ? "Later" : "Close"}</button></>}>
+      <div className="add-ai" data-welcome={welcome || undefined}>
+        {!mine ? <p role={error ? "alert" : "status"}>{error || "Loading…"}</p> : !m && welcome && mine.ready ? (
           <>
-            <h5 ref={head} tabIndex={-1}>Which one do you use?</h5>
+            <h5 ref={head} tabIndex={-1}>Your AI is ready</h5>
+            <Cards><Card at="Next" title="A short tour"><p className="muted">It shows you round in the chat, one step at a time. Ask it anything on the way.</p><div className="chat-actions"><button type="button" className="primary" onClick={() => round(mine.choice)}>{ROUND}</button></div></Card></Cards>
+          </>
+        ) : !m ? (
+          <>
+            {welcome && <p>Design circuits, boards and mechanical parts here, with an AI that draws, checks and explains with you.</p>}
+            <h5 ref={head} tabIndex={-1}>{welcome ? "Which AI do you use?" : "Which one do you use?"}</h5>
             <ul className="pick-list">
+              {welcome && mine.server.filter((s) => !s.use.full).map((s) => <li key={s.id}><button type="button" onClick={() => void client.call("ai.choose", { choice: `server:${s.id}` }).then(setMine, (e: Error) => setError(plainError(e)))}><b>{s.name}</b><span className="muted">Shared with you here: nothing to set up</span></button></li>)}
               {list.map((x) => <li key={x.id}><button type="button" onClick={() => (setMaker(x.id), setWay(undefined))}><b>{x.name}</b><span className="muted">{x.line}</span></button></li>)}
             </ul>
+            {welcome && <p className="muted">Everything can be used without an AI too. You can add one at any time in Your account.</p>}
             {isLocal(mine) && <p className="muted">A program on this computer (Claude Code, Codex, Antigravity, Copilot…) needs no key here: Settings, About says how it connects.</p>}
           </>
         ) : !w ? (
@@ -123,9 +132,13 @@ const Cards = ({ children }: { children: ReactNode }) => <div className="add-ai-
 const Card = ({ at, title, children, done }: { at: string; title: string; children: ReactNode; done?: boolean }) => (
   <section className={`add-ai-step${done ? " done" : ""}`} aria-label={`${at}: ${title}`}><span className="muted">{at}</span><strong {...(done ? { role: "status" } : {})}>{title}</strong>{children}</section>
 );
+const ROUND = "Show me round";
 /** One that answers in Qixi's chat, there to be used. */
 const Ready = ({ title, words, choice, here, children }: { title: string; words: ReactNode; choice: AiChoice; here: Here; children?: ReactNode }) => (
-  <Cards><Card at="Done" title={title} done><p className="muted">{words}</p><div className="chat-actions"><button type="button" className="primary" onClick={() => here.start(choice)}>Start chatting</button>{children}</div></Card></Cards>
+  <Cards><Card at="Done" title={title} done><p className="muted">{words}</p><div className="chat-actions">
+    <button type="button" className={here.welcome ? "primary" : "mini"} style={here.welcome ? undefined : { order: 1 }} onClick={() => here.round(choice)}>{ROUND}</button>
+    <button type="button" className={here.welcome ? "mini" : "primary"} onClick={() => here.start(choice)}>Start chatting</button>{children}
+  </div></Card></Cards>
 );
 
 /** What needs a computer, on a phone: where to go instead. */

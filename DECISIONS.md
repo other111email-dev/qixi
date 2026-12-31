@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 160 records.
+Cited in code as Q0001. 164 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -268,10 +268,14 @@ Cited in code as Q0001. 160 records.
 - **Q0490** One's own agent in its own window is called with an @ in one's own chat, by the rooms' names, and answers there — proposed
 - **Q0500** A server builds programs for an ESP32 only when its owner asks for the tools; three archives from Espressif, by hash, beside the Arduino tools — proposed
 - **Q0510** One message calls every kind of agent, and each is told who else was called — proposed
+- **Q0520** Everybody may speak where the server writes it down itself — proposed
+- **Q0530** The microphone also sees what one points at — proposed
+- **Q0540** Somebody new is asked which AI they use, then shown round — proposed
+- **Q0550** A message is held, answered with a quote and reacted to, as in Signal — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 483 records.
+Cited in code as D0001 (or Zhinü D0001). 486 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -756,6 +760,9 @@ Cited in code as D0001 (or Zhinü D0001). 483 records.
 - **D0542** Displays in the live run are simulated at their pins, and what they show is in the run's state — proposed
 - **D0543** Cells' layouts to any depth and on the other side of the board, taken apart from the inside out — proposed
 - **D0544** A plot's measurement is taken by its label, and strips by the line between them — proposed
+- **D0550** Where KiCad's 3D models are not here, common parts are drawn from their footprints — proposed
+- **D0551** Teardrops and stitching vias are commands without buttons; teardrops are KiCad's, stitching is a named set — proposed
+- **D0552** On the layout one finger pans, two zoom, and only what was tapped first moves — proposed
 
 ### Niulang (mechanical CAD)
 

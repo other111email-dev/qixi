@@ -96,6 +96,14 @@ const who = (a: Actor) => (a.kind === "human" ? a.id : a.model);
 /** An edit's lines (placement.ts text) as one history line. */
 const summarize = (lines: string[]) => (lines.length <= 2 ? lines.join(" ") : `${lines.slice(0, 2).join(" ")} … ${lines.length - 2} more`);
 
+/** Teardrops or stitching vias, put on or taken off as one change (D0551), in words. */
+function touchup(ops: PlaceOp[] | undefined): string | undefined {
+  const cmds = (ops ?? []).flatMap((o) => (o.op === "command" ? [o.command] : []));
+  const drops = cmds.filter((c) => c.op === "add_zone" && c.zone.teardrop).length, vias = cmds.filter((c) => c.op === "add_via" && c.via.stitch).length;
+  if (drops) return `${drops} teardrop${drops === 1 ? "" : "s"}`;
+  return vias ? `${vias} stitching via${vias === 1 ? "" : "s"}` : undefined;
+}
+
 /** A proposal in words for the history: "a route of +5V, GND (12 tracks, 3 vias)", "R1, C3 moved", "4 edits". */
 export function describeProposal(p: LayoutProposal): string {
   const tracks = p.ops?.filter((o) => o.op === "add_shape" && o.shape.purpose === "track").length ?? 0;
@@ -104,6 +112,7 @@ export function describeProposal(p: LayoutProposal): string {
   const bits: string[] = [];
   if (p.parts.length) bits.push(`placement of ${p.parts.map((x) => x.name).slice(0, 8).join(", ")}${p.parts.length > 8 ? ` +${p.parts.length - 8}` : ""}`);
   if (tracks || vias) bits.push(`a route of ${(p.nets ?? []).join(", ") || "no net"} (${tracks} track${tracks === 1 ? "" : "s"}, ${vias} via${vias === 1 ? "" : "s"}${removed ? `, ${removed} old taken off` : ""})`);
+  else if (touchup(p.ops)) bits.push(touchup(p.ops)!);
   else if (p.ops?.length) bits.push(`${p.ops.length} edit${p.ops.length === 1 ? "" : "s"}`);
   return `${bits.join(" and ") || "a proposal"} [${p.id.slice(0, 8)}]`;
 }

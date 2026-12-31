@@ -268,8 +268,10 @@ export interface Prefs {
    * "review" puts the words in the input and the ink as attachments, to read before sending. Both apps.
    */
   talkSend?: "auto" | "review";
-  /** 🎤 beside the message box on a phone too (Ben, 2026-12-30): off by default, a phone's keyboard has one. Tablets and computers always have it. */
+  /** 🎤 beside the message box on a phone too: by default where this Qixi writes speech down itself (Ben, 2026-12-31: what one draws and touches goes with it), else a phone's keyboard has one. Tablets and computers always have it. */
   phoneMic?: boolean;
+  /** They were greeted when they first came (Qixi Q0540): not again. */
+  welcomed?: boolean;
   /** On a phone: the windows that show through the talk lying over them (Ben, 2026-12-30, to try); none by default. */
   clearTalk?: TalkWindow[];
   /** The part views under the BOM and Parts tables (D0300): hidden, and the strip's height in px. */

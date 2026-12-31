@@ -107,8 +107,20 @@ export function ViewInk({ ink, host, cam }: { ink: InkStore; host: React.RefObje
   // The eraser (Ben, 2026-12-31: "Eraser not able to work unless go back to that exact view angle"): what this window
   // draws of other cameras' ink, where it is seen, is erased here too. It goes as the eraser touches it.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  /** What one points at while talking (Qixi Q0530): a part of an assembly by its name there, with the side for a single tap. */
+  const thingAt = (x: number, y: number, among?: boolean): string | undefined => {
+    const v = s.viewer.current, hit = v?.hitAt(x, y);
+    if (!v || !hit || hit.kind === "dim") return undefined;
+    if (hit.kind === "hole") return `the hole ${hit.hole.ref}${hit.hole.part ? ` of ${hit.hole.part}` : ""}`;
+    const spec = v.bodySpec(hit.body);
+    if (!spec) return undefined;
+    const part = model.instances.length > 1 ? (model.instances.find((i) => i.id === spec.instance)?.alias ?? spec.view.body.title) : undefined;
+    const side = hit.kind === "face" ? hit.ref?.name : hit.kind === "edge" ? "an edge" : hit.what === "centre" ? "a hole's centre" : "a corner";
+    if (among) return part ?? side ?? spec.view.body.title;
+    return [part ?? (side ? undefined : spec.view.body.title), side].filter(Boolean).join(", ");
+  };
   const drawnAt = useRef<NonNullable<DrawTarget["drawnAt"]>>(() => []);
-  useDrawTarget({ ...viewTarget(targetOf(win, model.id), () => host.current, now, model.title, () => ink.marks()), drawnAt: (...a) => drawnAt.current(...a) });
+  useDrawTarget({ ...viewTarget(targetOf(win, model.id), () => host.current, now, model.title, () => ink.marks()), drawnAt: (...a) => drawnAt.current(...a), thingAt });
   const cur = now();
   const st = ink as InkStore & Partial<Pick<NiulangInkStore, "addEmbed" | "showAs" | "moved" | "follows" | "flatten" | "putIn3d" | "through" | "rewrite" | "notSaved" | "notSavedElsewhere" | "discardElsewhere" | "saveAgain">>;
   // Only the first window open on this cell writes followed ink back (the others draw it where it is).

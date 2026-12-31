@@ -71,6 +71,8 @@ it("what is quoted or shown as code calls nobody", () => {
   for (const t of ["> @Gemini said this", "my key note `@Gemini`", "```\n@my agent do it\n```"]) expect(whoIsCalled(t, true, calls), t).toEqual({ note: true, to: {}, ais: [], words: t });
   // Behind a quote it is a call, and the quote goes along.
   expect(whoIsCalled("> @Sonnet 5.6 said\n@Gemini right?", true, calls)).toEqual({ note: false, to: { ai: "own:gemini", called: "Gemini" }, ais: [gemini], words: "> @Sonnet 5.6 said\n@Gemini right?" });
+  // Also where the box has its own @: the one that is written stands in its place, as without a quote.
+  expect(whoIsCalled("> Me: this\n\n@Sonnet 5.6 right?", false, calls).ais).toHaveLength(1);
   // With the filled-in one it goes there, and no second one is told of.
   expect(whoIsCalled("why `@Sonnet 5.6`?", false, calls)).toEqual({ note: false, to: { ai: "own:gemini", called: "Gemini" }, ais: [gemini], words: "why `@Sonnet 5.6`?" });
 });

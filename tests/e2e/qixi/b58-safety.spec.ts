@@ -173,8 +173,31 @@ test("the rules before one writes to others, then a report and a block", async (
   await lan.waitForTimeout(400);
   await expect(menu.getByRole("menuitem", { name: "Copy text" })).toBeInViewport();
   await shot(lan, "6-held-phone");
-  await lan.touchscreen.tap(200, 500);
+  // As in Signal (Ben, 2026-12-31): the message lit, all else dark; Reply puts its words into the box.
+  await expect(lan.locator(".message-lit")).toBeVisible();
+  await menu.getByRole("menuitem", { name: "Reply" }).tap();
+  const strip = lan.getByRole("group", { name: "Your answer to" });
+  await expect(strip).toContainText(/Mei.*a nuisance/);
+  await strip.getByRole("button", { name: "Answer without the quote" }).tap();
+  await expect(strip).toHaveCount(0);
+  // The same in the talk over the drawing.
+  await goTo(lan, "Schematic");
+  const small = lan.locator(".phone-foot .room-msg", { hasText: "a nuisance" }).last(), s = (await small.boundingBox())!;
+  const at2 = { x: s.x + s.width / 2, y: s.y + s.height / 2 };
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at2] });
+  await expect(menu).toBeInViewport({ ratio: 1 });
+  await touch("touchEnd");
+  await shot(lan, "7-held-slim-phone");
+  // A reaction: everybody sees it on the message, and the same one again takes it off.
+  const up = /^\u{1f44d}/u;
+  await lan.getByRole("menuitemradio", { name: /React \u{1f44d}/u }).tap();
   await expect(menu).toHaveCount(0);
+  await expect(small.getByRole("button", { name: up })).toBeVisible();
+  await expect(message(mei, "a nuisance").getByRole("button", { name: up })).toHaveAttribute("title", "Lan");
+  await shot(lan, "8-reaction-slim-phone");
+  await small.getByRole("button", { name: up }).tap();
+  await expect(message(mei, "a nuisance").getByRole("button", { name: up })).toHaveCount(0);
+  await goTo(lan, "Chat");
 });
 
 test("an answer in one's own chat: that answer, and the question only when ticked", async () => {

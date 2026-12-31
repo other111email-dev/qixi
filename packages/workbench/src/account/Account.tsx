@@ -155,6 +155,9 @@ function SigningIn({ client, me, load }: { client: SettingsClient; me: AccessMe;
 /** How Qixi looks on a person's phone (Ben, 2026-12-30): kept with their preferences, so set on any device. */
 function OnYourPhone({ client }: { client: SettingsClient }) {
   const [prefs, setPrefs] = useState<Prefs>(), [error, setError] = useState("");
+  // Not said: 🎤 is there where this Qixi writes speech down itself.
+  const [speaks, setSpeaks] = useState(false);
+  useEffect(() => { client.call("voice.status", {}).then((v) => setSpeaks(v.available), () => undefined); }, [client]);
   // What is ticked while an answer is on its way counts: the next tick builds on it, and an older answer doesn't take it back.
   const now = useRef<Prefs | undefined>(undefined), going = useRef(0);
   const show = useCallback((p: Prefs | undefined) => setPrefs((now.current = p)), []);
@@ -185,7 +188,7 @@ function OnYourPhone({ client }: { client: SettingsClient }) {
             {TALK_WINDOWS.map((w) => box(w.label, clear.includes(w.id), (on) => set({ clearTalk: on ? [...ticked(), w.id] : ticked().filter((x) => x !== w.id) })))}
           </div>
         } />
-        <Row name={box("Microphone beside the message box", !!prefs?.phoneMic, (phoneMic) => set({ phoneMic }))} about="Your keyboard has one already. Tablets and computers always show Qixi's." />
+        <Row name={box("Microphone beside the message box", prefs?.phoneMic ?? speaks, (phoneMic) => set({ phoneMic }))} about="Qixi's own also knows what you draw while you speak. Tablets and computers always show Qixi's." />
       </ul>
       <Failed why={error} />
     </Part>

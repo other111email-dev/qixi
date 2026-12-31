@@ -139,7 +139,9 @@ export function ChatPanel() {
   const releaseWith = (stop: Parameters<typeof finishTalk>[0]) =>
     finishTalk(stop, { auto: talkAutoSend(z.prefs) }).then((r) => {
       // A spoken command ("undo") with nothing drawn while talking runs, and leaves the ink waiting.
-      if (r.kind === "send" && !r.refs.length && voiceCommand(r.text)) return heard(r.text);
+      if (r.kind === "send" && !r.refs.length && voiceCommand(r.plain ?? r.text)) return heard(r.plain ?? r.text);
+      // What was only pointed at (Q0530) doesn't make a command something else, with auto-send off either.
+      if (r.kind === "review" && r.plain && voiceCommand(r.plain)) return heard(r.plain);
       return deliverRelease(r, {
         attachInk: (list) => zhinuChatInk.attachInk!(list), // and the chat comes up
         send: (t, refs) => {

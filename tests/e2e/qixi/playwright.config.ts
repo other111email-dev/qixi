@@ -8,6 +8,9 @@ import { runTmp } from "../run-tmp.ts";
 // This run's temp folder (ZHINU_E2E_TMP): the server's copy of the knowledge base goes in it, removed at the end.
 runTmp();
 
+// Everybody in these tests is new: the welcome (Q0540) would lie over what they do. Its own spec turns it on.
+process.env.QIXI_WELCOME ??= "0";
+
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208);
 
 export default defineConfig({

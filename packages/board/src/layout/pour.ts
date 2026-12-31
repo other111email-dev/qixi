@@ -342,6 +342,24 @@ function copperTexts(c: Ctx, layer: string): Ring[] {
   return out;
 }
 
+/**
+ * A teardrop with nothing of another net near it, inside the board: its copper is its outline, as KiCad gives it at first
+ * (createTeardrop). Boards have hundreds, and hardly any is cut (D0551).
+ */
+function clearAllRound(c: Ctx, zi: number, layer: string, outline: Polys): boolean {
+  const z = c.zones[zi]!, box = polysBox(outline), f: Feature = { rings: outline, r: 0 };
+  const reach = Math.max(c.boardMin, c.boardHoleMin, zoneLocal(c, z) ?? 0, ...c.rules.rules.filter((r) => r.constraint === "clearance" || r.constraint === "hole_clearance" || r.constraint === "edge_clearance").map((r) => r.min ?? 0)) + c.tol * 4;
+  const near = (g: Feature, more = 0) => boxesTouch(featureBox(g), box, reach + more) && featureDistance(f, g, reach + more).d <= reach + more;
+  if (!c.pcb || !z.net || copperTexts(c, layer).length) return false;
+  if (c.board && !outline.flat().every((p) => pointInPolys(c.board!, p))) return false;
+  for (const it of c.items) {
+    if (it.kind === "zone" || it.kind === "silk" || it.kind === "courtyard" || (it.kind !== "edge" && it.layer !== layer && it.layer !== "*")) continue;
+    if (it.net === z.net && (it.kind !== "hole" || it.plated !== false)) continue;
+    if (near(it.feature, it.clearanceOverride ?? 0)) return false;
+  }
+  return !c.zones.some((o, oi) => oi !== zi && !o.keepout && !!o.teardrop && o.net !== z.net && !!o.outline && zoneLayers(c.db, o).includes(layer) && near({ rings: [o.outline], r: 0 }, zoneLocal(c, o) ?? 0));
+}
+
 function fillLayer(c: Ctx, zi: number, layer: string, rep: ZoneFillReport): Polys {
   const z = c.zones[zi]!;
   const tol = c.tol;
@@ -352,10 +370,13 @@ function fillLayer(c: Ctx, zi: number, layer: string, rep: ZoneFillReport): Poly
   const onLayer = (o: LayoutZone) => zoneLayers(c.db, o).includes(layer);
 
   // ZONE::BuildSmoothedPoly: same-net zones it overlaps join the apron (unless walled off by a higher different-net zone: not done, FITTED).
+  // Teardrops don't join another zone's apron (GetInteractingZones). KiCad gives a teardrop itself one; ours has none
+  // (FITTED: its copper is cut to its outline at the end either way).
+  if (z.teardrop && clearAllRound(c, zi, layer, outline)) return outline;
   let apron = outline;
   const zb = polysBox(outline);
-  c.zones.forEach((o, oi) => {
-    if (oi === zi || o.keepout || !same(o.net) || !onLayer(o)) return;
+  if (!z.teardrop) c.zones.forEach((o, oi) => {
+    if (oi === zi || o.keepout || o.teardrop || !same(o.net) || !onLayer(o)) return;
     const ol = zoneOutline(o);
     if (ol.length && boxesTouch(zb, polysBox(ol), 0) && boolean("intersection", outline, ol).length) apron = boolean("union", apron, ol);
   });
@@ -624,10 +645,12 @@ export function fillZones(db: Layout, rules: RuleSet, opts: PourOptions = {}): P
   });
   const cells = db.cells.map((cell) => (cell.name === db.top ? { ...cell, zones: newZones } : cell));
   const unit = pcb ? (v: number) => `${+(v / 1e12).toFixed(2)} mm²` : (v: number) => `${+(v / 1e6).toFixed(3)} µm²`;
-  const text = reports.sort((a, b) => a.index - b.index || a.layer.localeCompare(b.layer)).map((r) =>
+  const drops = reports.filter((r) => zones[r.index]?.teardrop).length;
+  const text = reports.sort((a, b) => a.index - b.index || a.layer.localeCompare(b.layer)).filter((r) => !zones[r.index]?.teardrop).map((r) =>
     `Zone ${r.index + 1}${r.name ? ` "${r.name}"` : ""} (${r.net ?? "no net"}) on ${r.layer}: ${unit(r.area)} in ${r.pieces} piece${r.pieces === 1 ? "" : "s"}` +
     `${r.thermalPads ? `, ${r.thermalPads} thermal pad${r.thermalPads === 1 ? "" : "s"} (${r.spokes} spokes${r.spokesDropped ? `, ${r.spokesDropped} dropped` : ""})` : ""}` +
     `${r.islandsRemoved ? `, ${r.islandsRemoved} island${r.islandsRemoved === 1 ? "" : "s"} removed` : ""}${r.islandsKept ? `, ${r.islandsKept} island${r.islandsKept === 1 ? "" : "s"} kept` : ""}, ${r.ms} ms.`);
+  if (drops) text.push(`${drops} teardrop${drops === 1 ? "" : "s"} filled.`);
   text.unshift(...failed.sort((a, b) => a.index - b.index).map(pourFailedText));
   for (const s of skipped) text.push(`Zone ${s.index + 1} not filled: ${s.why}.`);
   if (!reports.length && !skipped.length && !failed.length) text.push("No zones to fill: draw one (Polygon with fill rules, Z) first.");

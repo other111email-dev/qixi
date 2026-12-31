@@ -7,7 +7,8 @@
  *   of an autoroute; imported tracks have no ids) records a fingerprint of what it removes (`opTargets`), and
  *   `rebaseOps` finds that item again by content when the proposal is kept. Before this, a second autoroute
  *   with `unroute` kept after the first took off whatever sat at its old indices, or failed to draw at all
- *   (proposal-board.ts leaves out a proposal whose ops don't apply): how a route proposal could vanish.
+ *   (proposal-board.ts leaves out a proposal whose ops don't apply): how a route proposal could vanish. Zones too
+ *   (D0551): by their id, since a refill changes what they hold, and teardrops come and go in the same list.
  * - **Nets it routes** (`routedNets`): what a new route proposal replaces or stacks on, and what "keeping a
  *   route over copper that already routes these nets" means (`alreadyRouted`).
  * - **Shorts** (`newShorts`): a keep that would join copper of two nets is refused, with the place shown.
@@ -28,72 +29,68 @@ function hash(text: string): string {
 }
 const fingerprint = (x: unknown) => hash(JSON.stringify(x));
 
-/** Walks the ops over the top cell's shape and via lists, as applyPlaceOps would change them. */
-function walk(db: Layout, ops: PlaceOp[], at: (op: PlaceOp, k: number, shapes: unknown[], vias: unknown[]) => void): void {
+type Kind = "shapes" | "vias" | "zones";
+type Lists = Record<Kind, unknown[]>;
+const listsOf = (db: Layout): Lists => {
   const top = topCell(db);
-  const shapes: unknown[] = [...top.shapes], vias: unknown[] = [...(top.vias ?? [])];
-  ops.forEach((o, k) => {
-    at(o, k, shapes, vias);
-    if (o.op === "add_shape") shapes.push(o.shape);
-    else if (o.op === "add_via") vias.push(o.via);
-    else if (o.op === "remove_via") vias.splice(o.index, 1);
-    else if (o.op === "remove_shape") {
-      const i = shapes.findIndex((s) => (s as { id?: string }).id === o.id);
-      if (i >= 0) shapes.splice(i, 1);
-    } else if (o.op === "command" && o.command.op === "remove_shape_at") shapes.splice((o.command as { index: number }).index, 1);
-  });
+  return { shapes: [...top.shapes], vias: [...(top.vias ?? [])], zones: [...(top.zones ?? [])] };
+};
+/** What names an item: a zone's id (its fill changes with every refill), else its content. */
+const nameOf = (kind: Kind, x: unknown) => (kind === "zones" && (x as { id?: string }).id ? `id:${(x as { id: string }).id}` : fingerprint(x));
+
+/** The item an op points at by its place in a list, and whether it takes it off. */
+function pointed(o: PlaceOp): { kind: Kind; index: number; off: boolean } | undefined {
+  const c = o.op === "command" ? o.command : o;
+  if (c.op === "remove_via") return { kind: "vias", index: c.index, off: true };
+  if (c.op === "remove_shape_at") return { kind: "shapes", index: c.index, off: true };
+  if (c.op === "remove_zone") return { kind: "zones", index: c.index, off: true };
+  if (c.op === "set_zone") return { kind: "zones", index: c.index, off: false };
+  return undefined;
+}
+const pointAt = (o: PlaceOp, index: number): PlaceOp => (o.op === "command" ? { ...o, command: { ...o.command, index } } : { ...o, index }) as PlaceOp;
+
+/** The lists after an op that points at nothing by place, as applyPlaceOps would change them. */
+function grow(o: PlaceOp, at: Lists): void {
+  const c = o.op === "command" ? o.command : o;
+  if (c.op === "add_shape") at.shapes.push(c.shape);
+  else if (c.op === "add_via") at.vias.push(c.via);
+  else if (c.op === "add_zone") at.zones.push(c.zone);
+  else if (c.op === "remove_shape") {
+    const i = at.shapes.findIndex((s) => (s as { id?: string }).id === c.id);
+    if (i >= 0) at.shapes.splice(i, 1);
+  }
 }
 
-/** For each op, the fingerprint of what it removes by index (else null): saved with the proposal. */
+/** For each op, what names the item it points at by place (else null): saved with the proposal. */
 export function opTargets(db: Layout, ops: PlaceOp[]): (string | null)[] {
-  const out: (string | null)[] = ops.map(() => null);
-  walk(db, ops, (o, k, shapes, vias) => {
-    if (o.op === "remove_via") out[k] = vias[o.index] === undefined ? null : fingerprint(vias[o.index]);
-    else if (o.op === "command" && o.command.op === "remove_shape_at") {
-      const s = shapes[(o.command as { index: number }).index];
-      out[k] = s === undefined ? null : fingerprint(s);
-    }
+  const at = listsOf(db);
+  return ops.map((o) => {
+    const p = pointed(o);
+    if (!p) return grow(o, at), null;
+    const x = at[p.kind][p.index];
+    if (p.off) at[p.kind].splice(p.index, 1);
+    return x === undefined ? null : nameOf(p.kind, x);
   });
-  return out;
 }
 
 /**
- * The ops against the board as it is now: each index-based removal pointed at its target found by content
- * (the last match, as unroute removes last first). A target that's gone is left out and named in `missing`.
+ * The ops against the board as it is now: each op that points at an item by place pointed at its target found again
+ * (the last match, as unroute removes last first). One whose target is gone is left out and counted in `missing`.
  */
 export function rebaseOps(db: Layout, ops: PlaceOp[], targets?: (string | null)[]): { ops: PlaceOp[]; missing: number } {
   if (!targets?.some((t) => t)) return { ops, missing: 0 };
-  const top = topCell(db);
-  const shapes: unknown[] = [...top.shapes], vias: unknown[] = [...(top.vias ?? [])];
-  const out: PlaceOp[] = [];
+  const at = listsOf(db), out: PlaceOp[] = [];
   let missing = 0;
   ops.forEach((o, k) => {
-    const t = targets[k];
-    const find = (list: unknown[]) => {
-      for (let i = list.length - 1; i >= 0; i--) if (fingerprint(list[i]) === t) return i;
-      return -1;
-    };
-    if (t && o.op === "remove_via") {
-      const i = find(vias);
-      if (i < 0) return void missing++;
-      vias.splice(i, 1);
-      out.push({ ...o, index: i });
-      return;
-    }
-    if (t && o.op === "command" && o.command.op === "remove_shape_at") {
-      const i = find(shapes);
-      if (i < 0) return void missing++;
-      shapes.splice(i, 1);
-      out.push({ ...o, command: { ...o.command, index: i } } as PlaceOp);
-      return;
-    }
-    if (o.op === "add_shape") shapes.push(o.shape);
-    else if (o.op === "add_via") vias.push(o.via);
-    else if (o.op === "remove_shape") {
-      const i = shapes.findIndex((s) => (s as { id?: string }).id === o.id);
-      if (i >= 0) shapes.splice(i, 1);
-    }
-    out.push(o);
+    const t = targets[k], p = pointed(o);
+    if (!p) grow(o, at);
+    if (!p || !t) return void out.push(o);
+    const list = at[p.kind];
+    let i = list.length - 1;
+    while (i >= 0 && nameOf(p.kind, list[i]) !== t) i--;
+    if (i < 0) return void missing++;
+    if (p.off) list.splice(i, 1);
+    out.push(pointAt(o, i));
   });
   return { ops: out, missing };
 }
@@ -103,7 +100,7 @@ export function routedNets(ops: PlaceOp[]): string[] {
   const nets = new Set<string>();
   for (const o of ops) {
     if (o.op === "add_shape" && o.shape.purpose === "track" && o.shape.net) nets.add(o.shape.net);
-    else if (o.op === "add_via" && o.via.net) nets.add(o.via.net);
+    else if (o.op === "add_via" && o.via.net && !o.via.stitch) nets.add(o.via.net); // stitching vias join pours: no route (D0551)
   }
   return [...nets].sort();
 }

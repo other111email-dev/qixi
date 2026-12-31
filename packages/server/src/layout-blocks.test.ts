@@ -189,7 +189,7 @@ it("pins on two nets that are one inside: said, and the rest of the update goes 
 it("is kept on disk whole, for a clone too", async () => {
   const dir = readdirSync(join(ws, "projects"), { recursive: true, encoding: "utf8" }).find((f) => f.includes("holder") && f.endsWith("layout.jsonl"))!;
   const text = readFileSync(join(ws, "projects", dir), "utf8");
-  expect(JSON.parse(text.split("\n")[0]!).layoutSchemaVersion ?? JSON.parse(text.split("\n")[0]!).schemaVersion).toBe(10);
+  expect(JSON.parse(text.split("\n")[0]!).layoutSchemaVersion ?? JSON.parse(text.split("\n")[0]!).schemaVersion).toBe(11);
   const cell = (await a1())!.cell;
   expect(text.split("\n").filter(Boolean).map((l) => JSON.parse(l) as { kind?: string; name?: string }).some((o) => o.kind === "cell" && o.name === cell)).toBe(true);
 });

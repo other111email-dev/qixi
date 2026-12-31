@@ -303,6 +303,17 @@ export function partNumbersOf(project: Project, ref: string): string[] {
   return [];
 }
 
+/** The library cell a placed part is bound to (D0214), by its designator. */
+export function partCellOf(project: Project, ref: string): { library: string; cell: string } | undefined {
+  for (const inst of sheetInstances(project))
+    for (const s of project.sheets[inst.file]!.symbols) {
+      if ((s.annotations.find((a) => a.path === inst.path)?.reference ?? s.fields["Reference"]) !== ref) continue;
+      const b = project.libraries?.bindings[s.uuid];
+      return b && { library: b.library, cell: b.cell };
+    }
+  return undefined;
+}
+
 /** KiCad's unique pad numbers of a parsed footprint (pcbnew/footprint.cpp GetUniquePadNumbers, NPTH excluded). */
 export function footprintPadNumbers(pads: readonly Pick<FootprintPad, "number" | "type" | "copper">[]): string[] {
   const out = new Set<string>();

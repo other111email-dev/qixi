@@ -33,7 +33,8 @@
 import { z } from "zod";
 import { applyLayoutCommand, type LayoutCommand, type LayoutProvenance } from "./commands.ts";
 import { followCommands, followingTracks, followSummary } from "./drag.ts";
-import type { RuleSet } from "./rules.ts";
+import { resolveRules, type RuleSet } from "./rules.ts";
+import { syncTeardrops } from "./teardrops.ts";
 import { instanceXform, kiround, rotateExact } from "./geometry.ts";
 import { blockCannotFlip, blockOf, expandBlocks } from "./blocks.ts";
 import { flippedFootprint, flipPlaced } from "./flip.ts";
@@ -384,6 +385,16 @@ export function misplacedLabels(db: Layout, names?: string[]): { name: string; i
 export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenance, opts: { force?: boolean; /** The project's rules for a drag's clearance check (default: the layout's own, resolveRules). */ rules?: RuleSet } = {}): PlaceResult {
   let db = db0;
   const commands: LayoutCommand[] = [], inverse: LayoutCommand[] = [], text: string[] = [], shapeIds: string[] = [];
+  // Teardrops and stitching vias come by the hundred: told as one line each (D0551).
+  const many = { dropsOn: 0, dropsOff: 0, viasOn: 0, viasOff: 0 };
+  const tallied = (c: LayoutCommand): boolean => {
+    const cell = "cell" in c && typeof c.cell === "string" ? db.cells.find((x) => x.name === c.cell) : undefined;
+    if (c.op === "add_zone" && c.zone.teardrop) return !!++many.dropsOn;
+    if (c.op === "remove_zone" && cell?.zones?.[c.index]?.teardrop) return !!++many.dropsOff;
+    if (c.op === "add_via" && c.via.stitch) return !!++many.viasOn;
+    if (c.op === "remove_via" && cell?.vias?.[c.index]?.stitch) return !!++many.viasOff;
+    return false;
+  };
   const run = (c: LayoutCommand) => {
     const r = applyLayoutCommand(db, c, prov);
     db = r.db;
@@ -433,13 +444,17 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
     }
     if (op.op === "command") {
       const before = db.technology;
-      run(op.command);
+      // A zone set whole is the one with its id (a teardrop taken off in between moves the places in the list, D0551).
+      const c = op.command;
+      const at = c.op === "set_zone" && c.zone.id ? (cellOf(c.cell).zones ?? []).findIndex((x) => x.id === c.zone.id) : -1;
+      const quiet = tallied(c);
+      run(c.op === "set_zone" && at >= 0 ? { ...c, index: at } : c);
       if (op.command.op === "set_technology") {
         const cu = (t: typeof before) => t.layers.filter((l) => l.role === "conductor").length;
         const added = db.technology.layers.filter((l) => l.role === "conductor" && !before.layers.some((x) => x.id === l.id)).map((l) => l.id);
         const removed = before.layers.filter((l) => l.role === "conductor" && !db.technology.layers.some((x) => x.id === l.id)).map((l) => l.id);
         text.push(`Technology ${before.name} → ${db.technology.name} (${cu(before)} → ${cu(db.technology)} copper layers${added.length ? `; added ${added.join(", ")}, empty` : ""}${removed.length ? `; removed ${removed.join(", ")}` : ""}).`);
-      } else text.push(`Did ${op.command.op}.`);
+      } else if (!quiet) text.push(`Did ${op.command.op}.`);
       continue;
     }
     const cell = cellOf(op.cell);
@@ -680,6 +695,15 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
         break;
     }
   }
+  const list = (on: number, off: number, what: string) => {
+    if (on || off) text.push(`${what}: ${[on ? `${on} put on` : "", off ? `${off} taken off` : ""].filter(Boolean).join(", ")}.`);
+  };
+  list(many.dropsOn, many.dropsOff, "Teardrops");
+  list(many.viasOn, many.viasOff, "Stitching vias");
+  // Teardrops follow what they sit on (D0551), in this same step.
+  const synced = syncTeardrops(db0, db, () => opts.rules ?? resolveRules(db));
+  for (const c of synced.ops) run(c);
+  if (synced.text) text.push(synced.text);
   return { db, commands, inverse, text, shapeIds };
 }
 

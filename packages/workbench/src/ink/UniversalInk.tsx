@@ -88,7 +88,7 @@ const mainTarget: DrawTarget = {
   toClient: (_s, p) => p,
   pxPerUnit: () => 1,
   name: () => "the app window",
-  info: () => ({ name: "the app window", size: { w: window.innerWidth, h: window.innerHeight }, wordsIn: (b) => wordsUnder(document.body, { left: b.min.x, top: b.min.y, right: b.max.x, bottom: b.max.y }) }),
+  info: () => ({ name: "the app window", size: { w: window.innerWidth, h: window.innerHeight }, wordsIn: (b, not) => wordsUnder(document.body, { left: b.min.x, top: b.min.y, right: b.max.x, bottom: b.max.y }, 12, not) }),
 };
 
 /**

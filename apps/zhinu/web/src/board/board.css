@@ -67,8 +67,12 @@
 .layout-hud span { background: #000a; color: #fff; border-radius: 7px; padding: 2px 8px; }
 .layout-hud-layer { border-left: 10px solid var(--accent); }
 .layout-hud-note { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.layout-side { width: 260px; flex: none; overflow: auto; border-left: 1px solid var(--border); background: var(--bar); font-size: 12.5px; }
+.layout-side { width: 260px; flex: none; overflow: hidden auto; touch-action: pan-y; border-left: 1px solid var(--border); background: var(--bar); font-size: 12.5px; }
 .layout-side h3 { font-size: 13px; margin: 8px 8px 4px; display: flex; align-items: baseline; gap: 6px; }
+/* The layer list takes most of a phone: the card of what is picked waits until it is closed. */
+:root[data-phone] .layout-body:has(> .layout-side) .layout-cards { display: none; }
+.layout-side-close { margin-left: auto; align-self: center; }
+:root[data-phone] .layout-side-close { min-width: 40px; min-height: 40px; font-size: 18px; }
 .layout-side h3 .muted { font-weight: 400; font-size: 11px; }
 .layout-layer-head, .layout-layer { display: grid; grid-template-columns: 54px 60px 14px 1fr 18px; gap: 4px; align-items: center; padding: 1px 6px; }
 .layout-layer-head { color: var(--muted); font-size: 10.5px; }

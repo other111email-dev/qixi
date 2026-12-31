@@ -1218,7 +1218,7 @@ export function trackEndsOffAnchors(db: Layout, tolerance = 2): string[] {
 
 /**
  * Take every track (purpose "track") and via off the given nets (or all): "unroute", so the autorouter can
- * start from the placement alone. Ops for layout.edit, last first (via indices stay valid).
+ * start from the placement alone; stitching vias stay (D0551: they join pours, they are no route). Ops for layout.edit, last first (via indices stay valid).
  */
 export function unrouteOps(db: Layout, nets?: string[]): PlaceOp[] {
   const top = topCell(db);
@@ -1226,6 +1226,6 @@ export function unrouteOps(db: Layout, nets?: string[]): PlaceOp[] {
   const ops: PlaceOp[] = [];
   // By index, last first (imported tracks have no ids): remove_shape_at.
   top.shapes.map((s, i) => ({ s, i })).filter(({ s }) => s.purpose === "track" && on(s.net)).reverse().forEach(({ i }) => ops.push({ op: "command", command: { op: "remove_shape_at", cell: top.name, index: i } }));
-  (top.vias ?? []).map((v, i) => ({ v, i })).filter(({ v }) => on(v.net)).reverse().forEach(({ i }) => ops.push({ op: "remove_via", index: i }));
+  (top.vias ?? []).map((v, i) => ({ v, i })).filter(({ v }) => on(v.net) && !v.stitch).reverse().forEach(({ i }) => ops.push({ op: "remove_via", index: i }));
   return ops;
 }

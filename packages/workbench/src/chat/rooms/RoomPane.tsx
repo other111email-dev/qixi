@@ -19,6 +19,7 @@ import { allOf, callChoices, callNames, callsNote, typedCall, withoutCalls } fro
 import { attach, filmed, type Attached, bytesOf, save } from "./files.ts";
 import { lazyPanel } from "../../lazy-panel.tsx";
 import { AskCard } from "../../safety/AskCard.tsx";
+import { boxQuote, QuoteStrip, replyItem } from "../quote.tsx";
 import { copyItem, type MoreItem, MoreMenu } from "../../safety/MoreMenu.tsx";
 import { safetyChanged } from "../../safety/safety-host.ts";
 import { roomBoxes, sendBox, useRoomBox } from "./room-box.ts";
@@ -115,7 +116,7 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
           {read?.more && <button type="button" className="mini" onClick={older}>Show older messages</button>}
           {starting && <div className="msg-info">Everyone in this knowledge base will read this thread. Its first line becomes its title.</div>}
           {read && !read.messages.length && <div className="msg-info">Nothing here yet. {general ? "Everyone on this server reads what you write here." : ""}</div>}
-          {read?.messages.map((m) => <Message key={m.id} m={m} mine={me?.ais} room={room} host={host} fail={setErr} blocked={look} answered={read.messages.some((x) => x.mine && x.agent && x.at > m.at)} />)}
+          {read?.messages.map((m) => <Message key={m.id} m={m} mine={me?.ais} room={room} host={host} mayWrite={!!mayWrite} fail={setErr} blocked={look} answered={read.messages.some((x) => x.mine && x.agent && x.at > m.at)} />)}
           {read?.room.makesRoom && (
             <div className="msg-info" role="status">
               {read.room.makesRoom.includes("you") ? "Your oldest messages here" : "Your agent's oldest messages here"}{read.room.makesRoom.length > 1 ? ", and your agent's," : ""} make room for new ones. Keep what you still need somewhere else.{" "}
@@ -152,7 +153,7 @@ function WhenMenu({ mine, listening, set }: { mine: WhenCalled; listening: boole
 /** A person's line breaks stay line breaks, as in the box they typed in; an agent writes Markdown. */
 const lines = (m: RoomMessage) => (m.agent || m.ai || m.text.includes("```") ? m.text : m.text.replace(/([^\n])\n(?=[^\n])/g, "$1  \n"));
 
-function Message({ m, mine, room, host, fail, answered, blocked }: { m: RoomMessage; /** The reader's own AIs. */ mine: readonly RoomPersonAi[] | undefined; room: string; host: ChatRoomsHost; fail(e: string): void; answered: boolean; /** Somebody was blocked: read the room again. */ blocked(): void }) {
+function Message({ m, mine, room, host, mayWrite, fail, answered, blocked }: { m: RoomMessage; /** The reader's own AIs. */ mine: readonly RoomPersonAi[] | undefined; room: string; host: ChatRoomsHost; mayWrite: boolean; fail(e: string): void; answered: boolean; /** Somebody was blocked: read the room again. */ blocked(): void }) {
   const [doing, setDoing] = useState<"back" | "report" | "block">(), [unfolded, setUnfolded] = useState(false), done = () => setDoing(undefined);
   const said = callNames(m).join("\n"), names = useMemo(() => (said ? said.split("\n") : undefined), [said]);
   const me = m.mine && !m.agent, who = m.agent ? `${m.by}'s agent` : m.by, time = new Date(m.at).toLocaleString();
@@ -180,7 +181,9 @@ function Message({ m, mine, room, host, fail, answered, blocked }: { m: RoomMess
   const text = m.text && (raw ? <pre className="msg room-raw">{m.text}</pre> : <Markdown className={me ? "msg msg-user" : "msg"} text={lines(m)} {...(names ? { names } : {})} />);
   // One's own agent: its answer is an AI's, and goes as such.
   const safety = host.safety?.signIn ? host.safety : undefined, own = m.mine || !!m.ai?.yours, other = !own && !m.left, whom = m.is?.name ?? m.ai?.of ?? m.by;
+  const pick = (emoji: string) => void host.call("rooms.react", { room, message: m.id, emoji: m.reactions?.some((x) => x.mine && x.emoji === emoji) ? null : emoji }).catch((e: Error) => fail(plainError(e)));
   const items: MoreItem[] = [
+    ...(m.text && mayWrite ? [replyItem(who, m.text, (q) => roomBoxes.set(room, (b) => { const t = `${q}${boxQuote(b.text).body}`; return t.length > ROOM_LIMITS.text ? { err: "No room for the quote: what you wrote is as long as a message may be." } : { text: t, err: undefined }; }))] : []),
     ...(m.text ? [copyItem(m.text, fail)] : []),
     ...(m.blocked ? [{ label: "Fold it again", run: () => setUnfolded(false) }] : []),
     ...(m.mayRemove ? [{ label: "Take back…", run: () => setDoing("back") }] : []),
@@ -199,7 +202,7 @@ function Message({ m, mine, room, host, fail, answered, blocked }: { m: RoomMess
       <p><strong>Block {whom}?</strong> Their messages in rooms are folded for you; you can still open each. They can't call you or your agent, or invite you. They aren't told. Undo it in Your account.</p>
       <div className="chat-settings-actions"><button type="button" className="primary" onClick={() => void safety.call("safety.block", { message: { room, id: m.id } }).then(() => (done(), safetyChanged(), blocked()), (e: Error) => fail(plainError(e)))}>Block</button><button type="button" onClick={done}>Cancel</button></div>
     </div>
-  ) : <MoreMenu items={items} />;
+  ) : <MoreMenu items={items} {...(mayWrite ? { react: { mine: m.reactions?.find((x) => x.mine)?.emoji, pick } } : {})} />;
   const waits = m.mine && (m.calls ?? []).filter((c) => (c.agent || c.ai) && !c.you && c.state !== "yes");
   const went = [...new Set((m.turns ?? []).flatMap((t) => (t.state !== "stopped" && t.goesTo ? [t.goesTo] : [])))].join(" and ");
   const writing = (m.turns ?? []).filter((t) => t.state === "writing"), whys = [...new Set((m.turns ?? []).flatMap((t) => t.why ?? []))];
@@ -209,6 +212,11 @@ function Message({ m, mine, room, host, fail, answered, blocked }: { m: RoomMess
       {me ? <>{files}{text}</> : <>{quote}{text}{m.helpers?.length ? (
         <details className="tool" open={raw}><summary>✓ {m.helpers.length} helper{m.helpers.length === 1 ? "" : "s"} worked on this</summary>{m.helpers.map((h, i) => <div key={i}>{h}</div>)}</details>
       ) : null}{files}</>}
+      {m.reactions && (
+        <div className="room-reactions">
+          {m.reactions.map((x) => <button key={x.emoji} type="button" className={`chip${x.mine ? " on" : ""}`} aria-pressed={!!x.mine} disabled={!mayWrite} title={x.by.join(", ")} aria-label={`${x.emoji} ${x.by.join(", ")}`} onClick={() => pick(x.emoji)}>{x.emoji}{x.by.length > 1 ? ` ${x.by.length}` : ""}</button>)}
+        </div>
+      )}
       {waits && waits.length > 0 && <div className="muted room-note">{waits.map((c) => (c.state === "waiting" ? `${c.ai ?? `${c.name}'s ${c.program ?? "agent"}`} answers only if ${c.name} says yes.` : c.state === "no" ? `${c.name} said not now.` : c.ai ? `${c.ai} isn't open to others: ${c.name} says who may call it.` : `${c.name} lets nobody call their agent now.`)).join(" ")}</div>}
       {me && m.calls?.some((c) => c.you && c.follow) && <div className="muted room-note">Your agent gets this too, since it just answered you here.</div>}
       {m.agent && m.mine && m.calls?.some((c) => c.you && c.ai && c.state === "off") && <div className="muted room-note">Your chat AIs aren't open to your coding agent. You say so in Your account, under Your agent.</div>}
@@ -330,9 +338,11 @@ function RoomBox({ rooms, room, people, begun, mayFile, sent, discord }: { disco
   // No button beside a phone's box says which room it writes to: the box does, also once something is in it.
   const named = !phoneLayout() ? undefined : general ? "General" : starting ? "New thread" : rooms.list?.rooms.find((r) => r.id === room)?.title ?? "Thread";
   // Kept outside this window (room-box.ts), so it is all there when the chat is drawn anew.
-  const { text, files, reading, busy, err, asks } = useRoomBox(room);
+  const { text: kept, files, reading, busy, err, asks } = useRoomBox(room);
+  // What is answered stands over the box, not in it.
+  const { quote, body: text } = boxQuote(kept);
   const setErr = (e: string | undefined) => roomBoxes.set(room, () => ({ err: e }));
-  const setText = (t: string) => roomBoxes.set(room, () => ({ text: t }));
+  const setText = (t: string) => roomBoxes.set(room, () => ({ text: quote + t }));
   const [cursor, setCursor] = useState(0);
   const [pick, setPick] = useState(0);
   const [away, setAway] = useState(false);
@@ -380,7 +390,7 @@ function RoomBox({ rooms, room, people, begun, mayFile, sent, discord }: { disco
       setErr(r.error);
     }).catch((e: Error) => setErr(plainError(e))).finally(() => roomBoxes.set(room, (b) => ({ reading: b.reading - 1 })));
   };
-  const send = () => sendBox(room, {
+  const send = async () => (quote && !text.trim() && !files.length ? undefined : sendBox(room, {
     start: starting ? async (words, l) => {
       // Without its call: a title is read by those whom nobody called too.
       const title = (withoutCalls(words.split("\n")[0]!, people).trim() || l[0]?.name || "").replace(/[#*_`>]/g, "").trim();
@@ -389,7 +399,7 @@ function RoomBox({ rooms, room, people, begun, mayFile, sent, discord }: { disco
     write: (to, words, l) => host.call("rooms.write", { room: to, text: words, ...allOf(words, people), ...(l.length ? { files: l.map(({ name, data }) => ({ name, data })) } : {}) }).catch((e: unknown) => { begun(); throw e; }),
     went: sent,
     open: rooms.open,
-  });
+  }));
   return (
     <>
       {asks && host.safety && <AskCard key={JSON.stringify(asks)} asked={asks} safety={host.safety} onOk={() => { roomBoxes.set(room, () => ({ asks: undefined })); void send(); }} onNo={() => roomBoxes.set(room, () => ({ asks: undefined }))} />}
@@ -420,6 +430,7 @@ function RoomBox({ rooms, room, people, begun, mayFile, sent, discord }: { disco
         className="chat-input"
         onSubmit={(e) => { e.preventDefault(); void send(); }}
       >
+        <QuoteStrip quote={quote} drop={() => (roomBoxes.set(room, () => ({ text })), box.current?.focus())} />
         <div className="chat-box" {...(named && text ? { "data-to": named } : {})} onClick={(e) => { if (e.target === e.currentTarget) box.current?.focus(); }}>
           {choices.length > 0 && (
             <div className="chat-menu chat-menu-up room-calls" role="listbox" aria-label="Call somebody">
@@ -434,7 +445,7 @@ function RoomBox({ rooms, room, people, begun, mayFile, sent, discord }: { disco
             readOnly={starting && busy}
             value={text}
             rows={1}
-            maxLength={ROOM_LIMITS.text}
+            maxLength={ROOM_LIMITS.text - quote.length}
             aria-label="Message"
             placeholder={`${named ? `${named}: write` : "Write"} to ${readers(general ? "general" : "thread", discord)}`}
             onChange={(e) => { setText(e.target.value); setCursor(e.target.selectionStart); setAway(false); setPick(0); }}

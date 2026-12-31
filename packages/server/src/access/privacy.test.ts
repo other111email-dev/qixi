@@ -70,8 +70,8 @@ describe("the page", () => {
 
   it("says where speech goes, as voice.ts does it: to the service the admin chose, else nowhere", async () => {
     const { body } = await (await serve())("/privacy");
-    expect(body).toMatch(/<b>Speech:<\/b> only server admins can speak here[^<]*turns it into words itself, unless its admin chose a service[^<]*goes to that service/);
-    expect(METHOD_ACCESS["voice.transcribe"]).toBe("owner");
+    expect(body).toMatch(/<b>Speech:<\/b> where it is set up, everybody signed in can speak[^<]*turns it into words itself, unless its admin chose a service[^<]*only server admins can speak here[^<]*goes to that service/);
+    expect(METHOD_ACCESS["voice.transcribe"]).toBe("viewer");
   });
 
   it("says what a report takes along", async () => {
