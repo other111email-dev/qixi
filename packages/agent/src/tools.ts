@@ -658,7 +658,12 @@ export const TOOLS: ToolDef[] = [
   }),
 
   tool("open_cell", "Open a cell to work on: in the user's window you work with, when one has a cell open (their other windows keep their own cells), else for you alone; the answer says which. Use an id from list_cells.", { id: z.string() }, async ({ id }, ctx) => {
-    const r = await ctx.call("cell.open", { id });
+    const r = await ctx.call("cell.open", { id }).catch(async (e: unknown) => {
+      // A cell with only a 3D shape has nothing to work on here, but it can be looked at (Ben asked for one on 2026-12-31 and got "No design").
+      if (!(e instanceof Error && e.message === `No design ${id}`) || !(await ctx.call("projects.list", {})).some((p) => p.items.includes(id))) throw e;
+      return ctx.call("view.openTab", { tab: "3d", cell: id });
+    });
+    if (r && "delivered" in r) return `${id} has no schematic. ${r.delivered ? "Its 3D view is opened in the person's window" : "Nobody has a Qixi window open to show its 3D view in"}; the cell open for you is the same as before.`;
     await ctx.reload?.();
     const now = r?.designId ?? id;
     return `Opened ${now}.${r?.guess ? ` "${id}" is an old name that no cell has now; ${now} is the one whose folder is called that. Make sure it is the cell that was meant before you change anything.` : now !== id ? ` It was called ${id} before.` : ""}${r?.saveProblem ? ` ${r.saveProblem}.` : ""}${notShown(r?.shown)}`;

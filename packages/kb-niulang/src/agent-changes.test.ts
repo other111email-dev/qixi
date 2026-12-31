@@ -87,6 +87,13 @@ describe("agent changes through the session", () => {
     expect(said).not.toMatch(/Note:|already/); // today's argument names, nothing to say about them
     expect(await text("make_box", { name: "Small box", width: 10, depth: 10, height: 10, project: "boxes" })).toMatch(/There was a "Small box" already, untouched; this one is called "Small box 2"/);
     expect(made("small-box-2")).toBeDefined();
+    // It joins the person's Workspace list, also when a program outside the page made it.
+    const person = await join_(url, { kind: "human", id: "Ben" } as Actor);
+    expect((await person.call("prefs.get", {})).workspace?.cells).toEqual(expect.arrayContaining(["small-box", "small-box-2"]));
+    person.close();
+    // It has no schematic: opening it shows its 3D view (Ben, 2026-12-31); one that isn't there is still refused.
+    expect(await text("open_cell", { id: "small-box-2" })).toMatch(/small-box-2 has no schematic\. (Its 3D view is opened|Nobody has a Qixi window)/);
+    expect((await runTool("open_cell", { id: "not-there" }, ctx)).text).toMatch(/No design not-there/);
     expect(said).not.toMatch(/waits as a proposal/);
     // Any cell can have a 3D, one with a schematic too (Q0006): in it, beside what is there; one that isn't there makes nothing.
     await g.call("cell.create", { name: "Lamp board", project: "boxes" });

@@ -25,6 +25,8 @@ export interface Said {
   /** A member's id for a member; `agent`: a program of the person's with that id. */
   by: Who & { kind: "person" | "agent" | "member" };
   text: string;
+  /** Whom it calls, by their names in the room. */
+  calls?: string[];
   /** Names of files that came with it. */
   files?: string[];
   removed?: true;

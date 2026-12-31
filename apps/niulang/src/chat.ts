@@ -7,7 +7,7 @@
 import { type ChatHost, type ChatRoomsHost, createChatStore, type SafetyClient, type SlashCommand } from "@qixi/workbench";
 import type { NiulangCall } from "@niulang/kb/tools";
 import { CHAT_LIST_VERSION } from "@zhinu/core";
-import type { AiChoice, ChatAgentState, ChatAttachment, ChatEvent, ChatExchange, ChatList, ChatStatus, ChatSummary, ClaudeCodeMode, PermissionAnswer } from "@zhinu/core";
+import type { AiChoice, ChatAgentState, ChatAttachment, ChatEvent, ChatExchange, ChatList, ChatStatus, ChatSummary, ClaudeCodeMode, PermissionAnswer, ToProgram } from "@zhinu/core";
 
 /** The conversation, outside the panel (closing the chat keeps it). */
 export const chatStore = createChatStore();
@@ -95,8 +95,8 @@ export function niulangCommands(c: CommandContext): SlashCommand[] {
 
 /** What the host needs of a session client (any `SessionClient` with Zhinü's chat methods). */
 export interface ChatClient {
-  call(method: "chat.send", params: { text: string; attachments?: ChatAttachment[]; ask?: string; ai?: AiChoice; called?: string; next?: { ai: AiChoice; called: string }[] }): Promise<null>;
-  call(method: "chat.note", params: { text: string; attachments?: ChatAttachment[]; ask?: string; program?: { id: string; called: string } }): Promise<ChatExchange>;
+  call(method: "chat.send", params: { text: string; attachments?: ChatAttachment[]; ask?: string; ai?: AiChoice; called?: string; next?: { ai: AiChoice; called: string }[]; programs?: { id: string; called: string }[] }): Promise<null>;
+  call(method: "chat.note", params: { text: string; attachments?: ChatAttachment[]; ask?: string; program?: { id: string; called: string }; programs?: { id: string; called: string }[] }): Promise<ChatExchange & { beside?: ToProgram[] }>;
   call(method: "rooms.own.back", params: { call: string }): Promise<null>;
   call(method: "chat.history", params: { ask?: string }): Promise<ChatExchange[]>;
   call(method: "chat.now", params: { ask?: string; have?: string }): Promise<{ arrived?: boolean; goesOnMs?: number }>;
@@ -123,7 +123,7 @@ export function niulangChatHost(client: ChatClient, live: { current: { commands:
     ...(safety ? { safety } : {}),
     status: () => chatReady(live.current.status),
     send: (text, attachments, focus, ask, to) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}), ...to }).then(() => undefined),
-    note: (text, attachments, focus, ask, program) => client.call("chat.note", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}), ...(program ? { program } : {}) }),
+    note: (text, attachments, focus, ask, programs) => client.call("chat.note", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}), ...(programs?.[0] ? { program: programs[0] } : {}), ...(programs?.[1] ? { programs: programs.slice(1) } : {}) }),
     takeBack: (call) => client.call("rooms.own.back", { call }).then(() => undefined),
     onEvent: (fn) => client.on("chat", fn),
     // After the session has been told what is open (state.tsx viewSettled): the chat is the open item's. A microtask

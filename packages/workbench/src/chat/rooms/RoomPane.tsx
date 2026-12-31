@@ -10,6 +10,7 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEf
 import { useStaysAtEnd } from "../stays-at-end.ts";
 import type { ChatRoomsHost } from "../../adapters.ts";
 import { plainError } from "../../plain-error.ts";
+import { RoomLost, useErrorShown } from "../../shell/LostLine.tsx";
 import { when } from "../ChatChats.tsx";
 import { useMenu } from "../use-menu.ts";
 import { openAccount } from "../../account/account-open.ts";
@@ -18,7 +19,7 @@ import { allOf, callChoices, callNames, callsNote, typedCall, withoutCalls } fro
 import { attach, filmed, type Attached, bytesOf, save } from "./files.ts";
 import { lazyPanel } from "../../lazy-panel.tsx";
 import { AskCard } from "../../safety/AskCard.tsx";
-import { type MoreItem, MoreMenu } from "../../safety/MoreMenu.tsx";
+import { copyItem, type MoreItem, MoreMenu } from "../../safety/MoreMenu.tsx";
 import { safetyChanged } from "../../safety/safety-host.ts";
 import { roomBoxes, sendBox, useRoomBox } from "./room-box.ts";
 import { aboutText, NEW_THREAD, readers, type RoomsState } from "./use-rooms.ts";
@@ -40,7 +41,7 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
   const { host } = rooms, starting = room === NEW_THREAD;
   const [read, setRead] = useState<{ room: RoomSummary; messages: RoomMessage[]; more: boolean; paused?: string }>();
   const [people, setPeople] = useState<RoomPerson[]>([]);
-  const [err, setErr] = useState<string>();
+  const [err, setErr] = useState<string>(), errShown = useErrorShown(err);
   const list = useRef<HTMLDivElement>(null);
   const many = useRef(PAGE), asked = useRef(0), atEnd = useRef(true);
 
@@ -106,6 +107,7 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
           {show && <button type="button" className="mini" onClick={show} title={`Shows ${aboutText(about)}`}>Show</button>}
         </div>
       )}
+      <RoomLost />
       <div className="chat-middle">
         {over}
         {aiList}
@@ -121,7 +123,7 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
             </div>
           )}
           {read?.paused !== undefined && <div className="msg-info" role="status">{read.paused} paused the AIs here: none answers.{mayWrite && <>{" "}<button type="button" className="mini" onClick={() => pause(false)}>Let them go on</button></>}</div>}
-          {err && <div className="msg-error">{err}</div>}
+          {errShown && <div className="msg-error">{errShown}</div>}
         </div>
       </div>
       {mayWrite ? (
@@ -179,13 +181,14 @@ function Message({ m, mine, room, host, fail, answered, blocked }: { m: RoomMess
   // One's own agent: its answer is an AI's, and goes as such.
   const safety = host.safety?.signIn ? host.safety : undefined, own = m.mine || !!m.ai?.yours, other = !own && !m.left, whom = m.is?.name ?? m.ai?.of ?? m.by;
   const items: MoreItem[] = [
+    ...(m.text ? [copyItem(m.text, fail)] : []),
     ...(m.blocked ? [{ label: "Fold it again", run: () => setUnfolded(false) }] : []),
     ...(m.mayRemove ? [{ label: "Take back…", run: () => setDoing("back") }] : []),
     ...(safety && !me ? [{ label: "Report…", line: "To the server admins. You see first what goes", run: () => setDoing("report") }] : []),
     ...(safety && other && !m.blocked ? [{ label: `Block ${whom}…`, line: m.agent ? "And their agent, which wrote this" : m.ai ? "And their AI, which wrote this" : "They aren't told", run: () => setDoing("block") }] : []),
   ];
   const more = doing === "back" ? (
-    <span className="room-more on">Take it back, words and files?{" "}
+    <span className="room-note">Take it back, words and files?{" "}
       <button type="button" className="mini primary" onClick={() => void host.call("rooms.remove", { room, message: m.id }).catch((e: Error) => fail(plainError(e)))}>Take it back</button>{" "}
       <button type="button" className="mini" onClick={done}>Keep it</button>
     </span>
@@ -196,7 +199,7 @@ function Message({ m, mine, room, host, fail, answered, blocked }: { m: RoomMess
       <p><strong>Block {whom}?</strong> Their messages in rooms are folded for you; you can still open each. They can't call you or your agent, or invite you. They aren't told. Undo it in Your account.</p>
       <div className="chat-settings-actions"><button type="button" className="primary" onClick={() => void safety.call("safety.block", { message: { room, id: m.id } }).then(() => (done(), safetyChanged(), blocked()), (e: Error) => fail(plainError(e)))}>Block</button><button type="button" onClick={done}>Cancel</button></div>
     </div>
-  ) : <MoreMenu items={items} left={!!me} />;
+  ) : <MoreMenu items={items} />;
   const waits = m.mine && (m.calls ?? []).filter((c) => (c.agent || c.ai) && !c.you && c.state !== "yes");
   const went = [...new Set((m.turns ?? []).flatMap((t) => (t.state !== "stopped" && t.goesTo ? [t.goesTo] : [])))].join(" and ");
   const writing = (m.turns ?? []).filter((t) => t.state === "writing"), whys = [...new Set((m.turns ?? []).flatMap((t) => t.why ?? []))];

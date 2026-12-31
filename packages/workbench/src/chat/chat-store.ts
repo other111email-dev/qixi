@@ -72,19 +72,26 @@ export function withProgram(before: readonly ChatItem[], e: Extract<ChatEvent, {
   const items = before.map((x): ChatItem => {
     if (x.kind !== "note" || x.to?.call !== e.call) return x;
     const { to, ...note } = x;
-    return e.state === "back" ? note : { ...note, to: { ...to, state: e.state } };
+    return e.state === "back" && !to.with?.length ? note : { ...note, to: { ...to, state: e.state } };
   });
   if (!e.answer || items.some((x) => x.kind === "program" && x.call === e.call)) return items;
   // Not into the middle of an answer that is being written: before its question, where the saved chat has it too.
   const at = running ? items.findLastIndex((x) => x.kind === "user" && !x.follows) : -1;
-  items.splice(at < 0 ? items.length : at, 0, programItem(items, e.call, e.answer));
+  // To the question that is being answered itself (Q0510): under the lines that say whom it went to.
+  const to = items.findIndex((x) => x.kind === "note" && x.to?.call === e.call);
+  const under = at >= 0 && to > at ? items.findLastIndex((x) => x.kind === "note" && x.to?.beside === "question") + 1 : at;
+  items.splice(at < 0 ? items.length : under, 0, programItem(items, e.call, e.answer));
   return items;
 }
 
 function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
   const items = [...before];
   // An AI's words wait for a name (""); Qixi's own, the answer to a "/" command between them, have none to wait for.
-  if (e.type === "text") items.push({ kind: "text", text: e.text, by: "" });
+  // The message went to programs of their own too (Q0510): once, also for a page that has it from the saved chat.
+  if (e.type === "called") {
+    const q = items.findLast((x) => x.kind === "user"), text = q?.kind === "user" ? q.text : "";
+    items.push(...e.to.filter((t) => !items.some((x) => x.kind === "note" && x.to?.call === t.call)).map((to): ChatItem => ({ kind: "note", text, to })));
+  } else if (e.type === "text") items.push({ kind: "text", text: e.text, by: "" });
   else if (e.type === "by") return items.map((x) => (x.kind === "text" && x.by === "" ? { ...x, by: e.model } : x));
   else if (e.type === "tool_call") items.push({ kind: "tool", id: e.id, name: e.name, args: e.args });
   else if (e.type === "tool_result") {
@@ -300,12 +307,14 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         // An answer that went on while this page was away (Q0250): its question and all of it so far, once. Its cards may be here already.
         const cards = new Set(e.events.flatMap((x) => (x.type === "permission" ? [x.request.id] : [])));
         const shown = [...(e.saved?.map(shownSaved) ?? []), ...(e.attachments?.map(shownOf) ?? [])];
+        // Lines of this very message, which the saved chat has before its question (Q0510), and what came to them: they go under it.
+        const its = new Set(e.events.flatMap((x) => (x.type === "called" ? x.to.map((t) => t.call) : []))), loose = (x: ChatItem) => (x.kind === "note" && !!x.to && its.has(x.to.call)) || (x.kind === "program" && its.has(x.call));
         // A page that loads asks more than once: before it knows its cell, and after.
         const again = store.cameBack?.id === e.id ? store.items.indexOf(store.cameBack.at) : -1;
-        const before = (again >= 0 ? store.items.slice(0, again) : store.items).filter((x) => !(x.kind === "permission" && cards.has(x.request.id)) && !(e.instead && store.lastSaved?.includes(x)));
+        const before = (again >= 0 ? store.items.slice(0, again) : store.items).filter((x) => !(x.kind === "permission" && cards.has(x.request.id)) && !(e.instead && store.lastSaved?.includes(x)) && !loose(x));
         const said = askedItem(e.question, e, shown, before);
         // The answer before it is over: one that isn't whole says how to ask again.
-        const items = e.events.reduce(withEvent, [...(e.follows ? withAgain(before) : before), said]);
+        const items = e.events.reduce(withEvent, [...(e.follows ? withAgain(before) : before), said, ...store.items.filter(loose)]);
         store.cameBack = { id: e.id, at: said };
         if (e.instead) store.lastSaved = undefined;
         // One its person stopped has no error to end on.

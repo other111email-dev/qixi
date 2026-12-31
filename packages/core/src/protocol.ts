@@ -601,6 +601,8 @@ export type ChatEvent =
    */
   | { type: "resume"; id: string; question: string; /** As in `ChatExchange`. */ called?: string; calledAi?: AiChoice; follows?: number; attachments?: ChatAttachment[]; saved?: SavedAttachment[]; events: ChatEvent[]; running: boolean; instead?: true; ended?: string }
   /** What became of a message to a program of the person's own (Qixi Q0490; additive), to the pages that show its chat. `back`: it was taken back. */
+  /** The message went to these programs of the person's own as well (Qixi Q0510). */
+  | { type: "called"; to: ToProgram[] }
   | { type: "program"; call: string; state: OwnCallState | "back"; answer?: { name: string; text: string } }
   /** Who wrote the text just said (Qixi Q0360; additive): the words that `ChatExchange.model` keeps. */
   | { type: "by"; model: string }
@@ -1236,10 +1238,10 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** Start answering; the answer arrives as "chat" events to this client only. */
   /** `focus`: where the person is (D0447), optional and additive. */
   /** `ask`: the page's own name for this question (20 to 64 letters nobody can guess; Qixi Q0250, additive). It goes on without the page for a while; `chat.now` with it says whether it arrived. */
-  "chat.send": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; /** For this message only (Qixi Q0450); absent: the one that they chose for their chat. */ ai?: AiChoice; /** Its name, as it was called. */ called?: string; /** The others that the message calls, who answer after it in this order. */ next?: { ai: AiChoice; called: string }[] }; result: null };
+  "chat.send": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; /** For this message only (Qixi Q0450); absent: the one that they chose for their chat. */ ai?: AiChoice; /** Its name, as it was called. */ called?: string; /** The others that the message calls, who answer after it in this order. */ next?: { ai: AiChoice; called: string }[]; /** The person's own programs that it calls as well (Qixi Q0510): each gets the words at once. */ programs?: { id: string; called: string }[] }; result: null };
   /** A note to oneself, kept in the chat (Qixi Q0450): no AI gets it. Answers with it as it was saved. */
   /** `program`: it goes to this program of the person's own (`rooms.own.programs`), and to no other AI (Qixi Q0490). */
-  "chat.note": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; program?: { id: string; called: string } }; result: ChatExchange };
+  "chat.note": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; program?: { id: string; called: string }; /** More of them, called in the same message (Qixi Q0510). */ programs?: { id: string; called: string }[] }; result: ChatExchange & { /** What became of those. */ beside?: ToProgram[] } };
   /**
    * An old paper or scanned schematic (an image sent with a chat message, by its id, or given here) read by the
    * image model into a proposed schematic: plain code checks it (symbols, connections, ERC) and marks what's
@@ -1421,7 +1423,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   /** Set up the BOM & configs window (Qixi Q0115), as asked by `by`; `here`: the cell is the one this window has open. */
   bomView: BomViewRequest & { cell: string; here: boolean; by: Actor };
   /** The person's agent made a cell that none of their windows shows (batch 55 item 7; additive in zhinu/v6): said there, with a way to it. To that person's windows. */
-  agentMade: { cell: string; title: string; by: Actor };
+  /** `threeD`: it has no schematic, so it is shown in 3D. */
+  agentMade: { cell: string; title: string; by: Actor; threeD?: boolean };
   /** An open cell's id changed (Qixi Q0084; additive in zhinu/v6): a KiCad file kept as a cell for the first time, or its README's id changed. The same cell stays open. `note`: another cell has the KiCad file's name, so there are two now (Q0101). */
   cellId: { from: string; to: string; note?: string };
   /** An open cell's changes can't be saved in its folder (Qixi Q0084; additive in zhinu/v6): `text` says why and where they are kept; none: they are saved again. */

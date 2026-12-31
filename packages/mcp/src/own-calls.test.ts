@@ -1,5 +1,5 @@
 /** A person's own program, called with an @ in their own chat (Qixi Q0490): what it is given, by the tools it has, and what nobody else is. */
-import { mkdtempSync, readFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type AccessLevel, type Actor, askedOf, type ChatEvent, connectSession, ROOM_LIMITS, ROOM_WATCH_SAYS as SAYS, RULES_VERSION, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { STUB_KEY, stubAi } from "../../server/src/ai/stub.ts";
 import { saysOk } from "../../server/src/safety/says-ok.fixture.ts";
 
 process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-own-kb-"));
@@ -211,4 +212,73 @@ it("what waits outlives its program's key, and says so; a deleted chat's call is
   const { chats } = await ben.call("chat.list", { chatIndex: 4 } as never) as unknown as { chats: { id: string }[] };
   await ben.call("chat.delete", { id: chats[0]!.id });
   expect(await said(codex, "rooms_read")).not.toContain("in a chat that goes");
+});
+
+it("one message to several programs reaches each at once, says who else has it, and one can be taken back alone (Q0510)", async () => {
+  await ben.call("chat.reset", {});
+  const listening = said(claude, "rooms_wait", { seconds: 20 }), P = (called: string) => ({ id: ids[called]!, called });
+  const kept = await ben.call("chat.note", { text: "who are you?", program: P("Codex"), programs: [P("Claude Code")] });
+  expect(kept).toMatchObject({ toProgram: { name: "Codex", with: ["Claude Code"] }, beside: [{ name: "Claude Code", with: ["Codex"], beside: "note" }] });
+  expect(await woken(listening)).toMatch(/The same message also went to Codex:[\s\S]*\| who are you\?/);
+  await ben.call("rooms.own.back", { call: kept.toProgram!.call });
+  expect(await states()).toEqual([["who are you?", "back"], ["who are you?", "has"]]);
+  expect(await said(codex, "rooms_read")).not.toContain("who are you?");
+  await said(claude, "chat_answer", { call: kept.beside![0]!.call, text: "Claude Code" });
+  // What was taken back isn't told later either.
+  await call("and now?");
+  expect(await said(codex, "rooms_read")).not.toContain("who are you?");
+  expect(await why(ben.call("chat.note", { text: "x", program: P("Codex"), programs: [P("Codex")] }))).toMatch(/called once/);
+});
+
+it("a message to several that can't be kept reaches none of them, and sent again it reaches all (Q0510)", async () => {
+  await ben.call("chat.reset", {});
+  await ben.call("chat.note", { text: "a first line" });
+  // The chat's file can't be written to, as on a full disk.
+  const files = [process.env.ZHINU_KB!, cfg].flatMap((d) => (readdirSync(d, { recursive: true }) as string[]).filter((f) => /chats\/[^/]+\.jsonl$/.test(f)).map((f) => join(d, f))).filter((f) => readFileSync(f, "utf8").includes("a first line"));
+  expect(files.length).toBeGreaterThan(0);
+  const send = () => ben.call("chat.note", { text: "both or none", ask: "again-1", program: { id: ids["Codex"]!, called: "Codex" }, programs: [{ id: ids["Claude Code"]!, called: "Claude Code" }] });
+  for (const f of files) chmodSync(f, 0o444);
+  try {
+    expect(await why(send())).not.toBe("");
+  } finally {
+    for (const f of files) chmodSync(f, 0o644);
+  }
+  for (const c of [codex, claude]) expect(await said(c, "rooms_read")).not.toContain("both or none");
+  expect(await send()).toMatchObject({ toProgram: { name: "Codex" }, beside: [{ name: "Claude Code" }] });
+  for (const c of [codex, claude]) expect(await said(c, "rooms_read")).toContain("both or none");
+});
+
+it("with AIs that answer in the chat: all get it in one message and know of each other; if one can't, nobody gets it (Q0510)", async () => {
+  const stub = await stubAi();
+  process.env.ANTHROPIC_BASE_URL = stub.anthropic;
+  let go = () => {};
+  const answers = new Promise<void>((ok) => (go = ok));
+  stub.wait = () => answers;
+  try {
+    const { id: key } = await ben.call("ai.key.save", { name: "K", where: "anthropic", key: STUB_KEY });
+    const { models } = await ben.call("ai.model.save", { name: "Sonnet 5.6", where: "anthropic", key, model: "claude-sonnet-5-6", price: { in: 2, out: 10 } }), ai = `server:${models[0]!.id}` as const;
+    await ben.call("chat.reset", {});
+    const programs = ["Codex", "Claude Code"].map((called) => ({ id: ids[called]!, called })), text = "@Codex @Claude Code who are you?";
+    expect(await why(ben.call("chat.send", { text, ai, called: "Sonnet 5.6", programs: [...programs, { id: "program:gone", called: "Old" }] }))).toMatch(/isn't connected/);
+    expect([await said(codex, "rooms_read"), await ben.call("chat.history", {})]).toEqual([expect.not.stringContaining("who are you?"), []]);
+    events.length = 0;
+    await ben.call("chat.send", { text, ai, called: "Sonnet 5.6", programs });
+    // The programs have it while the other still thinks.
+    const got = await said(codex, "rooms_read"), id = events.flatMap((e) => (e.type === "called" ? e.to : [])).find((t) => t.name === "Codex")!.call;
+    expect(got).toContain(id);
+    expect(got).toMatch(/also went to Sonnet 5\.6, Claude Code:/);
+    expect(await said(codex, "chat_answer", { call: id, text: "I am Codex" })).toContain("in your person's chat");
+    expect(events.find((e) => e.type === "called")).toMatchObject({ to: [{ name: "Codex", beside: "question" }, { name: "Claude Code" }] });
+    go();
+    await expect.poll(() => events.some((e) => e.type === "done"), { timeout: 10_000 }).toBe(true);
+    const h = await ben.call("chat.history", {});
+    expect(h.map((x) => x.toProgram?.name ?? x.fromProgram?.name ?? x.called)).toEqual(["Codex", "Claude Code", "Codex", "Sonnet 5.6"]);
+    // The AI here is told of both, and not what they said.
+    const asked = JSON.stringify(stub.calls.map((c) => c.body));
+    expect(asked).toMatch(/It also went to Codex, Claude Code/);
+    expect(asked).not.toContain("I am Codex");
+  } finally {
+    go();
+    stub.close();
+  }
 });

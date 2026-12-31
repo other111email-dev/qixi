@@ -214,7 +214,11 @@ export function readAll(dir: string, person: Whose | undefined, cell?: CellFilte
  * Add one exchange to chat `id` (made on its first exchange), and keep the index up to date. A new chat is filed under
  * no cell (Q0019), and kept as `person`'s (AccessStore's id, where people sign in); the cell the exchange was asked on joins the chat's `cells` (`cell`: its folder name, if known).
  */
-export function appendExchange(dir: string, id: string, x: ChatExchange, cell?: CellFilter, person?: string): ChatMeta {
+export const appendExchange = (dir: string, id: string, x: ChatExchange, cell?: CellFilter, person?: string): ChatMeta => appendExchanges(dir, id, [x], cell, person);
+/** Several that belong together (Q0510) go into the file in one write: all of them, or none. */
+export function appendExchanges(dir: string, id: string, xs: readonly ChatExchange[], cell?: CellFilter, person?: string): ChatMeta {
+  const x = xs[0];
+  if (!x) throw new Error("Nothing to keep");
   if (!isChatId(id)) throw new Error(`Not a chat id: ${id}`);
   const idx = readIndex(dir);
   let c = idx.chats.find((m) => m.id === id);
@@ -226,10 +230,10 @@ export function appendExchange(dir: string, id: string, x: ChatExchange, cell?: 
   // Only notes so far: named after what is asked now.
   else if (x.note === undefined && c.titleBy === "question" && !c.model && readExchanges(join(dir, c.file)).every((y) => y.note !== undefined)) c.title = titleOf([x]);
   mkdirSync(join(dir, "chats"), { recursive: true });
-  appendFileSync(join(dir, c.file), `${JSON.stringify(x)}\n`);
+  appendFileSync(join(dir, c.file), xs.map((y) => `${JSON.stringify(y)}\n`).join(""));
   c.last = x.at;
   if (x.note === undefined) c.model = x.model;
-  c.exchanges += 1;
+  c.exchanges += xs.length;
   const cells = addCell(c.cells, cellOfLine(x, typeof cell === "string" ? cell : undefined));
   if (cells.length) c.cells = cells;
   writeIndex(dir, idx);

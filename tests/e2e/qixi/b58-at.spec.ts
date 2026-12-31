@@ -254,13 +254,26 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["360x78
     await expect(talk.locator(".msg-ai strong", { hasText: "3" }).last()).toBeVisible();
     await expect(box).toHaveValue("@Sonnet 5.6 ");
     await shot(p, `own-${name}-2-answered`);
-    // With another AI in one message nothing goes, and that is said.
+    // Together with an AI that answers here: one message, both get it, and the line over the box says how (Q0510).
+    expect(stub!.calls.length).toBe(asked);
     await box.click();
     await box.pressSequentially(`ask @${agent} too`);
-    await expect(line).toContainText(`Call ${agent} in a message of its own.`);
+    await expect(line).toContainText(`${agent} gets it at the same time`);
+    await shot(p, `own-${name}-3-both`);
     await send.click();
-    await expect(box).toHaveValue(`@Sonnet 5.6 ask @${agent} too`);
-    expect(stub!.calls.length).toBe(asked);
+    await expect(talk).toContainText(`Waits for ${agent}, which hasn't looked yet.`);
+    await expect(talk.locator(".msg-user", { hasText: `ask @${agent} too` })).toHaveCount(1);
+    await expect.poll(() => stub!.calls.length).toBe(asked + 1);
+    const both = await codex.call("rooms.news", {});
+    expect(both.own).toMatchObject([{ text: `ask @${agent} too`, with: ["Sonnet 5.6"] }]);
+    await codex.call("rooms.own.answer", { call: both.own![0]!.call, text: "Me too" });
+    await expect(talk.locator(".msg-ai", { hasText: "Me too" }).last()).toBeVisible();
+    // The same after the page is loaded again.
+    await p.reload();
+    if (phone) await goTo(p, "Chat");
+    await expect(talk.locator(".msg-user", { hasText: `ask @${agent} too` })).toHaveCount(1);
+    await expect(talk).toContainText(`${agent} answered.`);
+    await shot(p, `own-${name}-4-loaded`);
     expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     for (const c of [me, codex]) c.close();
     await p.context().close();

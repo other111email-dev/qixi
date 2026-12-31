@@ -143,7 +143,7 @@ import { FollowedChats, focusLine, ownLine, placeKey, type Where, whereOf } from
 import { callOf, refuseNewerKb } from "@zhinu/kb-host";
 import { chatFilesOf, NOT_YOUR_CHAT, withoutChats } from "./chat-privacy.ts";
 import { firstInRow, notAskedOf, resumeOf, type Row, rowLine } from "./chat-row.ts";
-import { appendExchange, type CellFilter, chatMatches, findChat, isChatId, LEGACY_CHAT_ID, listChats, newChatId, readAll, readChat, readIndex, recapOf, renameChat, shownIn, summaryOf, trashChat } from "./chat-folder.ts";
+import { appendExchange, appendExchanges, type CellFilter, chatMatches, findChat, isChatId, LEGACY_CHAT_ID, listChats, newChatId, readAll, readChat, readIndex, recapOf, renameChat, shownIn, summaryOf, trashChat } from "./chat-folder.ts";
 import { boardsHome, cellBoardOf, cellViewBoardOf, tracked } from "./cell-whiteboards.ts";
 import { type DesignRoots, type DesignSource, listDesigns, readDesignFile } from "./designs.ts";
 import { addExample, exampleCells, exampleNews, exampleOf, listExamples, shippedHash } from "./examples.ts";
@@ -226,7 +226,7 @@ import { kbInkHandlers } from "./kb-ink.ts";
 import { keepThis } from "./kb-keep.ts";
 import { LabHostState } from "./lab.ts";
 import { capturesOf, findingsSeen, keptFrom, othersCaptures, SharedLab, unseenBy, withoutOwnCaptures } from "./lab-shared.ts";
-import { Rooms, type RoomsHost } from "./rooms/rooms.ts";
+import { type RoomsWho, Rooms, type RoomsHost } from "./rooms/rooms.ts";
 import { say as sayWatch } from "./rooms/watch.ts";
 import { servesTheServer } from "./several.ts";
 import { keyName, programId, programName } from "./rooms/program-name.ts";
@@ -246,7 +246,7 @@ import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, Netl
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, type CellThere, type FileMap, cellFolderName, cellNameKey, filesHash, takenWords, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
-import { type AiAsk, askedIn, needsAiOk, withoutAsk, type AiMethods, accessAllows, amongOthers, type AccessLevel, AccessRefusal, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
+import { type AiAsk, ROOM_LIMITS, type ToProgram, askedIn, needsAiOk, withoutAsk, type AiMethods, accessAllows, amongOthers, type AccessLevel, AccessRefusal, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
 import { type DrcEnv, drcRules, keepWaiver, lastDrc, renameDrc, runDesignDrc, unwaive, waiveFinding } from "./drc-host.ts";
 import { lastFabFiles, renameFabFiles, writeDesignFabFiles } from "./fab-host.ts";
 import { drcLayout } from "./drc-host.ts";
@@ -1269,6 +1269,42 @@ export class Session {
   }
   /** Whose own programs this page's words may go to; undefined: the rooms are off here, or this is nobody they know. */
   private ownCaller = (c: Client) => (this.features.on().has("rooms") ? (this.sharedRooms(), this.roomsHost!.who(c.id)) : undefined);
+  private programNames = (list: unknown): string[] => {
+    if (list === undefined) return [];
+    if (!Array.isArray(list) || !list.every((x) => x && typeof x === "object" && typeof x.id === "string" && typeof x.called === "string" && x.called.trim())) throw new Error("A program is called by its id and its name");
+    if (new Set(list.map((x) => x.id)).size !== list.length) throw new Error("Each program is called once in a message");
+    return list.map((x) => oneLine(x.called, 80));
+  };
+  /** The programs of a person's own that a message calls, before anything of it is kept (Q0490, Q0510). `others`: who else it calls. */
+  private toPrograms(c: Client & { actor: Actor }, list: { id: string; called: string }[], text: string, others: string[], beside: "note" | "question", without = 0): { caller: RoomsWho; to: ToProgram[] } {
+    const names = this.programNames(list), caller = this.ownCaller(c);
+    if (others.length + names.length > ROOM_LIMITS.calls) throw new Error(`A message calls at most ${ROOM_LIMITS.calls} AIs`);
+    if (!caller) throw new Error("Programs of your own can't be called here now: the shared rooms are off, and they hear a call through them");
+    if (!text.trim()) throw new Error("Only words go to a program of your own from here: write something");
+    const to = list.map((x, i): ToProgram => {
+      const beyond = [...others, ...names.filter((_, j) => j !== i)];
+      return { ...this.ownCalls().to(caller, x), ...(beyond.length ? { with: beyond } : {}), ...(beside === "question" || i ? { beside } : {}), ...(without ? { without } : {}) };
+    });
+    // The same OK as for "@my agent" in a room (Q0420).
+    const asks = agentGoesTo(caller, true);
+    if (asks && !this.roomsHost!.agreed(caller, asks)) throw needsAiOk(asks);
+    return { caller, to };
+  }
+  /** Into the chat, one note for each, and then all of them are woken. */
+  private keepFor(c: Client & { actor: Actor }, { caller, to }: { caller: RoomsWho; to: ToProgram[] }, text: string, chat: { dir: string; id: string }, cell: Parameters<typeof appendExchange>[3], about: Partial<ChatExchange>): void {
+    const at = host.now(), added: string[] = [];
+    try {
+      for (const t of to) {
+        this.ownCalls().add(caller, t, at, chat);
+        added.push(t.call);
+      }
+      appendExchanges(chat.dir, chat.id, to.map((t) => ({ ...about, at, by: c.actor.id, model: "", question: "", answer: NOTE_ANSWER, tools: [], note: text, toProgram: t })), cell, this.named(c).id);
+    } catch (e) {
+      for (const call of added) this.ownCalls().drop(call);
+      throw e;
+    }
+    this.ownCalls().there(caller);
+  }
   /** A saved chat as this page has it. */
   private withCalls(c: Client, h: ChatExchange[]): ChatExchange[] {
     const w = h.some((x) => x.toProgram) ? this.ownCaller(c) : undefined;
@@ -4016,7 +4052,7 @@ export class Session {
    * does, and when none of their windows shows it, those are told. No window moves. The cell is on disk by now, so nothing
    * here may make it look as if it weren't: a retry would find its name taken.
    */
-  private madeByAgent(client: Client & { actor: Actor }, cell: string, title: string, shown: ShownTo | undefined): void {
+  private madeByAgent(client: Client & { actor: Actor }, cell: string, title: string, shown: ShownTo | undefined, threeD = false): void {
     const person = client.actor.kind === "agent" ? client.actor.onBehalfOf : undefined;
     if (!person) return;
     try {
@@ -4025,7 +4061,7 @@ export class Session {
     } catch (e) {
       console.warn(`Qixi: ${cell} is made, but couldn't be added to the person's Workspace list: ${(e as Error).message}`);
     }
-    if (shown?.window === false) for (const c of this.windowsOf(person)) this.send(c, { event: "agentMade", data: { cell, title, by: client.actor } });
+    if (shown?.window === false) for (const c of this.windowsOf(person)) this.send(c, { event: "agentMade", data: { cell, title, by: client.actor, ...(threeD ? { threeD } : {}) } });
   }
 
   /**
@@ -4038,7 +4074,13 @@ export class Session {
     const up = (c: Client | undefined) => (c?.follow ? this.clients.get(this.nowIn(c.follow)) : undefined), cell = this.cellsNow().find((c) => c.id === id);
     let page = up(client);
     for (let k = 0; k < 4 && page?.follow; k++) page = up(page); // an agent started by an agent
-    if (!cell || !client.follow) return "";
+    if (!cell) return "";
+    // A program in its own window: nothing opens, but it is in their Workspace and one line says so, as for a cell with a schematic.
+    if (!client.follow) {
+      if (client.actor.kind !== "agent" || !client.actor.onBehalfOf) return "";
+      this.madeByAgent(client, cell.id, cell.title, { window: false, windows: 0, line: false }, true);
+      return `\n${cell.title} is in the person's Workspace list. To show it now: open_tab with tab "3d" and cell "${cell.id}".`;
+    }
     if (!page || page.actor?.kind !== "human" || (page.app && page.app !== "zhinu")) return `\nNot opened for the person: ${cell.title} is in the knowledge base, no page of theirs could show it by itself.`;
     this.madeByAgent(client, cell.id, cell.title, undefined);
     this.send(page, { event: "tab", data: { tab: "3d", cell: cell.id, title: cell.title, by: client.actor } });
@@ -6471,12 +6513,12 @@ export class Session {
       return s;
     },
     "chat.send": (p, client) => {
-      const { text, attachments: raw, focus, ask, ai: as, called: calledAs } = p;
+      const { text, attachments: raw, focus, ask, ai: as, called: calledAs } = p, again = this.rows.has(p);
       if (client.actor.kind !== "human") throw new Error("The built-in chat is for people; agents can use the session directly.");
       if (typeof text !== "string") throw new Error("A message is text");
       const attachments = checkAttachments(raw);
       /** Its place in a message that calls several (Q0450), when it isn't the first one's. */
-      const row = this.rows.get(p) ?? firstInRow(p.next, as, calledAs);
+      const row = this.rows.get(p) ?? firstInRow(p.next, as, calledAs, this.programNames(p.programs));
       // The one that the message calls, for this message (Q0450), else the one they chose. `route` checks that it is open to them.
       if (as !== undefined && typeof as !== "string") throw new Error("An AI is called by its id");
       const called = typeof calledAs === "string" && calledAs.trim() ? oneLine(calledAs, 80) : undefined;
@@ -6492,6 +6534,8 @@ export class Session {
         this.chat.mayGo(client.actor.id, this.chat.goesTo(r));
         return r;
       })];
+      // Programs of their own that it calls as well (Q0510): all of them can get it, or nothing is sent. Once, not again for the next in the row.
+      const programs = again || !p.programs?.length ? undefined : this.toPrograms(client, p.programs, text, [row.me, ...row.next.map((x) => x.called)], "question", attachments.length);
       this.ai.settle(client.id);
       this.chat.refresh(client.id, as); // another AI than the last answer's: told where the person is and what was said
       // The person's own images leave the computer only after they said yes for that host (D0144).
@@ -6513,6 +6557,7 @@ export class Session {
       const onCell = typeof own?.cell === "string" ? own.cell : undefined;
       this.sayCutOff();
       let target: { dir?: string; id: string; fresh?: boolean; title?: string } = this.currentChat(client) ?? { id: newChatId(host.now()), fresh: true };
+      if (programs && (!this.workspace || (!target.dir && !home))) throw new Error("This Qixi keeps no chats, so programs of your own can't be called from here");
       const me = this.named(client);
       // One answer at a time in a chat, also when another page of theirs asked, or one that is away (Q0250).
       if (this.turns.running().some((t) => t.window !== client.id && samePerson(t.person, me.name) && t.who === me.id && t.chat.id === target.id && t.chat.dir === target.dir)) throw new Error("This chat is still being answered: wait for it, or stop it. To ask something else meanwhile, start a new chat");
@@ -6672,6 +6717,18 @@ export class Session {
       }
       answers = this.chat.modelIn(client.id);
       model = answers();
+      // It went, so the programs get it too: now, and not when the answers here are there.
+      if (programs) try {
+        const dir = target.dir ?? home!.ensure();
+        this.keepFor(client, programs, text, { dir, id: target.id }, onCell ?? (!target.dir && home!.ensureCell ? home!.ensureCell() : undefined), { ...(app ? { app } : {}), ...whereSaved });
+        if (target.title) renameChat(dir, target.id, target.title, "agent");
+        target = { dir, id: target.id };
+        turn.chat = { dir, id: target.id };
+        this.chatCurrent.set(client.id, target);
+        say({ type: "called", to: programs.to.map((t) => ({ ...t, state: "waits" })) });
+      } catch (e) {
+        say({ type: "error", text: `${programs.to.map((t) => t.name).join(" and ")} didn't get this: ${(e as Error).message}` });
+      }
       const kept = target.dir ?? home?.dir;
       if (this.workspace && kept) try {
         this.askedStore.put(turn.id, { kb: this.workspace, at: host.now(), person: me.name, ...(asker !== undefined ? { who: asker } : {}), model, question: text, ...(asked ? { asked } : {}), ...(row.n ? { follows: row.n } : {}), ...(row.next.length ? { next: row.next.map((x) => x.called) } : {}), dir: relKey(this.workspace, kept), chat: target.id, ...(app ? { app } : {}), ...whereSaved, ...(onCell ? { cell: onCell } : {}) });
@@ -6686,7 +6743,7 @@ export class Session {
       return null;
     },
     // A note to oneself (Q0450): kept in the window's chat, and no AI gets it, now or later.
-    "chat.note": ({ text, attachments: raw, focus, ask, program }, client) => {
+    "chat.note": ({ text, attachments: raw, focus, ask, program, programs: more }, client) => {
       if (client.actor.kind !== "human") throw new Error("Only a person writes notes to themselves here");
       if (typeof text !== "string") throw new Error("A note is text");
       const attachments = checkAttachments(raw);
@@ -6694,38 +6751,25 @@ export class Session {
       const home = this.chatHomes(client)[0], cur = this.currentChat(client) ?? { id: newChatId(host.now()), fresh: true };
       if (!this.workspace || (!cur.dir && !home)) throw new Error("This Qixi keeps no chats, so it can't keep a note either");
       const asked = isAsk(ask) ? askedKey(ask) : undefined;
-      const had = asked && cur.dir && !cur.fresh ? readChat(cur.dir, cur.id).slice(-30).find((x) => x.asked === asked) : undefined;
-      if (had) return this.withCalls(client, [had])[0]!; // sent again by a page that didn't hear that it arrived
+      const had = asked && cur.dir && !cur.fresh ? this.withCalls(client, readChat(cur.dir, cur.id)).slice(-40).filter((x) => x.asked === asked) : [];
+      if (had[0]) return { ...had[0], ...(had[1] ? { beside: had.slice(1).flatMap((x) => x.toProgram ?? []) } : {}) }; // sent again by a page that didn't hear that it arrived
       // To a program of the person's own (Q0490): kept like a note, so no other AI is told of it.
-      const caller = program === undefined ? undefined : this.ownCaller(client);
-      if (program !== undefined && !caller) throw new Error("Programs of your own can't be called here now: the shared rooms are off, and they hear a call through them");
-      if (caller && (attachments.length || !text.trim())) throw new Error("Only words go to a program of your own from here: take the pictures and files out, or show them to it in its own window");
-      const to = caller && this.ownCalls().to(caller, program!);
-      // The same OK as for "@my agent" in a room (Q0420), before anything is kept.
-      const asks = caller && agentGoesTo(caller, true);
-      if (asks && !this.roomsHost!.agreed(caller, asks)) throw needsAiOk(asks);
+      if (program !== undefined && attachments.length) throw new Error("Only words go to a program of your own from here: take the pictures and files out, or show them to it in its own window");
+      const programs = program === undefined ? undefined : this.toPrograms(client, [program, ...(more ?? [])], text, [], "note");
       const own = this.ownHome(client), onCell = typeof own?.cell === "string" ? own.cell : undefined;
       const dir = cur.dir ?? home!.ensure(), cell = onCell ?? (!cur.dir && home!.ensureCell ? home!.ensureCell() : undefined);
       mkdirSync(dir, { recursive: true });
       const at = host.now(), where = whereOf(this.whereKnown(client), focus && typeof focus === "object" ? focus : undefined), app = client.app ?? (client.designId || this.design ? "zhinu" : undefined);
       const saved: ChatExchange = { at, by: client.actor.id, model: "", question: "", answer: NOTE_ANSWER, tools: [], note: text, ...(attachments.length ? { noteAttachments: saveAttachments(dir, at, attachments) } : {}), ...(app ? { app } : {}), ...(where.design ? { design: where.design } : {}), ...(where.item ? { item: where.item } : {}), ...(where.place ? { place: where.place } : {}), ...(where.window ? { window: where.window } : {}), ...(asked ? { asked } : {}) };
-      if (to) {
-        saved.toProgram = to;
-        this.ownCalls().add(caller!, to, at, { dir, id: cur.id });
-      }
-      try {
-        appendExchange(dir, cur.id, saved, cell, this.named(client).id);
-      } catch (e) {
-        if (to) this.ownCalls().drop(to.call);
-        throw e;
-      }
-      if (to) this.ownCalls().there(caller!);
+      if (programs) this.keepFor(client, programs, text, { dir, id: cur.id }, cell, saved);
+      else appendExchange(dir, cur.id, saved, cell, this.named(client).id);
       if (cur.title) renameChat(dir, cur.id, cur.title, "agent"); // as for a first answer
       this.chatCurrent.set(client.id, { dir, id: cur.id });
       const pk = placeKey(where);
       if (pk) this.chatFollowed.set(personOf(client.actor), pk, { dir, id: cur.id });
       if (home?.kind === "design" && home.id && dir === home.ensure()) this.toDesign(home.id, "files", { designId: home.id });
-      return to ? { ...saved, toProgram: { ...to, state: "waits" } } : saved;
+      const [to, ...beside] = (programs?.to ?? []).map((t): ToProgram => ({ ...t, state: "waits" }));
+      return to ? { ...saved, toProgram: to, ...(beside.length ? { beside } : {}) } : saved;
     },
     "chat.history": (p, client) => {
       this.sayCutOff();

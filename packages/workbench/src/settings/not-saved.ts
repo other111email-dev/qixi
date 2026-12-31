@@ -5,6 +5,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { plainError } from "../plain-error.ts";
+import { holder } from "../reconnect.ts";
 
 /** What a person calls them; the rest are "your settings". */
 const nameOf = (key: string) => NAMES[key.split(":")[0]!] ?? "your settings";
@@ -50,13 +51,17 @@ export const useNotSaved = (): string | undefined => useSyncExternalStore((f) =>
 
 /** Words that were refused when their box was gone (its window closed, another cell opened): said until the person closes the line. */
 let lost: readonly string[] = [];
+/** They are nowhere else, so the page stays while a line shows them. */
+const holds = holder();
 export const lostWords = (text: string, why: string): void => {
   if (!text.trim()) return;
   lost = [...lost, `Not saved: “${text.trim()}”. ${why}`];
+  holds(true);
   listeners.forEach((f) => f());
 };
 export const closeLostWords = (line: string): void => {
   lost = lost.filter((x) => x !== line);
+  holds(lost.length > 0);
   listeners.forEach((f) => f());
 };
 export const lostWordsNow = (): readonly string[] => lost;

@@ -82,7 +82,7 @@ export class OwnCalls {
     if (!h.some((x) => x.toProgram)) return h;
     const open = this.open(w), done = new Set(h.flatMap((x) => (x.fromProgram ? [x.fromProgram.call] : []))), here = new Set(this.host.programs(w).map((p) => p.id));
     // One without a key is known only while it was connected since this server started: that it isn't says nothing.
-    const state = (t: ToProgram, o = open.find((y) => y.call === t.call)): OwnCallState => (done.has(t.call) ? "answered" : !o ? "none" : o.read ? "has" : !here.has(t.id) && !t.id.startsWith(KEYLESS) ? "gone" : this.host.agreed(w) ? "waits" : "held");
+    const state = (t: ToProgram, o = open.find((y) => y.call === t.call)): OwnCallState => (t.back ? "back" : done.has(t.call) ? "answered" : !o ? "none" : o.read ? "has" : !here.has(t.id) && !t.id.startsWith(KEYLESS) ? "gone" : this.host.agreed(w) ? "waits" : "held");
     return h.map((x) => (x.toProgram ? { ...x, toProgram: { ...x.toProgram, state: state(x.toProgram) } } : x));
   }
 
@@ -143,6 +143,8 @@ export class OwnCalls {
         this.change((all) => all.filter((x) => x.call !== call));
         changeExchange(o.dir, o.chat, (x) => {
           if (x.toProgram?.call !== call) return undefined;
+          // The others that it called keep it, so it isn't a note to oneself (Q0510).
+          if (x.toProgram.with?.length) return { ...x, toProgram: { ...x.toProgram, back: true } };
           const { toProgram: _, ...note } = x;
           return note;
         });
@@ -185,11 +187,11 @@ export class OwnCalls {
       let size = 0;
       // One it has read is shown again also after the OK was taken back, but nothing beside it.
       for (const y of this.host.agreed(o.of) ? h.slice(0, at).reverse() : []) {
-        if (y.toProgram?.id !== o.program.id || y.note === undefined) continue;
+        if (y.toProgram?.id !== o.program.id || y.toProgram.back || y.note === undefined) continue;
         if ((size += y.note.length) > MEMBER_LIMITS.characters) break;
         before.unshift(y.note);
       }
-      out.push({ call: o.call, at: o.at, text: x.note ?? "", before });
+      out.push({ call: o.call, at: o.at, text: x.note ?? "", before, ...(x.toProgram?.with?.length ? { with: x.toProgram.with } : {}), ...(x.toProgram?.without ? { without: x.toProgram.without } : {}) });
       if (!o.read) fresh.push(o);
     }
     if (fresh.length) {

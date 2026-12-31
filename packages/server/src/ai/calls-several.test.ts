@@ -194,9 +194,10 @@ it("the second answers also when the page went away during the first, and the pa
   await until(async () => (await rows(last)).map((x) => [x.q, x.called, x.ended])).toEqual([["never seen", "Sonnet 5.6", undefined], ["never seen", "My model", undefined]]);
 });
 
-it("an AI on the person's own computer hears no names and no words of others", () => {
+it("an AI on the person's own computer hears who else is called and no words of others (Q0510)", () => {
   const r = { ...firstInRow([{ ai: "connect:codex", called: "Codex" }], "own:gemini", "Gemini"), n: 1, me: "Codex", next: [], said: [{ by: "Gemini", words: "okapi" }] };
-  expect(rowLine(r, true)).not.toMatch(/okapi|Gemini|Codex/);
+  expect(rowLine(r, true)).toMatch(/also went to: Gemini/);
+  expect(rowLine(r, true)).not.toMatch(/okapi/);
   expect(rowLine(r, false)).toMatch(/okapi/);
   expect(rowLine(firstInRow(undefined, undefined, undefined), false)).toBe("");
 });

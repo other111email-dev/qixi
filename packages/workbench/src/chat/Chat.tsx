@@ -7,7 +7,7 @@
  */
 import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, type Asked, askedOf, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, REPORT_LIMITS, TASKS_ROOM, type ToProgram } from "@zhinu/core";
 import { AskCard } from "../safety/AskCard.tsx";
-import { MoreMenu } from "../safety/MoreMenu.tsx";
+import { copyItem, MoreMenu } from "../safety/MoreMenu.tsx";
 import type { SafetyClient } from "../safety/safety-host.ts";
 import { useStaysAtEnd } from "./stays-at-end.ts";
 import { ChatClaudeCodeCtx } from "./claude-code-mode.tsx";
@@ -40,6 +40,7 @@ import { besideOk, clampWidth, closesOnShrink, growNeeded, loadWidth, saveWidth 
 import { chatBar, giveBack, type Grown, growWindow } from "./chat-bar.ts";
 import { chatClock, inkRow, isInkAttachment, shownInkText } from "../ink/chat-ink.ts";
 import { phoneLayout, touchOnly, usePhoneLayout } from "../shell/narrow.ts";
+import { drawMode } from "../ink/draw-mode.ts";
 import { inkToChat } from "../media/talk-send.ts";
 
 /** A shared room (Q0122): loaded when one is first opened. */
@@ -57,9 +58,16 @@ type Saved = Awaited<ReturnType<ChatHost["history"]>>;
  */
 export const savedItems = (h: Saved): ChatItem[] => {
   const out: ChatItem[] = [];
+  /** To programs as well as to an AI that answers here (Q0510): saved before that one's answer, shown under the question. */
+  let under: ChatItem[] = [];
   for (const x of h) {
     if (x.fromProgram) {
-      out.push(programItem(out, x.fromProgram.call, { name: x.fromProgram.name, text: x.note ?? "" }));
+      const { call } = x.fromProgram, its = under.some((y) => y.kind === "note" && y.to?.call === call);
+      (its ? under : out).push(programItem([...out, ...under], call, { name: x.fromProgram.name, text: x.note ?? "" }));
+      continue;
+    }
+    if (x.note !== undefined && x.toProgram?.beside === "question") {
+      under.push({ kind: "note", text: x.note, to: x.toProgram });
       continue;
     }
     if (x.note !== undefined) {
@@ -67,7 +75,8 @@ export const savedItems = (h: Saved): ChatItem[] => {
       continue;
     }
     const said = askedItem(x.question, x, (x.attachments ?? []).map(shownSaved), out), files = said.kind === "user" && !!said.attachments?.length;
-    out.push(said);
+    out.push(said, ...under);
+    under = [];
     if (x.answer.trim()) out.push({ kind: "text", text: x.answer, ...(x.model ? { by: x.model } : {}) });
     // Never an empty answer without a word (Qixi Q0250): why it isn't whole, and the way to ask again.
     const ended = x.ended ?? (x.answer.trim() || x.cards?.length ? undefined : NO_ANSWER);
@@ -75,7 +84,7 @@ export const savedItems = (h: Saved): ChatItem[] => {
     // Step cards (Zhinü D0493): the app draws them (`renderItem`, custom "steps").
     for (const c of x.cards ?? []) out.push({ kind: "custom", type: "steps", data: c });
   }
-  return out;
+  return [...out, ...under];
 };
 /** The last question of a saved chat and what came of it, without the notes after it. */
 const lastOf = (saved: ChatItem[]): ChatItem[] => saved.slice(saved.findLastIndex((x) => x.kind === "user")).filter((x) => x.kind !== "note" && x.kind !== "program");
@@ -515,22 +524,22 @@ export function Chat(p: ChatProps) {
   /** A note that may be kept already: tried again, it has the same name, so it isn't kept twice. */
   const noteAgain = useRef<{ words: string; ask: string; own?: string | undefined }>(undefined);
   /** The words in the box are a note (Q0450): kept in the chat, and no AI gets them. Also while an answer comes. */
-  /** `own`: to this program of the person's own (Q0490). */
-  const keepNote = async (words: string, own?: CallAi): Promise<boolean> => {
+  /** `own`: to these programs of the person's own (Q0490, Q0510). */
+  const keepNote = async (words: string, own?: CallAi[]): Promise<boolean> => {
     if (!host?.note) return false;
     toMine.current();
     p.clearError?.();
-    const waited = store.pending, before = store.sent, ask = noteAgain.current?.words === words && noteAgain.current.own === own?.id ? noteAgain.current.ask : newAsk();
+    const waited = store.pending, before = store.sent, ids = own?.map((a) => a.id).join(" "), ask = noteAgain.current?.words === words && noteAgain.current.own === ids ? noteAgain.current.ask : newAsk();
     const attachments = [...waiting(), ...(own ? [] : p.extraAttachments?.(words) ?? [])];
     store.sent = true;
     store.historyKey = p.historyKey;
     store.pending = [];
     store.seen.pending = 0;
-    const said: ChatItem = { kind: "note", text: words, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}), ...(own ? { to: { call: "", id: own.id, name: own.name } } : {}) };
+    const said: ChatItem = { kind: "note", text: words, ...(attachments.length ? { attachments: attachments.map(shownOf) } : {}), ...(own?.[0] ? { to: { call: "", id: own[0].id, name: own[0].name } } : {}) };
     store.set([...store.items.filter((x) => x !== store.notSent), said]);
     try {
-      const kept = await host.note(words, attachments, focusNow(), ask, own && { id: own.id, called: own.name });
-      if (kept.toProgram) store.set(store.items.map((x) => (x === said ? { ...said, to: kept.toProgram! } : x)), store.running);
+      const kept = await host.note(words, attachments, focusNow(), ask, own?.map((a) => ({ id: a.id, called: a.name })));
+      if (kept.toProgram) store.set(store.items.flatMap((x) => (x === said ? [{ ...said, to: kept.toProgram! }, ...(kept.beside ?? []).map((to): ChatItem => ({ kind: "note", text: words, to }))] : [x])), store.running);
       noteAgain.current = undefined;
       if (own) setAsks(undefined);
     } catch (e) {
@@ -545,7 +554,7 @@ export function Chat(p: ChatProps) {
         return false;
       }
       const why = plainError(e), line: ChatItem = { kind: "error", text: why === MAYBE_DONE ? "The connection went, so this note may be kept already or not. Send it again: it is kept only once." : `Not kept. ${why}` };
-      noteAgain.current = { words, ask, own: own?.id };
+      noteAgain.current = { words, ask, own: ids };
       store.sent = before;
       store.pending = [...waited, ...store.pending];
       store.notSent = line;
@@ -577,7 +586,8 @@ export function Chat(p: ChatProps) {
     const again = () => void boxText.send((x) => (spoken && x === raw ? sendLive.current(x, true, true) : typedLive.current(x)));
     // Ink drawn in what's open since the last message goes with it, the newest stroke too (D0375): the 18:39 line
     // drawn just before Send was missed when only "Show the chat" gathered ink.
-    const fresh = await inkToChat.collect({});
+    // On a phone only while Draw is on, or with "Add to chat": a drawing may be for somebody who looks on (Ben, 2026-12-31).
+    const fresh = phoneLayout() && !drawMode.on ? undefined : await inkToChat.collect({});
     if (fresh) {
       store.attachInk(fresh.attachments);
       if (fromQueue) store.seen.pending = store.pending.length;
@@ -701,11 +711,11 @@ export function Chat(p: ChatProps) {
   const send = async (typed: string, how: { queue?: boolean; scanned?: boolean } = {}): Promise<boolean> => {
     // Before it is known who can be called nothing with an @ goes: it would be another AI's than the person wrote.
     if (calls && !calls.known && (boxText.plain() || typed.includes("@"))) return false;
-    const c = isChatCommand(typed) ? { note: false, to: {}, words: typed, own: undefined, alone: undefined } : whoIsCalled(typed, boxText.plain(), calls), words = c.words.trim() ? c.words : "";
+    const c = isChatCommand(typed) ? { note: false, to: {}, words: typed, own: undefined } : whoIsCalled(typed, boxText.plain(), calls), words = c.words.trim() ? c.words : "";
     // Ink on its own can be sent without typing anything.
     const t = words || (store.pending.length && !c.note ? "Look at what I drew." : "");
     if (!t && !(c.note && store.pending.length)) return false;
-    if (c.own) return !c.alone && !!words && keepNote(modelText(words), c.own);
+    if (c.own) return !!words && keepNote(modelText(words), c.own);
     // Whoever took the @ out wants to keep a code, not set the unit by it; without an AI there is no @ to take out.
     if (words && (!c.note || !primary || how.scanned) && await tryClaim(words.trim(), !!how.scanned)) return true;
     if (isChatCommand(t)) return (void sendText(t, false), true);
@@ -767,8 +777,8 @@ export function Chat(p: ChatProps) {
   // After a message its AI couldn't take: one that can, with one click, for this message only.
   const sendWith = async (ai: HereAi) => {
     await boxText.send((t) => {
-      const words = whoIsCalled(t, boxText.plain(), calls).words, w = words.trim() ? words : store.pending.length ? "Look at what I drew." : "";
-      return !!w && sendLive.current(t.trim() ? t : w, false, true, false, { ai: ai.id, called: ai.name }, w);
+      const { words, to } = whoIsCalled(t, boxText.plain(), calls), w = words.trim() ? words : store.pending.length ? "Look at what I drew." : "";
+      return !!w && sendLive.current(t.trim() ? t : w, false, true, false, { ai: ai.id, called: ai.name, ...(to.programs ? { programs: to.programs } : {}) }, w);
     });
   };
   // This model's day is over (Q0210): the same chat goes on with another. What was found and drawn stays in the conversation.
@@ -1063,13 +1073,14 @@ const askedBefore = (items: readonly ChatItem[], i: number): string | undefined 
 };
 /** An AI's answer; where there are admins it can be reported to them (Q0420): that answer alone. A command's answer isn't an AI's. */
 function Answer({ it, p, from, safety, question }: { it: Extract<ChatItem, { kind: "text" }>; p: ChatProps; from?: string | undefined; safety?: SafetyClient | undefined; question?: string | undefined }) {
-  const [report, setReport] = useState(false), ai = it.by && (writerWords(it.by) || it.by);
+  const [report, setReport] = useState(false), [failed, setFailed] = useState(""), ai = it.by && (writerWords(it.by) || it.by);
   return (
-    <div className={safety && ai ? "room-msg" : undefined}>
+    <div className={ai ? "room-msg" : undefined}>
       {from && <div className="msg-from">{from}</div>}
       <Markdown className="msg msg-ai" text={it.text} />
       {it.actions && p.renderActions?.(it.actions)}
-      {safety && ai && !report && <MoreMenu items={[{ label: "Report this answer…", line: "To the server admins. You see first what goes", run: () => setReport(true) }]} />}
+      {ai && !report && <MoreMenu items={[copyItem(it.text, setFailed), ...(safety ? [{ label: "Report this answer…", line: "To the server admins. You see first what goes", run: () => setReport(true) }] : [])]} />}
+      {failed && <div className="msg-info" role="alert">{failed}</div>}
       {safety && ai && report && <ReportForm about={{ answer: { ai, text: it.text.slice(0, REPORT_LIMITS.answer) } }} question={question?.slice(0, REPORT_LIMITS.answer)} safety={safety} close={() => setReport(false)} />}
     </div>
   );
@@ -1078,14 +1089,14 @@ function Answer({ it, p, from, safety, question }: { it: Extract<ChatItem, { kin
 /** A message to a program of the person's own (Q0490), and what became of it. */
 function ToOwn({ text, to, takeBack }: { text: string; to: ToProgram; takeBack?: ChatHost["takeBack"] | undefined }) {
   const [error, setError] = useState(""), [busy, setBusy] = useState(false), s = to.state;
-  const says = s === "waits" ? `Waits for ${to.name}, which hasn't looked yet.` : s === "held" ? "Held back, since you took back your OK for your own agent. Call it again to say OK, and this goes too." : s === "has" ? `${to.name} has it.` : s === "gone" ? `${to.name} isn't connected to this Qixi any more, so it doesn't get this.` : s === "none" ? `No answer came from ${to.name}.` : "";
+  const says = s === "waits" ? `Waits for ${to.name}, which hasn't looked yet.` : s === "held" ? "Held back, since you took back your OK for your own agent. Call it again to say OK, and this goes too." : s === "has" ? `${to.name} has it.` : s === "gone" ? `${to.name} isn't connected to this Qixi any more, so it doesn't get this.` : s === "none" ? `No answer came from ${to.name}.` : s === "back" ? `You took it back from ${to.name}.` : to.with && s === "answered" ? `${to.name} answered.` : "";
   return (
     <>
-      <div className="msg msg-user"><span className="room-at">@{to.name} </span>{text}</div>
+      {!to.beside && <div className="msg msg-user"><span className="room-at">@{to.name} </span>{text}</div>}
       {says && (
         <div className="msg-info" role="status">
           {says}{" "}
-          {takeBack && (s === "waits" || s === "held" || s === "gone") && <button type="button" className="mini" disabled={busy} title="It stays here, as a note to yourself" onClick={() => { setBusy(true); setError(""); void takeBack(to.call).catch((e: unknown) => setError(plainError(e))).finally(() => setBusy(false)); }}>Take back</button>}
+          {takeBack && (s === "waits" || s === "held" || s === "gone") && <button type="button" className="mini" disabled={busy} title={to.with ? `${to.name} doesn't get it then. The others keep it` : "It stays here, as a note to yourself"} onClick={() => { setBusy(true); setError(""); void takeBack(to.call).catch((e: unknown) => setError(plainError(e))).finally(() => setBusy(false)); }}>Take back</button>}
           {error && <span className="error" role="alert"> {error}</span>}
         </div>
       )}
@@ -1107,7 +1118,7 @@ function DefaultItem({ it, p, from, onAgain, safety, question }: { it: ChatItem;
   if (it.kind === "user" || it.kind === "note")
     return (
       <div className={`msg msg-user${it.kind === "note" ? " msg-note" : ""}`}>
-        {it.kind === "user" && it.called !== undefined && <span className="room-at">@{it.called} </span>}
+        {it.kind === "user" && it.called !== undefined && !(it.text.startsWith("@") && it.text.toLowerCase().includes(`@${it.called.toLowerCase()}`)) && <span className="room-at">@{it.called} </span>}
         {it.kind === "note" ? it.text : callPieces(it.text, p.ai?.calls).map((x, i) => (x.call ? <span key={i} className="room-at">{x.text}</span> : x.text))}
         {it.attachments?.length ? <Attachments list={it.attachments} loadSaved={p.loadSaved} extra={p.attachmentExtra} /> : null}
       </div>

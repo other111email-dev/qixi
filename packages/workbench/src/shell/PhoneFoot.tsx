@@ -34,6 +34,7 @@ const chip = (label: string, run: () => void, o: { on?: boolean | undefined; tit
 );
 
 const inkPlace = (ink: HTMLElement | null) => phoneSide.set({ ink });
+const inkTalkPlace = (inkTalk: HTMLElement | null) => phoneSide.set({ inkTalk });
 
 export function PhoneFoot(p: ShellBarProps) {
   const side = usePhoneSide(), dock = usePhoneDock(), shown = dock.shown(), bar = useSyncExternalStore(chatBar.subscribe, chatBar.get);
@@ -215,6 +216,7 @@ export function PhoneFoot(p: ShellBarProps) {
         <div ref={sheet} className="phone-sheet" role="group" aria-label={`Tools: ${shown?.title ?? ""}`} hidden={side.menu !== "tools"} />
         <div className="phone-talk" data-drags={line.drags || undefined}>
           <button type="button" className="chip" aria-pressed={!side.tucked} title={side.tucked ? undefined : "Drag it up or down: more or less of the talk"} {...line.on}>{side.tucked ? "Show talk" : "Hide talk"}{side.tucked && waiting && <span className="room-new" role="img" aria-label="something new" />}</button>
+          <span className="ink-talk" ref={inkTalkPlace} />
         </div>
         <div className="phone-tools" role="toolbar" aria-label="Tools">
           {!p.draw.on && <>

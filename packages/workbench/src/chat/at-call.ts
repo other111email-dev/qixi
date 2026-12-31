@@ -30,17 +30,15 @@ export interface ChatCalls {
   primary?: HereAi | undefined;
 }
 /** Whom a message is for: absent parts are the chosen one. `called`: its name, as the talk shows it. `next`: who answers after it, in this order. */
-export interface CallTo { ai?: AiChoice; called?: string; next?: { ai: AiChoice; called: string }[] }
+export interface CallTo { ai?: AiChoice; called?: string; next?: { ai: AiChoice; called: string }[]; /** Programs of the person's own that get it as well, each at once (Qixi Q0510). */ programs?: { id: string; called: string }[] }
 export interface Called {
   /** A note to oneself: no AI is called. */
   note: boolean;
   to: CallTo;
   /** Who answers, in the order written. */
   ais: readonly CallAi[];
-  /** The one of them that is a program of the person's own: it gets the message as `words`, kept like a note, and no AI is asked. */
-  own?: CallAi;
-  /** That one was called together with others: nothing goes until it has a message of its own. */
-  alone?: true;
+  /** Only programs of the person's own are called: each gets the message as `words`, kept like a note, and no AI is asked. With AIs that answer here they are in `to`. */
+  own?: CallAi[];
   /** The first of them that can't answer now: then none is asked. */
   cant?: CallAi;
   /** What the AI gets, or the note: without the call it begins with. */
@@ -82,14 +80,15 @@ export function whoIsCalled(text: string, plain: boolean, c: ChatCalls | undefin
   if (gone && (plain || !c.primary || !text.slice(0, gone.at).trim())) return { note: true, to: {}, ais: [], words: text, missing: gone.missing };
   const of = (n: (typeof named)[number]) => (n.ai ? c.ais.find((a) => a.id === n.ai!.id) : c.primary);
   // One that is written at once after the filled-in one takes its place.
-  const all = [...(!plain && !leads ? [c.primary] : []), ...named.map(of)].filter((x) => x !== undefined), ais = all.filter((x, i) => all.findIndex((y) => y.id === x.id) === i), [ai, ...next] = ais;
+  const all = [...(!plain && !leads ? [c.primary] : []), ...named.map(of)].filter((x) => x !== undefined), ais = all.filter((x, i) => all.findIndex((y) => y.id === x.id) === i), ai = ais[0];
   if (!ai) return { note: true, to: {}, ais, words: text };
   // Names alone ask nothing.
   const bare = named.reduceRight((t, n) => t.slice(0, n.at) + t.slice(n.end), text), cant = ais.find((a) => a.why !== undefined);
-  const own = ais.find((a) => a.own);
-  const words = named.length && !/[\p{L}\p{N}]/u.test(bare) ? "" : leads ? text.slice(first!.end).replace(/^[,:]?\s/, "") : text;
-  if (own) return { note: false, to: {}, ais, words, own, ...(next.length ? { alone: true as const } : {}), ...(not ? { not: not.missing } : {}) };
-  return { note: false, to: { ai: ai.id as AiChoice, called: ai.name, ...(next.length ? { next: next.filter(isHere).map((a) => ({ ai: a.id, called: a.name })) } : {}) }, ais, words, ...(cant ? { cant } : {}), ...(not ? { not: not.missing } : {}) };
+  const own = ais.filter((a) => a.own), [here, ...next] = ais.filter(isHere);
+  // The call it begins with is said beside the message; one of a program, before an AI that answers here, stays in the words.
+  const words = named.length && !/[\p{L}\p{N}]/u.test(bare) ? "" : leads && !(here && ai.own) ? text.slice(first!.end).replace(/^[,:]?\s/, "") : text;
+  if (!here) return { note: false, to: {}, ais, words, own, ...(not ? { not: not.missing } : {}) };
+  return { note: false, to: { ai: here.id, called: here.name, ...(next.length ? { next: next.map((a) => ({ ai: a.id, called: a.name })) } : {}), ...(own.length ? { programs: own.map((a) => ({ id: a.id, called: a.name })) } : {}) }, ais, words, ...(cant ? { cant } : {}), ...(not ? { not: not.missing } : {}) };
 }
 
 /** Whether the text begins with a whole call and goes on after it: it then stands instead of the filled-in one. */
@@ -104,6 +103,8 @@ export const beginsWithCall = (text: string, c: ChatCalls | undefined): boolean 
  */
 export function typedInto(shown: string, was: { text: string; plain: boolean }, prefix: string, c: ChatCalls | undefined): { text: string; plain: boolean } {
   if (!prefix) return { text: shown, plain: was.plain };
+  // Written by the person themself it is no filled-in one: it stays when others are called behind it (Q0510).
+  if (was.plain && shown.startsWith(prefix)) return { text: shown, plain: true };
   if (shown.startsWith(prefix)) {
     const text = shown.slice(prefix.length);
     return beginsWithCall(text, c) ? { text, plain: true } : { text, plain: false };
@@ -117,14 +118,14 @@ export function typedInto(shown: string, was: { text: string; plain: boolean }, 
  * whoever wants an answer calls again.
  */
 export function backInBox(words: string, to: CallTo, box: { text: string; plain: boolean }, c: ChatCalls | undefined): { text: string; plain: boolean } {
-  const there = box.text.trim(), other = to.called !== undefined && to.ai !== c?.primary?.id;
+  const there = box.text.trim(), other = to.called !== undefined && (to.ai !== c?.primary?.id || !!to.programs);
   if (there && whoIsCalled(box.text, box.plain, c).note) {
     // An @ within the words would call that one, with the note: as a quote they call nobody.
     const all = `${words}\n${box.text}`;
     return { text: whoIsCalled(all, true, c).note ? all : `${words.replace(/^/gm, "> ")}\n\n${box.text}`, plain: true };
   }
   // With a comma where the name would go on into the words ("@Claude Code review", "@Codex 2 parts").
-  const said = (gap: string) => (other ? `@${to.called}${gap}${words}` : words), text = whoIsCalled(said(" "), other, c).to.ai === to.ai ? said(" ") : said(", ");
+  const said = (gap: string) => (other ? `@${to.called}${gap}${words}` : words), text = other && whoIsCalled(words, true, c).to.ai === to.ai ? words : whoIsCalled(said(" "), other, c).to.ai === to.ai ? said(" ") : said(", ");
   return { text: there ? `${text}\n${box.text}` : text, plain: other };
 }
 

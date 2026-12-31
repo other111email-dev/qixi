@@ -182,3 +182,23 @@ it("a program's answer stands under what it answers, before a question that is b
   // Another AI that goes on gets the question to it, not the program's words.
   expect(goOnWords(store.items)).not.toContain("Pin 3");
 });
+
+it("a message that went to programs as well says so under its question, once, also for a page that has it from the saved chat (Q0510)", () => {
+  const X = { call: "c1", id: "program:k", name: "Codex", with: ["Gemini"], beside: "question" as const }, line = (state: string) => ({ kind: "note", text: "who are you?", to: { ...X, state } });
+  const live = createChatStore();
+  live.set([{ kind: "user", text: "before" }, { kind: "text", text: "yes", by: "g" }, { kind: "user", text: "who are you?", called: "Gemini" }], true);
+  const called = { type: "called", to: [{ ...X, state: "waits" as const }] } satisfies ChatEvent;
+  live.onEvent(called);
+  live.onEvent({ type: "text", text: "I am" });
+  live.onEvent({ type: "program", call: "c1", state: "answered", answer: { name: "Codex", text: "Codex here" } });
+  const answer = { kind: "program", text: "Codex here", name: "Codex", call: "c1", of: "who are you?" };
+  expect(live.items.slice(2)).toMatchObject([{ kind: "user" }, line("answered"), answer, { kind: "text", text: "I am" }]);
+  // Loaded in the middle of it: the saved chat has the line before the question, which comes after.
+  const page = createChatStore();
+  page.set([{ kind: "user", text: "before" }, line("answered") as never, answer as never]);
+  page.onEvent({ type: "resume", id: "1", question: "who are you?", called: "Gemini", events: [called, { type: "text", text: "I am" }], running: true });
+  expect(page.items.slice(1)).toMatchObject([{ kind: "user", text: "who are you?" }, line("answered"), answer, { kind: "text", text: "I am" }]);
+  // Taken back from one, the others have it still.
+  live.onEvent({ type: "program", call: "c1", state: "back" });
+  expect(live.items[3]).toMatchObject(line("back"));
+});

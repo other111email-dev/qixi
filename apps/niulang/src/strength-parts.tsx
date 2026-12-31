@@ -1,5 +1,6 @@
 /** What the rows of the strength simulation (0251) and of the natural frequencies and heat (0261) share: number boxes, the mesh size, the material's values, the switch between them. */
 import { type ReactNode, useRef, useState } from "react";
+import { holder } from "@qixi/workbench/reconnect";
 import { type MechanicalValues, sig, type StrengthMaterial, type Study } from "@niulang/core";
 import { cancelStrength, strengthNow, switchStudy } from "./strength-open.tsx";
 
@@ -52,14 +53,16 @@ type Values = { youngs: number | null; poisson: number | null; yield: number | n
 type Typed = Record<"youngs" | "poisson" | "yield" | "from", string>;
 /** What was typed and not saved, by body: still there when the row opens again. */
 const typedValues = new Map<string, Typed>();
+const holds = holder(); // the page, also while the row is closed
 /** The material's values for this part, by hand, in place of the ones known (shown faintly). */
 export function ValuesRow({ own, known, say, save }: { own: StrengthMaterial | undefined; known: MechanicalValues | undefined; say(error: string): void; save(v: Values): void }) {
   const now = strengthNow(), body = `${now?.item}\n${now?.body}`;
   const [v, keep] = useState<Typed>(typedValues.get(body) ?? { youngs: own?.youngs?.toString() ?? "", poisson: own?.poisson?.toString() ?? "", yield: own?.yield?.toString() ?? "", from: own?.from ?? "" });
-  const setV = (x: Typed) => { typedValues.set(body, x); keep(x); };
+  const setV = (x: Typed) => { typedValues.set(body, x); holds(true); keep(x); };
   const done = () => {
     if ((["youngs", "poisson", "yield"] as const).some((k) => v[k].trim() && num(v[k]) === undefined)) return say("A material value is a number");
     typedValues.delete(body);
+    holds(typedValues.size > 0);
     save({ youngs: num(v.youngs) ?? null, poisson: num(v.poisson) ?? null, yield: num(v.yield) ?? null, from: v.from.trim() || null });
   };
   return (

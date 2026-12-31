@@ -170,10 +170,10 @@ export interface ChatHost {
   status(): { model?: string; ready: boolean; offline?: boolean };
   /** `focus`: where the person is (D0447), filled in by the chat. `ask`: the page's own name for the question (Qixi Q0250). */
   /** `to`: the AI that this message calls (Qixi Q0450); without one it is their chosen one's. */
-  send(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string, to?: { ai?: AiChoice; called?: string }): Promise<void>;
+  send(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string, to?: { ai?: AiChoice; called?: string; programs?: { id: string; called: string }[] }): Promise<void>;
   /** A note to oneself, kept in the chat; no AI gets it. Answers with it as saved. */
-  /** `program`: it goes to this program of the person's own, and to no other AI (Qixi Q0490). */
-  note?(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string, program?: { id: string; called: string }): Promise<SavedExchange>;
+  /** `programs`: it goes to these programs of the person's own, and to no other AI (Qixi Q0490, Q0510). */
+  note?(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string, programs?: { id: string; called: string }[]): Promise<SavedExchange & { beside?: ToProgram[] }>;
   /** Takes one back that its program hasn't been given. */
   takeBack?(call: string): Promise<void>;
   /** The connection behind it: the same one is the same conversation, also for a host made anew with the chat's window. */

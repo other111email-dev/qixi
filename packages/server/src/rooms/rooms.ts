@@ -203,9 +203,11 @@ export class Rooms {
   /** Told of every message that isn't an AI's. */
   private heard: ((room: string, m: Said) => void)[] = [];
   /** `me`: as this AI may have it, called by `from`; nothing up to `after` (`publicAfter`). */
+  // A program's name is a key's name, and an AI's answer may go to Discord: only one that the message itself has is told (Q0460, Q0510).
   private said = (m: KeptMessage, me?: Member, from?: Who, after?: string): Said => ({
     id: m.id, at: m.discord?.at ?? m.at, text: m.text, by: m.ai ? { id: m.person!.slice(AI.length), name: m.by, kind: "member" } : { ...whoOf(author(m)), kind: m.program === undefined && !m.note ? "person" : "agent" },
     ...(m.files?.length ? { files: m.files.map((f) => f.name) } : {}), ...(m.removed ? { removed: true as const } : {}), ...(m.ai ? { to: m.ai.to } : {}),
+    ...(m.calls?.some((c) => c.state !== "off") ? { calls: [...new Set(m.calls.filter((c) => c.state !== "off").map((c) => c.ai?.name ?? (c.agent ? `${c.name}'s ${c.program && m.text.includes(c.program.name) ? c.program.name : "agent"}` : c.name)))] } : {}),
     ...(me && ((after !== undefined && m.at <= after) || this.keptFrom(m, me, from)) ? { hidden: true as const } : {}),
   });
   /** Not for this AI: Qixi's own words, those of somebody whom its person or its caller blocked, and a call to an agent of its person's that they haven't said yes to. */

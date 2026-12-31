@@ -412,7 +412,7 @@ test("a pin found on a phone is shown where it was looked for: no other window c
   await p.context().close();
 });
 
-test("what was drawn waits in the chat's line once Draw ends", async ({ browser }) => {
+test("leaving Draw puts nothing in the chat; Add to chat does", async ({ browser }) => {
   test.setTimeout(120_000);
   const p = await open(browser, "zhinu", [390, 780]), finger = await p.context().newCDPSession(p);
   await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
@@ -421,8 +421,28 @@ test("what was drawn waits in the chat's line once Draw ends", async ({ browser 
   for (let i = 1; i <= 8; i++) await finger.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(i) });
   await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await p.waitForTimeout(400);
+  // Text, pressed again, is let go: the pen is in hand, and the button has only its colour.
+  const ink = p.getByRole("toolbar", { name: "Ink" }), hand = ink.getByRole("button", { name: /shapes, text and more/ }), words = p.getByRole("group", { name: "Colours, shapes and more" }).getByRole("button", { name: "Text", exact: true });
+  await hand.tap();
+  await words.tap();
+  await expect(hand).toHaveText(/^Text/);
+  await hand.tap();
+  await words.tap();
+  await expect(hand).not.toHaveText(/Text/);
+  await expect(ink.getByRole("button", { name: "Pen", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const add = p.locator(".phone-foot").getByRole("button", { name: "Add to chat", exact: true }), waits = p.getByLabel("Attached to your next message");
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await fits(p);
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/drawing.png` });
+  // The drawing stays on the sheet, where somebody else sees it too; the chat gets nothing.
   await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
-  const waits = p.getByLabel("Attached to your next message");
+  await expect(add).toHaveCount(0);
+  await p.waitForTimeout(1500);
+  await expect(waits).toHaveCount(0);
+  await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
+  await add.tap();
+  await expect(add).toHaveCount(0);
+  await tools(p).getByRole("button", { name: "Draw", exact: true }).tap();
   await expect(waits.locator("figure")).toHaveCount(1, { timeout: 15_000 });
   await expect(p.locator(".phone-foot").getByRole("button", { name: "Send" })).toBeEnabled();
   await fits(p);

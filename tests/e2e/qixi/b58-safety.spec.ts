@@ -73,9 +73,10 @@ const shared = async (p: Page) => {
 };
 const message = (p: Page, text: string) => p.getByTestId("room").locator(".room-msg", { hasText: text }).last();
 const more = async (m: ReturnType<typeof message>, item: RegExp | string) => {
-  await m.hover();
-  await m.getByRole("button", { name: "More about this message" }).click();
-  await m.getByRole("menuitem", { name: item }).click();
+  // Held or right-clicked where its words are, and no button stands there (Ben, 2026-12-31).
+  await expect(m.getByRole("button", { name: "More about this message" })).toHaveCSS("clip-path", "inset(50%)");
+  await m.locator(".msg").first().click({ button: "right" });
+  await m.page().getByRole("menuitem", { name: item }).click();
 };
 
 test("before the first message to an AI: one tap, and what was typed stays", async ({ browser }) => {
@@ -156,6 +157,24 @@ test("the rules before one writes to others, then a report and a block", async (
   await expect(message(lan, "a nuisance")).toBeVisible();
   await more(message(mei, "a nuisance"), /^Take back…/);
   await mei.getByRole("button", { name: "Keep it" }).click();
+  // With a finger, as on a phone: a tap opens nothing, holding opens the menu, which stays when the finger goes, and scrolling doesn't open it.
+  const at = (await message(lan, "a nuisance").locator(".msg").first().boundingBox())!, x = at.x + 20, y = at.y + at.height / 2, menu = lan.getByRole("menu", { name: "This message" });
+  const cdp = await lan.context().newCDPSession(lan), touch = (type: "touchStart" | "touchMove" | "touchEnd", dy = 0) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: y + dy }] });
+  await touch("touchStart");
+  await touch("touchEnd");
+  await touch("touchStart");
+  await touch("touchMove", 40);
+  await lan.waitForTimeout(700);
+  await touch("touchEnd");
+  await expect(menu).toHaveCount(0);
+  await touch("touchStart");
+  await expect(menu).toBeVisible();
+  await touch("touchEnd");
+  await lan.waitForTimeout(400);
+  await expect(menu.getByRole("menuitem", { name: "Copy text" })).toBeInViewport();
+  await shot(lan, "6-held-phone");
+  await lan.touchscreen.tap(200, 500);
+  await expect(menu).toHaveCount(0);
 });
 
 test("an answer in one's own chat: that answer, and the question only when ticked", async () => {

@@ -436,7 +436,10 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .room-msg > .tool, .room-msg:not(.mine) > .room-files { margin-top: 4px; }
 /* Taking a message back: there on hover, on a touch screen always. */
 .room-more { font-size: 11px; }
-@media (hover: hover) { .chat-menu-anchor.room-more { position: absolute; top: 0; right: 0; opacity: 0; } .room-msg.mine > .chat-menu-anchor.room-more { right: auto; left: 0; } .room-msg:hover > .chat-menu-anchor.room-more, .chat-menu-anchor.room-more:focus-within, .chat-menu-anchor.room-more.on { opacity: 1; } }
+/* What can be done with a message comes by holding it, or with a right-click: its button shows only to whoever comes to it with Tab. */
+.room-more { position: absolute; top: 0; right: 0; } .room-msg.mine > .room-more { right: auto; left: 0; } .room-more > button:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; padding: 0; margin: 0; border: 0; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
+.message-menu { position: fixed; z-index: 1600; max-width: calc(100vw - 16px); }
+@media (hover: none) { .room-msg { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } .room-msg :is(input, textarea, pre, code) { -webkit-user-select: text; user-select: text; } .room-msg :is(a, img, video, pre, code) { -webkit-touch-callout: default; } .message-menu button { padding: 11px 12px; font-size: 15px; } }
 .chat-menu-left { left: 0; top: 100%; margin-top: 4px; }
 /* What is reported, as it goes (Qixi Q0420). */
 .chat-consent.report-form { margin: 4px 0; }
@@ -894,7 +897,8 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .phone-talk { order: 2; flex: 1 0 100%; display: flex; pointer-events: none !important; } .phone-foot .phone-talk .chip { pointer-events: auto; min-height: 32px; font-size: 13px; background: var(--bar); box-shadow: var(--shadow); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .phone-talk[data-drags] { box-shadow: 0 3px 0 -2px var(--accent); } .phone-foot .phone-talk[data-drags] .chip { border-color: var(--accent); }
 .phone-foot[data-menu] .phone-talk, :root[data-phone-keys] .phone-foot[data-typing] :is(.phone-talk, .phone-tools) { display: none; }
-.phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk { display: none; }
+.phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk:not(:has(.ink-to-chat)), .phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk > .chip { display: none; }
+.ink-talk { margin-left: auto; }
 /* The Chat as the window seen (Q0280): the same foot over the whole page, its row of tools, its line and its menus where they are for
    every window. The box is in the chat, so there is one: it leaves room for what stands above and beside it (--line, --tools: PhoneFoot.tsx). */
 :root[data-phone-over] .app .dock { visibility: hidden; }
