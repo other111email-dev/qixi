@@ -62,6 +62,8 @@ export interface RoomsHost {
   connected(): (Whom & { program?: string; programId?: string; called: number })[];
   /** This person's programs that have a key, running or not, by the names their keys have. */
   programs?(w: Whom): { id: string; name: string }[];
+  /** Calls to this very program from its person's own chat, which it hasn't been given (Q0490, own-calls.ts). */
+  own?(w: RoomsWho): WakingCall[];
   /** Whether this agent may be told a task's title (Q0125): a thread about one has it as its own. */
   mayKnowTask?(task: string, w: RoomsWho): boolean;
   /** What of the task list wakes this agent, if it listens (Q0125): given to it, and not looked at yet. */
@@ -180,7 +182,7 @@ export class Rooms {
   /** When other agents woke it. */
   private woken = new Map<string, number[]>();
   readonly watches = new Watches({
-    calls: (w) => this.wakes(w),
+    calls: (w) => [...this.wakes(w), ...(this.host.own?.(w) ?? []).filter((x) => (this.tellings.get(whomKey(w))?.get(x.id) ?? 0) < MOST.tellings)],
     woke: (w, calls) => {
       const n = this.tellings.get(whomKey(w)) ?? new Map<string, number>();
       if (calls.every((x) => x.byAgent) && calls.some((x) => !n.has(x.id))) this.woken.set(whomKey(w), [...this.wokenLately(w), Date.now()]);
@@ -654,6 +656,11 @@ export class Rooms {
     for (const x of this.host.connected()) if (sameWhom(x, p)) this.met(x);
     return [...(this.host.programs?.(p) ?? []), ...[...(this.keyless.get(whomKey(p)) ?? [])].map(([id, name]) => ({ id, name }))];
   }
+  /** The same for their own chat (Q0490): `listens`: one that hears a call at once. */
+  programsNow(p: Whom): { id: string; name: string; listens: boolean }[] {
+    const open = [...this.watches.open(), ...[...this.waiters.values()].map((x) => x.who)];
+    return this.programsOf(p).map((x) => ({ ...x, listens: open.some((w) => sameWhom(w, p) && w.programId === x.id) }));
+  }
   private met(w: Whom & { program?: string; programId?: string }): void {
     if (w.program === undefined || w.programId === undefined) return;
     if (!w.programId.startsWith(KEYLESS)) return void this.wereHere.add(w.programId);
@@ -879,6 +886,10 @@ export class Rooms {
 
   private changed(id: string): void {
     this.host.tell(id);
+    this.wake();
+  }
+  /** Something may be there for an agent that waits or listens. */
+  wake(): void {
     for (const [c, w] of [...this.waiters]) {
       const now = this.host.who(c);
       if (!now) this.gone(c);
@@ -887,7 +898,7 @@ export class Rooms {
     this.watches.look();
   }
   private something(w: RoomsWho, room: string | undefined, since: number): boolean {
-    if (this.newsFor(w).calls.length) return true;
+    if (this.newsFor(w).calls.length || this.host.own?.(w).length) return true;
     const r = room === undefined ? undefined : this.all().find((x) => x.meta.id === room);
     return !!r?.messages().some((m) => Date.parse(m.at) >= since && !m.discord && !this.shut(w, m) && !(sameWhom(writer(m), w) && m.program === w.program));
   }
@@ -1363,7 +1374,7 @@ export class Rooms {
       "rooms.news": async ({ seconds, room }, c) => {
         const w = this.who(c), ms = Math.min(MOST.waitSeconds, Math.max(0, Number(seconds) || 0)) * 1000, since = Date.now();
         if (room !== undefined) this.find(room);
-        if (ms && !this.newsFor(w).calls.length) {
+        if (ms && !this.something(w, undefined, since)) {
           this.gone(c.id);
           // Not the one that waited longest instead: it would come again, and so on without end.
           if ([...this.waiters.values()].filter((x) => sameWhom(x.who, w)).length >= WAITING) throw new Error(`${WAITING} agents of ${w.name} wait here already. Don't wait too: look again later with rooms_read`);

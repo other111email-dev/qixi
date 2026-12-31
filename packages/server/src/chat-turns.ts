@@ -74,6 +74,8 @@ export interface Turn {
   /** The AI it was put to with an @, as it was called (Q0450). */
   called?: string;
   calledAi?: AiChoice;
+  /** In a message that calls several: how many answered before it. */
+  follows?: number;
   /** What was shown with it: the pictures themselves while it runs, then where they are. */
   attachments: ChatAttachment[];
   saved?: SavedAttachment[];
@@ -182,6 +184,9 @@ const Asked = z.object({
   model: z.string(),
   question: z.string(),
   asked: z.string().optional(),
+  /** Of a message that calls several AIs (Q0450): how many answered before, and the names of those still to come. */
+  follows: z.number().int().optional(),
+  next: z.array(z.string()).optional(),
   /** The chat's folder in the knowledge base, and the chat. */
   dir: z.string(),
   chat: z.string(),

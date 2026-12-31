@@ -10,7 +10,7 @@
  * attachments the ink layer made (pictures and words), and `history` entries may carry attachments.
  */
 import type { SafetyClient } from "./safety/safety-host.ts";
-import type { AiChoice, ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods, TasksMethods } from "@zhinu/core";
+import type { AiChoice, ChatAgentState, ClaudeCodeMode, FromProgram, ToProgram, PermissionAnswer, RoomAbout, RoomsMethods, TasksMethods } from "@zhinu/core";
 import type { ChatAttachment, ChatEvent, ChatFocus, ChatList, InkAcross, InkDescription, InkInfo, InkSpace, KbWhiteboard, SavedAttachment, Stroke } from "@zhinu/core";
 import type { DrawTarget } from "./ink/draw-mode.ts";
 import type { ChatItem } from "./chat/chat-store.ts";
@@ -155,11 +155,14 @@ export interface SavedExchange {
   /** The AI that was called with an @, by its name (Qixi Q0450). */
   called?: string;
   /** Which AI that is. */
-  calledAi?: AiChoice;
+  calledAi?: AiChoice; /** How many answered the same message before (Q0450). */ follows?: number;
   /** A note to oneself: these words, and no question or answer. */
   note?: string;
   /** What was kept with the note. */
   noteAttachments?: SavedAttachment[];
+  /** The note went to a program of the person's own, or is that one's answer (Qixi Q0490). */
+  toProgram?: ToProgram;
+  fromProgram?: FromProgram;
 }
 
 export interface ChatHost {
@@ -169,7 +172,10 @@ export interface ChatHost {
   /** `to`: the AI that this message calls (Qixi Q0450); without one it is their chosen one's. */
   send(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string, to?: { ai?: AiChoice; called?: string }): Promise<void>;
   /** A note to oneself, kept in the chat; no AI gets it. Answers with it as saved. */
-  note?(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string): Promise<SavedExchange>;
+  /** `program`: it goes to this program of the person's own, and to no other AI (Qixi Q0490). */
+  note?(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string, program?: { id: string; called: string }): Promise<SavedExchange>;
+  /** Takes one back that its program hasn't been given. */
+  takeBack?(call: string): Promise<void>;
   /** The connection behind it: the same one is the same conversation, also for a host made anew with the chat's window. */
   connection?: object;
   /** Streamed steps of the answer to this person's question. */

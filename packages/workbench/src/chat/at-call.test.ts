@@ -1,7 +1,7 @@
 import type { AiMine, ChatStatus } from "@zhinu/core";
 import { expect, it } from "vitest";
 import { chatAis } from "../account/ais.ts";
-import { backInBox, type ChatCalls, callList, chatCalls, filledIn, typedInto, whoIsCalled } from "./at-call.ts";
+import { callPieces, backInBox, type Called, calledKey, type ChatCalls, callList, chatCalls, filledIn, typedInto, whoIsCalled } from "./at-call.ts";
 
 const gemini = { id: "own:gemini" as const, name: "Gemini", about: "your own key" }, sonnet = { id: "server:s" as const, name: "Sonnet 5.6", about: "on this server" }, codex = { id: "connect:codex" as const, name: "Codex", about: "on your computer", why: "your computer isn't connected" };
 const calls: ChatCalls = { known: true, ais: [sonnet, gemini, codex], primary: gemini };
@@ -24,7 +24,7 @@ it("fills in the chosen one, and counts it as nothing written", () => {
 
 it("goes out as one thing, and what is written then is a note", () => {
   expect(type("⌫")).toEqual({ text: "", plain: true });
-  expect(get("⌫buy solder")).toEqual({ note: true, to: {}, words: "buy solder" });
+  expect(get("⌫buy solder")).toEqual({ note: true, to: {}, ais: [], words: "buy solder" });
   // Written again by hand it is the filled-in one again.
   expect(type("⌫@Gemini hi")).toEqual({ text: "hi", plain: false });
   // Only what stood behind it was taken off.
@@ -36,14 +36,25 @@ it("another one written behind it, or in its place, is called instead", () => {
   for (const k of ["@Sonnet 5.6 hi", "⌫@Sonnet 5.6 hi", "⌫@my sonnet 5.6, hi"]) expect(get(k), k).toMatchObject({ note: false, to: { ai: "server:s", called: "Sonnet 5.6" }, words: "hi" });
   expect(get("⌫@my agent hi")).toMatchObject({ to: { ai: "own:gemini" }, words: "hi" });
   expect(get("⌫hey @Codex look").words).toBe("hey @Codex look");
-  expect(get("⌫hey @Codex look").ai?.why).toMatch(/isn't connected/);
+  expect(get("⌫hey @Codex look").cant?.why).toMatch(/isn't connected/);
   expect(get("⌫@Sonnet 5 hi").note).toBe(true); // nobody's name
 });
 
-it("of two only the first is called, and the other is named", () => {
-  expect(get("ask @Sonnet 5.6 too")).toMatchObject({ to: { ai: "own:gemini" }, not: "Sonnet 5.6" });
-  expect(get("say it, @Gemini").not).toBeUndefined();
-  expect(get("⌫@Codex or @Sonnet 5.6")).toMatchObject({ to: { ai: "connect:codex" }, not: "Sonnet 5.6" });
+it("several are called in the order written, each once", () => {
+  const S = { ai: "server:s", called: "Sonnet 5.6" }, G = { ai: "own:gemini", called: "Gemini" }, C = { ai: "connect:codex", called: "Codex" };
+  expect(get("ask @Sonnet 5.6 too")).toMatchObject({ to: { ...G, next: [S] }, words: "ask @Sonnet 5.6 too" });
+  expect(get("say it, @Gemini").to).toEqual(G);
+  expect(get("⌫@Sonnet 5.6 @Gemini compare R1, @my agent")).toMatchObject({ to: { ...S, next: [G] }, words: "@Gemini compare R1, @my agent" });
+  // One that can't answer stops them all, before anything is sent.
+  expect(get("⌫@Gemini or @Codex")).toMatchObject({ to: { ...G, next: [C] }, cant: { name: "Codex" } });
+  // Names alone ask nothing.
+  expect(get("⌫@Sonnet 5.6, @Gemini").words).toBe("");
+  // Behind a call, one that isn't here is named and gets nothing.
+  expect(get("⌫@Gemini and @Claude Code, look")).toMatchObject({ to: G, not: "Claude Code" });
+  // Back in the box they are called again as they were.
+  const c = get("⌫@Sonnet 5.6 @Gemini compare"), b = backInBox(c.words, c.to, { text: "", plain: false }, calls);
+  expect(whoIsCalled(b.text, b.plain, calls).to).toEqual(c.to);
+  expect(callPieces("@Gemini compare `@Gemini`", calls)).toEqual([{ text: "@Gemini", call: true }, { text: " compare `@Gemini`" }]);
 });
 
 it("without a chosen one everything is a note until an @ calls one", () => {
@@ -52,15 +63,15 @@ it("without a chosen one everything is a note until an @ calls one", () => {
   expect(get("hello", none)).toMatchObject({ note: true, words: "hello" });
   expect(get("@Gemini hello", none)).toMatchObject({ note: false, words: "hello" });
   // Not known yet: to the one the server has.
-  expect(whoIsCalled("hello", false, { known: false, ais: [] })).toEqual({ note: false, to: {}, words: "hello" });
+  expect(whoIsCalled("hello", false, { known: false, ais: [] })).toEqual({ note: false, to: {}, ais: [], words: "hello" });
 });
 
 it("what is quoted or shown as code calls nobody", () => {
-  for (const t of ["> @Gemini said this", "my key note `@Gemini`", "```\n@my agent do it\n```"]) expect(whoIsCalled(t, true, calls), t).toEqual({ note: true, to: {}, words: t });
+  for (const t of ["> @Gemini said this", "my key note `@Gemini`", "```\n@my agent do it\n```"]) expect(whoIsCalled(t, true, calls), t).toEqual({ note: true, to: {}, ais: [], words: t });
   // Behind a quote it is a call, and the quote goes along.
-  expect(whoIsCalled("> @Sonnet 5.6 said\n@Gemini right?", true, calls)).toEqual({ note: false, to: { ai: "own:gemini", called: "Gemini" }, ai: gemini, words: "> @Sonnet 5.6 said\n@Gemini right?" });
+  expect(whoIsCalled("> @Sonnet 5.6 said\n@Gemini right?", true, calls)).toEqual({ note: false, to: { ai: "own:gemini", called: "Gemini" }, ais: [gemini], words: "> @Sonnet 5.6 said\n@Gemini right?" });
   // With the filled-in one it goes there, and no second one is told of.
-  expect(whoIsCalled("why `@Sonnet 5.6`?", false, calls)).toEqual({ note: false, to: { ai: "own:gemini", called: "Gemini" }, ai: gemini, words: "why `@Sonnet 5.6`?" });
+  expect(whoIsCalled("why `@Sonnet 5.6`?", false, calls)).toEqual({ note: false, to: { ai: "own:gemini", called: "Gemini" }, ais: [gemini], words: "why `@Sonnet 5.6`?" });
 });
 
 it("one that isn't here calls no other, and is named", () => {
@@ -115,4 +126,40 @@ it("this computer's own AI is one of them once it is set up", () => {
   expect(from(m, own("qwen3:8b")).primary).toMatchObject({ id: "computer", name: "qwen3" });
   // As the server names it, whichever model Claude Code is set to.
   expect(from(m, { ...own("opus"), config: { provider: "claude-code", model: "opus" } } as ChatStatus).primary).toMatchObject({ id: "computer", name: "Claude" });
+});
+
+it("a program of one's own is called by the rooms' name, alone, and never gets what was meant for an AI", () => {
+  const mine = { choice: "own:gemini", ready: true, server: [], own: { gemini: { model: "gemini-3", kept: true } }, connect: { has: true, ais: [{ ai: "codex", state: "ready" }] } } as unknown as AiMine;
+  const c = chatCalls(mine, [], undefined, [{ id: "program:k1", name: "Claude Code", listens: true }, { id: "program:k2", name: "Codex" }]);
+  // Whoever answers here keeps its name.
+  expect(c.ais.map((a) => [a.name, a.id, a.own?.listens])).toEqual([["Gemini", "own:gemini", undefined], ["Codex", "connect:codex", undefined], ["Claude Code", "program:k1", true], ["Codex 2", "program:k2", false]]);
+  expect(filledIn(c)).toBe("@Gemini ");
+  const x = get("@Claude Code route it", c);
+  expect(x).toMatchObject({ note: false, to: {}, words: "route it", own: { id: "program:k1" } });
+  expect(x.alone).toBeUndefined();
+  // Behind the filled-in one, or with another: nobody gets it like this.
+  expect(get("ask @Claude Code", c)).toMatchObject({ own: { name: "Claude Code" }, alone: true, to: {} });
+  expect(get("⌫@Claude Code @Codex 2 both", c).alone).toBe(true);
+  expect(get("⌫@Claude Code", c).words).toBe("");
+  expect(callList(c, "claude")).toEqual([{ say: "Claude Code", note: "in its own window · listens now" }]);
+});
+
+it("the line over the box is drawn again when anything it says changes, and not for a letter more", () => {
+  const own = { id: "program:1" as const, name: "Claude Code", about: "in its own window", own: { listens: false } }, c: ChatCalls = { ...calls, ais: [sonnet, gemini, own] };
+  const key = (text: string, of = c, plain = true) => calledKey(whoIsCalled(text, plain, of));
+  const swap = (x: ChatCalls["ais"][number]): ChatCalls => ({ ...c, ais: c.ais.map((a) => (a.id === x.id ? x : a)) });
+  for (const t of ["@Gemini what is R", "@Gemini @Sonnet 5.6 what is R", "@Claude Code what is R", "buy solde"]) expect(key(`${t}1`), t).toBe(key(t));
+  expect(key("hi")).not.toBe(key("hi", c, false)); // note
+  expect(key("@Gemini hi")).not.toBe(key("@Sonnet 5.6 hi")); // ais: who, how many, in which order
+  expect(key("@Gemini @Sonnet 5.6 hi")).not.toBe(key("@Gemini hi"));
+  expect(key("@Gemini @Sonnet 5.6 hi")).not.toBe(key("@Sonnet 5.6 @Gemini hi"));
+  expect(key("@Gemini hi", swap({ ...gemini, why: "full" }))).not.toBe(key("@Gemini hi")); // cant, and why
+  expect(key("@Gemini hi", swap({ ...gemini, why: "full" }))).not.toBe(key("@Gemini hi", swap({ ...gemini, why: "away" })));
+  expect(key("@Claude Code hi", swap({ ...own, own: { listens: true } }))).not.toBe(key("@Claude Code hi")); // own: whether it listens
+  expect(key("@Claude Code @Gemini hi")).not.toBe(key("@Claude Code hi")); // alone
+  expect(key("@Gemini and @Antigravity hi")).not.toBe(key("@Gemini and hi")); // not
+  expect(key("@Antigravity hi")).not.toBe(key("hi")); // missing
+  // Each field by itself.
+  const base: Called = { note: false, to: {}, ais: [gemini], words: "hi" };
+  for (const x of [{ note: true }, { ais: [sonnet] }, { cant: gemini }, { own }, { alone: true as const }, { not: "Codex" }, { missing: "Codex" }]) expect(calledKey({ ...base, ...x }), JSON.stringify(x)).not.toBe(calledKey(base));
 });

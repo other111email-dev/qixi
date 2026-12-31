@@ -22,7 +22,7 @@ export const NIULANG_WRITERS: Readonly<Record<string, true | ((p: Params) => boo
   "ref.name": true, "ref.rename": true, "sketch.edit": true, "params.set": true, "colour.set": true, "tolerance.set": true,
   undo: true, redo: true,
   // Assemblies, mates, interfaces, library cells.
-  "assembly.create": true, "assembly.add": true, "assembly.supplied": true, "assembly.mirror": true, "assembly.remove": true,
+  "assembly.create": true, "assembly.add": true, "assembly.supplied": true, "assembly.mirror": true, "assembly.place": true, "assembly.shape": true, "assembly.remove": true,
   drive: (p) => !!p?.keep,
   "mate.add": true, "mate.edit": true, "mate.decide": true, "mate.remove": true,
   "interface.add": true, "library.place": true, "library.add": true,
@@ -41,7 +41,7 @@ export const NIULANG_WRITERS: Readonly<Record<string, true | ((p: Params) => boo
   // Strength simulation (Niulang 0251): a run writes its answer beside the setup, after it has answered.
   "strength.set": true, "strength.run": true,
   // Motion (Niulang 0258): the same.
-  "motion.set": true, "motion.run": true,
+  "motion.set": true, "motion.run": true, "motion.export": true, "motion.import": true,
   // Natural frequencies and steady heat (Niulang 0261): the same.
   "vibration.set": true, "vibration.run": true, "heat.set": true, "heat.run": true,
 };
@@ -60,7 +60,7 @@ export const NIULANG_READS: ReadonlySet<string> = new Set([
   "params.get", "tolerance.get", "mass.get", "make.get", "make.check", "route.cables",
   "library.find", "library.uses",
   "drawing.get", "drawing.list", "draw.read", "draw.check", "intent.about",
-  "strength.get", "strength.field", "strength.stop", "vibration.get", "vibration.field", "heat.get", "heat.field", "heat.time", "motion.get", "motion.frames", "motion.stop", "engine.get",
+  "strength.get", "strength.field", "strength.stop", "vibration.get", "vibration.field", "heat.get", "heat.field", "heat.time", "motion.get", "motion.frames", "motion.stop", "motion.scene", "motion.drive", "motion.steer", "motion.driving", "motion.park", "engine.get",
   // The person's slicer (Qixi Q0094): `slicer.set` writes Qixi's own settings folder, not the knowledge base.
   "slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop", "slicer.now",
 ]);

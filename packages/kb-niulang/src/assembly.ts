@@ -24,6 +24,8 @@ import {
   cellFilePath,
   cellReadmePath,
   infoKey,
+  shapePad,
+  turnedBy,
   newCellNode,
   makeDriver,
   movedBetween,
@@ -47,7 +49,7 @@ import { limitDriven, type Nested, placesKept, standing } from "./nested.ts";
 import { readDriveLimits, storeDriveLimits } from "./drive-limits.ts";
 import { removeNodes } from "./view-store.ts";
 
-export type AssemblyMethod = "assembly.create" | "assembly.add" | "assembly.remove" | "assembly.supplied" | "assembly.mirror" | "drive";
+export type AssemblyMethod = "assembly.create" | "assembly.add" | "assembly.remove" | "assembly.supplied" | "assembly.mirror" | "assembly.place" | "assembly.shape" | "drive";
 type AssemblyHandlers = { [M in AssemblyMethod]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
 
 export interface AssemblyContext {
@@ -66,6 +68,8 @@ export interface AssemblyContext {
   mateEdit(p: Methods["mate.edit"]["params"]): Promise<MateAnswer>;
   /** An opposite hand's bodies are features like any other (Niulang 0240). */
   featureAdd(p: Methods["feature.add"]["params"]): Promise<Methods["feature.add"]["result"]>;
+  /** A shape put into a world says in the assembly's Motion whether it stands still (Niulang 0270); absent: that add-on is off. */
+  motionSet?(p: Methods["motion.set"]["params"]): Promise<unknown>;
   /** Before writing a file outside `write` (undo keeps its bytes, Niulang D0107, D0117); `created`: it is new, made just now. */
   touch(rel: string, created?: boolean): void;
 }
@@ -253,7 +257,7 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
     return { v, d, asm, item };
   }
 
-  return {
+  const handlers: AssemblyHandlers = {
     async "assembly.create"({ title, id: idIn, parts, project, by }) {
       if (!title?.trim()) throw new Error("an assembly needs a title");
       const { data: d } = await ctx.open();
@@ -409,6 +413,33 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       const placed = added.map((p) => ({ instance: p.id, alias: p.alias, item: p.item, at: p.transform.translate }));
       return { ...a, placed, text: `${a.text} ${added.map((p) => p.alias).join(", ")} placed across ${across}. ${[...new Set(said)].join(". ")}. Nothing holds ${added.length > 1 ? "them" : "it"} yet: mate ${added.length > 1 ? "them" : "it"} if the parts move.` };
     },
+    async "assembly.place"({ assembly, instance, at, turn, by }) {
+      const { v, asm } = await loaded(assembly), s = instance.trim().toLowerCase();
+      const hit = asm.value.instances.find((i) => i.id === instance || i.alias.toLowerCase() === s);
+      if (!hit) throw new Error(`no instance "${instance}" in ${v.item.title} (instances: ${asm.value.instances.map((i) => `${i.id} (${i.alias})`).join(", ") || "none"})`);
+      const transform: Transform = { translate: at ?? hit.transform.translate, rotate: turn ? turnedBy(turn) : hit.transform.rotate };
+      await writeAsm(asm.file, { ...asm.value, instances: asm.value.instances.map((i) => (i.id === hit.id ? { ...i, transform } : i)) }, by);
+      return answer(v.item.id, [{ ...hit, transform }], { instances: [], mates: [] }, "Moved in");
+    },
+    async "assembly.shape"({ assembly, create, project, shape, title, at, turn, grams, friction, from, by }) {
+      const pad = shapePad(shape), name = title?.trim() || pad.title;
+      if (grams !== undefined && !(grams > 0)) throw new Error("a loose shape's mass is above 0 g");
+      const { data: before } = await ctx.open(), named = assembly.trim().toLowerCase();
+      if (create && !before.assemblies.has(assembly) && ![...before.assemblies.keys()].some((k) => before.items.get(k)?.value.title.toLowerCase() === named)) await handlers["assembly.create"]({ title: assembly, parts: [], ...(project ? { project } : {}), by });
+      const { v, item: cell } = await loaded(assembly), folder = /^projects\/([^/]+)\//.exec(cell.dir)?.[1];
+      const { data: d } = await ctx.open();
+      // A part of its own beside the assembly; its name may be another's (three boxes).
+      const base = `${slug(v.item.id)}-${slug(name)}`;
+      let id = base;
+      for (let k = 2; d.items.has(id); k++) id = `${base}-${k}`;
+      const made = await ctx.featureAdd({ item: id, itemTitle: name, named: true, ...(folder ? { project: folder } : {}), feature: { feature: "pad", title: pad.title, sketch: pad.sketch, length: pad.length }, by } as never);
+      const now = await loaded(v.item.id), [inst] = await placeNew(now.d, now.asm.value.instances, made.item, 1);
+      const put = { ...inst!, transform: { translate: at ?? inst!.transform.translate, rotate: turnedBy(turn ?? [0, 0, 0]) } };
+      await writeAsm(now.asm.file, { ...now.asm.value, instances: [...now.asm.value.instances, put] }, by);
+      if (ctx.motionSet) await ctx.motionSet({ item: v.item.id, ...(grams === undefined ? { hold: [put.id] } : { mass: { part: put.id, grams, ...(from ? { from } : {}) } }), ...(friction !== undefined ? { surface: { part: put.id, friction, ...(from ? { from } : {}) } } : {}), by });
+      else if (grams !== undefined || friction !== undefined) throw new Error(`${name} is placed, but its mass and friction belong to the add-on Motion, which is off`);
+      return answer(v.item.id, [put], { instances: [], mates: [] }, "Added to");
+    },
     async "assembly.remove"({ assembly, instance, by }) {
       const { v, d, asm } = await loaded(assembly);
       const s = instance.trim().toLowerCase();
@@ -478,4 +509,5 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       return out(sweepDrive(view, mates, target, { ...lim, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}), ...(steps !== undefined ? { steps } : {}) }));
     },
   };
+  return handlers;
 }

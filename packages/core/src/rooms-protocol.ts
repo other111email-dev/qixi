@@ -5,6 +5,7 @@
  * Who wrote something is what the server knows of the connection, never what a message or an agent says of itself. The
  * page and the agents' tools use these same methods.
  */
+import type { OwnCall } from "./own-calls-protocol.ts";
 import { type PictureType, pictureSize } from "./image-size.ts";
 
 /** The server's one room for everybody; every other id is a thread's. */
@@ -239,6 +240,8 @@ export interface RoomsNews {
   waiting: { room: string; title: string; by: string; at: string }[];
   /** Rooms with something its agent hasn't read. */
   rooms: { id: string; title: string; fresh: number }[];
+  /** What its own person wrote to this very program in their own chat (Q0490). */
+  own?: OwnCall[];
 }
 
 export interface RoomsMethods {
@@ -264,7 +267,7 @@ export interface RoomsMethods {
   /** One's own setting, set by a person only. `knows`: a room of which they have read that their oldest messages go (`makesRoom`). */
   "rooms.mine": { params: { whenCalled?: WhenCalled; knows?: string; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson; chatAis?: boolean }; result: AgentDoor };
   /** Calls to this agent that it may answer and hasn't been told of; each is given once. */
-  "rooms.hint": { params: Record<string, never>; result: { calls: { by: string; agent?: true; general?: true }[] } };
+  "rooms.hint": { params: Record<string, never>; result: { calls: { by: string; agent?: true; general?: true; /** In their own chat (Q0490). */ own?: true }[] } };
   /** For agents: what is new; with `seconds`, waits that long at most for something (in `room`: any message by others). */
   "rooms.news": { params: { seconds?: number; room?: string }; result: RoomsNews };
   /**

@@ -93,6 +93,8 @@ export const ARG_ALIASES: Readonly<Record<string, Readonly<Record<string, string
   niulang_motion: NIULANG_ITEM,
   niulang_motion_setup: NIULANG_ITEM,
   niulang_motion_run: NIULANG_ITEM,
+  niulang_motion_drive: NIULANG_ITEM,
+  niulang_motion_export: NIULANG_ITEM,
   niulang_vibration: NIULANG_ITEM,
   niulang_vibration_setup: NIULANG_ITEM,
   niulang_vibration_run: NIULANG_ITEM,

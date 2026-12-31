@@ -814,8 +814,15 @@ export class Viewer {
     const box = new THREE.Box3();
     for (const b of this.bodies.values()) if (b.group.visible) box.expandByObject(b.group);
     for (const p of this.plates.values()) box.expandByObject(p.mesh);
-    if (this.extra.children.length) box.expandByObject(this.extra);
+    for (const o of this.extra.children) if (!o.userData["endless"]) box.expandByObject(o);
     return box;
+  }
+  /** The middle of the parts as they are drawn now and how large they are together (mm), without what stands around them. */
+  ofParts(): { middle: Vec3; size: number } | undefined {
+    const box = new THREE.Box3();
+    for (const b of this.bodies.values()) box.expandByObject(b.group);
+    for (const p of this.plates.values()) box.expandByObject(p.mesh);
+    return box.isEmpty() ? undefined : { middle: box.getCenter(new THREE.Vector3()).toArray() as Vec3, size: box.getSize(new THREE.Vector3()).length() };
   }
   private shown(): { c: THREE.Vector3; size: number; box: THREE.Box3 } | undefined {
     const box = this.shownBox();
@@ -2040,6 +2047,21 @@ export class Viewer {
     this.render();
     this.onCamera?.();
   }
+
+  /**
+   * Look from somewhere for now, along with a part that moves (Niulang 0270); nothing: back to where the person looked from.
+   * `near`, `far`: what is seen, mm from the eye.
+   */
+  lookAlong(v?: ViewerCamera & { near: number; far: number }) {
+    if (v) this.before ??= { at: this.getCamera(), planes: [this.camera.near, this.camera.far] };
+    const back = this.before;
+    if (!back) return;
+    if (!v) this.before = undefined;
+    else if (this.easing) { this.win.cancelAnimationFrame(this.easing); this.easing = 0; }
+    [this.camera.near, this.camera.far] = v ? [v.near, v.far] : back.planes;
+    this.setCamera(v ? { fov: back.at.fov, ...v } : back.at);
+  }
+  private before: { at: ViewerCamera; planes: [number, number] } | undefined;
 
   /** The canvas (for the picture "Show the chat" takes of the view's ink). */
   get canvas(): HTMLCanvasElement {

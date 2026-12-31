@@ -458,7 +458,7 @@ export class AiHost {
     if (c.startsWith("server:")) return `Server AI: ${(as === undefined || this.may(w, c.slice(7)) ? m?.name : undefined) ?? (as === undefined || this.data.choices[personKey(w.person)]?.choice === as ? this.data.choices[personKey(w.person)]?.name : undefined) ?? "the one you called"} isn't open to you now. Your chat is kept: call another AI with @, or pick another in Your account`;
     if (c === "computer" && w.level !== "owner") return "That AI is for the server admin only";
     if (isConnect(c)) return (w.browser && this.o.connect?.why(w.person, wantedOf(c))) || NEW_BROWSER;
-    if (c === "program") return "Your chat is set to your own coding agent, and it answers in its own window, not here. Write to it there, or call another AI here with @";
+    if (c === "program") return "Your chat is set to your own coding agent, and it works in its own window. Call it here with @ and its name, or another AI";
     if (c === "none") return NO_AI;
     return "Enter your key first, in Your account, under Your AIs: it isn't here any more, or not on this device";
   }

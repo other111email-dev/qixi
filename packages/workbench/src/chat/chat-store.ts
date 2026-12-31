@@ -3,7 +3,7 @@
  * (Zhinü D0025, D0074, D0144; shared in batch 9, D0227). One store per app: what is said, what waits to
  * go with the next message (ink, images), whether an answer is coming.
  */
-import type { AiChoice, ChatAttachment, ChatEvent, PermissionAnswer, PermissionRequest, SavedAttachment } from "@zhinu/core";
+import type { AiChoice, ChatAttachment, ChatEvent, PermissionAnswer, PermissionRequest, SavedAttachment, ToProgram } from "@zhinu/core";
 import { type ChatKept, keepChat } from "./chat-kept.ts";
 import type { CallTo } from "./at-call.ts";
 import { boxText } from "./box-text.ts";
@@ -17,10 +17,13 @@ export interface Again { text: string; files?: true; begun?: true; /** The AI th
 export type ShownAttachment = { title?: string; text?: string; src?: string; saved?: string; id?: string; own?: boolean; /** The video whose pictures these are (Q0390): here, or saved. */ film?: string; filmSaved?: string };
 
 export type ChatItem =
-  /** `called`: the AI it was put to with an @ (Q0450); `ai`: which one that is. */
-  | { kind: "user"; text: string; called?: string; ai?: AiChoice; attachments?: ShownAttachment[] }
+  /** `called`: the AI it was put to with an @ (Q0450); `ai`: which one that is. `follows`: the same question, now to the next AI that it called. */
+  | { kind: "user"; text: string; called?: string; ai?: AiChoice; follows?: true; attachments?: ShownAttachment[] }
   /** To oneself: no AI got it. */
-  | { kind: "note"; text: string; attachments?: ShownAttachment[] }
+  /** `to`: it went to a program of the person's own (Q0490), and what became of it. */
+  | { kind: "note"; text: string; attachments?: ShownAttachment[]; to?: ToProgram }
+  /** That program's answer; `of`: how the message began that it answers. */
+  | { kind: "program"; text: string; name: string; call: string; of: string }
   /** `actions`: buttons under a command's answer, drawn by the app (`renderActions`). */
   /** `by`: who wrote it, as the saved chat keeps it (`ChatExchange.model`); nobody: Qixi itself; "": not said yet. */
   | { kind: "text"; text: string; actions?: unknown[]; by?: string }
@@ -51,7 +54,33 @@ export const newAsk = (): string => [...crypto.getRandomValues(new Uint8Array(16
 /** Its answer is there: only the name is kept, by which the page finds this talk when it is loaded again; not the words. */
 export const answered = (a: AskedNow): AskedNow => ({ id: a.id, raw: "", text: "", files: 0, there: true });
 
+/** A question in the talk. The next AI's of a message that calls several is that message again: with what went with it, and not shown twice. */
+export function askedItem(text: string, x: { called?: string; calledAi?: AiChoice; follows?: number }, files: readonly ShownAttachment[], before: readonly ChatItem[]): ChatItem {
+  const first = x.follows ? before.findLast((i) => i.kind === "user") : undefined, had = first?.kind === "user" ? first.attachments : files;
+  return { kind: "user", text, ...(x.called !== undefined ? { called: x.called } : {}), ...(x.calledAi ? { ai: x.calledAi } : {}), ...(first ? { follows: true as const } : {}), ...(had?.length ? { attachments: [...had] } : {}) };
+}
+
 /** The talk with one more event of an answer in it. */
+const begins = (s: string): string => { const l = s.replace(/\s+/g, " ").trim(); return l.length > 60 ? `${l.slice(0, 59)}…` : l; };
+/** An answer of a program of the person's own, under the message it answers (Q0490). */
+export const programItem = (items: readonly ChatItem[], call: string, a: { name: string; text: string }): ChatItem => {
+  const q = items.find((x) => x.kind === "note" && x.to?.call === call);
+  return { kind: "program", text: a.text, name: a.name, call, of: q?.kind === "note" ? begins(q.text) : "" };
+};
+/** What became of a call of such a program. */
+export function withProgram(before: readonly ChatItem[], e: Extract<ChatEvent, { type: "program" }>, running: boolean): ChatItem[] {
+  const items = before.map((x): ChatItem => {
+    if (x.kind !== "note" || x.to?.call !== e.call) return x;
+    const { to, ...note } = x;
+    return e.state === "back" ? note : { ...note, to: { ...to, state: e.state } };
+  });
+  if (!e.answer || items.some((x) => x.kind === "program" && x.call === e.call)) return items;
+  // Not into the middle of an answer that is being written: before its question, where the saved chat has it too.
+  const at = running ? items.findLastIndex((x) => x.kind === "user" && !x.follows) : -1;
+  items.splice(at < 0 ? items.length : at, 0, programItem(items, e.call, e.answer));
+  return items;
+}
+
 function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
   const items = [...before];
   // An AI's words wait for a name (""); Qixi's own, the answer to a "/" command between them, have none to wait for.
@@ -266,15 +295,17 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         store.set(store.items);
         return;
       }
+      if (e.type === "program") return store.set(withProgram(store.items, e, store.running), store.running);
       if (e.type === "resume") {
         // An answer that went on while this page was away (Q0250): its question and all of it so far, once. Its cards may be here already.
         const cards = new Set(e.events.flatMap((x) => (x.type === "permission" ? [x.request.id] : [])));
         const shown = [...(e.saved?.map(shownSaved) ?? []), ...(e.attachments?.map(shownOf) ?? [])];
         // A page that loads asks more than once: before it knows its cell, and after.
         const again = store.cameBack?.id === e.id ? store.items.indexOf(store.cameBack.at) : -1;
-        const said: ChatItem = { kind: "user", text: e.question, ...(e.called !== undefined ? { called: e.called } : {}), ...(e.calledAi ? { ai: e.calledAi } : {}), ...(shown.length ? { attachments: shown } : {}) };
         const before = (again >= 0 ? store.items.slice(0, again) : store.items).filter((x) => !(x.kind === "permission" && cards.has(x.request.id)) && !(e.instead && store.lastSaved?.includes(x)));
-        const items = e.events.reduce(withEvent, [...before, said]);
+        const said = askedItem(e.question, e, shown, before);
+        // The answer before it is over: one that isn't whole says how to ask again.
+        const items = e.events.reduce(withEvent, [...(e.follows ? withAgain(before) : before), said]);
         store.cameBack = { id: e.id, at: said };
         if (e.instead) store.lastSaved = undefined;
         // One its person stopped has no error to end on.

@@ -51,7 +51,7 @@ function useHandoffs(on: boolean): boolean {
     const waiting = new Set<string>();
     let users = -1;
     const see = () => {
-      const now = chatStore.items.filter((i) => i.kind === "user").length;
+      const now = chatStore.items.filter((i) => i.kind === "user" && !i.follows).length;
       if (now !== users) (users = now), follow.asked();
       for (const i of chatStore.items) {
         if (i.kind !== "tool") continue;

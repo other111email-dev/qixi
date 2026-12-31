@@ -21,10 +21,11 @@
  */
 import type { AssemblyView } from "./api.ts";
 import type { Transform, Vec3 } from "./format.ts";
-import { add, applyDir, compose, cross, dot, IDENTITY, len, norm, rotate, scale, sub } from "./geom.ts";
+import { add, applyDir, compose, cross, dot, IDENTITY, inverse, len, norm, rotate, scale, sub } from "./geom.ts";
 import { activeMates, bodyOf, couplingMiss, couplingReady, eigSym, endWorld, flexibleParts, mateResiduals, type MateDraftWithId, type NestedMate, resolveMate } from "./mates.ts";
 import { isCoupling } from "./couplings.ts";
 import { combineMass, type MassPart } from "./outputs.ts";
+import { FAMILIES, FLOOR, isWorlds, rubXml, surfaceOf, touchBits, upOf } from "./motion-world.ts";
 import { GRAVITY } from "./strength-fem.ts";
 import { type DriveTarget, type InnerLimit, makeDriver } from "./drive.ts";
 import { courseAt, type JointKind, type MotionGroup, type MotionJoint, type MotionSetup } from "./motion.ts";
@@ -47,6 +48,8 @@ export interface MotionInput {
   innerLimits?: readonly InnerLimit[];
   /** By instance; asked only for what moves. */
   masses: Record<string, PartMass>;
+  /** With a world (motion-world.ts `inWorld`): from the assembly's places to the world's. */
+  stand?: Transform;
 }
 
 /** One movement of a group against the one that carries it, in metres and radians. */
@@ -63,6 +66,11 @@ export interface MotionModel {
   /** Group of each part. */
   groupOf: Record<string, number>;
   names: Record<string, string>;
+  /** The group its own ground part is in: what carries the others, still or, in a world, loose. −1: there is none. */
+  body: number;
+  stand?: Transform;
+  /** Up in the world's own directions. */
+  up?: Vec3;
 }
 export interface MotionTranslation {
   model: MotionModel;
@@ -164,13 +172,17 @@ export function translateMotion(input: MotionInput): MotionTranslation {
   const top = (x: string): string => { let r = x; while (up.get(r) !== r) r = up.get(r)!; return r; };
   const join = (a: string, b: string) => { const x = top(a), y = top(b); if (x !== y) up.set(y, x); };
   for (const i of view.instances) join(bodyOf(view, flex, i.id), i.id);
-  const topLevel = view.instances.filter((i) => !i.in);
-  const groundMate = mates.find((m) => m.mate === "ground" && !inner(m));
-  const ground = groundMate?.a.instance ?? (topLevel.find((i) => i.view.item.cellKind !== "board") ?? topLevel[0])?.id;
-  if (!ground) return { model: { groups: [], closings: [], couplings: [], joints: [], setup, groupOf: {}, names }, groups: [], holding: [], noMass: [], blocked: [...blocked, "the assembly has no parts"], unused: [] };
-  for (const h of setup.held) if (up.has(h)) join(ground, h); else blocked.push(`the part held still (${h}) isn't there any more: take it out of the list`);
+  /** What everything else stands on: of the assembly, or of its world. On a floor without end nothing has to stand still: only what is grounded or held does. */
+  const standsOn = (world: boolean): { id: string | undefined; still: boolean } => {
+    const topLevel = view.instances.filter((i) => !i.in && isWorlds(i.id) === world), first = (topLevel.find((i) => i.view.item.cellKind !== "board") ?? topLevel[0])?.id;
+    const grounded = mates.find((m) => m.mate === "ground" && !inner(m) && isWorlds(m.a.instance) === world)?.a.instance ?? (setup.floor && (world || !setup.world) ? setup.held.find((h) => isWorlds(h) === world && up.has(h)) : undefined);
+    return { id: grounded ?? first, still: !!grounded || !setup.floor };
+  };
+  const own = standsOn(false), around = setup.world ? standsOn(true) : own, ground = own.id, groundFor = (part: string) => (isWorlds(part) ? around.id! : ground!), still = around.still ? around.id : undefined;
+  if (!ground) return { model: { groups: [], closings: [], couplings: [], joints: [], setup, groupOf: {}, names, body: -1 }, groups: [], holding: [], noMass: [], blocked: [...blocked, "the assembly has no parts"], unused: [] };
+  for (const h of setup.held) if (up.has(h)) join(groundFor(h), h); else blocked.push(`the part held still (${h}) isn't there any more: take it out of the list`);
   // What a sub-assembly holds still goes with that sub-assembly.
-  for (const m of mates) if (m.mate === "ground") join(inner(m) ? (m as NestedMate).in : ground, m.a.instance);
+  for (const m of mates) if (m.mate === "ground") join(inner(m) ? (m as NestedMate).in : groundFor(m.a.instance), m.a.instance);
 
   const plain = mates.filter((m) => m.mate !== "ground" && m.b && !isCoupling(m.mate));
   const screws = mates.filter((m) => m.mate === "screw");
@@ -263,11 +275,11 @@ export function translateMotion(input: MotionInput): MotionTranslation {
     const [x, y] = [root(p.a), root(p.b)];
     if (x === y) rest.push(p); else { set.set(x, y); tree.push(p); }
   }
-  const order = [...new Set(view.instances.map((i) => top(i.id)))].sort((a, b) => Number(b === top(ground)) - Number(a === top(ground)));
+  const order = [...new Set(view.instances.map((i) => top(i.id)))].sort((a, b) => Number(still !== undefined && b === top(still)) - Number(still !== undefined && a === top(still)));
   const groups: Group[] = [], at = new Map<string, number>();
   const put = (g: string, parent: number, dofs: Dof[], loose: boolean) => {
     at.set(g, groups.length);
-    groups.push({ parts: partsOf(g), still: g === top(ground), loose, parent, dofs });
+    groups.push({ parts: partsOf(g), still: still !== undefined && g === top(still), loose, parent, dofs });
   };
   const joints: MotionJoint[] = [];
   const first = (g: string) => names[partsOf(g).find((x) => !view.instances.some((i) => i.in === x)) ?? g]!;
@@ -277,7 +289,7 @@ export function translateMotion(input: MotionInput): MotionTranslation {
   const stands = (p: Pair) => p.mates.map((m) => m.title).join(", ");
   for (const start of order) {
     if (at.has(start)) continue;
-    put(start, -1, [], start !== top(ground));
+    put(start, -1, [], still === undefined || start !== top(still));
     for (const queue = [start]; queue.length; ) {
       const on = queue.shift()!;
       for (const p of tree) {
@@ -443,6 +455,8 @@ export function translateMotion(input: MotionInput): MotionTranslation {
   if (doubled) blocked.push(`two motors on ${jointOf(doubled.joint)?.label ?? doubled.joint}: a joint takes one`);
   for (const t of setup.touch) for (const e of [t.a, t.b]) if (!names[e]) blocked.push(`a part that may touch (${e}) isn't there any more: take that pair away`);
   const groupOf = Object.fromEntries(groups.flatMap((g, i) => g.parts.map((p) => [p, i])));
+  for (const x of setup.surfaces) if (!names[x.part]) blocked.push(`a part that touches everything (${x.part}) isn't there any more: take it away`);
+  if (setup.camera && !names[setup.camera.part]) blocked.push(`the part the camera is on (${setup.camera.part}) isn't there any more: put it on another`);
   for (const t of setup.touch) if (names[t.a] && names[t.b] && groupOf[t.a] === groupOf[t.b]) blocked.push(`${names[t.a]} and ${names[t.b]} move as one, so they can't hit each other: take that pair away`);
 
   // ── Couplings ──
@@ -514,8 +528,11 @@ export function translateMotion(input: MotionInput): MotionTranslation {
   };
   const holding = all.filter((m) => (m.mate === "angle" || m.mate === "distance" || m.mate === "coincident") && m.b && !released.has(m.id) && groupOf[m.a.instance] === groupOf[m.b.instance] && top(m.a.instance) !== m.b.instance && (!inner(m) || holdsInside(m)))
     .filter((m) => m.mate !== "coincident").map((m) => ({ mate: m.id, title: m.title, words: `${m.title} holds ${m.mate === "angle" ? `an angle of ${+(m.angle ?? 90).toFixed(2)}°` : `a gap of ${+(m.offset ?? 0).toFixed(2)} mm`}` }));
+  const model: MotionModel = { groups, closings, couplings, joints, setup, groupOf, names, body: groupOf[ground] ?? -1, ...(input.stand ? { stand: input.stand, up: applyDir(input.stand, upOf(setup)) } : {}) };
+  const { families } = touchBits(model);
+  if (families > FAMILIES) blocked.push(`${families} surfaces have parts that move against each other, and at most ${FAMILIES} can: name fewer`);
   return {
-    model: { groups, closings, couplings, joints, setup, groupOf, names },
+    model,
     groups: groups.map((g): MotionGroup => ({ parts: g.parts, title: g.parts.filter((p) => !view.instances.some((i) => i.in === p)).map((p) => names[p]).join(" + "), still: g.still, ...(g.loose ? { loose: true } : {}), ...(g.mass ? { grams: g.mass.kg * 1000 } : {}) })),
     holding, noMass, blocked: [...new Set(blocked)], unused,
   };
@@ -531,7 +548,7 @@ function axisWords(v: Vec3): string {
 // ── The engine's input ─────────────────────────────────────────────────────────────────────────────
 
 /** A convex piece of a part, for contact: its points in mm where it stands in the design, xyz after xyz. */
-export interface TouchPiece { part: string; points: number[] }
+export interface TouchPiece { part: string; points: number[]; /** Not a hull: a cylinder of this radius (mm) between its two points. */ round?: number }
 
 /**
  * The model as MJCF (MuJoCo's own format), in metres, radians and kilograms. Read in MuJoCo's documentation ("XML
@@ -556,10 +573,13 @@ export function motionXml(m: MotionModel, step: number, pieces: readonly TouchPi
     const r = d.range && (d.kind === "slide" ? scale3(d.range, 1e-3) : d.range);
     return `<joint name="${esc(d.id)}" type="${d.kind === "slide" ? "slide" : "hinge"}" pos="${mm(d.at)}" axis="${v(d.axis)}"${k ? ` stiffness="${n(k * per(d))}" springref="${n(rest * back(d))}"` : ""}${damping ? ` damping="${n(damping * per(d))}"` : ""}${r ? ` limited="true" range="${v(r)}" solreflimit="${stiff}" solimplimit="${hard}"` : ""}${motor ? ` frictionloss="${MOTOR_FREE}" solreffriction="${stiff}" solimpfriction="${hard}"` : ""}/>`;
   };
-  const meshes = pieces.map((p, i) => `<mesh name="p${i}" vertex="${v(p.points.map((x) => x * 1e-3))}"/>`);
+  const soft = `solref="${stiff}" solimp="${hard}"`, { bits } = touchBits(m), up = upOf(s);
+  const meshes = pieces.flatMap((p, i) => (p.round !== undefined ? [] : [`<mesh name="p${i}" vertex="${v(p.points.map((x) => x * 1e-3))}"/>`]));
+  const how = (p: TouchPiece) => { const b = bits.get(p.part); return b ? `contype="${b[0]}" conaffinity="${b[1]}" ${rubXml(surfaceOf(s, p.part)?.friction)} ${soft}` : `contype="0" conaffinity="0"`; };
+  const floor = s.floor ? `<geom name="${FLOOR.slice(1)}" type="plane" size="0 0 1" pos="${mm(add(m.stand ? inverse(m.stand).translate : [0, 0, 0], scale(up, s.floor.height)))}" zaxis="${v(up)}" contype="${1 << 30}" conaffinity="${0x7fffffff & ~(1 << 30)}" ${rubXml(s.floor.friction)} ${soft}/>` : "";
   const body = (i: number): string => {
     const g = m.groups[i]!;
-    const geoms = pieces.map((p, k) => (m.groupOf[p.part] === i ? `<geom name="g${k}" type="mesh" mesh="p${k}" contype="0" conaffinity="0" mass="0"/>` : "")).join("");
+    const geoms = pieces.map((p, k) => (m.groupOf[p.part] === i ? `<geom name="g${k}" ${p.round !== undefined ? `type="cylinder" fromto="${v(p.points.map((x) => x * 1e-3))}" size="${n(p.round * 1e-3)}"` : `type="mesh" mesh="p${k}"`} ${how(p)} mass="0"/>` : "")).join("");
     const inside = m.groups.map((x, k) => (x.parent === i ? body(k) : "")).join("");
     if (g.still) return geoms + inside;
     return `<body name="b${i}">${g.loose ? `<freejoint name="free${i}"/>` : g.dofs.map(joint).join("")}<inertial pos="${v(g.mass!.centre)}" mass="${n(g.mass!.kg)}" fullinertia="${v(g.mass!.inertia)}"/>${geoms}${inside}</body>`;
@@ -579,7 +599,7 @@ export function motionXml(m: MotionModel, step: number, pieces: readonly TouchPi
     ...m.couplings.map((_, i) => `<tendon tendon1="tie${i}" polycoef="0 0 0 0 0" solref="${stiff}" solimp="${hard}"/>`),
   ];
   const pairs = s.touch.flatMap((t) => pieces.flatMap((p, i) => (p.part !== t.a ? [] : pieces.flatMap((q, k) => (q.part !== t.b ? [] : [`<pair geom1="g${i}" geom2="g${k}" condim="${t.friction ? 3 : 1}"${t.friction ? ` friction="${n(t.friction)} ${n(t.friction)} 0.005 0.0001 0.0001"` : ""} solref="${stiff}" solimp="${hard}"/>`])))));
-  return `<mujoco><compiler angle="radian" autolimits="false"/><option timestep="${n(step)}" gravity="${v(down)}" integrator="implicitfast" cone="elliptic" tolerance="1e-12"><flag energy="enable" multiccd="enable"/></option><size memory="64M"/>${meshes.length ? `<asset>${meshes.join("")}</asset>` : ""}<worldbody>${m.groups.map((g, i) => (g.parent < 0 ? body(i) : "")).join("")}</worldbody>${rub.length + tie.length ? `<tendon>${rub.join("")}${tie.join("")}</tendon>` : ""}${eq.length ? `<equality>${eq.join("")}</equality>` : ""}${pairs.length ? `<contact>${pairs.join("")}</contact>` : ""}</mujoco>`;
+  return `<mujoco><compiler angle="radian" autolimits="false"/><option timestep="${n(step)}" gravity="${v(down)}" integrator="implicitfast" cone="elliptic" tolerance="1e-12" fricmix="min"><flag energy="enable" multiccd="enable"/></option><size memory="64M"/>${meshes.length ? `<asset>${meshes.join("")}</asset>` : ""}<worldbody>${floor}${m.groups.map((g, i) => (g.parent < 0 ? body(i) : "")).join("")}</worldbody>${rub.length + tie.length ? `<tendon>${rub.join("")}${tie.join("")}</tendon>` : ""}${eq.length ? `<equality>${eq.join("")}</equality>` : ""}${pairs.length ? `<contact>${pairs.join("")}</contact>` : ""}</mujoco>`;
 }
 /** A motor with no limit given: more than any joint here will need (N·m, N). */
 export const MOTOR_FREE = 1e6;

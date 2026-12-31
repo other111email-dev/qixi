@@ -182,8 +182,13 @@ jobs:
           adb push "$RUNNER_TEMP/hosts" /data/local/tmp/hosts && adb push "$RUNNER_TEMP/names.sh" /data/local/tmp/names.sh
           adb shell sh /data/local/tmp/names.sh
           # Said here rather than by an hour of failing checks.
-          adb shell ping -c 1 -W 2 qixi.test | tee "$RUNNER_TEMP/ping.txt" || true
-          grep -q '10\.0\.2\.2' "$RUNNER_TEMP/ping.txt"
+          # A phone that has just started may have no network yet ("Network is unreachable"): asked again for up to a minute.
+          for i in $(seq 1 20); do
+            adb shell ping -c 1 -W 2 qixi.test 2>&1 | tee "$RUNNER_TEMP/ping.txt" || true
+            ! grep -q '10\.0\.2\.2' "$RUNNER_TEMP/ping.txt" || exit 0
+            sleep 3
+          done
+          exit 1
       - name: Try the app
         # Four times what it takes: a run that is stuck ends here, with its log and pictures.
         timeout-minutes: 30

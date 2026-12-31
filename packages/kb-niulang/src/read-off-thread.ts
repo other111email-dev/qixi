@@ -22,7 +22,7 @@ import type { FromWorker, ReadOpts, ToWorker } from "./read-worker.ts";
  * `strength.get` / `strength.stop`, and the same of `motion.`, `vibration.` and `heat.`, are about the run this thread holds (strength.ts, Niulang 0251); `slicer.*` runs a program as a job, and the jobs are this thread's (Qixi Q0094); `engine.get` is
  * about this thread's engine (Niulang 0239).
  */
-export const MAIN_THREAD_READS: ReadonlySet<string> = new Set(["clash.check", "clash.sweep", "strength.get", "strength.stop", "motion.get", "motion.stop", "vibration.get", "heat.get", "engine.get", "slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop", "slicer.now"]);
+export const MAIN_THREAD_READS: ReadonlySet<string> = new Set(["clash.check", "clash.sweep", "strength.get", "strength.stop", "motion.get", "motion.stop", "motion.drive", "motion.steer", "motion.driving", "motion.park", "vibration.get", "heat.get", "engine.get", "slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop", "slicer.now"]);
 
 /**
  * Reads that answer from the main thread's memory once it has some (the undo journal of writers run here, the clash

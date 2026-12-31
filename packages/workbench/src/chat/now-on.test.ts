@@ -33,3 +33,16 @@ it("Ask again keeps which AI was called, not its name alone, and a note shows wh
   ]);
   expect(items).toMatchObject([{ kind: "user", called: "Codex 2", ai: "own:compat" }, { kind: "error", again: { text: "why", called: "Codex 2", ai: "own:compat" } }, { kind: "note", text: "mine", attachments: [{ title: "R1" }] }]);
 });
+
+it("a message that called several shows its question once, and each answer under whose it is (Qixi Q0450)", () => {
+  const x = { by: "Ben", at: "2026-12-30T00:00:00Z", question: "compare @Codex" };
+  const items = savedItems([
+    { ...x, model: "a", answer: "one", called: "Gemini", calledAi: "own:gemini", attachments: [{ title: "R1" }] },
+    { ...x, model: "b", answer: "", ended: "It stopped.", called: "Codex", calledAi: "connect:codex", follows: 1 },
+  ]);
+  expect(items).toMatchObject([
+    { kind: "user", text: "compare @Codex", called: "Gemini" }, { kind: "text", text: "one", by: "a" },
+    { kind: "user", follows: true, called: "Codex" }, { kind: "error", again: { ai: "connect:codex", files: true } },
+  ]);
+  expect(items[0]).not.toHaveProperty("follows");
+});

@@ -91,6 +91,8 @@ export const METHOD_ACCESS = {
   // Shared rooms (Q0122). Words are no design change, so who may only look writes them in General; a thread and files ask for
   // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
   "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",
+  // A program of one's own, called in one's own chat (Q0490): a person's list and taking back, and the program's answer. The handlers check which.
+  "rooms.own.programs": "viewer", "rooms.own.back": "viewer", "rooms.own.answer": "viewer",
   // AIs in a room (Q0220): for whoever may write in it, a person only, their own AIs only. The handlers check all three.
   "rooms.ai.pause": "viewer", "rooms.ai.stop": "viewer",
   "rooms.start": "editor", "rooms.set": "editor", "rooms.delete": "editor",
@@ -188,7 +190,7 @@ export function changesOpenCell(method: string, params: unknown): boolean {
 }
 
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
-export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "chat.note", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine", "rooms.discord.code", "rooms.discord.me", "rooms.discord.isMe", "rooms.discord.notMe"]);
+export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "chat.note", "rooms.own.answer", "rooms.write", "rooms.start", "rooms.set", "rooms.answer", "rooms.mine", "rooms.discord.code", "rooms.discord.me", "rooms.discord.isMe", "rooms.discord.notMe"]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {

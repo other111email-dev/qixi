@@ -20,7 +20,8 @@ import type { SnapEstimate } from "./snap.ts";
 import type { Assembly, Body, FitReport, Interface, Cell, NamedRef, Provenance, Transform, Vec3 } from "./format.ts";
 import type { ClashReport, SweepReport, SweepStep } from "./clash.ts";
 import type { StrengthField, StrengthView } from "./strength.ts";
-import type { MotionCourse, MotionFrames, MotionView } from "./motion.ts";
+import type { MotionCourse, MotionDrive, MotionFrames, MotionScene, MotionView } from "./motion.ts";
+import type { ShapeMade } from "./shapes.ts";
 import type { VibrationField, VibrationView } from "./vibration.ts";
 import type { HeatField, HeatPlaceTime, HeatView } from "./heat.ts";
 import type { ExplodedView, ExplodeStepDraft } from "./explode.ts";
@@ -467,6 +468,14 @@ export interface Methods {
   "assembly.supplied": { params: { assembly: string; instance: string; supplied: boolean; by: string }; result: AssemblyAnswer };
   /** Take one instance out (by instance id or alias, or an item id: its last instance), and the mates that use it. */
   "assembly.remove": { params: { assembly: string; instance: string; by: string }; result: AssemblyAnswer };
+  /** Put a placed part where it is told (Niulang 0270): its zero at `at` (mm), turned about fixed x, y, z (°). Mates aren't asked: one that holds it wins at the next solve. */
+  "assembly.place": { params: { assembly: string; instance: string; at?: Vec3; turn?: Vec3; by: string }; result: AssemblyAnswer };
+  /**
+   * Put a simple shape into an assembly in one go (Niulang 0270): a part of its own, made as a pad like any other, placed,
+   * and set in the assembly's Motion: held still, or loose with a mass, with a friction if one is given. `title` of an assembly
+   * that isn't there yet with `create`: makes it. A shape's zero is the middle of its underside; a ramp rises along x.
+   */
+  "assembly.shape": { params: { assembly: string; create?: boolean; project?: string; shape: ShapeMade; title?: string; at?: Vec3; turn?: Vec3; grams?: number; friction?: number; from?: string; by: string }; result: AssemblyAnswer };
   /**
    * Mirror parts of an assembly across a plane (Niulang 0240, additive): each named instance gets a second one at its
    * mirrored place. `plane`: assembly mm, or a flat face of an instance (`ref`, id or name). `copy` "opposite" places the
@@ -980,6 +989,13 @@ export interface Methods {
       limit?: { joint: string; min: number | null; max: number | null };
       mass?: { part: string; grams: number | null; from?: string };
       release?: string[]; keep?: string[]; hold?: string[]; free?: string[];
+      /** The assembly it moves in (Niulang 0270); what is left out stays; null: none. */
+      world?: { assembly?: string; at?: Vec3; turn?: number; front?: Vec3 } | null;
+      /** An endless floor (for a world's own setup); a null friction: not given. */
+      floor?: { height?: number; friction?: number | null; from?: string } | null;
+      /** A part that touches everything, and its friction; `friction` null: not given; `off`: no longer one. */
+      surface?: { part: string; friction?: number | null; from?: string; off?: boolean };
+      camera?: { part: string; at: Vec3; look: Vec3; angle?: number; from?: string } | null;
       change?: { id: string; drive?: "angle" | "speed" | "torque"; value?: MotionCourse; limit?: number | null; top?: number | null; stiffness?: number; rest?: number; damping?: number | null; friction?: number | null; from?: string | null };
       /** Motors, springs, dampers and touching pairs, by id. */
       remove?: string[];
@@ -990,6 +1006,30 @@ export interface Methods {
   /** Starts a run and answers at once (its `job` says how it goes); one at a time on this computer. */
   "motion.run": { params: { item: string; by: string }; result: MotionView };
   "motion.stop": { params: { by?: string }; result: { stopped: boolean; text: string } };
+  /**
+   * The assembly, with its world if it is in one, as other simulators read it (Niulang 0270): bodies, shapes, masses,
+   * friction, joints, motors, camera; written into the knowledge base's exports. `format`: MJCF is the first.
+   */
+  "motion.export": { params: { item: string; format?: "mjcf"; by: string }; result: { /** Relative to the knowledge base root. */ file: string; bytes: number; text: string } };
+  /**
+   * A world from another program's file as an ordinary assembly: a part for each thing, what stands still, is loose, weighs
+   * and rubs in its Motion. Give the file and all it names (`files`, names with folders; `data` base64) and which is `main`;
+   * or `path`, a file on this computer: only that file's folder is read. What isn't taken is said in `notes`.
+   */
+  "motion.import": { params: { title?: string; project?: string; main?: string; files?: { name: string; data: string }[]; path?: string; by: string }; result: { item: string; title: string; parts: number; notes: string[]; text: string } };
+  /** What is around the assembly in its world, to draw (Niulang 0270). */
+  "motion.scene": { params: { item: string }; result: { scene?: MotionScene; why?: string } };
+  /** Starts a drive by hand in its world and answers when it stands there; one at a time on this computer. `who`: said by the host, never by a client; only the same one steers. */
+  "motion.drive": { params: { item: string; by: string; who?: { id: string; name: string } }; result: MotionDrive };
+  /**
+   * Steers: `forward` and `turn` from −1 to 1 (turn above 0: right), for so many seconds of the simulation (at most 10;
+   * default 0.5, so a person's is sent again while they hold on), then the motors stop. `wait`: answer when it has gone.
+   */
+  "motion.steer": { params: { item: string; forward: number; turn: number; seconds?: number; wait?: boolean; by: string; who?: { id: string; name: string } }; result: MotionDrive };
+  /** Where it is now. Who asks keeps it going: it ends when nobody asked for half a minute, or nobody steered for five. */
+  "motion.driving": { params: { item?: string }; result: MotionDrive };
+  /** Ends it, also while it is being made ready. */
+  "motion.park": { params: { by?: string }; result: MotionDrive };
 }
 
 /** A flat pattern (Niulang D0186): its size, area, bends and (written) file; `svg` to show it, `text` in words. */

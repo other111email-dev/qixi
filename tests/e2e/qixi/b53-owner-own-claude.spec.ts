@@ -185,7 +185,7 @@ for (const [who, level] of [["Eve", "editor"], ["Vic", "viewer"]] as const)
       await list.selectOption({ value: "program" });
       await expect(under).toHaveText("Your own coding agent");
       await expect(typed).toHaveAttribute("placeholder", /^A note to yourself, or @ to call an AI/);
-      await expect(chat).toContainText("Your coding agent answers in its own window, not here: it works in this Qixi with you.");
+      await expect(chat).toContainText("Your coding agent works in its own window, in this Qixi with you. Call it here with @ and its name");
       await page.reload();
       await expect(under).toHaveText("Your own coding agent", { timeout: 60_000 });
 

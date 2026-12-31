@@ -96,6 +96,7 @@ import { type StrengthContext, strengthHandlers } from "./strength.ts";
 import { vibrationHandlers } from "./vibration.ts";
 import { heatHandlers } from "./heat.ts";
 import { ARMS, motionHandlers } from "./motion.ts";
+import { worldImport } from "./world-import.ts";
 import type { ArmsAddon } from "@zhinu/server";
 import { explodeHandlers, readExploded } from "./explode.ts";
 import { walkthroughHandlers } from "./walkthrough.ts";
@@ -768,7 +769,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     // Cable routes (Qixi Q0025, batch 33 n1): kb-niulang/src/routes.ts. The cable cell's conductors are read with zhinu-link on.
     ...routeHandlers({ root, open, assemblyView, write, engine: getEngine, linkOn: () => methodOn("fit.check", on), touch: (rel) => journal.touch(rel), writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), ...(opts.editCell ? { editCell: opts.editCell } : {}) }),
     // Making assemblies and driving joints (Niulang D0086–D0089): kb-niulang/src/assembly.ts.
-    ...assemblyHandlers({ root, open, assemblyView, nested, write, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), mateEdit: (p) => handlers["mate.edit"](p), featureAdd: (p) => handlers["feature.add"](p), touch: (rel, created) => journal.touch(rel, created) }),
+    ...assemblyHandlers({ root, open, assemblyView, nested, write, writer: (by) => writerFor(by, opts), proposes: (by) => proposesFor(by, opts), mateEdit: (p) => handlers["mate.edit"](p), featureAdd: (p) => handlers["feature.add"](p), ...(methodOn("motion.set", on) ? { motionSet: (p) => handlers["motion.set"](p) } : {}), touch: (rel, created) => journal.touch(rel, created) }),
     async "engine.get"() {
       const problem = await (await getEngine()).checkNative?.();
       return problem ? { problem } : {};
@@ -992,7 +993,9 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     // A part's natural frequencies and steady heat are the same add-on's (Niulang 0261): vibration.ts, heat.ts.
     ...((c: StrengthContext) => ({ ...strengthHandlers(c), ...vibrationHandlers(c), ...heatHandlers(c) }))({ root, open, write, ensureCollection, item: (item) => handlers["item.get"]({ item }), faceWords, nameFaces: async (body, faces, name, by) => (await handlers["ref.name"]({ body, name, role: "other", faces, by })).id }),
     // Motion of an assembly (add-on `motion`, Niulang 0258): kb-niulang/src/motion.ts.
-    ...motionHandlers({ root, open, write, ensureCollection, assemblyView, nested, matesOf, engine: getEngine }),
+    ...motionHandlers({ root, open, write, ensureCollection, assemblyView, nested, matesOf, engine: getEngine, touch: (rel, created) => journal.touch(rel, created) }),
+    // Worlds from other programs' files (the same add-on, Niulang 0270): kb-niulang/src/world-import.ts.
+    ...worldImport({ root, open, write, ensureCollection, call: (m, p) => (handlers[m] as unknown as (p: never) => Promise<never>)(p as never) }),
     // Exploded views (Niulang D0172): kb-niulang/src/explode.ts.
     ...explodeHandlers({ root, assemblyView, write, touch: (rel, created) => journal.touch(rel, created) }),
     // Walkthroughs of an assembly (Niulang 0260): kb-niulang/src/walkthrough.ts.

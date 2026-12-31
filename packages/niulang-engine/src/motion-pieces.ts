@@ -5,7 +5,7 @@
  * the hole: how much is said with the answer.
  */
 import type ManifoldModule from "manifold-3d/manifold.js";
-import type { MotionSummary, TouchPiece } from "@niulang/core";
+import { type MotionModel, type MotionSummary, type TouchPiece, wheelShape } from "@niulang/core";
 import type { Triangles } from "./mesh-edit.ts";
 
 type Wasm = Awaited<ReturnType<typeof ManifoldModule>>;
@@ -97,16 +97,31 @@ export function convexPieces(wasm: Wasm, t: Triangles): Pieces {
   return out;
 }
 
-/** The pieces of every part that may touch, and what was made of each part's shape. */
-export async function touchPieces(touching: readonly { part: string; name: string; bodies: Triangles[] }[], onPart?: (name: string, i: number) => void): Promise<{ pieces: TouchPiece[]; shapes: MotionSummary["shapes"] }> {
+/**
+ * A choice: a part with more bodies than this that no pair names (a circuit board, a motor from a STEP) touches with one skin
+ * around it, not with one for each of its bodies.
+ */
+export const BODIES = 4;
+/**
+ * The pieces of every part that may touch, and what was made of each part's shape. With a model a wheel is a cylinder at
+ * once (Niulang 0270): cutting its spokes would be work for nothing.
+ */
+export async function touchPieces(touching: readonly { part: string; name: string; bodies: Triangles[] }[], onPart?: (name: string, i: number) => void, model?: MotionModel): Promise<{ pieces: TouchPiece[]; shapes: MotionSummary["shapes"] }> {
   const pieces: TouchPiece[] = [], shapes: MotionSummary["shapes"] = [];
   if (!touching.length) return { pieces, shapes };
   const wasm = await (await import("manifold-3d/manifold.js")).default();
   wasm.setup();
   for (const [i, t] of touching.entries()) {
     onPart?.(t.name, i);
-    let n = 0, air = 0, open = false;
-    for (const b of t.bodies) {
+    let n = 0, air = 0, open = false, bodies = t.bodies;
+    const wheel = model && wheelShape(model, t.part, bodies.length === 1 ? bodies[0]!.position : bodies.flatMap((b) => Array.from(b.position)));
+    if (wheel) { pieces.push(wheel); continue; }
+    if (model && bodies.length > BODIES && !model.setup.touch.some((x) => x.a === t.part || x.b === t.part)) {
+      // Not a closed skin, so it is taken as one piece around all of it.
+      const all = Float64Array.from(bodies.flatMap((b) => Array.from(b.position)));
+      bodies = [{ position: all, index: new Uint32Array() }];
+    }
+    for (const b of bodies) {
       const p = convexPieces(wasm, b);
       for (const points of p.points) pieces.push({ part: t.part, points });
       n += p.points.length;

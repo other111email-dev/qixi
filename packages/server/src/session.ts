@@ -122,13 +122,14 @@ import {
   checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, ROOM_WATCH_PATH, type WholeBom, type Transaction } from "@zhinu/core";
 import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isStepFile, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { isAbsolute, join } from "node:path";
-import { agentService } from "./ai/goes-to.ts";
+import { agentGoesTo, agentService } from "./ai/goes-to.ts";
 import { AiHost } from "./ai/host.ts";
 import { programHandlers } from "./ai/programs.ts";
+import { forgetOwnCalls, OwnCalls } from "./own-calls.ts";
 import { type SafetyHost, safetyHandlers } from "./safety/host.ts";
 import { SafetyStore } from "./safety/store.ts";
 import { ConnectHost } from "./connect/host.ts";
-import { connectClaudeFor, connectFor, saidByQixi } from "./connect/offer.ts";
+import { connectClaudeFor, connectFor, NO_PICTURES, saidByQixi } from "./connect/offer.ts";
 import { ServerPage } from "./server-page.ts";
 import { backupFolder, backupsState } from "./backups/folder.ts";
 import { answersTold } from "./notices/answer-news.ts";
@@ -141,6 +142,7 @@ import { ChatWindowLog, forReading, oneLine, windowHandle, windowsContext } from
 import { FollowedChats, focusLine, ownLine, placeKey, type Where, whereOf } from "./chat-focus.ts";
 import { callOf, refuseNewerKb } from "@zhinu/kb-host";
 import { chatFilesOf, NOT_YOUR_CHAT, withoutChats } from "./chat-privacy.ts";
+import { firstInRow, notAskedOf, resumeOf, type Row, rowLine } from "./chat-row.ts";
 import { appendExchange, type CellFilter, chatMatches, findChat, isChatId, LEGACY_CHAT_ID, listChats, newChatId, readAll, readChat, readIndex, recapOf, renameChat, shownIn, summaryOf, trashChat } from "./chat-folder.ts";
 import { boardsHome, cellBoardOf, cellViewBoardOf, tracked } from "./cell-whiteboards.ts";
 import { type DesignRoots, type DesignSource, listDesigns, readDesignFile } from "./designs.ts";
@@ -766,6 +768,7 @@ export class Session {
     for (const w of [{ name: who.name, person: who.id }, ...(who.before || who.all ? [{ name: who.name }] : [])]) {
       new PeopleState(join(rooms, "people.json")).forget(w);
       new TaskPeople(join(rooms, "tasks.json")).forget(w);
+      forgetOwnCalls(join(rooms, "own-calls.json"), w);
       if (this.rooms) this.rooms.forget(w);
       else forgetIn(new MembersStore(this.settingsDir), { id: whomKey(w), name: w.name });
     }
@@ -1238,8 +1241,38 @@ export class Session {
       blocked: (w, by) => this.safety.blocked(w.person === undefined ? { name: w.name } : { name: w.name, id: w.person }, by),
       ais: { named: (w, window) => this.ai.aisOf(w, window), of: (w, ai) => this.ai.aiOf(w, ai), ask: (w, ai, q) => this.ai.askAs(w, ai, q) },
       mayKnowTask: (task, w) => this.sharedTasks().mayKnow(task, w),
+      own: (w) => this.ownCalls().waking(w),
       given: (w) => this.sharedTasks().given(w),
     }));
+  }
+  /** Calls to a person's own programs from their own chat (Q0490). */
+  private callsOfOwn?: OwnCalls;
+  private ownCalls(): OwnCalls {
+    if (this.callsOfOwn) return this.callsOfOwn;
+    const rooms = this.sharedRooms(), h = this.roomsHost!, theirs = (w: Whom) => [...this.clients.values()].filter((c) => sameWhom(h.who(c.id), w));
+    return (this.callsOfOwn = new OwnCalls({
+      file: join(this.settingsDir, "rooms", "own-calls.json"),
+      who: h.who, programs: (w) => rooms.programsNow(w), agreed: (w) => h.agreed(w, agentGoesTo(w, true)), now: () => host.now(),
+      show: (w, chat, e) => {
+        for (const c of theirs(w)) {
+          const its = this.chatCurrent.get(c.id) ?? this.chatShown.get(c.id);
+          if (c.actor?.kind === "human" && !c.info.inProcess && its?.id === chat.id && its.dir === chat.dir) this.send(c, { event: "chat", data: e });
+        }
+      },
+      changed: (w) => {
+        rooms.wake();
+        // Only their own pages and programs hear that there was something.
+        for (const c of theirs(w)) this.send(c, { event: "rooms", data: { room: "" } });
+      },
+      answered: (w, ai, chat) => { if (w.person !== undefined) this.notices?.tell({ person: w.person, kind: "answer", ai, chat }); },
+    }));
+  }
+  /** Whose own programs this page's words may go to; undefined: the rooms are off here, or this is nobody they know. */
+  private ownCaller = (c: Client) => (this.features.on().has("rooms") ? (this.sharedRooms(), this.roomsHost!.who(c.id)) : undefined);
+  /** A saved chat as this page has it. */
+  private withCalls(c: Client, h: ChatExchange[]): ChatExchange[] {
+    const w = h.some((x) => x.toProgram) ? this.ownCaller(c) : undefined;
+    return w ? this.ownCalls().shown(w, h) : h;
   }
   /** The knowledge base's list of tasks (Q0125), beside the rooms and for the same people. */
   private roomsHost?: RoomsHost;
@@ -1812,7 +1845,7 @@ export class Session {
       // Whatever ended it: what it had said is saved and said now, not when the AI has noticed.
       const t = this.turns.of(win);
       if (t) this.over(t, ENDED.ai);
-      this.letGo(win);
+      if (win !== this.handsOn) this.letGo(win);
     };
     // Notifications (Q0260): only for people who sign in. The window may be away, its chat still known by the answer.
     if (this.notices) {
@@ -1987,6 +2020,7 @@ export class Session {
         agentEdits: this.agentEdits(client.actor),
         ...(design ? { design } : {}),
         connection: client.id,
+        whose: this.whose(client),
         emit: (event, data) => {
           if (!m.events.includes(event)) throw new Error(`Add-on ${m.id}: ${event} isn't one of its events`);
           this.broadcast(event as keyof Events, data as never);
@@ -2000,6 +2034,14 @@ export class Session {
   /** Signed in with a device or a program's token: the server says who it is (Q0058). */
   private signedIn(c: Client): boolean {
     return !!c.access && c.access.via !== "open";
+  }
+
+  /** Who is behind a connection, to compare (host-addon.ts): goes by the person and their agent's key, as rooms do. */
+  private whose(c: Client & { actor: Actor }): string {
+    const person = this.standing(c)?.person ?? personBehind(c.actor), whom = person === undefined ? `connection ${c.id}` : `person ${personKey(person)}`;
+    if (c.actor.kind !== "agent") return whom;
+    const program = programName(c.actor, c.info.inProcess, undefined);
+    return `${whom}, agent ${c.access?.via === "key" ? c.access.device : c.info.inProcess ? "chat" : program}`;
   }
 
   /** What a connection may do now; undefined: nothing any more (its device was removed or its time is over). */
@@ -3391,7 +3433,50 @@ export class Session {
     for (const c of this.elsewhere(t)) {
       this.chatCurrent.set(c.id, { ...this.chatCurrent.get(t.window)! });
       t.readers.add(c.id);
-      this.send(c, { event: "chat", data: { type: "resume", id: t.id, question: t.question, ...(t.called !== undefined ? { called: t.called } : {}), ...(t.calledAi ? { calledAi: t.calledAi } : {}), ...(t.attachments.length ? { attachments: t.attachments } : {}), events: t.events, running: t.running } });
+      this.send(c, { event: "chat", data: resumeOf(t) });
+    }
+  }
+
+  private readonly rows = new WeakMap<object, Row>();
+  /** The window whose next AI begins now: the conversation with the one before ends, and a page that is away keeps its place. */
+  private handsOn: string | undefined;
+  /** The next AI of a message that calls several answers, with what was said before it (Q0450). One that can't any more says so and is passed over. False: that was the last one. */
+  private nextInRow(t: Turn, p: Methods["chat.send"]["params"], row: Row): boolean {
+    // Also for a page that is away: a new chat has a file since the answer before.
+    if (t.chat.dir) this.chatCurrent.set(t.window, { dir: t.chat.dir, id: t.chat.id });
+    for (let at = row; ; ) {
+      const [to, ...next] = at.next, c = this.at(t.window);
+      if (!to || !c?.actor) return false;
+      at = { ...at, n: at.n + 1, next, me: to.called };
+      const ps = { ...p, ai: to.ai, called: to.called };
+      const over = (ended: string) => {
+        this.toPages(t, { type: "error", text: ended });
+        if (t.chat.dir) try {
+          const now = host.now(), { asked } = t;
+          appendExchange(t.chat.dir, t.chat.id, { at: now, by: t.person, model: "", question: t.question, answer: "", tools: [], ended, ...(asked ? { asked } : {}), called: to.called, calledAi: to.ai, follows: at.n }, undefined, t.who);
+          this.turns.forget(t); // the saved chat has all of it
+        } catch (x) {
+          console.error(`Qixi: a chat couldn't be saved: ${(x as Error).message}`);
+        }
+      };
+      // Paused, full or signed out since the message was sent: that holds for all who are left.
+      try {
+        this.checkAccess(c, "chat.send", ps);
+      } catch (e) {
+        over(`${notAskedOf([to, ...next].map((x) => x.called))} ${(e as Error).message}`);
+        return false;
+      }
+      this.rows.set(ps, at);
+      if (this.clients.has(t.window)) this.agentsMove(t.window);
+      this.handsOn = t.window;
+      try {
+        this.as(c, () => this.handlers["chat.send"](ps, c as Client & { actor: Actor }));
+        return true;
+      } catch (e) {
+        over(`${to.called} didn't answer: ${withoutAsk((e as Error).message)}`);
+      } finally {
+        this.handsOn = undefined;
+      }
     }
   }
 
@@ -3441,17 +3526,17 @@ export class Session {
     const kb = this.workspace;
     for (const { id, asked: a } of this.askedStore.cutOff(kb, (x) => this.turns.running().some((t) => t.id === x))) {
       try {
-        const dir = join(kb, a.dir), at = host.now();
+        const dir = join(kb, a.dir), at = host.now(), why = `${ENDED.restart}${a.next?.length ? ` ${notAskedOf(a.next)}` : ""}`;
         // Its chat was deleted meanwhile, or the file isn't one of ours.
         if (!isInside(dir, kb) || !isChatId(a.chat) || readIndex(dir).chats.some((m) => m.id === a.chat && m.trashed)) {
           this.askedStore.done(id);
           continue;
         }
-        const x: ChatExchange = { at, by: a.person, model: a.model, question: a.question, answer: "", tools: [], ...(a.app ? { app: a.app } : {}), ...(a.design ? { design: a.design } : {}), ...(a.item ? { item: a.item } : {}), ...(a.place ? { place: a.place } : {}), ...(a.window ? { window: a.window } : {}), ended: ENDED.restart, ...(a.asked ? { asked: a.asked } : {}) };
+        const x: ChatExchange = { at, by: a.person, model: a.model, question: a.question, answer: "", tools: [], ...(a.app ? { app: a.app } : {}), ...(a.design ? { design: a.design } : {}), ...(a.item ? { item: a.item } : {}), ...(a.place ? { place: a.place } : {}), ...(a.window ? { window: a.window } : {}), ended: why, ...(a.asked ? { asked: a.asked } : {}), ...(a.follows ? { follows: a.follows } : {}) };
         // Saved in the moment it was stopped, and only the note of it stayed.
-        if (!a.asked || !readChat(dir, a.chat).some((y) => y.asked === a.asked)) appendExchange(dir, a.chat, x, a.cell, a.who);
+        if (!a.asked || !readChat(dir, a.chat).some((y) => y.asked === a.asked && y.follows === a.follows)) appendExchange(dir, a.chat, x, a.cell, a.who);
         this.askedStore.done(id);
-        this.turns.addOver({ id, person: a.person, who: a.who, window: "", readers: new Set(), chat: { id: a.chat, dir }, place: undefined, question: a.question, attachments: [], asked: a.asked, events: [{ type: "error", text: ENDED.restart }], size: 0, running: false, why: ENDED.restart, savedAt: at, unseen: true, over: Date.now() });
+        this.turns.addOver({ id, person: a.person, who: a.who, window: "", readers: new Set(), chat: { id: a.chat, dir }, place: undefined, question: a.question, attachments: [], asked: a.asked, ...(a.follows ? { follows: a.follows } : {}), events: [{ type: "error", text: why }], size: 0, running: false, why, savedAt: at, unseen: true, over: Date.now() });
       } catch (e) {
         console.error(`Qixi: a chat couldn't be told that its answer was cut off: ${(e as Error).message}`);
       }
@@ -3728,6 +3813,7 @@ export class Session {
     this.chat.holdBack();
     // Blocked, or no more: the rooms look different to that person.
     this.broadcast("rooms", { room: "" });
+    this.callsOfOwn?.okChanged();
   };
   /** Whom somebody's agent wanted to call in a room, by the person: Your account asks them (chat.status). Until Qixi starts again; the agent's next try brings it back. */
   private readonly wanted = new Map<string, Map<string, AiAsk>>();
@@ -6384,10 +6470,13 @@ export class Session {
       for (const c of this.clients.values()) if (!c.info.inProcess && c.actor?.kind === "human" && this.standing(c)?.level === "owner") this.send(c, { event: "ai", data: null });
       return s;
     },
-    "chat.send": ({ text, attachments: raw, focus, ask, ai: as, called: calledAs }, client) => {
+    "chat.send": (p, client) => {
+      const { text, attachments: raw, focus, ask, ai: as, called: calledAs } = p;
       if (client.actor.kind !== "human") throw new Error("The built-in chat is for people; agents can use the session directly.");
       if (typeof text !== "string") throw new Error("A message is text");
       const attachments = checkAttachments(raw);
+      /** Its place in a message that calls several (Q0450), when it isn't the first one's. */
+      const row = this.rows.get(p) ?? firstInRow(p.next, as, calledAs);
       // The one that the message calls, for this message (Q0450), else the one they chose. `route` checks that it is open to them.
       if (as !== undefined && typeof as !== "string") throw new Error("An AI is called by its id");
       const called = typeof calledAs === "string" && calledAs.trim() ? oneLine(calledAs, 80) : undefined;
@@ -6395,11 +6484,21 @@ export class Session {
       if (!ai) throw new Error(this.chat.whyNone(client.id, as));
       // Asked before anything of it is kept: "Not now" leaves no trace, and the page sends it again after the OK (Q0420).
       this.chat.mayGo(client.actor.id, this.chat.goesTo(ai));
+      // Those that come after it as well: all of them can answer, or nothing is sent.
+      const routes = [ai, ...row.next.map((x) => {
+        const r = this.chat.routeOf(client.id, undefined, x.ai);
+        if (!r) throw new Error(`${x.called}: ${this.chat.whyNone(client.id, x.ai)}`);
+        if (r.own && attachments.length) throw new Error(`${x.called}: ${NO_PICTURES}`);
+        this.chat.mayGo(client.actor.id, this.chat.goesTo(r));
+        return r;
+      })];
       this.ai.settle(client.id);
       this.chat.refresh(client.id, as); // another AI than the last answer's: told where the person is and what was said
       // The person's own images leave the computer only after they said yes for that host (D0144).
-      const route = this.chat.imagesRoute(ai);
-      if (route.host && attachments.some((a) => a.kind === "image" && a.image) && !this.picturesOk(this.named(client), route.host, ai)) throw consentNeeded("images", route.host, route.label);
+      for (const r of routes) {
+        const route = this.chat.imagesRoute(r);
+        if (route.host && attachments.some((a) => a.kind === "image" && a.image) && !this.picturesOk(this.named(client), route.host, r)) throw consentNeeded("images", route.host, route.label);
+      }
       // The exchange is saved where it was asked (D0057, D0316): in the window's current chat (D0315), or a new one in its
       // home (the design's, the Niulang item's, else the knowledge base's). A conversation gets a recap of that chat.
       const d = this.design;
@@ -6446,9 +6545,11 @@ export class Session {
       const told = this.chat.hasConversation(client.id) ? this.chatFocusSent.get(client.id) : undefined;
       const switched = !!last && !!placeKey(last) && !!placeKey(where) && placeKey(last) !== placeKey(where);
       // To the AI on their own computer what they typed and which cell is open, by its plain id: a name may be somebody else's words (Q0270).
-      const modelText = ai.own ? `${ownLine(where)}\n\n${text}` : line && (base !== told || switched) ? `${line}\n\n${text}` : text;
+      const inRow = rowLine(row, !!ai.own), words = inRow ? `${inRow}\n\n${text}` : text;
+      const modelText = ai.own ? `${ownLine(where)}\n\n${words}` : line && (base !== told || switched) ? `${line}\n\n${words}` : words;
       const whereSaved = { ...(where.design ? { design: where.design } : {}), ...(where.item ? { item: where.item } : {}), ...(where.place ? { place: where.place } : {}), ...(where.window ? { window: where.window } : {}) };
-      const recap = recapOf(history);
+      // What was answered to this message before is told whole (rowLine).
+      const before = history.filter((x) => !row.at.includes(x.at)), recap = recapOf(before);
       // Stats and wires for the session map (D0078): no content, only that something passed.
       const cfg = ai.config;
       const statKey = SessionMapHost.chatKey(cfg.provider, cfg.model);
@@ -6464,8 +6565,12 @@ export class Session {
       // Before the question counts as asked: a conversation with another AI than this page's ends here, and not the answer with it.
       this.handOver(client, convKey);
       this.chat.refresh(client.id, as);
-      const turn = this.turns.start({ person: me.name, who: asker, window: client.id, chat: { id: target.id, ...(target.dir ? { dir: target.dir } : {}), ...(target.fresh ? { fresh: true } : {}) }, place: placeKey(where), question: text, ...(called !== undefined ? { called, ...(as ? { calledAi: as } : {}) } : {}), attachments: attachments.map(({ video: _v, file, ...a }) => (file && !a.title ? { ...a, title: file.name } : a)), asked });
+      const turn = this.turns.start({ person: me.name, who: asker, window: client.id, chat: { id: target.id, ...(target.dir ? { dir: target.dir } : {}), ...(target.fresh ? { fresh: true } : {}) }, place: placeKey(where), question: text, ...(called !== undefined ? { called, ...(as ? { calledAi: as } : {}) } : {}), ...(row.n ? { follows: row.n } : {}), attachments: row.n ? [] : attachments.map(({ video: _v, file, ...a }) => (file && !a.title ? { ...a, title: file.name } : a)), asked });
+      // The page shows whose turn it is, before anything that this one says.
+      if (row.n) this.toPages(turn, resumeOf(turn));
       let model = "", isOver = false, answers = () => model;
+      /** Too many steps, or it declined: this one's end, not the row's. */
+      let short: string | undefined;
       const say = (e: ChatEvent) => {
         this.turns.record(turn, e);
         this.toPages(turn, e);
@@ -6481,7 +6586,7 @@ export class Session {
           failed = data.text;
           if (ai.own) ownWhy = saidByQixi(data.text);
         }
-        if (data.type === "info" && data.short) turn.why ??= data.text;
+        if (data.type === "info" && data.short) turn.why ??= short = data.text;
         if (data.type === "info" && /can't see images/.test(data.text)) this.map.visionRefused(statKey);
         if (data.type === "text") answer.push(data.text), sayBy();
         if (data.type === "tool_call") tools.push(data.name);
@@ -6498,12 +6603,15 @@ export class Session {
       const end = () => {
         if (isOver) return;
         isOver = true;
+        // Stopped, a new chat, nobody there any more: that is the end of those still to come as well.
+        const cut = (turn.why !== undefined && turn.why !== short) || failed === ENDED.place, notAsked = cut && row.next.length ? ` ${notAskedOf(row.next.map((x) => x.called))}` : "";
         this.map.turn(statKey, Date.now() - started, ownWhy !== undefined ? "Their computer gave no answer" : failed);
         model = answers();
         // Never an empty answer without a word (Q0250).
         if (turn.why === undefined && failed !== undefined) turn.why = failed === ENDED.place ? failed : `This answer isn't finished: ${ownWhy ?? failed}`;
         else if (turn.why === undefined && !answer.join("").trim() && !cards.length) say({ type: "error", text: (turn.why = ENDED.nothing) });
-        else if (turn.why !== undefined && turn.why !== ENDED.stopped && turn.why !== ENDED.newChat) say({ type: "error", text: turn.why });
+        else if (turn.why !== undefined && turn.why !== ENDED.stopped && turn.why !== ENDED.newChat) say({ type: "error", text: `${turn.why}${notAsked}` });
+        else if (notAsked) say({ type: "info", text: notAsked.trim() });
         const ended = turn.why, unseen = ![turn.window, ...turn.readers].some((id) => this.clients.has(id));
         let saved: ChatExchange | undefined;
         // Nothing here may throw: the answer is over, and nobody is left to catch it.
@@ -6514,7 +6622,7 @@ export class Session {
           const cell = onCell ?? (!target.dir && home!.ensureCell ? home!.ensureCell() : undefined);
           mkdirSync(dir, { recursive: true });
           const at = host.now();
-          saved = { at, by: client.actor.id, model, question: text, answer: answer.join("\n\n"), tools, ...(cards.length ? { cards } : {}), ...(permissions.length ? { permissions } : {}), ...(attachments.length ? { attachments: saveAttachments(dir, at, attachments) } : {}), ...(app ? { app } : {}), ...whereSaved, ...(ended !== undefined ? { ended } : {}), ...(asked ? { asked } : {}), ...(called !== undefined ? { called, ...(as ? { calledAi: as } : {}) } : {}) };
+          saved = { at, by: client.actor.id, model, question: text, answer: answer.join("\n\n"), tools, ...(cards.length ? { cards } : {}), ...(permissions.length ? { permissions } : {}), ...(attachments.length && !row.n ? { attachments: saveAttachments(dir, at, attachments) } : {}), ...(app ? { app } : {}), ...whereSaved, ...(ended !== undefined ? { ended: `${ended}${notAsked}` } : {}), ...(asked ? { asked } : {}), ...(called !== undefined ? { called, ...(as ? { calledAi: as } : {}) } : {}), ...(row.n ? { follows: row.n } : {}) };
           appendExchange(dir, target.id, saved, cell, asker);
           // What was asked counted when it was sent; the answer is as long as whoever they ask makes it.
           const counted = this.limited(client);
@@ -6538,15 +6646,17 @@ export class Session {
           say({ type: "error", text: `This answer isn't saved: ${(e as Error).message}` });
         }
         this.turns.end(turn, unseen, saved ? (saved.attachments ?? []) : undefined);
-        this.toPages(turn, { type: "done" });
         this.askedStore.done(turn.id);
-        // Its chat by the answer itself: what the window knew of it may be gone with the window.
-        toldOver?.(ended === ENDED.stopped || ended === ENDED.newChat || ended === ENDED.signedOut ? "stopped" : ended !== undefined ? "failed" : drew(tools) ? "drawing" : "done", { chat: turn.chat.id, cell: onCell });
         // The window's own log, for the person's other chats (D0291): saved or not (a test design, no workspace).
         {
           const entry = saved ?? { at: host.now(), by: client.actor.id, model, question: text, answer: answer.join("\n\n"), tools, ...(cards.length ? { cards } : {}), ...(permissions.length ? { permissions } : {}), ...(attachments.length ? { attachments: attachments.map((a) => ({ ...(a.title ? { title: a.title } : {}), ...(a.kind ? { kind: a.kind } : {}), ...(a.id ? { id: a.id } : {}) })) } : {}) };
           this.chatLog.finish(turn.window, forReading(entry, chatDir, this.workspace));
         }
+        // The next AI that the message calls, in the window that has the chat now. The page hears "done" and a phone its notice after the last one.
+        if (!cut && row.next.length && this.nextInRow(turn, p, { ...row, at: [...row.at, ...(saved ? [saved.at] : [])], said: [...row.said, { by: called ?? model, words: answer.join("\n\n").trim() }] })) return toldOver?.("stopped", {});
+        this.toPages(turn, { type: "done" });
+        // Its chat by the answer itself: what the window knew of it may be gone with the window.
+        toldOver?.(ended === ENDED.stopped || ended === ENDED.newChat || ended === ENDED.signedOut ? "stopped" : ended !== undefined ? "failed" : drew(tools) ? "drawing" : "done", { chat: turn.chat.id, cell: onCell });
         // Nobody is there: the conversation ends here, and the next question is told what was said. Else the agent is in the window that shows it.
         if (this.away.has(turn.window) && !this.clients.has(turn.window)) queueMicrotask(() => this.endAnswer(turn.window, ENDED.page));
         else this.agentsMove(turn.window);
@@ -6554,7 +6664,7 @@ export class Session {
       this.ending.set(turn, end);
       const toldOver = this.answerNews?.began(asker);
       try {
-        this.chat.send(client.id, client.actor, modelText, on, recap || undefined, attachments, (u) => this.map.usage(statKey, u), resumeKey, { ai: as, since: (at, by) => recapOf(history.filter((x) => x.at > at && x.model !== by)) });
+        this.chat.send(client.id, client.actor, modelText, on, recap || undefined, attachments, (u) => this.map.usage(statKey, u), resumeKey, { ai: as, since: (at, by) => recapOf(before.filter((x) => x.at > at && x.model !== by)) });
       } catch (e) {
         this.turns.forget(turn); // it never began
         toldOver?.("stopped", {});
@@ -6564,7 +6674,7 @@ export class Session {
       model = answers();
       const kept = target.dir ?? home?.dir;
       if (this.workspace && kept) try {
-        this.askedStore.put(turn.id, { kb: this.workspace, at: host.now(), person: me.name, ...(asker !== undefined ? { who: asker } : {}), model, question: text, ...(asked ? { asked } : {}), dir: relKey(this.workspace, kept), chat: target.id, ...(app ? { app } : {}), ...whereSaved, ...(onCell ? { cell: onCell } : {}) });
+        this.askedStore.put(turn.id, { kb: this.workspace, at: host.now(), person: me.name, ...(asker !== undefined ? { who: asker } : {}), model, question: text, ...(asked ? { asked } : {}), ...(row.n ? { follows: row.n } : {}), ...(row.next.length ? { next: row.next.map((x) => x.called) } : {}), dir: relKey(this.workspace, kept), chat: target.id, ...(app ? { app } : {}), ...whereSaved, ...(onCell ? { cell: onCell } : {}) });
       } catch (e) {
         console.error(`Qixi: a question isn't noted on the disk: ${(e as Error).message}`); // only a stop of the server in the middle of it wouldn't be said
       }
@@ -6576,7 +6686,7 @@ export class Session {
       return null;
     },
     // A note to oneself (Q0450): kept in the window's chat, and no AI gets it, now or later.
-    "chat.note": ({ text, attachments: raw, focus, ask }, client) => {
+    "chat.note": ({ text, attachments: raw, focus, ask, program }, client) => {
       if (client.actor.kind !== "human") throw new Error("Only a person writes notes to themselves here");
       if (typeof text !== "string") throw new Error("A note is text");
       const attachments = checkAttachments(raw);
@@ -6585,19 +6695,36 @@ export class Session {
       if (!this.workspace || (!cur.dir && !home)) throw new Error("This Qixi keeps no chats, so it can't keep a note either");
       const asked = isAsk(ask) ? askedKey(ask) : undefined;
       const had = asked && cur.dir && !cur.fresh ? readChat(cur.dir, cur.id).slice(-30).find((x) => x.asked === asked) : undefined;
-      if (had) return had; // sent again by a page that didn't hear that it arrived
+      if (had) return this.withCalls(client, [had])[0]!; // sent again by a page that didn't hear that it arrived
+      // To a program of the person's own (Q0490): kept like a note, so no other AI is told of it.
+      const caller = program === undefined ? undefined : this.ownCaller(client);
+      if (program !== undefined && !caller) throw new Error("Programs of your own can't be called here now: the shared rooms are off, and they hear a call through them");
+      if (caller && (attachments.length || !text.trim())) throw new Error("Only words go to a program of your own from here: take the pictures and files out, or show them to it in its own window");
+      const to = caller && this.ownCalls().to(caller, program!);
+      // The same OK as for "@my agent" in a room (Q0420), before anything is kept.
+      const asks = caller && agentGoesTo(caller, true);
+      if (asks && !this.roomsHost!.agreed(caller, asks)) throw needsAiOk(asks);
       const own = this.ownHome(client), onCell = typeof own?.cell === "string" ? own.cell : undefined;
       const dir = cur.dir ?? home!.ensure(), cell = onCell ?? (!cur.dir && home!.ensureCell ? home!.ensureCell() : undefined);
       mkdirSync(dir, { recursive: true });
       const at = host.now(), where = whereOf(this.whereKnown(client), focus && typeof focus === "object" ? focus : undefined), app = client.app ?? (client.designId || this.design ? "zhinu" : undefined);
       const saved: ChatExchange = { at, by: client.actor.id, model: "", question: "", answer: NOTE_ANSWER, tools: [], note: text, ...(attachments.length ? { noteAttachments: saveAttachments(dir, at, attachments) } : {}), ...(app ? { app } : {}), ...(where.design ? { design: where.design } : {}), ...(where.item ? { item: where.item } : {}), ...(where.place ? { place: where.place } : {}), ...(where.window ? { window: where.window } : {}), ...(asked ? { asked } : {}) };
-      appendExchange(dir, cur.id, saved, cell, this.named(client).id);
+      if (to) {
+        saved.toProgram = to;
+        this.ownCalls().add(caller!, to, at, { dir, id: cur.id });
+      }
+      try {
+        appendExchange(dir, cur.id, saved, cell, this.named(client).id);
+      } catch (e) {
+        if (to) this.ownCalls().drop(to.call);
+        throw e;
+      }
       if (cur.title) renameChat(dir, cur.id, cur.title, "agent"); // as for a first answer
       this.chatCurrent.set(client.id, { dir, id: cur.id });
       const pk = placeKey(where);
       if (pk) this.chatFollowed.set(personOf(client.actor), pk, { dir, id: cur.id });
       if (home?.kind === "design" && home.id && dir === home.ensure()) this.toDesign(home.id, "files", { designId: home.id });
-      return saved;
+      return to ? { ...saved, toProgram: { ...to, state: "waits" } } : saved;
     },
     "chat.history": (p, client) => {
       this.sayCutOff();
@@ -6607,7 +6734,7 @@ export class Session {
       const cur = this.currentChat(this.chatWindowOf(client));
       if (cur?.dir && !cur.fresh) this.chatShown.set(client.id, { dir: cur.dir, id: cur.id });
       else this.chatShown.delete(client.id);
-      return this.chatHistory(client);
+      return this.withCalls(client, this.chatHistory(client));
     },
     "chat.now": (p, client) => {
       this.sayCutOff();
@@ -6623,7 +6750,7 @@ export class Session {
       if (t) {
         delete t.unseen;
         // As an event, so that it stands before every step that follows.
-        this.send(client, { event: "chat", data: { type: "resume", id: t.id, question: t.question, ...(t.called !== undefined ? { called: t.called } : {}), ...(t.calledAi ? { calledAi: t.calledAi } : {}), ...(t.saved ? (t.saved.length ? { saved: t.saved } : {}) : t.attachments.length ? { attachments: t.attachments } : {}), events: t.events, running: t.running, ...(t.savedAt !== undefined && t.savedAt === p?.have ? { instead: true } : {}), ...(!t.running && t.why !== undefined ? { ended: t.why } : {}) } });
+        this.send(client, { event: "chat", data: { ...resumeOf(t), ...(t.savedAt !== undefined && t.savedAt === p?.have ? { instead: true } : {}), ...(!t.running && t.why !== undefined ? { ended: t.why } : {}) } });
       }
       return ask ? { arrived: this.arrived(client, ask), ...goesOn } : goesOn;
     },
@@ -6641,7 +6768,7 @@ export class Session {
       if (this.chat.windowState(c.id)?.running) throw new Error("Still answering: stop it or wait before opening another chat");
       if (this.chatCurrent.get(c.id)?.id !== id) this.chat.takeBack({ window: c.id }), this.turns.left(c.id); // its cards were in the chat it leaves
       this.chatCurrent.set(c.id, { dir, id });
-      return readChat(dir, id);
+      return this.withCalls(client, readChat(dir, id));
     },
     "chat.rename": (p, client) => {
       if (p && "home" in p) throw new Error(OLD_CHAT_CLIENT);
@@ -6980,7 +7107,10 @@ export class Session {
     }),
     // The lab bench (D0116).
     lab: () => ({ ...this.labState().handlers(), ...this.deskLab().handlers() }),
-    rooms: () => ({ ...this.sharedRooms().handlers(), ...this.sharedTasks().handlers() }),
+    rooms: () => {
+      const h = this.sharedRooms().handlers();
+      return { ...h, ...this.ownCalls().over(h), ...this.ownCalls().handlers(), ...this.sharedTasks().handlers() };
+    },
     // Board and assembly records (D0115).
     units: () => unitsHandlers({
       workspace: () => this.workspace,

@@ -545,7 +545,7 @@ type AnyHandlers = Record<string, (p: never) => Promise<unknown>>;
 export const TRACKED: Method[] = [
   "pad", "feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "draw.keep", "sketch.edit", "body.import", "body.exact", "direct", "ref.name", "ref.rename",
   // Niulang D0117: assemblies, mates, Keep this angle, intent notes, kept measurements, clash settings.
-  "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "drive", "mate.add", "mate.edit", "mate.decide", "mate.remove", "route.set", "route.remove", "route.decide", "interface.add", "intent.add", "measure", "measurements.clear", "clash.settings", "explode",
+  "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "assembly.place", "assembly.shape", "drive", "mate.add", "mate.edit", "mate.decide", "mate.remove", "route.set", "route.remove", "route.decide", "interface.add", "intent.add", "measure", "measurements.clear", "clash.settings", "explode",
   // Niulang 0260: an assembly's walkthroughs.
   "walkthrough.set",
   // Niulang D0227: colours.
@@ -555,7 +555,7 @@ export const TRACKED: Method[] = [
   // Niulang 0251: what holds and loads a part in its strength simulation.
   "strength.set",
   // Niulang 0258: how an assembly moves.
-  "motion.set",
+  "motion.set", "motion.import",
   // Niulang 0261: how its natural frequencies are worked out, and what heats and cools it.
   "vibration.set", "heat.set",
 ];
@@ -606,6 +606,8 @@ export function changeLabel(method: Method, p: Record<string, unknown>, r: unkno
     case "assembly.add": return `added ${of((r as { placed?: { alias: string }[] } | undefined)?.placed?.map((x) => x.alias).join(", ")) || of(p.item)} to ${of((r as { item?: { title?: string } } | undefined)?.item?.title) || of(p.assembly)}`;
     case "assembly.supplied": return `marked ${of(p.instance)} ${(p as { supplied?: boolean }).supplied ? "supplied with" : "bought on its own for"} ${of((r as { item?: { title?: string } } | undefined)?.item?.title) || of(p.assembly)}`;
     case "assembly.mirror": return `mirrored ${Array.isArray(p.instances) ? p.instances.join(", ") : "parts"} in ${of((r as { item?: { title?: string } } | undefined)?.item?.title) || of(p.assembly)}`;
+    case "assembly.place": return `moved ${of(p.instance)} in ${of((r as { item?: { title?: string } } | undefined)?.item?.title) || of(p.assembly)}`;
+    case "assembly.shape": return `added ${of((r as { placed?: { alias: string }[] } | undefined)?.placed?.[0]?.alias) || "a shape"} to ${of((r as { item?: { title?: string } } | undefined)?.item?.title) || of(p.assembly)}`;
     case "assembly.remove": return `took ${of((r as { removed?: { instances: string[] } } | undefined)?.removed?.instances.join(", ")) || of(p.instance)} out of ${of((r as { item?: { title?: string } } | undefined)?.item?.title) || of(p.assembly)}`;
     case "drive": {
       const a = r as { drive?: { label?: string; unit?: string; min?: number; max?: number } } | undefined;
@@ -624,6 +626,7 @@ export function changeLabel(method: Method, p: Record<string, unknown>, r: unkno
     case "intent.add": return `noted ${p.kind === "decision" ? "a decision" : "an intent"}: ${of(p.text)}`;
     case "measure": return `kept a measurement on ${of(p.item)}${(r as { text?: string } | undefined)?.text ? ` (${(r as { text: string }).text})` : ""}`;
     case "measurements.clear": return `cleared ${p.id ? "a measurement" : "the measurements"} on ${of(p.item)}`;
+    case "motion.import": return `brought in the world ${of((r as { title?: string } | undefined)?.title) || of(p.title)}`;
     case "motion.set": return `changed the motion of ${of(p.item)}`;
     case "vibration.set": return `changed the natural frequencies' setup of ${of(p.item)}`;
     case "heat.set": return `changed what heats and cools ${of(p.item)}`;

@@ -7,6 +7,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type Actor, connectSession } from "../../../packages/core/src/index.ts";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { EMPTY } from "../ask.ts";
 import { endServer } from "../end-server.ts";
@@ -136,7 +137,7 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["412x91
       await expect(line).toHaveCount(0);
       expect(stub!.calls.length).toBe(asked);
 
-      // Another one, from the small list: for this message only.
+      // Another one, from the small list, for this message only; and the chosen one after it.
       await box.click();
       await box.press("Backspace");
       await box.pressSequentially("@");
@@ -146,12 +147,16 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["412x91
       await expect(box).toHaveValue("@Haiku 5.5 ");
       await box.pressSequentially(`and you, ${words}?`);
       await box.pressSequentially(" @Sonnet 5.6 too");
-      await expect(line).toContainText("Only Haiku 5.5 gets this: a message goes to the first AI you call.");
+      await expect(line).toContainText("Haiku 5.5, then Sonnet 5.6 answer in this order. Each sees the answers before its own.");
       await shot(p, `${app}-${name}-4-two`);
       await p.keyboard.press("Escape");
       await send.click();
-      const other = talk.locator(".msg-ai", { hasText: "haiku-5-5 heard: " }).filter({ hasText: `and you, ${words}?` });
+      const other = talk.locator(".msg-ai", { hasText: /^\s*claude-haiku-5-5 heard: / }).filter({ hasText: `and you, ${words}?` });
       await expect(other).toBeVisible({ timeout: 30_000 });
+      await expect(talk.locator(".msg-info", { hasText: "Then @Sonnet 5.6" })).toBeVisible();
+      // The second has the first one's answer.
+      await expect(talk.locator(".msg-ai", { hasText: /^\s*claude-sonnet-5-6 heard: / }).filter({ hasText: /Haiku 5\.5: claude-haiku-5-5 heard: / })).toBeVisible({ timeout: 30_000 });
+      await expect(talk.locator(".chat-thinking")).toHaveCount(0);
       await expect(box).toHaveValue("@Sonnet 5.6 ");
       // It was told what came before, and never the note.
       const told = JSON.stringify(stub!.calls.slice(asked).map((c) => c.body));
@@ -172,6 +177,8 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["412x91
       await expect(talk.locator(".msg-note", { hasText: `in the drawer, ${words}` })).toHaveCount(1, { timeout: 60_000 });
       await expect(talk.locator(".msg-user", { hasText: `and you, ${words}?` }).locator(".room-at").first()).toHaveText("@Haiku 5.5 ");
       await shot(p, `${app}-${name}-5-reloaded`);
+      await expect(talk.locator(".msg-user", { hasText: `and you, ${words}?` })).toHaveCount(1);
+      await expect(talk.locator(".msg-info", { hasText: "Then @Sonnet 5.6" })).toHaveCount(1);
       // Which one is filled in didn't change, and is picked in Your account.
       const answers = (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" });
       await expect(answers.locator("option:checked")).toHaveText("Server AI: Sonnet 5.6");
@@ -182,3 +189,77 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["412x91
       await (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" }).selectOption({ label: "Server AI: Sonnet 5.6" });
       await p.context().close();
     });
+
+/** Q0490. The program is a stand-in with a key of Mei's, which uses the methods that an agent's tools use. */
+for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["360x780", { width: 360, height: 780 }]] as const)
+  test(`one's own agent in its own window answers in one's own chat: ${name}`, async ({ browser }) => {
+    test.setTimeout(150_000);
+    const phone = name !== "computer", agent = `Codex ${phone ? "phone" : "desk"}`;
+    const p = await (await browser.newContext({ viewport: size, ...(state ? { storageState: state } : {}), ...(phone ? { hasTouch: true, isMobile: true } : {}) })).newPage();
+    p.setDefaultTimeout(20_000);
+    await p.goto(state ? BASE : mei);
+    if (!state) await p.getByRole("button", { name: /^Sign in/ }).click();
+    const box = says(p), send = p.getByRole("button", { name: "Send", exact: true }), line = p.locator(".chat-call"), talk = p.locator(".chat");
+    await expect(box).toHaveValue("@Sonnet 5.6 ", { timeout: 60_000 });
+    state ??= await p.context().storageState();
+    const with_ = (headers: Record<string, string>) => class extends WebSocket { constructor(url: string) { super(url, { headers } as never); } } as never, rpc = `${BASE.replace("http", "ws")}/rpc`;
+    const cookie = (await p.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+    const me = await connectSession(rpc, { kind: "human", id: "Mei" } as Actor, with_({ cookie, origin: BASE }), 20_000);
+    const { key } = await me.call("ai.program.add", { name: agent });
+    const codex = await connectSession(rpc, { kind: "agent", id: "codex", model: "gpt-x", provider: "openai" }, with_({ authorization: `Bearer ${key}` }), 20_000);
+    if (phone) {
+      const note = p.getByTestId("phone-note").getByRole("button", { name: "OK" });
+      if (await note.isVisible()) await note.tap();
+      await goTo(p, "Chat");
+    }
+    const asked = stub!.calls.length, call = async (words: string) => {
+      await box.click();
+      await box.press("Backspace");
+      await box.pressSequentially(`@${agent} ${words}`);
+      await expect(line).toContainText(`${agent} gets this in its own window`);
+    };
+
+    const never = `never mind, ${name}`, which = `which pin is VDD, ${name}?`;
+    await call(never);
+    await expect(line).toContainText("It doesn't listen now: this waits here until it looks");
+    await shot(p, `own-${name}-1-waits`);
+    // The first time it is asked, once for each person: Mei takes back what she said at the other size.
+    for (const a of (await me.call("safety.mine", {})).ais) if (a.id.startsWith("agent:")) await me.call("safety.ai.withdraw", { id: a.id });
+    const card = p.getByTestId("ask-card").filter({ visible: true });
+    await send.click();
+    await expect(card).toContainText("This would go to your own agent");
+    await expect(card).toContainText("Called in your own chat, it gets only what you write to it there.");
+    await shot(p, `own-${name}-1-asks`);
+    await card.getByRole("button", { name: "Not now" }).click();
+    await expect(card).toHaveCount(0);
+    await expect(box).toHaveValue(`@${agent} ${never}`);
+    await expect(talk.locator(".msg-user, .msg-note", { hasText: never })).toHaveCount(0);
+    await send.click();
+    await card.getByRole("button", { name: "OK" }).click();
+    await expect(talk).toContainText(`Waits for ${agent}, which hasn't looked yet.`);
+    await talk.getByRole("button", { name: "Take back" }).click();
+    await expect(talk.locator(".msg-note", { hasText: never })).toBeVisible();
+
+    const waits = codex.call("rooms.news", { seconds: 45 });
+    await call(which);
+    await expect(line).toContainText("It listens now.");
+    await send.click();
+    const { own } = await waits;
+    expect(own).toMatchObject([{ text: which, before: [] }]);
+    await expect(talk).toContainText(`${agent} has it.`);
+    await codex.call("rooms.own.answer", { call: own![0]!.call, text: "Pin **3**" });
+    await expect(talk.locator(".msg-from", { hasText: `${agent} · to “${which}”` })).toBeVisible();
+    await expect(talk.locator(".msg-ai strong", { hasText: "3" }).last()).toBeVisible();
+    await expect(box).toHaveValue("@Sonnet 5.6 ");
+    await shot(p, `own-${name}-2-answered`);
+    // With another AI in one message nothing goes, and that is said.
+    await box.click();
+    await box.pressSequentially(`ask @${agent} too`);
+    await expect(line).toContainText(`Call ${agent} in a message of its own.`);
+    await send.click();
+    await expect(box).toHaveValue(`@Sonnet 5.6 ask @${agent} too`);
+    expect(stub!.calls.length).toBe(asked);
+    expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    for (const c of [me, codex]) c.close();
+    await p.context().close();
+  });

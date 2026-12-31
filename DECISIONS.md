@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 157 records.
+Cited in code as Q0001. 158 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -265,6 +265,7 @@ Cited in code as Q0001. 157 records.
 - **Q0450** In one's own chat an AI is called with an @: the box fills in the one picked in Your account, without it the words are a note to oneself, and the chat has no list of AIs — proposed
 - **Q0460** On Discord an agent is a real mention, by a role of its own — proposed
 - **Q0470** Claude Code answers through Qixi Connect, only for those a setting of its own names — proposed
+- **Q0490** One's own agent in its own window is called with an @ in one's own chat, by the rooms' names, and answers there — proposed
 
 ### Zhinü (schematic editor)
 
@@ -755,7 +756,7 @@ Cited in code as D0001 (or Zhinü D0001). 482 records.
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 235 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 236 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -992,3 +993,4 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 235 record
 - **N0267** How a part warms up: CalculiX over time with 1 W from each source, and a small network fitted to it — proposed
 - **N0268** An assembly and its breadboard come in one first picture — proposed
 - **N0269** Ink belongs to the part, however the part is turned for show — proposed
+- **N0270** An assembly moves in a world, and a world is any other assembly; MJCF goes out and comes in — proposed

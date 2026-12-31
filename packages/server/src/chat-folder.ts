@@ -236,6 +236,24 @@ export function appendExchange(dir: string, id: string, x: ChatExchange, cell?: 
   return c;
 }
 
+/** Puts what `now` makes of an exchange in its place; undefined: nothing to change. */
+export function changeExchange(dir: string, id: string, now: (x: ChatExchange) => ChatExchange | undefined): boolean {
+  const c = findChat(dir, id), file = c && join(dir, c.file);
+  if (!file || !existsSync(file)) return false;
+  let changed = false;
+  // By the line, so one that can't be read stays as it is.
+  const text = readFileSync(file, "utf8").split("\n").map((l) => {
+    try {
+      const x = l && now(JSON.parse(l) as ChatExchange);
+      return x ? ((changed = true), JSON.stringify(x)) : l;
+    } catch {
+      return l;
+    }
+  }).join("\n");
+  if (changed) writeFileSync(`${file}.new`, text), renameSync(`${file}.new`, file);
+  return changed;
+}
+
 export function renameChat(dir: string, id: string, title: string, by: "person" | "agent"): ChatMeta {
   const t = title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX);
   if (!t) throw new Error("Give the chat a title");

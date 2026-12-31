@@ -73,6 +73,7 @@ import type { AnswersMethods } from "./answers-protocol.ts";
 import type { UnitsMethods } from "./units-protocol.ts";
 import type { LabMethods, LabPending, LabTermLine } from "./lab-protocol.ts";
 import type { LabAsk, LabShared, LabSharedMethods } from "./lab-shared-protocol.ts";
+import type { FromProgram, OwnCallsMethods, OwnCallState, ToProgram } from "./own-calls-protocol.ts";
 import type { RoomsMethods } from "./rooms-protocol.ts";
 import type { AiAsk, SafetyMethods } from "./safety-protocol.ts";
 import type { TasksEvents, TasksMethods } from "./tasks-protocol.ts";
@@ -420,6 +421,8 @@ export interface ChatExchange {
   called?: string;
   /** Which AI that is (optional, additive): after one is removed its name can be another's. */
   calledAi?: AiChoice;
+  /** The same message called several AIs, and so many answered before this one (Qixi Q0450; optional, additive): its question isn't a new one. */
+  follows?: number;
   /**
    * A note to oneself (Qixi Q0450; optional, additive): no AI got it, and none is told of it later. Its words stand here
    * and not in `question`, which is empty: a Qixi from before it would give a question to the next AI. `answer` says to that one what this is.
@@ -427,6 +430,10 @@ export interface ChatExchange {
   note?: string;
   /** What was kept with a note, not in `attachments`: an older Qixi tells the next AI the words of those. */
   noteAttachments?: SavedAttachment[];
+  /** This note went to a program of the person's own (Qixi Q0490; optional, additive). */
+  toProgram?: ToProgram;
+  /** This note is that program's answer, in its words. */
+  fromProgram?: FromProgram;
 }
 /** What stands where a note's answer would (`ChatExchange.note`). */
 export const NOTE_ANSWER = "(A note to yourself, which no AI got. A newer Qixi shows its words.)";
@@ -592,7 +599,9 @@ export type ChatEvent =
    * An answer that this page didn't see from its start (Qixi Q0250; additive), to a page that asked (`chat.now`): the question and all that was
    * said and done so far. `id`: the same answer sent again takes the place of the one before. `running`: more events follow. `instead`: it is the saved chat's last exchange, shown with its steps. `ended`: why it isn't whole.
    */
-  | { type: "resume"; id: string; question: string; /** As in `ChatExchange`. */ called?: string; calledAi?: AiChoice; attachments?: ChatAttachment[]; saved?: SavedAttachment[]; events: ChatEvent[]; running: boolean; instead?: true; ended?: string }
+  | { type: "resume"; id: string; question: string; /** As in `ChatExchange`. */ called?: string; calledAi?: AiChoice; follows?: number; attachments?: ChatAttachment[]; saved?: SavedAttachment[]; events: ChatEvent[]; running: boolean; instead?: true; ended?: string }
+  /** What became of a message to a program of the person's own (Qixi Q0490; additive), to the pages that show its chat. `back`: it was taken back. */
+  | { type: "program"; call: string; state: OwnCallState | "back"; answer?: { name: string; text: string } }
   /** Who wrote the text just said (Qixi Q0360; additive): the words that `ChatExchange.model` keeps. */
   | { type: "by"; model: string }
   | { type: "done" };
@@ -693,7 +702,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, SafetyMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, OwnCallsMethods, SafetyMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -1227,9 +1236,10 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** Start answering; the answer arrives as "chat" events to this client only. */
   /** `focus`: where the person is (D0447), optional and additive. */
   /** `ask`: the page's own name for this question (20 to 64 letters nobody can guess; Qixi Q0250, additive). It goes on without the page for a while; `chat.now` with it says whether it arrived. */
-  "chat.send": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; /** For this message only (Qixi Q0450); absent: the one that they chose for their chat. */ ai?: AiChoice; /** Its name, as it was called. */ called?: string }; result: null };
+  "chat.send": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; /** For this message only (Qixi Q0450); absent: the one that they chose for their chat. */ ai?: AiChoice; /** Its name, as it was called. */ called?: string; /** The others that the message calls, who answer after it in this order. */ next?: { ai: AiChoice; called: string }[] }; result: null };
   /** A note to oneself, kept in the chat (Qixi Q0450): no AI gets it. Answers with it as it was saved. */
-  "chat.note": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string }; result: ChatExchange };
+  /** `program`: it goes to this program of the person's own (`rooms.own.programs`), and to no other AI (Qixi Q0490). */
+  "chat.note": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; program?: { id: string; called: string } }; result: ChatExchange };
   /**
    * An old paper or scanned schematic (an image sent with a chat message, by its id, or given here) read by the
    * image model into a proposed schematic: plain code checks it (symbols, connections, ERC) and marks what's

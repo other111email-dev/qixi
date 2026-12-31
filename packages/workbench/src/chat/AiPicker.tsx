@@ -12,7 +12,7 @@ import { phoneLayout } from "../shell/narrow.ts";
 import { onChatStarts, openAddAi } from "../add-ai/open.ts";
 import { type ChatCalls, chatCalls } from "./at-call.ts";
 import { isMyComputer, myComputerName, NewBrowser } from "./MyComputer.tsx";
-import { usePrograms } from "./programs.ts";
+import { useOwnPrograms, usePrograms } from "./programs.ts";
 import { onOwnModelSaved, useOwnStatus } from "./own-status.ts";
 
 type Client = Pick<SessionClient, "call" | "on" | "hello">;
@@ -56,7 +56,7 @@ export function useChatAi(client: Client | undefined, failed?: (e: Error) => voi
   useEffect(() => onChatStarts(() => setOpen(false)), []);
   // Agents with a window of their own are in the person's list of programs only. One may connect while the list is open.
   const [programs] = usePrograms(client, mine, open);
-  const own = useOwnStatus(client, mine, open, true, status), calls = useMemo(() => chatCalls(mine, mine ? chatAis(mine, programs, own) : [], own), [mine, programs, own]);
+  const own = useOwnStatus(client, mine, open, true, status), theirs = useOwnPrograms(client, programs), calls = useMemo(() => chatCalls(mine, mine ? chatAis(mine, programs, own) : [], own, theirs), [mine, programs, own, theirs]);
   // Whether it can answer, whichever is the chosen one.
   const goOn: ChatAi["goOn"] = async (model) => (!client ? { answers: false, why: NO_CONNECTION } : client.call("ai.own.set", { kind: "gemini", model }).then((m) => (setMine(m), { answers: !!m.own.gemini && !m.own.gemini.over }), (e: Error) => ({ answers: false, why: plainError(e) })));
   return { goOn, status, setStatus, mine, setMine, missing, again, open, setOpen, calls, client };
@@ -72,7 +72,7 @@ export async function chatHasAi(client: Pick<Client, "call">): Promise<boolean> 
 /** What the chat's first words add for someone whose AI isn't this computer's own setting: how to get one. undefined: they have one, or nobody knows yet. */
 export function noAiWords(mine: AiMine | undefined): string | undefined {
   const account = phoneLayout() ? "☰, then **Your account**" : "**Your account**";
-  if (mine?.choice === "program") return `**Your coding agent answers in its own window, not here:** it works in this Qixi with you. What you write here stays a note to yourself, unless you call an AI with @. To have another one answer here, pick it in ${account}.`;
+  if (mine?.choice === "program") return `**Your coding agent works in its own window,** in this Qixi with you. Call it here with @ and its name, and its answer comes into this chat. What you write without an @ stays a note to yourself. To have another AI answer here, pick it in ${account}.`;
   if (!mine || mine.ready || mine.choice === "computer") return undefined;
   if (isMyComputer(mine.choice) && mine.connect?.has) return `**${mine.connect.why ?? "Your computer isn't connected. Is it on and awake?"}** Or call another AI with @, or pick another in ${account}.`;
   if (isMyComputer(mine.choice) && mine.connectNew) return `**My computer doesn't answer here yet: this browser is new.** How to change that is in ${account}. Another AI can be picked there too.`;
@@ -146,7 +146,7 @@ export function AboutChosen({ client, mine, set, busy }: { client: Pick<Client, 
       )}
       {mine.gone !== undefined && <Note title={`Server AI: ${mine.gone} isn't open to you now.`}>Pick another above. Everything else in Qixi works as before.</Note>}
       {isMyComputer(mine.choice) && (mine.connectNew ? <NewBrowser /> : !mine.ready && <p role="status">{mine.connect?.why ?? "Your computer isn't connected. Is it on and awake?"}</p>)}
-      {mine.choice === "program" && <p className="muted">You chat with it in its own window. What it draws shows up here. In Qixi's chat, what you write stays a note until you call an AI with @.</p>}
+      {mine.choice === "program" && <p className="muted">You chat with it in its own window. What it draws shows up here. You can also call it in Qixi's chat, with @ and its name; without an @, what you write there stays a note.</p>}
       {mine.choice === "none" && <p className="muted">What you write in the chat stays a note to yourself, until you call an AI with @. Drawing, simulating and everything else works as before.</p>}
     </>
   );
