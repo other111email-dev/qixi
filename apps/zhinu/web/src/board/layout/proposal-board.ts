@@ -76,6 +76,15 @@ const geomPoints = (g: LayoutShape["geom"]): NmPoint[] => ("points" in g ? g.poi
 const zonePoints = (z: LayoutZone): NmPoint[] => (z as { outline?: NmPoint[] }).outline ?? z.fills[0]?.points ?? [];
 const trackText = (s: LayoutShape) => `${s.net ?? "no net"} on ${s.layer}${s.geom.type === "path" ? `, ${mm(s.geom.width)} mm, ${Math.max(1, s.geom.points.length - 1)} segment${s.geom.points.length > 2 ? "s" : ""}` : ""}`;
 
+/** Teardrops come as commands and a set of stitching vias as one (D0551): told object by object, like the others. */
+function plain(o: PlaceOp): PlaceOp[] {
+  if (o.op !== "command") return [o];
+  const c = o.command;
+  if (c.op === "add_vias") return c.vias.map((via) => ({ op: "add_via", via }));
+  if (c.op === "remove_vias") return c.indices.map((index) => ({ op: "remove_via", index }));
+  return c.op === "add_zone" || c.op === "remove_zone" ? [c as PlaceOp] : [o];
+}
+
 /** What each pending proposal changes, one line per object. `db` is the layout before (where old copper is found). */
 export function layoutChanges(db: Layout, proposals: LayoutProposal[]): LayoutChange[] {
   const top = topCell(db);
@@ -89,9 +98,7 @@ export function layoutChanges(db: Layout, proposals: LayoutProposal[]): LayoutCh
       add({ kind: "part", mark: "~", part: x.name, text: `${x.name} → (${mm(x.at.x)}, ${mm(x.at.y)}) ${x.rotation}°${x.side && i?.pcb && i.pcb.side !== x.side ? `, to the ${x.side}` : ""}`, title: x.why, points: [x.at, ...(i ? [i.at] : [])] });
     }
     if (p.opsStatus !== "pending") continue;
-    for (const raw of p.ops ?? []) {
-      // Teardrops and stitching vias come as commands (D0551).
-      const o = raw.op === "command" && /^(add|remove)_(via|zone)$/.test(raw.command.op) ? (raw.command as PlaceOp) : raw;
+    for (const o of (p.ops ?? []).flatMap(plain)) {
       if (o.op === "add_shape") {
         const track = o.shape.purpose === "track";
         add({ kind: track ? "track" : "other", mark: "+", text: track ? trackText(o.shape) : `${o.shape.geom.type} on ${o.shape.layer}`, points: geomPoints(o.shape.geom), shape: o.shape });

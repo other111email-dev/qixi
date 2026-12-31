@@ -11,7 +11,7 @@
 import { fileURLToPath } from "node:url";
 import { type Layout, type LayoutZone, type PlaceOp, poly, type PourReport, teardropCount, topCell, zoneFill, zoneLayers } from "@zhinu/board";
 import type { Actor, Methods, PourZoneInfo } from "@zhinu/core";
-import { drcLayout, drcRuleInputs, type DrcEnv } from "./drc-host.ts";
+import { type DrcEnv, ownRuleInputs } from "./drc-host.ts";
 import type { JobRunner } from "./jobs.ts";
 import type { LayoutEditor } from "./layout-edit.ts";
 import { poursFilled, pourStates, zoneKey } from "./pour-state.ts";
@@ -53,7 +53,7 @@ type PourMethod = "layout.pour.fill" | "layout.pour.list";
 type Handlers = { [M in PourMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
 
 export function pourHandlers(ed: LayoutEditor, env: () => DrcEnv, jobs: () => JobRunner): Handlers {
-  const worker = () => jobs().worker({ name: "pour", kind: "refill", command: process.execPath, args: ["--no-warnings", POUR_WORKER], cancelGraceMs: 1000 });
+  const worker = () => jobs().worker({ name: "pour", kind: "refill", oneAtATime: true, command: process.execPath, args: ["--no-warnings", POUR_WORKER], cancelGraceMs: 1000 });
   // One fill at a time: a second request (Shift+B while the refill after a settings change is still running)
   // waits for the first and then fills what is there, instead of failing with "the layout changed" because the
   // first one's fills landed meanwhile (batch-12 merge: seen in pour.spec once fills took seconds).
@@ -67,15 +67,14 @@ export function pourHandlers(ed: LayoutEditor, env: () => DrcEnv, jobs: () => Jo
     "layout.pour.fill": ({ zones }, client) => oneAtATime(async () => {
       const db = ed.layout();
       if (!db) throw new Error("The cell has no layout of its own yet: start one (/ place by schematic, or layout.start)");
-      const e = env();
-      const { dir, files } = await drcLayout(e);
-      const inputs = drcRuleInputs(e, dir, files);
+      const e = env(), changed = ed.pin();
+      const inputs = ownRuleInputs(e);
       // In the worker (the session stays free; Stop in the jobs list ends it). The layout may change while it
       // fills: the fills are kept only if it hasn't.
-      const rev = ed.get().rev;
       const job = worker().request<PourReport>("fill", { db, inputs, ...(zones?.length ? { zones } : {}) }, { by: client.actor.kind === "human" ? client.actor.id : client.actor.model, label: `refill ${zones?.length ? zones.map((z) => `zone ${z + 1}`).join(", ") : "pours"}`, timeoutMs: 30 * 60_000 });
       const r = await job.done;
-      if (ed.get().rev !== rev) throw new Error("The layout changed while the pours were filling: refill again (Shift+B)");
+      const no = changed();
+      if (no) throw new Error(`${no.text}: nothing was filled. Refill again (Shift+B)${no.cell ? " in the cell it was for" : ""}`);
       const after = topCell(r.db).zones ?? [];
       const filled = new Set(r.zones.map((z) => z.index)); // the worker sends copies, so the others are told by their report
       const ops: PlaceOp[] = after.flatMap((z, index) => (!filled.has(index) ? [] : [{ op: "command" as const, command: { op: "set_zone" as const, cell: db.top, index, zone: z } }]));

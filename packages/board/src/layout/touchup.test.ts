@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { applyCommands, applyPlaceOps, collectDrcItems, fillZones, opTargets, type PlaceOp, rebaseOps, resolveRules, routedNets, runDrc, stitchPlan, stitchRemoval, stitchSets, teardropCount, teardropPlan, teardropRemoval, type TouchupPlan, unrouteOps, zoneFill } from "./index.ts";
+import { describe, expect, it, vi } from "vitest";
+import { applyCommands, applyPlaceOps, checkLayoutHeader, collectDrcItems, fillZones, type LayoutCommand, layoutFileVersion, layoutFromLines, layoutToLines, MOST_VIAS, opTargets, type PlaceOp, rebaseOps, resolveRules, routedNets, runDrc, stitchPlan, stitchRemoval, stitchSets, teardropCount, teardropPlan, teardropRemoval, type TouchupPlan, unrouteOps, zoneFill } from "./index.ts";
 import { LAYOUT_SCHEMA_VERSION, type Layout, type LayoutZone, migrateLayout } from "./model.ts";
 import { area, featureDistance, pointInPolys, signedArea } from "./poly.ts";
 import { JLC_2LAYER } from "./tech.ts";
+
+// Boards are filled and checked here: seconds on a machine busy with other work.
+vi.setConfig({ testTimeout: 60_000 });
 
 const mm = (v: number) => Math.round(v * 1e6);
 const P = (x: number, y: number) => ({ x: mm(x), y: mm(y) });
@@ -12,7 +15,11 @@ const top = (db: Layout) => db.cells.find((c) => c.name === db.top)!;
 const track = (id: string, net: string, pts: [number, number][], width = 0.25, layer = "F.Cu") => ({ id, layer, net, purpose: "track" as const, geom: { type: "path" as const, points: pts.map(([x, y]) => P(x, y)), width: mm(width), ends: "round" as const } });
 
 /** 40 × 30 mm: R1 and R2 (0603) joined by a track on A, a via on A with a track on B.Cu to TP1; GND poured on both sides. */
-function board(extra: (db: Layout) => void = () => {}): Layout {
+function board(extra?: (db: Layout) => void): Layout {
+  return extra ? make(extra) : (plain ??= make(() => {}));
+}
+let plain: Layout | undefined; // never changed in place, so filled once
+function make(extra: (db: Layout) => void): Layout {
   const part = (name: string, cell: string, x: number, y: number, nets: string[]) => ({ name, cell, at: P(x, y), rotation: 0, mirror: false, mag: 1, pcb: { side: "top" as const, value: "", nets, labels: [], models: [], dnp: false, testPoint: false } });
   const pour = (layer: string): LayoutZone => ({ id: `z-${layer}`, net: "GND", layers: [layer], fills: [], outline: rect(0.5, 0.5, 39.5, 29.5), clearance: mm(0.3), minWidth: mm(0.25), name: `GND ${layer}` });
   const db: Layout = {
@@ -45,9 +52,11 @@ const at = (db: Layout, x: number, y: number, layer?: string) => drops(db).filte
 /** Findings about copper that `after` has and `before` hadn't, with the pours filled again. */
 const worse = (before: Layout, after: Layout) => {
   const rules = resolveRules(before), n = (db: Layout) => runDrc(fillZones(db, rules).db, rules).findings.filter((f) => f.severity === "error").map((f) => f.message);
-  const had = new Set(n(before));
+  const had = checked.get(before) ?? checked.set(before, new Set(n(before))).get(before)!;
   return n(after).filter((m) => !had.has(m));
 };
+const checked = new WeakMap<Layout, Set<string>>();
+const placed = (ops: LayoutCommand[]) => ops.flatMap((c) => (c.op === "add_vias" ? c.vias.map((v) => v.at) : []));
 
 describe("teardrops (D0551, after KiCad's TEARDROP_MANAGER)", () => {
   it("one per track end on a pad or via, with KiCad's defaults, as a zone of the track's net above the pours", () => {
@@ -197,7 +206,8 @@ describe("stitching vias (D0551)", () => {
     expect(plan.made).toBeGreaterThan(20);
     expect(plan.text).toMatch(/GND vias \(.*\) on a 5 mm grid, as the set "GND stitching 1"\. \d+ places left out: /);
     const { db: out, inverse } = run(db, plan);
-    expect(top(out).vias!.at(-1)).toMatchObject({ net: "GND", from: "F.Cu", to: "B.Cu", details: { free: true }, stitch: { set: "GND stitching 1", kind: "grid", pitch: mm(5) } });
+    expect(top(out).vias!.at(-1)).toMatchObject({ net: "GND", from: "F.Cu", to: "B.Cu", details: { free: true }, stitch: "GND stitching 1" });
+    expect(top(out).stitching).toEqual([{ set: "GND stitching 1", kind: "grid", pitch: mm(5) }]);
     expect(worse(db, out)).toEqual([]);
     expect(stitchSets(out)).toMatchObject([{ set: "GND stitching 1", net: "GND", vias: { length: plan.made } }]);
     expect(applyCommands(out, inverse, prov).db).toEqual(db);
@@ -209,7 +219,7 @@ describe("stitching vias (D0551)", () => {
   it("leaves out what the rules forbid: keep-outs, courtyards (unless asked), other copper; only inside an area", () => {
     const keepout: LayoutZone = { net: null, layers: ["F.Cu", "B.Cu"], fills: [], outline: rect(1, 18, 20, 29), keepout: { tracks: false, vias: true, pads: false, pour: false, footprints: false } };
     const db = board((d) => void top(d).zones!.push(keepout)), rules = resolveRules(db);
-    const vias = (o: Parameters<typeof stitchPlan>[2]) => stitchPlan(db, rules, o).ops.flatMap((c) => (c.op === "add_via" ? [c.via.at] : []));
+    const vias = (o: Parameters<typeof stitchPlan>[2]) => placed(stitchPlan(db, rules, o).ops);
     const all = vias({ pitch: mm(1.5) });
     expect(all.length).toBeGreaterThan(100);
     expect(all.some((p) => p.x < mm(20) && p.y > mm(18))).toBe(false);
@@ -227,7 +237,7 @@ describe("stitching vias (D0551)", () => {
     const db = board(), rules = resolveRules(db);
     const f = stitchPlan(db, rules, { kind: "track", tracks: ["t3"], pitch: mm(1.5) });
     expect(f.set).toBe("GND fence 1");
-    const at = f.ops.flatMap((c) => (c.op === "add_via" ? [c.via.at] : []));
+    const at = placed(f.ops);
     const mid = at.filter((p) => p.x > mm(17) && p.x < mm(27));
     expect(mid.filter((p) => p.y < mm(16)).length).toBeGreaterThan(5);
     expect(mid.filter((p) => p.y > mm(16)).length).toBeGreaterThan(5);
@@ -235,7 +245,7 @@ describe("stitching vias (D0551)", () => {
     for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeLessThanOrEqual(mm(1.5) + 2);
     expect(worse(db, run(db, f).db)).toEqual([]);
     const e = stitchPlan(db, rules, { kind: "edge", zones: [0], pitch: mm(3) });
-    const ring = e.ops.flatMap((c) => (c.op === "add_via" ? [c.via.at] : []));
+    const ring = placed(e.ops);
     expect(ring.length).toBeGreaterThan(30);
     expect(ring.every((p) => Math.min(p.x, p.y, mm(40) - p.x, mm(30) - p.y) < mm(2))).toBe(true);
     expect(worse(db, run(db, e).db)).toEqual([]);
@@ -268,6 +278,65 @@ describe("stitching vias (D0551)", () => {
     expect(() => stitchPlan(db, rules, { diameter: mm(0.2), drill: mm(0.1) })).toThrow(/under the board's least/);
     expect(() => stitchPlan(db, rules, { kind: "track" })).toThrow(/needs the tracks/);
   });
+
+  it("more than fits one go is refused in words, rows counted before they are made", () => {
+    const big = board((d) => {
+      top(d).shapes = top(d).shapes.filter((s) => s.id === "edge").map((s) => ({ ...s, geom: { type: "polygon", points: rect(0, 0, 400, 300), width: mm(0.1), filled: false } }));
+      Object.assign(top(d), { instances: [], vias: [] });
+      for (const z of top(d).zones!) z.outline = rect(0.5, 0.5, 399.5, 299.5);
+    });
+    const rules = resolveRules(big);
+    expect(() => stitchPlan(big, rules, { pitch: mm(4), filled: true })).toThrow(new RegExp(`more than ${MOST_VIAS} vias, the most in one go: .* area by area`));
+    expect(() => stitchPlan(big, rules, { pitch: mm(1), filled: true })).toThrow(/places over that area: more than 40000/);
+    const long = { ...big, cells: big.cells.map((c) => (c.name === "board" ? { ...c, shapes: [...c.shapes, ...Array.from({ length: 140 }, (_, k) => track(`l${k}`, "A", [[5, 5 + k * 2], [395, 5 + k * 2]]))] } : c)) };
+    expect(() => stitchPlan(long, rules, { kind: "track", alongNets: ["A"], pitch: mm(1), filled: true })).toThrow(/is \d{6} places: more than 40000. Use a larger pitch, or fewer tracks/);
+  });
+
+  it("putting on, taking off and proposing many costs no more per via than a few", () => {
+    const db = board(), add = (n: number): LayoutCommand => ({ op: "add_vias", cell: "board", set: { set: "S", kind: "grid", pitch: mm(1) }, vias: Array.from({ length: n }, (_, k) => ({ at: { x: k * 1000, y: 0 }, net: "GND", diameter: mm(0.6), drill: mm(0.3), from: "F.Cu", to: "B.Cu", tented: [], stitch: "S" })) });
+    const time = (n: number) => {
+      let least = Infinity;
+      for (let k = 0; k < 3; k++) {
+        const t0 = Date.now(), r = run(db, { ops: [add(n)] }), off = [{ op: "command" as const, command: stitchRemoval(r.db).ops[0]! }];
+        const back = applyPlaceOps(r.db, rebaseOps(r.db, off, opTargets(r.db, off)).ops, prov).db;
+        expect(applyCommands(r.db, r.inverse, prov).db).toEqual(db);
+        expect(top(back)).toEqual(top(db));
+        least = Math.min(least, Date.now() - t0);
+      }
+      return least;
+    };
+    time(500);
+    // 16 times as many: 16 times as long, not 256.
+    expect(time(16_000)).toBeLessThan(Math.max(5, time(1000)) * 60);
+  });
+
+  it("a set's record is there once, comes back with undo, and goes with its last via", () => {
+    const db = board(), plan = stitchPlan(db, resolveRules(db), { area: rect(22, 2, 38, 13), pitch: mm(4) }), one = run(db, plan);
+    expect(top(one.db).stitching).toHaveLength(1);
+    const via = JSON.stringify(top(one.db).vias!.at(-1));
+    expect(via).not.toContain("area");
+    const off = run(one.db, stitchRemoval(one.db));
+    expect(top(off.db).stitching).toBeUndefined();
+    expect(applyCommands(off.db, off.inverse, prov).db).toEqual(one.db);
+    // One moved by hand since a removal was proposed is still of the set.
+    const named = { ...one.db, cells: one.db.cells.map((c) => (c.name === "board" ? { ...c, vias: c.vias!.map((v, k) => ({ ...v, id: `n${k}` })) } : c)) };
+    const ops: PlaceOp[] = stitchRemoval(named).ops.map((command) => ({ op: "command", command })), targets = opTargets(named, ops);
+    const moved = { ...named, cells: named.cells.map((c) => (c.name === "board" ? { ...c, vias: c.vias!.map((v, k) => (k === 3 ? { ...v, at: P(1, 1) } : v)).reverse() } : c)) };
+    const again = rebaseOps(moved, ops, targets);
+    expect(again.missing).toBe(0);
+    expect(top(applyPlaceOps(moved, again.ops, prov).db).vias!.map((v) => v.id)).toEqual(["n0"]);
+    // A set of that name made otherwise isn't mixed up with it.
+    expect(() => applyPlaceOps(one.db, [{ op: "command", command: { op: "add_vias", cell: "board", vias: [], set: { set: plan.set, kind: "grid", pitch: 1 } } }], prov)).toThrow(/made otherwise already/);
+  });
+
+  it("a pour without a net stands in the way: nothing would fill it again", () => {
+    const db = board((d) => void top(d).zones!.push({ id: "bare", net: null, layers: ["B.Cu"], fills: [], outline: rect(22, 2, 38, 13), clearance: mm(0.3), priority: 1 })), rules = resolveRules(db);
+    expect(zoneFill(top(db).zones![2]!, "B.Cu").length).toBeGreaterThan(0);
+    const plan = stitchPlan(db, rules, { pitch: mm(2) }), at = placed(plan.ops);
+    expect(at.length).toBeGreaterThan(50);
+    expect(at.filter((p) => pointInPolys([rect(22, 2, 38, 13)], p))).toEqual([]);
+    expect(worse(db, run(db, plan).db)).toEqual([]);
+  });
 });
 
 describe("touch-ups among the other edits (D0551)", () => {
@@ -283,7 +352,7 @@ describe("touch-ups among the other edits (D0551)", () => {
     const fewer = applyPlaceOps(mixed, [{ op: "remove_shape", id: "t1" }], prov).db;
     expect(rebaseOps(fewer, ops, targets).ops).toEqual([{ ...ops[0], index: 3 }]);
     const st = stitchPlan(db, rules, {}), stitched = run(db, st).db;
-    expect(routedNets(st.ops.map((command) => (command.op === "add_via" ? { op: "add_via", via: command.via } : { op: "command", command })))).toEqual([]);
+    expect(routedNets(st.ops.flatMap((c): PlaceOp[] => (c.op === "add_vias" ? c.vias.map((via) => ({ op: "add_via", via })) : [])))).toEqual([]);
     expect(unrouteOps(stitched, ["GND"])).toEqual([]);
   });
 
@@ -292,5 +361,28 @@ describe("touch-ups among the other edits (D0551)", () => {
     expect(migrateLayout({ ...JSON.parse(JSON.stringify(db)), layoutSchemaVersion: 10 })).toEqual(db);
     const all = run(run(db, teardropPlan(db, resolveRules(db))).db, stitchPlan(db, resolveRules(db), {})).db;
     expect(migrateLayout(JSON.parse(JSON.stringify(all)))).toEqual(all);
+  });
+
+  it("a layout is written as v10, which an older Zhinü opens, until it has teardrops or stitching vias", () => {
+    const db = board(), rules = resolveRules(db);
+    const version = (l: Layout) => (layoutToLines(l).header as { schemaVersion: number }).schemaVersion;
+    expect(version(db)).toBe(10);
+    const drops = run(db, teardropPlan(db, rules)).db, stitched = run(db, stitchPlan(db, rules, {})).db;
+    expect([version(drops), version(stitched)]).toEqual([11, 11]);
+    // Taken off again, it is v10 once more.
+    expect([version(run(drops, teardropRemoval(drops)).db), version(run(stitched, stitchRemoval(stitched)).db)]).toEqual([10, 10]);
+    // KiCad's own teardrops were read before v11 too.
+    expect(layoutFileVersion([{ ...top(drops), zones: top(drops).zones!.map(({ teardropShape: _s, ...z }) => z) }])).toBe(10);
+    // In a cell placed on the board (D0541) they count as well.
+    expect(layoutFileVersion([top(db), { ...top(stitched), name: "inner" }])).toBe(11);
+    // Both read back whole.
+    for (const l of [db, stitched]) {
+      const { header, objects, technology, subcells, fills } = layoutToLines(l);
+      const back = layoutFromLines(JSON.parse(JSON.stringify(header)), JSON.parse(JSON.stringify(objects)), { technology, cells: subcells, fills });
+      expect(top(back).stitching).toEqual(top(l).stitching);
+      expect(top(back).vias!.map((v) => v.stitch)).toEqual(top(l).vias!.map((v) => v.stitch));
+      expect(back.layoutSchemaVersion).toBe(LAYOUT_SCHEMA_VERSION);
+    }
+    expect(() => checkLayoutHeader({ kind: "layout", schemaVersion: 12, unit: "nm" })).toThrow(/8 to 11/);
   });
 });

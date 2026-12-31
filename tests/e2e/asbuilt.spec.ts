@@ -47,7 +47,7 @@ test("scanning a serial opens its record and draws its bodge wire and value chan
   await expect(legend).not.toContainText("not on this sheet");
   // The chat answers /unit with its record (no Units window, D0148), the same rework listed.
   const chat = page.locator(".chat");
-  await expect(chat.locator(".msg-user").last()).toHaveText(`/unit ${known}`);
+  await expect(chat.locator(".msg-user .said-words").last()).toHaveText(`/unit ${known}`);
   const answer = chat.locator(".msg-ai:not(.chat-welcome)").last();
   await expect(answer).toContainText("Rework in effect (2)");
   await expect(answer).toContainText("wire U3.7 → R12.1: pull-up path");

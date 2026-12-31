@@ -36,6 +36,7 @@
 import { collectDrcItems, type DrcItem, pieces } from "./drc.ts";
 import { cellByName, type Layout, type LayoutZone } from "./model.ts";
 import { expandBlocks } from "./blocks.ts";
+import { Near } from "./near.ts";
 import {
   area, bbox, boolean, boxesTouch, featureBox, featureDistance, featurePolys, fracture, normalise, offset,
   pointInPolys, polysBox, signedArea, tidied, unionAll, watchJoins, type Box, type Feature, type Polys, type Pt, type Ring,
@@ -221,6 +222,11 @@ interface Ctx {
   boardMin: number;
   boardHoleMin: number;
   fills: Map<number, Map<string, Polys>>;
+  /** Worked out when first asked for. */
+  near?: Near<{ it: DrcItem; i: number; box: Box }>;
+  drops?: Near<{ o: LayoutZone; i: number; box: Box }>;
+  texts?: Map<string, Ring[]>;
+  worst?: number;
 }
 
 const itemCtx = (it: DrcItem): ItemContext => ({
@@ -342,23 +348,70 @@ function copperTexts(c: Ctx, layer: string): Ring[] {
   return out;
 }
 
-/**
- * A teardrop with nothing of another net near it, inside the board: its copper is its outline, as KiCad gives it at first
- * (createTeardrop). Boards have hundreds, and hardly any is cut (D0551).
- */
-function clearAllRound(c: Ctx, zi: number, layer: string, outline: Polys): boolean {
-  const z = c.zones[zi]!, box = polysBox(outline), f: Feature = { rings: outline, r: 0 };
-  const reach = Math.max(c.boardMin, c.boardHoleMin, zoneLocal(c, z) ?? 0, ...c.rules.rules.filter((r) => r.constraint === "clearance" || r.constraint === "hole_clearance" || r.constraint === "edge_clearance").map((r) => r.min ?? 0)) + c.tol * 4;
-  const near = (g: Feature, more = 0) => boxesTouch(featureBox(g), box, reach + more) && featureDistance(f, g, reach + more).d <= reach + more;
-  if (!c.pcb || !z.net || copperTexts(c, layer).length) return false;
-  if (c.board && !outline.flat().every((p) => pointInPolys(c.board!, p))) return false;
-  for (const it of c.items) {
-    if (it.kind === "zone" || it.kind === "silk" || it.kind === "courtyard" || (it.kind !== "edge" && it.layer !== layer && it.layer !== "*")) continue;
-    if (it.net === z.net && (it.kind !== "hole" || it.plated !== false)) continue;
-    if (near(it.feature, it.clearanceOverride ?? 0)) return false;
-  }
-  return !c.zones.some((o, oi) => oi !== zi && !o.keepout && !!o.teardrop && o.net !== z.net && !!o.outline && zoneLayers(c.db, o).includes(layer) && near({ rings: [o.outline], r: 0 }, zoneLocal(c, o) ?? 0));
+/** What is near a box, in the board's order: boards have hundreds of teardrops, each beside a few of thousands of items. */
+function itemsNear(c: Ctx, box: Box, reach: number): DrcItem[] {
+  c.near ??= new Near(c.items.map((it, i) => ({ it, i, box: featureBox(it.feature) })));
+  return [...c.near.touching(box, reach)].sort((a, b) => a.i - b.i).map((x) => x.it);
 }
+
+/** What a teardrop has to keep clear of, each with its gap: as buildCopperItemClearances below, only what comes that near. */
+function teardropObstacles(c: Ctx, zi: number, layer: string, outline: Polys): { feature: Feature; gap: number; edge?: true }[] {
+  const z = c.zones[zi]!, box = polysBox(outline), f: Feature = { rings: outline, r: 0 }, out: { feature: Feature; gap: number; edge?: true }[] = [];
+  const beside = (feature: Feature, gap: number, edge = false) => {
+    const reach = gap + c.tol * 2; // the grown shape is a little outside the true one
+    if (boxesTouch(featureBox(feature), box, reach) && featureDistance(f, feature, reach).d <= reach) out.push({ feature, gap, ...(edge ? { edge } : {}) });
+  };
+  for (const it of itemsNear(c, box, worstGap(c, z))) {
+    if (it.net === z.net && it.kind !== "edge" && (it.kind !== "hole" || it.plated !== false)) continue; // joined solid (`connection`)
+    if (it.kind === "edge") beside({ ...(it.feature.segs ? { segs: it.feature.segs } : {}), r: 0 }, edgeGap(c, z, layer) + EXTRA_CLEARANCE, true);
+    else if (it.kind === "hole") beside(it.feature, Math.max(it.node.startsWith("via ") || it.plated ? clearanceGap(c, z, layer, it) : 0, holeGap(c, z, layer, it)) + EXTRA_CLEARANCE);
+    else if (it.layer !== layer) continue;
+    else if (it.kind === "pad") beside(padCopper(c, it), clearanceGap(c, z, layer, it) + EXTRA_CLEARANCE);
+    else if (it.kind === "track" || it.kind === "via" || it.kind === "shape") beside(it.feature, clearanceGap(c, z, layer, it) + EXTRA_CLEARANCE);
+  }
+  for (const t of (c.texts ??= new Map()).get(layer) ?? c.texts.set(layer, copperTexts(c, layer)).get(layer)!) beside({ rings: [t], r: 0 }, clearanceGap(c, z, layer) + EXTRA_CLEARANCE);
+  // Other teardrops come before this one, or it before them: the one that is there keeps its copper. Pours are below.
+  c.drops ??= new Near(c.zones.flatMap((o, i) => (o.teardrop && o.outline && !o.keepout ? [{ o, i, box: polysBox([o.outline]) }] : [])));
+  for (const { o, i } of c.drops.touching(box, worstGap(c, z))) {
+    if (i === zi || o.net === z.net || !pourHigher(o, i, z, zi) || !zoneLayers(c.db, o).includes(layer)) continue;
+    const fill = c.fills.get(i)?.get(layer) ?? zoneFill(o, layer);
+    if (fill.length) beside({ rings: fill, r: 0 }, clearanceGap(c, z, layer, undefined, zoneLocal(c, o)) + EXTRA_CLEARANCE);
+  }
+  return out;
+}
+
+/**
+ * A teardrop's copper: its outline, as KiCad gives it at first (createTeardrop), less what is too near. Hardly any is cut,
+ * so only one with something in the way or over the board's edge is worked out as a pour (D0551). It is never smoothed
+ * (BuildSmoothedPoly), joins its pads solid, and its net's other zones don't change it.
+ */
+function fillTeardrop(c: Ctx, zi: number, layer: string, outline: Polys): Polys {
+  const z = c.zones[zi]!, tol = c.tol, near = teardropObstacles(c, zi, layer, outline), holes = near.map((o) => grown(o.feature, o.gap, tol));
+  const inside = !c.board || (!near.some((o) => o.edge) && outline.flat().every((p) => pointInPolys(c.board!, p)));
+  if (!holes.length && inside) return outline;
+  let fill = inside ? outline : boolean("intersection", outline, c.board!);
+  const clear = unionAll(holes);
+  if (clear.length) fill = boolean("difference", fill, clear);
+  fill = pruned(fill, z, tol);
+  fill = boolean("intersection", fill, outline);
+  return clear.length ? boolean("difference", fill, clear) : fill;
+}
+
+/** Min width: deflate, drop blobs smaller than min width, reinflate. */
+function pruned(fill: Polys, z: LayoutZone, tol: number): Polys {
+  const minW = z.minWidth ?? ZONE_DEFAULTS.minWidth, hw = minW / 2 - EPS;
+  if (hw <= EPS) return fill;
+  const small = offset(fill, -hw, tol * 4);
+  const kept = pieces(small).filter((pc) => {
+    const b = bbox(pc[0]!);
+    return Math.max(b.x1 - b.x0, b.y1 - b.y0) >= minW;
+  }).flat();
+  return offset(kept, hw, tol);
+}
+
+/** The largest gap any rule asks of this zone. */
+const worstGap = (c: Ctx, z: LayoutZone): number =>
+  Math.max(mm(1), (c.worst ??= Math.max(0, ...c.rules.rules.filter((r) => r.constraint === "clearance" || r.constraint === "hole_clearance" || r.constraint === "edge_clearance" || r.constraint === "spacing").map((r) => r.min ?? 0))), zoneLocal(c, z) ?? 0, z.thermalGap ?? ZONE_DEFAULTS.thermalGap);
 
 function fillLayer(c: Ctx, zi: number, layer: string, rep: ZoneFillReport): Polys {
   const z = c.zones[zi]!;
@@ -372,7 +425,7 @@ function fillLayer(c: Ctx, zi: number, layer: string, rep: ZoneFillReport): Poly
   // ZONE::BuildSmoothedPoly: same-net zones it overlaps join the apron (unless walled off by a higher different-net zone: not done, FITTED).
   // Teardrops don't join another zone's apron (GetInteractingZones). KiCad gives a teardrop itself one; ours has none
   // (FITTED: its copper is cut to its outline at the end either way).
-  if (z.teardrop && clearAllRound(c, zi, layer, outline)) return outline;
+  if (z.teardrop && c.pcb && z.net) return fillTeardrop(c, zi, layer, outline);
   let apron = outline;
   const zb = polysBox(outline);
   if (!z.teardrop) c.zones.forEach((o, oi) => {
@@ -389,7 +442,7 @@ function fillLayer(c: Ctx, zi: number, layer: string, rep: ZoneFillReport): Poly
   let fill = smoothed;
   if (!fill.length) return [];
   const fillBox = polysBox(fill);
-  const worst = Math.max(mm(1), ...c.rules.rules.filter((r) => r.constraint === "clearance" || r.constraint === "hole_clearance" || r.constraint === "edge_clearance" || r.constraint === "spacing").map((r) => r.min ?? 0), zoneLocal(c, z) ?? 0, z.thermalGap ?? ZONE_DEFAULTS.thermalGap);
+  const worst = worstGap(c, z);
   const near = (f: Feature) => boxesTouch(featureBox(f), fillBox, worst + tol * 4);
   const items = c.items.filter((it) => (it.layer === layer || it.layer === "*" || it.kind === "edge") && near(it.feature));
   const fillFeature: Feature = { rings: fill, r: 0 };
@@ -475,15 +528,7 @@ function fillLayer(c: Ctx, zi: number, layer: string, rep: ZoneFillReport): Poly
   if (kept.length) fill = boolean("union", fill, normalise(kept));
   fill = boolean("difference", fill, clearanceHoles);
 
-  // Min width: deflate, drop blobs smaller than min width, reinflate.
-  if (hw > EPS) {
-    fill = offset(fill, -hw, tol * 4);
-    fill = pieces(fill).filter((pc) => {
-      const b = bbox(pc[0]!);
-      return Math.max(b.x1 - b.x0, b.y1 - b.y0) >= minW;
-    }).flat();
-    fill = offset(fill, hw, tol);
-  }
+  fill = pruned(fill, z, tol);
   // Trim: outline, clearance holes and the thermal pads' own holes, then same-net higher-priority zones' outlines.
   const thermalHoles = thermal.flatMap((p) => c.items.filter((h) => h.kind === "hole" && h.node === p.node).map((h) => grown(h.feature, 0, tol)));
   fill = boolean("intersection", fill, maxExtents);
@@ -591,7 +636,8 @@ export function fillZones(db: Layout, rules: RuleSet, opts: PourOptions = {}): P
 
   // Islands, after every zone is filled.
   const done = order.filter((zi) => c.fills.has(zi));
-  const nets = new Set(done.map((zi) => zones[zi]!.net).filter((n): n is string => !!n));
+  // A teardrop is never taken off as an island: its net is looked at only when a pour on it was filled too.
+  const nets = new Set(done.filter((zi) => !zones[zi]!.teardrop).map((zi) => zones[zi]!.net).filter((n): n is string => !!n));
   const drop = new Map<number, Map<string, Set<number>>>();
   const keepIsland = new Map<number, Map<string, Set<number>>>();
   for (const net of nets) {

@@ -27,7 +27,7 @@ import { collectDrcItems, type DrcItem, geomFeature } from "./drc.ts";
 import type { Layout, LayoutZone, NmPoint } from "./model.ts";
 import { topCell } from "./model.ts";
 import { fillZones, zoneLayers } from "./pour.ts";
-import { type Box, boxesTouch, type Feature, featureBox, featureDistance, featurePolys, intersect, pointInPolys, polysBox, type Pt, type Ring, signedArea } from "./poly.ts";
+import { bbox, type Box, boxesTouch, type Feature, featureBox, featureDistance, featurePolys, intersect, pointInPolys, polysBox, type Pt, type Ring, signedArea } from "./poly.ts";
 import type { RuleSet } from "./rules.ts";
 
 const mm = (v: number) => Math.round(v * 1e6);
@@ -449,7 +449,11 @@ const wantedKind = (o: TeardropOptions) => (an: Anchor) =>
 /** Its corner is one µm past the centre, along the track (KiCad's too): in a slanted one the centre can lie on the side. */
 const sitsAt = (z: LayoutZone, at: Pt): boolean => !!z.outline && (pointInPolys([z.outline], at) || featureDistance({ rings: [z.outline], r: 0 }, { segs: [[at, at]], r: 0 }, 2000).d <= 2000);
 /** The pad, via or track end a teardrop sits on: the one whose centre is inside it. */
-const anchorOf = (b: Board, z: LayoutZone): Anchor | undefined => (z.outline ? (b.anchors.get(nl(z.net, z.layers[0]!)) ?? []).find((a) => sitsAt(z, a.at)) : undefined);
+function anchorOf(b: Board, z: LayoutZone): Anchor | undefined {
+  if (!z.outline?.length) return undefined;
+  const { x0, y0, x1, y1 } = bbox(z.outline), more = 2000;
+  return (b.anchors.get(nl(z.net, z.layers[0]!)) ?? []).find(({ at }) => at.x >= x0 - more && at.x <= x1 + more && at.y >= y0 - more && at.y <= y1 + more && sitsAt(z, at));
+}
 
 function checked(set: TeardropShape): TeardropShape {
   const bad = (what: string) => {

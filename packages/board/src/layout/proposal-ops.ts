@@ -35,8 +35,11 @@ const listsOf = (db: Layout): Lists => {
   const top = topCell(db);
   return { shapes: [...top.shapes], vias: [...(top.vias ?? [])], zones: [...(top.zones ?? [])] };
 };
-/** What names an item: a zone's id (its fill changes with every refill), else its content. */
-const nameOf = (kind: Kind, x: unknown) => (kind === "zones" && (x as { id?: string }).id ? `id:${(x as { id: string }).id}` : fingerprint(x));
+/** What names an item: a zone's id (its fill changes with every refill), a stitching via's (moved by hand it is still of its set), else its content. */
+const nameOf = (kind: Kind, x: unknown) => {
+  const { id, stitch } = x as { id?: string; stitch?: string };
+  return id && (kind === "zones" || (kind === "vias" && stitch)) ? `id:${id}` : fingerprint(x);
+};
 
 /** The item an op points at by its place in a list, and whether it takes it off. */
 function pointed(o: PlaceOp): { kind: Kind; index: number; off: boolean } | undefined {
@@ -47,6 +50,8 @@ function pointed(o: PlaceOp): { kind: Kind; index: number; off: boolean } | unde
   if (c.op === "set_zone") return { kind: "zones", index: c.index, off: false };
   return undefined;
 }
+/** The vias an op takes off by their places (`remove_vias`): thousands, so they are found all at once. */
+const manyOff = (o: PlaceOp): number[] | undefined => (o.op === "command" && o.command.op === "remove_vias" ? o.command.indices : undefined);
 const pointAt = (o: PlaceOp, index: number): PlaceOp => (o.op === "command" ? { ...o, command: { ...o.command, index } } : { ...o, index }) as PlaceOp;
 
 /** The lists after an op that points at nothing by place, as applyPlaceOps would change them. */
@@ -54,6 +59,7 @@ function grow(o: PlaceOp, at: Lists): void {
   const c = o.op === "command" ? o.command : o;
   if (c.op === "add_shape") at.shapes.push(c.shape);
   else if (c.op === "add_via") at.vias.push(c.via);
+  else if (c.op === "add_vias") for (const v of c.vias) at.vias.push(v);
   else if (c.op === "add_zone") at.zones.push(c.zone);
   else if (c.op === "remove_shape") {
     const i = at.shapes.findIndex((s) => (s as { id?: string }).id === c.id);
@@ -65,6 +71,12 @@ function grow(o: PlaceOp, at: Lists): void {
 export function opTargets(db: Layout, ops: PlaceOp[]): (string | null)[] {
   const at = listsOf(db);
   return ops.map((o) => {
+    const many = manyOff(o);
+    if (many) {
+      const off = new Set(many), names = many.map((i) => (at.vias[i] === undefined ? "" : nameOf("vias", at.vias[i])));
+      at.vias = at.vias.filter((_, i) => !off.has(i));
+      return names.join(" ");
+    }
     const p = pointed(o);
     if (!p) return grow(o, at), null;
     const x = at[p.kind][p.index];
@@ -81,13 +93,28 @@ export function rebaseOps(db: Layout, ops: PlaceOp[], targets?: (string | null)[
   if (!targets?.some((t) => t)) return { ops, missing: 0 };
   const at = listsOf(db), out: PlaceOp[] = [];
   let missing = 0;
+  // An item's name is asked for again and again while looking: worked out once.
+  const names = new WeakMap<object, string>();
+  const named = (kind: Kind, x: object) => names.get(x) ?? names.set(x, nameOf(kind, x)).get(x)!;
   ops.forEach((o, k) => {
-    const t = targets[k], p = pointed(o);
+    const t = targets[k];
+    if (manyOff(o) && t) {
+      const places = new Map<string, number[]>();
+      at.vias.forEach((v, i) => {
+        const n = named("vias", v as object);
+        (places.get(n) ?? places.set(n, []).get(n)!).push(i);
+      });
+      const want = t.split(" "), found = want.flatMap((n) => places.get(n)?.pop() ?? []).sort((a, b) => a - b), off = new Set(found);
+      missing += want.length - found.length;
+      at.vias = at.vias.filter((_, i) => !off.has(i));
+      return void out.push({ ...o, command: { ...(o as { command: object }).command, indices: found } } as PlaceOp);
+    }
+    const p = pointed(o);
     if (!p) grow(o, at);
     if (!p || !t) return void out.push(o);
     const list = at[p.kind];
     let i = list.length - 1;
-    while (i >= 0 && nameOf(p.kind, list[i]) !== t) i--;
+    while (i >= 0 && named(p.kind, list[i] as object) !== t) i--;
     if (i < 0) return void missing++;
     if (p.off) list.splice(i, 1);
     out.push(pointAt(o, i));
@@ -156,6 +183,8 @@ export function shortsOf(db: Layout, rules?: RuleSet): LayoutShort[] {
 
 /** Shorts `after` has that `before` hadn't (a pair of nets newly touching on a layer). */
 export function newShorts(before: Layout, after: Layout, rules?: RuleSet): LayoutShort[] {
+  const now = shortsOf(after, rules);
+  if (!now.length) return []; // as nearly always: the board before needn't be looked at
   const had = new Set(shortsOf(before, rules).map(shortKey));
-  return shortsOf(after, rules).filter((s) => !had.has(shortKey(s)));
+  return now.filter((s) => !had.has(shortKey(s)));
 }

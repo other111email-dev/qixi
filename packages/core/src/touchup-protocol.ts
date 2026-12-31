@@ -4,6 +4,9 @@
  * proposal for an agent that may not edit directly. Lengths in mm.
  */
 
+/** The longest lists a touch-up takes: what a set was made with is kept with the board, and everyone waits while it is written. */
+export const TOUCHUP_LIMITS = { /** Parts, pads, vias, tracks, nets, pours, sets. */ list: 1000, /** Corners of an area. */ corners: 200 };
+
 export interface TeardropParams {
   /** `add` replaces the ones already there. */
   action: "add" | "remove";

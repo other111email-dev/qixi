@@ -11,12 +11,13 @@
  * How far apart is a design choice Zhinü can't make: the pitches below are plain round numbers, not a rule for any
  * frequency or current, and every caller can give its own.
  *
- * Each set has a name and its vias keep what it was made with (`stitch`), so it can be made again after the board changed,
- * or taken off, as one. Portable (D0019).
+ * Each set has a name; the cell keeps what it was made with once (`Cell.stitching`) and its vias name it (`stitch`), so it
+ * can be made again after the board changed, or taken off, as one. Portable (D0019).
  */
 import { expandBlocks } from "./blocks.ts";
 import type { LayoutCommand } from "./commands.ts";
 import { collectDrcItems, courtyards, type DrcItem, pieces } from "./drc.ts";
+import { Near } from "./near.ts";
 import type { Layout, LayoutVia, LayoutZone, NmPoint, ViaStitch } from "./model.ts";
 import { topCell } from "./model.ts";
 import { boardOutline, fillZones, ZONE_DEFAULTS, zoneFill, zoneLayers, zoneOutline } from "./pour.ts";
@@ -30,8 +31,13 @@ const say = (nm: number) => `${+(nm / 1e6).toFixed(3)} mm`;
 
 /** How far apart when nobody says: plain round numbers (see the header). */
 export const STITCH_PITCH = { grid: mm(5), fence: mm(2) };
-/** Places tried at most in one go. */
-const MOST = 40_000;
+/** Places tried at most in one go (the worker's time). */
+const MOST_PLACES = 40_000;
+/**
+ * Vias put on at most in one go: putting them on, taking them back and proposing them run in the session itself, where
+ * everyone on the server waits, so that stays under a quarter of a second (D0551 has the measured times).
+ */
+export const MOST_VIAS = 2_000;
 
 export interface StitchOptions {
   /** `grid` (default): over the net's pours; `track`: a fence beside tracks; `edge`: a row inside a pour's edge. */
@@ -80,32 +86,46 @@ export interface StitchSet extends ViaStitch {
 /** The sets of stitching vias on the board. */
 export function stitchSets(db: Layout): StitchSet[] {
   const by = new Map<string, StitchSet>();
-  (topCell(db).vias ?? []).forEach((v, i) => {
-    if (!v.stitch) return;
-    const s = by.get(v.stitch.set);
+  const top = topCell(db), records = new Map((top.stitching ?? []).map((s) => [s.set, s]));
+  (top.vias ?? []).forEach((v, i) => {
+    const record = v.stitch === undefined ? undefined : records.get(v.stitch);
+    if (!record) return;
+    const s = by.get(record.set);
     if (s) s.vias.push(i);
-    else by.set(v.stitch.set, { ...v.stitch, net: v.net, vias: [i], diameter: v.diameter, drill: v.drill });
+    else by.set(record.set, { ...record, net: v.net, vias: [i], diameter: v.diameter, drill: v.drill });
   });
   return [...by.values()];
 }
 
-const takeOff = (db: Layout, vias: number[]): LayoutCommand[] => [...vias].sort((a, b) => b - a).map((index) => ({ op: "remove_via", cell: db.top, index }));
+/** The sets off, a command each; a later one's places are those left by the ones before it. */
+function takeOff(db: Layout, sets: StitchSet[]): LayoutCommand[] {
+  let left = (topCell(db).vias ?? []).map((_, i) => i);
+  return sets.map((s) => {
+    const off = new Set(s.vias), indices = left.flatMap((i, k) => (off.has(i) ? [k] : []));
+    left = left.filter((i) => !off.has(i));
+    return { op: "remove_vias", cell: db.top, indices, set: s.set };
+  });
+}
 
 /** Stitching vias off: these sets, those of these nets, or all. */
 export function stitchRemoval(db: Layout, o: { sets?: string[]; nets?: string[] } = {}): TouchupPlan {
   const all = stitchSets(db);
   for (const n of o.sets ?? []) if (!all.some((s) => s.set === n)) throw new Error(`No stitching vias "${n}"${all.length ? `: there are ${all.map((s) => `"${s.set}"`).join(", ")}` : " on the board"}`);
   const want = all.filter((s) => (!o.sets?.length || o.sets.includes(s.set)) && (!o.nets?.length || o.nets.includes(s.net ?? "")));
-  const vias = want.flatMap((s) => s.vias);
-  return { ops: takeOff(db, vias), made: 0, removed: vias.length, text: vias.length ? `${vias.length} stitching via${vias.length === 1 ? "" : "s"} taken off (${want.map((s) => s.set).join(", ")}).` : "No stitching vias there." };
+  const n = want.reduce((sum, s) => sum + s.vias.length, 0);
+  return { ops: takeOff(db, want), made: 0, removed: n, text: n ? `${n} stitching via${n === 1 ? "" : "s"} taken off (${want.map((s) => s.set).join(", ")}).` : "No stitching vias there." };
 }
 
-/** Points along a closed ring, at most `pitch` apart. */
-function along(ring: Ring, pitch: number): { at: Pt; dir: Pt }[] {
+/** The sides of a closed ring and how many points `pitch` apart go along it (none on one shorter than that). */
+function row(ring: Ring, pitch: number): { len: number[]; total: number; n: number } {
   const len = ring.map((p, i) => Math.hypot(ring[(i + 1) % ring.length]!.x - p.x, ring[(i + 1) % ring.length]!.y - p.y));
   const total = len.reduce((a, b) => a + b, 0);
-  const n = Math.ceil(total / pitch);
-  if (n < 1 || total < pitch) return [];
+  return { len, total, n: total < pitch ? 0 : Math.ceil(total / pitch) };
+}
+/** Points along a closed ring, at most `pitch` apart. */
+function along(ring: Ring, pitch: number): { at: Pt; dir: Pt }[] {
+  const { len, total, n } = row(ring, pitch);
+  if (!n) return [];
   const step = total / n, out: { at: Pt; dir: Pt }[] = [];
   let i = 0, before = 0;
   for (let k = 0; k < n; k++) {
@@ -116,27 +136,6 @@ function along(ring: Ring, pitch: number): { at: Pt; dir: Pt }[] {
     out.push({ at: { x: p.x + dir.x * (d - before), y: p.y + dir.y * (d - before) }, dir });
   }
   return out;
-}
-
-/** Items by place, for looking up what is near a point. */
-class Near<T extends { box: Box }> {
-  private cells = new Map<string, T[]>();
-  private size = mm(2);
-  constructor(list: T[]) {
-    for (const t of list) this.add(t);
-  }
-  private keys(b: Box): string[] {
-    const out: string[] = [];
-    for (let x = Math.floor(b.x0 / this.size); x <= Math.floor(b.x1 / this.size); x++) for (let y = Math.floor(b.y0 / this.size); y <= Math.floor(b.y1 / this.size); y++) out.push(`${x},${y}`);
-    return out;
-  }
-  add(t: T): void {
-    for (const k of this.keys(t.box)) (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(t);
-  }
-  at(p: Pt, r: number): Set<T> {
-    const b = { x0: p.x - r, y0: p.y - r, x1: p.x + r, y1: p.y + r };
-    return new Set(this.keys(b).flatMap((k) => this.cells.get(k) ?? []).filter((t) => boxesTouch(t.box, b)));
-  }
 }
 
 export interface StitchPlan extends TouchupPlan {
@@ -166,7 +165,7 @@ export function stitchPlan(db0: Layout, rules: RuleSet, asked: StitchOptions = {
     };
   }
   const kind = o.kind ?? "grid";
-  const db: Layout = old ? { ...db0, cells: db0.cells.map((c) => (c.name === db0.top ? { ...c, vias: (c.vias ?? []).filter((v) => v.stitch?.set !== old.set) } : c)) } : db0;
+  const db: Layout = old ? { ...db0, cells: db0.cells.map((c) => (c.name === db0.top ? { ...c, vias: (c.vias ?? []).filter((v) => v.stitch !== old.set) } : c)) } : db0;
   const top = topCell(db), zones = top.zones ?? [];
 
   // The net and its pours.
@@ -228,9 +227,10 @@ export function stitchPlan(db0: Layout, rules: RuleSet, asked: StitchOptions = {
     const b = featureBox(f);
     blocks.push({ box: { x0: b.x0 - gap, y0: b.y0 - gap, x1: b.x1 + gap, y1: b.y1 + gap }, feature: f, gap, why });
   };
+  // A pour without a net isn't filled again (planes.ts `refillOps`), so a via would be drilled through its copper.
   const refillable = (it: DrcItem) => {
-    const i = Number(/^zone (\d+)/.exec(it.id)?.[1] ?? 0) - 1;
-    return i < zones.length && !!zones[i]?.outline && !zones[i]!.teardrop;
+    const z = zones[Number(/^zone (\d+)/.exec(it.id)?.[1] ?? 0) - 1];
+    return !!z?.outline && isPour(z);
   };
   for (const it of items) {
     if (it.kind === "pad" || it.kind === "track" || it.kind === "via" || (it.kind === "shape" && conductors.includes(it.layer)) || it.kind === "zone") {
@@ -251,8 +251,10 @@ export function stitchPlan(db0: Layout, rules: RuleSet, asked: StitchOptions = {
   const board = boardOutline(items);
   const inArea = o.area ? normalise([o.area]) : undefined;
   if (o.area && !inArea?.length) throw new Error("The area has no inside: give at least three corners");
-  const others = (top.vias ?? []).filter((v) => v.net === net).map((v) => v.at as Pt);
-  const placed: Pt[] = [];
+  const spot = (at: Pt) => ({ at, box: { x0: at.x, y0: at.y, x1: at.x, y1: at.y } });
+  const others = new Near((top.vias ?? []).filter((v) => v.net === net).map((v) => spot(v.at)));
+  const placed: Pt[] = [], beside = new Near<ReturnType<typeof spot>>([]);
+  const within = (near: typeof beside, at: Pt, d: number) => [...near.at(at, d)].some((s) => Math.hypot(s.at.x - at.x, s.at.y - at.y) < d);
   const apart = Math.max(drill + nr.holeToHole, diameter);
   const refuse = (at: Pt): string | undefined => {
     if (inArea && !pointInPolys(inArea, at)) return "outside the area";
@@ -260,20 +262,26 @@ export function stitchPlan(db0: Layout, rules: RuleSet, asked: StitchOptions = {
     if (onLayer.filter((l) => l.holds(at, r)).length < 2) return `${net} isn't on two layers there`;
     for (const k of kept) if (boxesTouch(k.box, { x0: at.x, y0: at.y, x1: at.x, y1: at.y }, r) && k.touches(at)) return k.why;
     for (const b of near.at(at, 0)) if (featureDistance({ segs: [[at, at]], r: 0 }, b.feature, b.gap).d < b.gap) return b.why;
-    if (others.some((p) => Math.hypot(p.x - at.x, p.y - at.y) < Math.max(apart, pitch / 2))) return "beside a via of the net";
-    if (placed.some((p) => Math.hypot(p.x - at.x, p.y - at.y) < Math.max(apart, kind === "grid" ? 0 : pitch * 0.6))) return "beside a via of the set";
+    if (within(others, at, Math.max(apart, pitch / 2))) return "beside a via of the net";
+    if (within(beside, at, Math.max(apart, kind === "grid" ? 0 : pitch * 0.6))) return "beside a via of the set";
     return undefined;
   };
 
   // The places.
   const places: { at: Pt; dir?: Pt }[] = [];
+  // Counted before they are made: a tiny pitch along a long edge would be millions.
+  const rows = (rings: Ring[]) => {
+    const n = rings.reduce((sum, ring) => sum + row(ring, pitch).n, 0);
+    if (n > MOST_PLACES) throw new Error(`${say(pitch)} apart is ${n} places: more than ${MOST_PLACES}. Use a larger pitch, or fewer ${kind === "track" ? "tracks" : "pours"}`);
+    for (const ring of rings) for (const p of along(ring, pitch)) places.push(p);
+  };
   let gap = o.gap, tracks: typeof top.shapes = [];
   if (kind === "grid") {
     const region = polysBox(chosen.flatMap((i) => zoneLayers(db, filled[i]!).flatMap((l) => zoneFill(filled[i]!, l))));
     const a = inArea ? polysBox(inArea) : region;
     const x0 = Math.max(region.x0, a.x0), x1 = Math.min(region.x1, a.x1), y0 = Math.max(region.y0, a.y0), y1 = Math.min(region.y1, a.y1);
     const nx = Math.floor((x1 - x0) / 2 / pitch), ny = Math.floor((y1 - y0) / 2 / pitch);
-    if ((2 * nx + 2) * (2 * ny + 1) > MOST) throw new Error(`${say(pitch)} apart is ${(2 * nx + 1) * (2 * ny + 1)} places over that area: more than ${MOST}. Use a larger pitch or a smaller area`);
+    if ((2 * nx + 2) * (2 * ny + 1) > MOST_PLACES) throw new Error(`${say(pitch)} apart is ${(2 * nx + 1) * (2 * ny + 1)} places over that area: more than ${MOST_PLACES}. Use a larger pitch or a smaller area`);
     const inChosen = holds(unionAll(chosen.flatMap((i) => zoneLayers(db, filled[i]!).map((l) => zoneFill(filled[i]!, l))).filter((p) => p.length)));
     if (nx >= 0 && ny >= 0) for (let j = -ny; j <= ny; j++) for (let i = -nx; i <= nx + 1; i++) {
       const at = { x: (x0 + x1) / 2 + (i + (o.stagger && j % 2 ? -0.5 : 0)) * pitch, y: (y0 + y1) / 2 + j * pitch };
@@ -290,16 +298,15 @@ export function stitchPlan(db0: Layout, rules: RuleSet, asked: StitchOptions = {
     const least = Math.max(nr.clearance, ...tracks.map((s) => nr.clearanceTo(s.net ?? null)));
     gap = Math.round(gap ?? Math.max(least, ...mine.map((i) => zones[i]!.clearance ?? ZONE_DEFAULTS.clearance)) + mm(0.05));
     if (gap < least) throw new Error(`${say(gap)} from the track is closer than the clearance, ${say(least)}`);
-    for (const layer of new Set(tracks.map((s) => s.layer))) {
+    rows([...new Set(tracks.map((s) => s.layer))].flatMap((layer) => {
       const body = unionAll(items.filter((i) => i.kind === "track" && i.layer === layer && tracks.some((s) => (s.id ? s.id === i.obj : s.net === i.net))).map((i) => featurePolys(i.feature, mm(0.01))));
-      for (const ring of offset(body, gap + r, mm(0.01))) places.push(...along(ring, pitch));
-    }
+      return offset(body, gap! + r, mm(0.01));
+    }));
   } else {
     gap = Math.round(gap ?? nr.clearance);
     if (gap < 0) throw new Error("The gap to the pour's edge can't be under 0");
-    for (const i of chosen) for (const l of zoneLayers(db, filled[i]!)) for (const piece of pieces(zoneFill(filled[i]!, l))) for (const ring of pieces(offset([piece[0]!], -(gap + r + 2), mm(0.01))).map((p) => p[0]!)) places.push(...along(ring, pitch));
+    rows(chosen.flatMap((i) => zoneLayers(db, filled[i]!).flatMap((l) => pieces(zoneFill(filled[i]!, l)).flatMap((piece) => pieces(offset([piece[0]!], -(gap! + r + 2), mm(0.01))).map((p) => p[0]!)))));
   }
-  if (places.length > MOST) throw new Error(`${say(pitch)} apart is ${places.length} places: more than ${MOST}. Use a larger pitch`);
 
   const why = new Map<string, number>();
   for (const p of places) {
@@ -313,19 +320,23 @@ export function stitchPlan(db0: Layout, rules: RuleSet, asked: StitchOptions = {
       }
     }
     if (no) why.set(no, (why.get(no) ?? 0) + 1);
-    else placed.push(at);
+    else {
+      if (placed.length === MOST_VIAS) throw new Error(`${say(pitch)} apart is more than ${MOST_VIAS} vias, the most in one go: more would hold up everyone on this server while they are put on. Use a larger pitch, or do it area by area`);
+      placed.push(at);
+      beside.add(spot(at));
+    }
   }
 
-  const names = new Set(stitchSets(db0).map((s) => s.set));
+  const names = new Set([...(topCell(db0).stitching ?? []).map((s) => s.set), ...(topCell(db0).vias ?? []).map((v) => v.stitch)]);
   let set = old?.set ?? "";
   for (let n = 1; !set; n++) if (!names.has(`${net} ${kind === "grid" ? "stitching" : "fence"} ${n}`)) set = `${net} ${kind === "grid" ? "stitching" : "fence"} ${n}`;
   const of = kind === "track" ? tracks.flatMap((s) => (s.id ? [s.id] : [])) : o.zones?.length ? chosen.flatMap((i) => (zones[i]!.id ? [zones[i]!.id!] : [])) : [];
   const stitch: ViaStitch = { set, kind, pitch, ...(o.stagger && kind === "grid" ? { stagger: true } : {}), ...(gap !== undefined ? { gap } : {}), ...(o.underParts ? { underParts: true } : {}), ...(of.length ? { of } : {}), ...(o.area ? { area: o.area } : {}) };
-  const vias: LayoutVia[] = placed.map((at) => ({ at, net, diameter, drill, from: conductors[0]!, to: conductors[conductors.length - 1]!, tented: ["top", "bottom"], details: { free: true }, stitch }));
+  const vias: LayoutVia[] = placed.map((at) => ({ at, net, diameter, drill, from: conductors[0]!, to: conductors[conductors.length - 1]!, tented: ["top", "bottom"], details: { free: true }, stitch: set }));
   const leftOut = [...why].map(([w, n]) => ({ why: w, n })).sort((a, b) => b.n - a.n);
   const rest = leftOut.length ? ` ${leftOut.reduce((s, x) => s + x.n, 0)} places left out: ${leftOut.map((x) => `${x.n} ${x.why}`).join(", ")}.` : "";
   const text = vias.length
     ? `${vias.length} ${net} via${vias.length === 1 ? "" : "s"} (${say(diameter)}, ${say(drill)} hole) ${kind === "grid" ? `on a ${o.stagger ? "staggered " : ""}${say(pitch)} grid` : `${kind === "track" ? "beside the track" : "along the pour's edge"}, up to ${say(pitch)} apart`}, as the set "${set}"${old ? `, in place of its ${old.vias.length}` : ""}.${rest}`
     : `No vias placed${old ? `, so "${old.set}" stays as it was` : ""}.${rest || " No place there: a smaller pitch may fit."}`;
-  return { ops: vias.length ? [...takeOff(db0, old?.vias ?? []), ...vias.map((via): LayoutCommand => ({ op: "add_via", cell: db0.top, via }))] : [], text, made: vias.length, removed: vias.length ? (old?.vias.length ?? 0) : 0, set, net, leftOut };
+  return { ops: vias.length ? [...takeOff(db0, old ? [old] : []), { op: "add_vias", cell: db0.top, vias, set: stitch }] : [], text, made: vias.length, removed: vias.length ? (old?.vias.length ?? 0) : 0, set, net, leftOut };
 }

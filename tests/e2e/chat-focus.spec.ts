@@ -91,7 +91,7 @@ test("switching the cell mid-chat: no Now on line, the bar names no cell, the mo
   // A reload on the new cell: the same chat, still no line.
   await page.goto(`/?design=${encodeURIComponent(b)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(".chat .msg-user")).toHaveText([holds("What does this design do?"), holds("And this one?")]);
+  await expect(page.locator(".chat .msg-user .said-words")).toHaveText([holds("What does this design do?"), holds("And this one?")]);
   await expect(page.locator(".chat .chat-divider")).toHaveCount(0);
 });
 

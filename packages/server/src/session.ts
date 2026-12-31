@@ -249,7 +249,7 @@ import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, type CellThere, type FileMap, cellFolderName, cellNameKey, filesHash, takenWords, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
 import { type AiAsk, ROOM_LIMITS, type ToProgram, askedIn, needsAiOk, withoutAsk, type AiMethods, accessAllows, amongOthers, type AccessLevel, AccessRefusal, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
-import { type DrcEnv, drcRules, keepWaiver, lastDrc, renameDrc, runDesignDrc, unwaive, waiveFinding } from "./drc-host.ts";
+import { type DrcEnv, drcRules, keepWaiver, lastDrc, ownLayoutRules, renameDrc, runDesignDrc, unwaive, waiveFinding } from "./drc-host.ts";
 import { lastFabFiles, renameFabFiles, writeDesignFabFiles } from "./fab-host.ts";
 import { drcLayout } from "./drc-host.ts";
 import { hasLayout } from "./layout-store.ts";
@@ -933,6 +933,7 @@ export class Session {
     },
     footprint: (id) => footprintText(id),
     direct: (a) => this.agentEdits(a) === "direct",
+    rules: (db) => ownLayoutRules(this.drcEnv(), db),
     changed: (designId, rev, board) => {
       if (this.design?.id === designId) this.boardCache = undefined;
       this.toDesign(designId, "layout", { designId, rev });

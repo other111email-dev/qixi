@@ -1095,7 +1095,7 @@ function Said({ text, note, before, words, children }: { text: string; note?: bo
   return (
     <div className={`msg msg-user chat-said${note ? " msg-note" : ""}`}>
       {quote && <div className="muted room-quote">{quote}</div>}
-      {before}{words ? words(rest) : rest}
+      <span className="said-words">{before}{words ? words(rest) : rest}</span>
       {children}
       {text.trim() && <MoreMenu items={[replyItem("Me", text, reply()), copyItem(text, setFailed)]} />}
       {failed && <div className="msg-info" role="alert">{failed}</div>}
@@ -1324,7 +1324,7 @@ export function ChatInput({ running, hasPending, onSend, onStop, placeholder, in
         void send(running);
       }}
     >
-      <QuoteStrip quote={quote} drop={() => (boxText.put(text, plain), box.current?.focus())} />
+      {quote && <QuoteStrip quote={quote} drop={() => (boxText.put(text, plain), box.current?.focus())} />}
       <div className="chat-box" onClick={(e) => { if (e.target === e.currentTarget) box.current?.focus(); }}>
         {choices.length > 0 && (
           <div className="chat-menu chat-menu-up room-calls" role="listbox" aria-label="Call an AI">

@@ -2,7 +2,7 @@
  * Agent tools for touching up a board (D0551): teardrops and stitching vias, with every setting. People have the same in
  * find-a-command, with the defaults. Plain code (D0009); registered in tools.ts under the "layout" add-on.
  */
-import type { StitchParams, TeardropParams } from "@zhinu/core";
+import { type StitchParams, type TeardropParams, TOUCHUP_LIMITS } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
@@ -12,7 +12,7 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
   input: z.object(shape) as unknown as z.ZodObject<z.ZodRawShape>,
   run: run as ToolDef["run"],
 });
-const names = (what: string) => z.array(z.string()).min(1).optional().describe(what);
+const names = (what: string) => z.array(z.string()).min(1).max(TOUCHUP_LIMITS.list).optional().describe(what);
 const part = (what: string) => z.number().positive().max(1).optional().describe(what);
 const mm = (what: string) => z.number().positive().optional().describe(what);
 
@@ -28,7 +28,7 @@ export const TOUCHUP_TOOLS: ToolDef[] = [
       action: z.enum(["add", "remove"]).default("add"),
       parts: names("Pads of these parts (R1, U3)"),
       pads: names("These pads (R1.2)"),
-      vias: z.array(z.number().int().min(1)).min(1).optional().describe("These vias, by their place in the board's list, from 1 (\"via 3\" in the design check)"),
+      vias: z.array(z.number().int().min(1)).min(1).max(TOUCHUP_LIMITS.list).optional().describe("These vias, by their place in the board's list, from 1 (\"via 3\" in the design check)"),
       tracks: names("The pads and vias these tracks end on, by track id"),
       nets: names("Only on these nets"),
       padKinds: z.enum(["all", "tht", "smd", "none"]).optional().describe("Which pads (default all)"),
@@ -54,10 +54,10 @@ export const TOUCHUP_TOOLS: ToolDef[] = [
       action: z.enum(["add", "again", "remove", "list"]).default("add"),
       kind: z.enum(["grid", "track", "edge"]).optional(),
       net: z.string().optional().describe("The vias' net (default: the only net with pours on two layers)"),
-      zones: z.array(z.number().int().min(1)).min(1).optional().describe("Only these pours, as list_pours numbers them"),
+      zones: z.array(z.number().int().min(1)).min(1).max(TOUCHUP_LIMITS.list).optional().describe("Only these pours, as list_pours numbers them"),
       tracks: names("kind track: beside these tracks, by id"),
       alongNets: names("kind track: beside all tracks of these nets"),
-      area: z.array(z.object({ x: z.number(), y: z.number() })).min(3).optional().describe("Only inside these corners, mm"),
+      area: z.array(z.object({ x: z.number(), y: z.number() })).min(3).max(TOUCHUP_LIMITS.corners).optional().describe("Only inside these corners, mm"),
       pitch: mm("Apart, mm"),
       stagger: z.boolean().optional().describe("Every other row moved by half a pitch"),
       gap: z.number().nonnegative().optional().describe("track: from the track's edge to the vias' copper, mm (default as near as the pour comes); edge: from the pour's edge"),

@@ -113,7 +113,7 @@ it("corrects the pads of a part an older version flipped, says it once, and hold
   expect(back.layout.cells.map((c) => c.name).filter((n) => n.startsWith("OFF")).sort()).toEqual(["OFF", "OFF~flip"]);
   expect(back.flips).toBeUndefined();
   expect(back.layout.warnings.filter((w) => w.startsWith("Corrected Q1"))).toHaveLength(1);
-  expect(readFileSync(file, "utf8")).toContain('"schemaVersion":11');
+  expect(readFileSync(file, "utf8")).toContain('"schemaVersion":10');
   // Undo and redo of the flip.
   await s.call("layout.undo", {});
   expect([inst((await get(s)).layout, "Q1").cell, inst((await get(s)).layout, "Q1").pcb!.side]).toEqual(["OFF~flip", "bottom"]);

@@ -48,8 +48,10 @@ import { withLength } from "../pcb-extras.ts";
  * unchanged (the field is optional); an older Zhinü refuses a v9 file rather than leave a block's copper out.
  * v10 (2026-12-26): a block's cell may hold blocks, a block may be on the other side of the board (`mirror`) and may be
  * not fitted (`block.dnp`) (batch 49 item 6). v9 reads as v10 unchanged: it had none of these.
- * v11 (2026-12-31): a teardrop zone keeps what it was made with (`teardropShape`), and a via may belong to a set of
- * stitching vias (`stitch`) (D0551). v10 reads as v11 unchanged (both fields are optional).
+ * v11 (2026-12-31): a teardrop zone keeps what it was made with (`teardropShape`), a via may belong to a set of
+ * stitching vias (`stitch`) and the cell says what each set was made with (`stitching`) (D0551). v10 reads as v11 unchanged
+ * (the fields are optional), and a layout with none of them is still written as v10 (`layoutFileVersion`), so an older
+ * Zhinü goes on opening it.
  */
 export const LAYOUT_SCHEMA_VERSION = 11;
 
@@ -384,7 +386,7 @@ export const Instance = z.object({
 });
 export type Instance = z.infer<typeof Instance>;
 
-/** What a set of stitching vias was made with (v11, D0551, stitching.ts). The same record on every via of the set. */
+/** What a set of stitching vias was made with (v11, D0551, stitching.ts): once in the cell (`Cell.stitching`), its vias name it. */
 export const ViaStitch = z.object({
   /** The set's name, unique on the board ("GND stitching 1"). */
   set: z.string(),
@@ -417,8 +419,8 @@ export const LayoutVia = z.object({
   tented: z.array(z.enum(["top", "bottom"])).default([]),
   /** Via type, per-layer sizes, unused-layer removal (D0272). */
   details: LayoutViaDetails.optional(),
-  /** A stitching or fence via (v11, D0551): which set it is in and what the set was made with, to make it again or take it off as one. */
-  stitch: ViaStitch.optional(),
+  /** A stitching or fence via (v11, D0551): the set it is in, by name (`Cell.stitching`), to make it again or take it off as one. */
+  stitch: z.string().optional(),
 });
 export type LayoutVia = z.infer<typeof LayoutVia>;
 
@@ -482,6 +484,8 @@ export const Cell = z.object({
   vias: z.array(LayoutVia).optional(),
   /** Zones and keep-outs: the board's (top cell), or a footprint's own in the cell's frame (D0271). */
   zones: z.array(LayoutZone).optional(),
+  /** What each set of stitching vias was made with (v11, D0551), by name; kept in the order of the names. */
+  stitching: z.array(ViaStitch).optional(),
   /**
    * Another cell's layout placed here (D0541) whose pours are older than its parts: a part in it was corrected on reading
    * (flip.ts `repairFlips`). Its pours can't be filled here, so fab files wait until it is updated from its original.
@@ -512,6 +516,13 @@ export const Layout = z.object({
   warnings: z.array(z.string()).default([]),
 });
 export type Layout = z.infer<typeof Layout>;
+
+/** The last version before teardrops and stitching vias (v11). */
+const BEFORE_TOUCHUPS = 10;
+/** The version a layout is written as: the oldest that holds all it has, so going back a version of Zhinü still opens boards without teardrops or stitching vias. */
+export function layoutFileVersion(cells: readonly Cell[]): number {
+  return cells.some((c) => c.stitching?.length || c.vias?.some((v) => v.stitch !== undefined) || c.zones?.some((z) => z.teardropShape)) ? LAYOUT_SCHEMA_VERSION : BEFORE_TOUCHUPS;
+}
 
 /** v1's zone: one layer, its fill only. */
 interface ZoneV1 { layer: string; net: string | null; polygons: NmPoint[][] }
