@@ -293,6 +293,9 @@ test("the talk lies over the drawing: the newest line in sight, the rest by scro
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/question.png` });
   await pick(p, "Which chat", "General");
   await expect(p.getByRole("button", { name: "Which AI, which chat: General" })).toBeVisible();
+  // Picking a chat brings up no keyboard.
+  await expect(box(p)).toBeVisible();
+  await expect(box(p)).not.toBeFocused();
   await expect(go).toBeVisible();
   expect(await hit()).toBe(true);
   await oneBox(p);

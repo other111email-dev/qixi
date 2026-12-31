@@ -18,6 +18,7 @@ import { callChoices, callNames, typedCall } from "./call-list.ts";
 import { attach, filmed, type Attached, bytesOf, save } from "./files.ts";
 import { roomBoxes, sendBox, useRoomBox } from "./room-box.ts";
 import { aboutText, NEW_THREAD, readers, type RoomsState } from "./use-rooms.ts";
+import { touchOnly } from "../../shell/narrow.ts";
 
 const PAGE = 50;
 
@@ -288,7 +289,8 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
   /** Where the cursor goes with the next text: at once, or letters typed meanwhile would land in front of it. */
   const caret = useRef<number>(undefined);
   const plus = useMenu();
-  useEffect(() => box.current?.focus(), []);
+  // Ready to be written in; not where that would bring up a finger's keyboard over what one came to read (Ben, 2026-12-30).
+  useEffect(() => void (touchOnly() || box.current?.focus()), []);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
