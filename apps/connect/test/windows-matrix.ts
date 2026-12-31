@@ -8,7 +8,7 @@ import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentEnv } from "../src/run.ts";
-import { containerOf, forgetContainers, inContainer } from "../src/wall-windows.ts";
+import { containerOf, forgetContainers, helperPath, inContainer } from "../src/wall-windows.ts";
 
 const NET = ["S-1-15-3-1", "S-1-15-3-3"], kinds: Record<string, { plain?: boolean; caps: string[] }> = {
   "strict, no rights": { caps: [] },
@@ -17,23 +17,27 @@ const NET = ["S-1-15-3-1", "S-1-15-3-3"], kinds: Record<string, { plain?: boolea
   "strict, + registryRead (ours)": { caps: [...NET, "lpacCryptoServices", "registryRead"] },
   "plain, internet": { plain: true, caps: NET },
 };
-const root = realpathSync.native(mkdtempSync(join(tmpdir(), "zhinu-connect-"))), own = join(root, "own"), home = join(root, "home"), reg = join(process.env["SystemRoot"]!, "System32\\reg.exe"), probe = process.env["QIXI_CONNECT_PROBE"];
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "zhinu-connect-"))), own = join(root, "data"), home = join(root, "home"), reg = join(process.env["SystemRoot"]!, "System32\\reg.exe"), probe = process.env["QIXI_CONNECT_PROBE"];
 const names = Object.keys(kinds).map((_, i) => `matrix-${i}`);
 try {
   mkdirSync(home);
+  // As setup lays it out: it opens places only in "data" beside its own folder "program".
+  mkdirSync(join(root, "program"));
+  copyFileSync(helperPath()!, join(root, "program/qixi-wall.exe"));
   writeFileSync(join(home, "letter.txt"), "secret");
   spawnSync(reg, ["add", "HKCU\\Software\\QixiTrial", "/v", "secret", "/d", "x", "/f"]);
   const run = (i: number, programs: string[], args: string[]) => new Promise<string>((done) => {
-    const work = join(own, names[i]!), k = Object.values(kinds)[i]!;
-    const c = inContainer({ name: containerOf(names[i]!), own, cwd: work, read: [], write: [work], programs, args, ...k }, agentEnv(home, { USERPROFILE: work, LOCALAPPDATA: work, APPDATA: work, TEMP: work, TMP: work }));
-    const p = spawn(c.command, c.args, { ...c.options, stdio: ["ignore", "pipe", "pipe"] }), late = setTimeout(() => p.kill("SIGKILL"), 45_000);
+    const work = join(own, "ai", names[i]!), k = Object.values(kinds)[i]!;
+    const c = inContainer(own, { name: containerOf(names[i]!), cwd: work, read: [], write: [work], programs, args, ...k }, agentEnv(home, { USERPROFILE: work, LOCALAPPDATA: work, APPDATA: work, TEMP: work, TMP: work }));
+    const p = spawn(c.command, c.args, { ...c.options, stdio: ["pipe", "pipe", "pipe"] }), late = setTimeout(() => p.kill("SIGKILL"), 45_000);
     let out = "";
+    p.stdin!.on("error", () => {}).end(c.policy);
     p.stdout!.on("data", (d) => (out += d));
     p.stderr!.on("data", (d) => (out += d));
     p.on("close", (code) => (clearTimeout(late), done(`${code} ${out.trim().slice(0, 9000)}`)));
   });
   const all = await Promise.all(Object.keys(kinds).map(async (name, i) => {
-    const work = join(own, names[i]!);
+    const work = join(own, "ai", names[i]!);
     mkdirSync(work, { recursive: true });
     copyFileSync(process.execPath, join(work, "node.exe"));
     copyFileSync(fileURLToPath(new URL("breaker.cjs", import.meta.url)), join(work, "breaker.cjs"));
@@ -44,8 +48,30 @@ try {
     return `\n== ${name}\nnode starts: ${start}\nnode: ${node}\nprobe: ${probe ? await run(i, [join(work, "probe.exe")], [String(process.pid), "secret"]) : "-"}${probe && i >= 3 ? `\nmachine: ${await run(i, [join(work, "probe.exe")], ["machine"])}\nregistry: ${await run(i, [join(work, "probe.exe")], ["registry"])}` : ""}`;
   }));
   console.log(all.join("\n"));
+  // `registryRead` opens the person's own variables too. Whether a refusal for this one container, on that one key of the person's, shuts them again: only on a machine that is nobody's.
+  const ours = Object.keys(kinds).findIndex((k) => k.includes("ours"));
+  if (probe && process.env["GITHUB_ACTIONS"]) {
+    const look = async (when: string) => console.log(`${when}: ${/"the person's own variables":(true|false)/.exec(await run(ours, [join(own, "ai", names[ours]!, "probe.exe")], [String(process.pid), "secret"]))?.[1] ?? "?"}`);
+    const refuse = (how: "AddAccessRule" | "RemoveAccessRuleSpecific") => {
+      const r = spawnSync("powershell.exe", ["-NoProfile", "-Command", `$ErrorActionPreference = 'Stop'
+        $sid = (Get-ChildItem 'HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppContainer\\Mappings' | Where-Object { $_.GetValue('Moniker') -eq $env:QIXI_N } | Select-Object -First 1).PSChildName
+        $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [Security.AccessControl.RegistryRights]'ReadPermissions, ChangePermissions')
+        $a = $k.GetAccessControl('Access')
+        $a.${how}((New-Object Security.AccessControl.RegistryAccessRule((New-Object Security.Principal.SecurityIdentifier($sid)), 'ReadKey', 'Deny')))
+        $k.SetAccessControl($a); "$sid"`], { env: { ...process.env, QIXI_N: containerOf(names[ours]!).toLowerCase() }, encoding: "utf8" });
+      console.log(how, r.status, r.stdout.trim(), r.stderr.trim().slice(0, 600));
+    };
+    spawnSync(reg, ["add", "HKCU\\Environment", "/v", "QixiTrial", "/d", "x", "/f"]);
+    console.log("\n== the person's own variables, read in our kind");
+    await look("as it is");
+    refuse("AddAccessRule");
+    await look("refused to this container");
+    refuse("RemoveAccessRuleSpecific");
+    await look("and the refusal taken back");
+  }
 } finally {
   spawnSync(reg, ["delete", "HKCU\\Software\\QixiTrial", "/f"]);
+  spawnSync(reg, ["delete", "HKCU\\Environment", "/v", "QixiTrial", "/f"]);
   forgetContainers(names);
   rmSync(root, { recursive: true, force: true });
 }

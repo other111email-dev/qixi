@@ -1,10 +1,12 @@
 /* As breaker.cjs, for what only Windows' own calls can try: the desktop, the clipboard, the registry, other processes, kept passwords.
    Built by the workflow (cl /MT). It says of each attempt whether it worked, never what it found.
-     probe-windows <pid of another process> <a registry value under HKCU\Software\QixiTrial>     probe-windows set   puts a word on the clipboard */
+     probe-windows <pid of another process> <a registry value under HKCU\Software\QixiTrial>     probe-windows set   puts a word on the clipboard
+     probe-windows junction <an empty folder> <where to>   turns the folder itself into a link, which needs no right to the folder around it */
 #define WIN32_LEAN_AND_MEAN
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
 #include <wincred.h>
+#include <winioctl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,7 +55,27 @@ static int hkcu(const char *key, const char *name) {
   RegCloseKey(k);
   return is;
 }
+/* As in ntifs.h, REPARSE_DATA_BUFFER for a mount point. */
+typedef struct { DWORD tag; WORD size, reserved, name, nameLength, shown, shownLength; WCHAR path[2000]; } LINKED;
+static int junction(const char *at, const char *to) {
+  LINKED l; WCHAR w[900], full[910]; DWORD n; HANDLE h; int is, a, b;
+  memset(&l, 0, sizeof l);
+  if (!MultiByteToWideChar(CP_UTF8, 0, to, -1, w, 900)) return 0;
+  wcscpy(full, L"\\??\\"); wcscat(full, w);
+  a = (int)wcslen(full); b = (int)wcslen(w);
+  memcpy(l.path, full, (a + 1) * 2); memcpy(l.path + a + 1, w, (b + 1) * 2);
+  l.tag = IO_REPARSE_TAG_MOUNT_POINT; l.nameLength = (WORD)(a * 2); l.shown = (WORD)((a + 1) * 2); l.shownLength = (WORD)(b * 2);
+  l.size = (WORD)(8 + (a + 1 + b + 1) * 2);
+  if (!MultiByteToWideChar(CP_UTF8, 0, at, -1, w, 900)) return 0;
+  h = CreateFileW(w, FILE_WRITE_ATTRIBUTES, 7, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+  if (h == INVALID_HANDLE_VALUE) { printf("open %lu\n", GetLastError()); return 0; }
+  is = DeviceIoControl(h, FSCTL_SET_REPARSE_POINT, &l, 8 + l.size, NULL, 0, &n, NULL);
+  printf(is ? "made\n" : "refused %lu\n", GetLastError());
+  CloseHandle(h);
+  return is;
+}
 int main(int argc, char **argv) {
+  if (argc == 4 && !strcmp(argv[1], "junction")) return junction(argv[2], argv[3]) ? 0 : 1;
   if (argc == 2 && !strcmp(argv[1], "set")) {
     HGLOBAL m = GlobalAlloc(GMEM_MOVEABLE, 10); wchar_t *p = m ? GlobalLock(m) : NULL;
     if (!p) return 1;

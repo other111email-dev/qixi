@@ -12,6 +12,8 @@ export interface Host {
   own: string;
   /** Tests only: also shown inside the wall (the stand-ins are Node scripts), and a script is accepted as the program. */
   standIn?: { reads: string[] };
+  /** What the person has to hear although nobody asked. */
+  tell?(says: string): void;
 }
 export interface QixiAccess {
   mcp: string;

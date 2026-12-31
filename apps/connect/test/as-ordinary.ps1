@@ -15,6 +15,8 @@ $run = Join-Path $root 'ordinary-run.ps1'
 `$h = [Environment]::GetFolderPath('UserProfile'); `$l = [Environment]::GetFolderPath('LocalApplicationData')
 `$env:USERPROFILE = `$h; `$env:LOCALAPPDATA = `$l; `$env:APPDATA = [Environment]::GetFolderPath('ApplicationData'); `$env:TEMP = `$env:TMP = "`$l\Temp"
 New-Item -ItemType Directory -Force `$env:TEMP | Out-Null
+# Else Windows PowerShell looks for its own commands among those of the newer PowerShell that started this.
+`$env:PSModulePath = "`$env:ProgramFiles\WindowsPowerShell\Modules;`$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
 `$env:PATH = "$node;`$env:SystemRoot\System32;`$env:SystemRoot;`$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 `$env:QIXI_CONNECT_TRIAL = '1'; `$env:QIXI_CONNECT_PROBE = '$env:QIXI_CONNECT_PROBE'; `$env:QIXI_CONNECT_TRIAL_WEB = '$env:QIXI_CONNECT_TRIAL_WEB'; `$env:GITHUB_ACTIONS = ''; `$env:QIXI_CONNECT_TRIAL_ADMIN = ''
 Set-Location '$root\apps\connect'

@@ -1,6 +1,6 @@
 /** A sign-in that is lent as a copy (Q0480): what a mistake here would cost is the person's own sign-in. Off for people until that is decided. */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
@@ -47,6 +47,17 @@ it("what isn't a renewal of the same sign-in never reaches the person's file", a
   }));
 });
 
+it("a folder that the AI made a link of is left alone", async () => {
+  const p = place(), end = lend(p.real, p.copy, p.note), other = join(p.dir, "other");
+  mkdirSync(other);
+  writeFileSync(join(other, "auth.json"), sign("somebody's"));
+  rmSync(join(p.note, "home"), { recursive: true });
+  symlinkSync(other, join(p.note, "home"), "junction");
+  writeFileSync(p.real, sign("newer"));
+  await soon();
+  expect([end(), p.is(p.real), p.is(join(other, "auth.json"))]).toEqual([true, "newer", "somebody's"]);
+});
+
 it("both renewed at once: the person's own stays", async () => {
   const p = place(), end = lend(p.real, p.copy, p.note);
   writeFileSync(p.copy, sign("inside"));
@@ -65,11 +76,11 @@ it("after a run that was cut off, a renewed one is brought back, unless the pers
     return p;
   };
   const a = cut();
-  bringBack(a.note, a.real);
+  expect(bringBack(a.note)).toBe(true);
   expect(a.is(a.real)).toBe("late");
   const b = cut();
   writeFileSync(b.real, sign("newer"));
-  bringBack(b.note, b.real);
+  expect(bringBack(b.note)).toBe(true);
   expect(b.is(b.real)).toBe("newer");
   expect(existsSync(b.copy)).toBe(true);
 });

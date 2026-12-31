@@ -172,11 +172,12 @@ function wallOf(host: Host, program: string, real: string, at: string, run: stri
   return { home: host.home, places, chdir: "/ai/empty" };
 }
 
-/** What a run that was cut off left: names in Claude Code's folder, and the key of its run. Only while no other run goes on. */
-export async function clearUpClaude(host: Host): Promise<void> {
-  if (!ON_LINUX) return clearUpAway(host, "claude", join(claudeFolder(host), ".credentials.json"));
+/** What a run that was cut off left: names in Claude Code's folder, and the key of its run. Only while no other run goes on. False as `clearUpAway`. */
+export async function clearUpClaude(host: Host): Promise<boolean> {
+  if (!ON_LINUX) return clearUpAway(host, "claude");
   rmSync(runsOf(host), { recursive: true, force: true });
   if (existsSync(join(kept(host), "placeholders.json"))) await (await holdPlaces(realpathSync(claudeFolder(host)), kept(host), {}, [])).release();
+  return true;
 }
 
 function strangeLink(host: Host): string | undefined {

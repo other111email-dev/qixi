@@ -1,5 +1,6 @@
 # The wall of Qixi Connect on Windows and macOS (Qixi Q0480): a stand-in for an AI tries to get out of it, once without the wall, where each attempt must
-# work, and once behind it, where none may. No real AI, no account and no secret is used. The small Windows program that puts the wall up is built here from
+# work, and once behind it, where none may. No account and no secret is used, and no AI is asked
+# anything; on Windows the real Codex is started once behind the wall, to see that it starts. The small Windows program that puts the wall up is built here from
 # apps/connect/windows/qixi-wall.cs, by the compiler that is part of Windows, as setup does it on a person's computer. Then all of Qixi Connect goes from the
 # pasted line to its removal, with a stand-in for Codex and one for a Qixi (apps/connect/test/trial.ts).
 #
@@ -32,7 +33,7 @@ jobs:
       matrix:
         os: [windows-2025, windows-2022]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -71,7 +72,15 @@ jobs:
       - name: The attempts to get out
         shell: bash
         working-directory: apps/connect
-        run: pnpm exec vitest run --maxWorkers=1 --reporter=verbose src/breakout.test.ts src/signin.test.ts
+        run: pnpm exec vitest run --maxWorkers=1 --reporter=verbose src/breakout.test.ts src/attempts.test.ts src/signin.test.ts src/elsewhere.test.ts
+      # From OpenAI's own release, run only when it is exactly the file that test/real-codex.ts names. It isn't signed in, and is asked nothing.
+      - name: The real Codex behind the wall, its version and its switches (shown, not judged)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 6
+        shell: bash
+        working-directory: apps/connect
+        run: node test/real-codex.ts
       - name: The setup file, as Windows PowerShell reads it
         if: ${{ !cancelled() }}
         shell: powershell
@@ -123,7 +132,7 @@ jobs:
         run: corepack enable && pnpm install --frozen-lockfile --filter @qixi/connect...
       - name: The attempts to get out
         working-directory: apps/connect
-        run: pnpm exec vitest run --maxWorkers=1 --reporter=verbose src/breakout.test.ts
+        run: pnpm exec vitest run --maxWorkers=1 --reporter=verbose src/breakout.test.ts src/attempts.test.ts src/elsewhere.test.ts
       - name: From the pasted line to its removal
         if: ${{ !cancelled() }}
         working-directory: apps/connect

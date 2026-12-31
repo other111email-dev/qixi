@@ -119,7 +119,7 @@ function roomAway(host: Host, program: string): Room | undefined {
   const signIn = join(codexFolder(host), "auth.json");
   if (!existsSync(signIn)) return undefined;
   const helper = helperOf(program, host);
-  const a = away(host, { who: "codex", program, ...(helper && { helpers: [helper] }), signIn, beside: ["auth.json", ".auth-"], kept: "sessions", states: ["state"], reads: !ON_WINDOWS && existsSync("/private/etc/codex") ? ["/private/etc/codex"] : [] });
+  const a = away(host, { who: "codex", program, ...(helper && { helpers: [helper] }), signIn, beside: ["auth.json", ".auth-"], lock: "auth.lock", kept: "sessions", states: ["state"], reads: !ON_WINDOWS && existsSync("/private/etc/codex") ? ["/private/etc/codex"] : [] });
   return { wall: a.wall, env: { ...a.env, CODEX_HOME: a.home, CODEX_SQLITE_HOME: join(realpathSync.native(host.own), "ai/codex/state") }, inside: () => {}, leave: a.leave, run: a.run, empty: a.empty };
 }
 /** Why it isn't used on this system, before anything of it is started. */
@@ -186,10 +186,11 @@ function wallOf(host: Host, program: string, helper: string | undefined, real: s
   return { home: host.home, places, chdir: "/ai/empty" };
 }
 
-/** What a run that was cut off left in Codex's folder. */
-export async function clearUp(host: Host): Promise<void> {
-  if (!ON_LINUX) return clearUpAway(host, "codex", join(codexFolder(host), "auth.json"));
+/** What a run that was cut off left in Codex's folder. False: a renewed sign-in is among it and has to stay (`clearUpAway`). */
+export async function clearUp(host: Host): Promise<boolean> {
+  if (!ON_LINUX) return clearUpAway(host, "codex");
   if (existsSync(join(host.own, "ai/codex/placeholders.json"))) await (await holdPlaces(realpathSync(codexFolder(host)), join(host.own, "ai/codex"), {}, [])).release();
+  return true;
 }
 
 function strangeLink(host: Host): string | undefined {

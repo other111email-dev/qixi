@@ -12,6 +12,7 @@ import { agy, RUNS as AGY_RUNS } from "./agy.ts";
 import { connect, endLink, pair, Refused, whose, type Status } from "./client.ts";
 import { claude, clearUpClaude } from "./claude.ts";
 import { clearUp, codex } from "./codex.ts";
+import { unsettledSays } from "./elsewhere.ts";
 import { installed, uninstall } from "./installed.ts";
 import { takeOutOfCodex } from "./own-codex.ts";
 import { wontStay } from "./service.ts";
@@ -42,7 +43,7 @@ const HELP = `Qixi Connect: your own Codex, Claude Code or Antigravity answers w
 const given = process.env["QIXI_CONNECT_LINE"];
 delete process.env["QIXI_CONNECT_LINE"];
 // In the trials of macOS and Windows a script may stand in for an AI (Q0480).
-const dir = ownFolder(), host: Host = { home: homedir(), own: dir, ...(onTrial() && process.platform !== "linux" && { standIn: { reads: [] } }) }, byItself = starter(dir);
+const dir = ownFolder(), host: Host = { home: homedir(), own: dir, tell: (s) => say(s), ...(onTrial() && process.platform !== "linux" && { standIn: { reads: [] } }) }, byItself = starter(dir);
 const say = (s = "") => console.log(shownLines(s));
 const flags = process.argv.slice(2).filter((a) => a.startsWith("--")), [command = "", ...rest] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 /** Claude Code is used only where the Qixi it is connected to offers it (Q0470; client.ts asks that each time). */
@@ -190,8 +191,8 @@ async function doRun(): Promise<number> {
   // Of a run that was cut off.
   if (process.platform === "darwin") endLeftOnMac(dir);
   rmSync(join(dir, AGY_RUNS), { recursive: true, force: true });
-  if (process.platform !== "linux") await clearUp(host).catch(() => {});
-  await clearUpClaude(host).catch(() => {});
+  if (process.platform !== "linux" && !(await clearUp(host).catch(() => true))) say(unsettledSays("codex"));
+  if (!(await clearUpClaude(host).catch(() => true))) say(unsettledSays("claude"));
   c = connect({ dir, host, link, agents: agents(), log: (s) => say(`${new Date().toTimeString().slice(0, 8)} ${s}`) });
   for (const s of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(s, () => c.stop());
   const ends = stopDoor ? createServer((s) => void s.on("error", () => {}).on("data", (d) => String(d) === "stop" && (s.end(), c.stop()))).on("error", () => {}).listen(stopDoor) : undefined;
@@ -265,8 +266,9 @@ async function doRemove() {
   if (link) await endLink(link).catch((e) => (told = e instanceof Refused && e.status === 401));
   if (link) forgetLink(dir, link.link);
   if (await running()) return say("It is connected no more. It still runs in another window: close that one, then run this again to delete what it kept.");
-  await clearUp(host).catch(() => {});
-  await clearUpClaude(host).catch(() => {});
+  const left = [!(await clearUp(host).catch(() => true)) && "codex", !(await clearUpClaude(host).catch(() => true)) && "claude"].filter((w) => w === "codex" || w === "claude");
+  // It may be the only one that still works: never deleted with the rest.
+  if (left.length) return say(`It is connected no more. ${left.map(unsettledSays).join(" ")} The new sign-in is still in ${join(dir, "ai")}. When you have signed in, run this again to delete what is left.`);
   if (process.platform === "win32") forgetContainers(["codex", "claude"]);
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   const here = installed(MAIN);

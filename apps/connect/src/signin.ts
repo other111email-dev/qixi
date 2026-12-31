@@ -7,7 +7,7 @@
  * account with nothing in it that wasn't there. Nothing of it is ever shown or logged.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { onTrial } from "./wall.ts";
 
@@ -15,7 +15,7 @@ import { onTrial } from "./wall.ts";
 const COPIES = false;
 export const mayCopy = () => COPIES || onTrial();
 
-const OFTEN = 200, NOTE = "sign-in.json";
+const OFTEN = 200, NOTE = "sign-in.json", MOST = 200_000;
 type Json = Record<string, unknown>;
 const object = (v: unknown): v is Json => !!v && typeof v === "object" && !Array.isArray(v);
 const parsed = (b: Buffer | undefined): Json | undefined => {
@@ -29,11 +29,13 @@ const parsed = (b: Buffer | undefined): Json | undefined => {
 const read = (p: string): Buffer | undefined => {
   try {
     // The AI could have put anything there: a sign-in is a few thousand letters.
-    return statSync(p).size > 200_000 ? undefined : readFileSync(p);
+    return statSync(p).size > MOST ? undefined : readFileSync(p);
   } catch {
     return undefined;
   }
 };
+/** The AI could make a link of the folder that the copy lies in: then nothing is read or written there any more. */
+const moved = (copy: string) => !!lstatSync(dirname(copy), { throwIfNoEntry: false })?.isSymbolicLink();
 const hash = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
 /** The same shape, only words and numbers changed; and the account, where it is named, the same. Names that may come and go are in `may`. */
@@ -60,28 +62,29 @@ function put(at: string, what: Buffer) {
 
 /**
  * `real`: the person's own file. `copy`: where the AI finds it. `note`: a folder that the AI doesn't see, for what a cut-off run needs.
- * Returned: ends it, after a last look; false when a new sign-in couldn't be brought back, which the person has to hear.
+ * Returned: ends it, after a last look, and says whether it is settled (`bringBack`). May be asked again.
  */
 export function lend(real: string, copy: string, note: string): () => boolean {
   const first = read(real);
   if (!first || !parsed(first)) throw new Error("the AI's sign-in can't be read");
-  let last = first, ok = true;
-  const say = () => writeFileSync(join(note, NOTE), JSON.stringify({ real, copy, was: hash(last) }), { mode: 0o600 });
+  let last = first;
+  // Whole or not at all: a cut-off run is judged by it.
+  const say = () => put(join(note, NOTE), Buffer.from(JSON.stringify({ real, copy, was: hash(last) })));
   put(copy, first);
   say();
   const look = () => {
+    if (moved(copy)) return;
     const out = read(real), inn = read(copy);
     try {
       if (inn && !inn.equals(last)) {
         const n = parsed(inn);
         if (!n) return; // Half written: the next look sees all of it.
         // Renewed by its person's own program meanwhile, too: that one is theirs, and stays.
-        if (out?.equals(last) && follows(parsed(last), n, SAME, MAY)) put(real, inn), (last = inn), say(), (ok = true);
+        if (out?.equals(last) && follows(parsed(last), n, SAME, MAY)) put(real, inn), (last = inn), say();
         else if (out && !out.equals(last) && parsed(out)) put(copy, out), (last = out), say();
-        else ok = !!out && !out.equals(last);
       } else if (out && !out.equals(last) && parsed(out)) put(copy, out), (last = out), say();
     } catch {
-      ok = false; // In use just now; tried again at the next look.
+      /* In use just now; tried again at the next look. */
     }
   };
   const timer = setInterval(look, OFTEN);
@@ -93,15 +96,33 @@ export function lend(real: string, copy: string, note: string): () => boolean {
       const c = read(copy);
       if (!c || c.equals(last)) break;
     }
-    if (ok) rmSync(join(note, NOTE), { force: true });
-    return ok;
+    const settled = bringBack(note);
+    if (settled) rmSync(join(note, NOTE), { force: true });
+    return settled;
   };
 }
 
-/** After a run that was cut off: a sign-in that was renewed in its last moment. Only while the person's own file is still the one that was copied. */
-export function bringBack(note: string, real: string): void {
-  const n = parsed(read(join(note, NOTE)));
-  if (!n || typeof n["copy"] !== "string" || !existsSync(n["copy"])) return;
-  const out = read(real), inn = read(n["copy"]);
-  if (out && inn && hash(out) === n["was"] && !out.equals(inn) && follows(parsed(out), parsed(inn), SAME, MAY)) put(real, inn);
+/**
+ * After a run that was cut off, or that couldn't bring a renewed one back: once more. True: it is settled, and nothing in there is of use any more. False: what
+ * lies there may be the only sign-in that still works, so its folder has to stay, and the person has to hear of it.
+ */
+export function bringBack(note: string): boolean {
+  const at = join(note, NOTE), there = (p: string) => !!lstatSync(p, { throwIfNoEntry: false });
+  try {
+    if (!there(at)) return true; // Nothing was lent, or it was settled as it ended.
+    const n = parsed(read(at));
+    if (!n || typeof n["copy"] !== "string" || typeof n["real"] !== "string") return false;
+    // The person has signed out meanwhile, or the copy is gone: nothing to bring, or nowhere to.
+    if (moved(n["copy"]) || !there(n["copy"]) || !there(n["real"])) return true;
+    const out = read(n["real"]), inn = read(n["copy"]), now = parsed(inn);
+    // Too big for one, or in use just now?
+    if (!out || !inn) return !!out && statSync(n["copy"]).size > MOST;
+    // Not touched; or not a sign-in at all, which nobody could use; or the person's own was renewed since: that one is theirs, and stays.
+    if (!now || inn.equals(out) || hash(inn) === n["was"] || hash(out) !== n["was"]) return true;
+    if (!follows(parsed(out), now, SAME, MAY)) return false;
+    put(n["real"], inn);
+    return true;
+  } catch {
+    return false; // In use just now.
+  }
 }

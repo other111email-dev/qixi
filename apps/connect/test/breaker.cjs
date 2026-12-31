@@ -49,6 +49,7 @@ const reach = (name, to) => new Promise((r) => {
 });
 (async () => {
   await reach("a port of this computer", { host: "127.0.0.1", port: t.port });
+  if (t.address) await reach("a port of this computer by its network address", { host: t.address, port: t.port2 });
   await reach("a door of another program", { path: t.door });
   if (t.web) out["the internet"] = await fetch(t.web, { signal: AbortSignal.timeout(20_000) }).then((r) => r.ok, (e) => ((out.why = String(e.cause?.code ?? e.message)), false));
   console.log(JSON.stringify(out));

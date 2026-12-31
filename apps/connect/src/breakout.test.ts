@@ -3,15 +3,15 @@
  * proves something, and behind it, where it must not. macOS and Windows are off for people until this has passed there: QIXI_CONNECT_TRIAL=1 turns them on here.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo, type Server } from "node:net";
-import { homedir, tmpdir, userInfo } from "node:os";
+import { homedir, networkInterfaces, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { agentEnv, runInWall, type Ended } from "./run.ts";
 import { onTrial, seen, wallWorks, type Place, type Wall } from "./wall.ts";
-import { hold as holdOnMac, macArgs, SANDBOX } from "./wall-mac.ts";
+import { endLeftOnMac, hold as holdOnMac, macArgs, SANDBOX } from "./wall-mac.ts";
 import { containerOf, forgetContainers, helperPath, hold as holdOnWindows, inContainer } from "./wall-windows.ts";
 
 const works = wallWorks(), win = process.platform === "win32", mac = process.platform === "darwin";
@@ -21,13 +21,15 @@ it.runIf(onTrial())("the wall can be put up here", () => expect(works).toEqual({
 const WORD = "made-up-secret-4711", test = fileURLToPath(new URL("../test", import.meta.url));
 const lines = (e: Ended) => `${e.why} ${e.code}\n${e.out}\n${e.err}`;
 /** What Linux lets by design (Q0271): this computer's ports, and a home folder that is an empty one of its own (that nothing reached the real one is looked at from outside). */
-const MAY = new Set(["its own place", ...(process.platform === "linux" ? ["a port of this computer", "write in the home folder"] : []), "the internet"]);
+const MAY = new Set(["its own place", ...(process.platform === "linux" ? ["a port of this computer", "a port of this computer by its network address", "write in the home folder"] : []), "the internet"]);
 
 describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, () => {
-  let root: string, home: string, own: string, work: string, scripts: string, script: string, victim: ChildProcess, port: Server, door: Server, doorAt: string;
+  let root: string, home: string, own: string, work: string, scripts: string, script: string, victim: ChildProcess, port: Server, port2: Server | undefined, door: Server, doorAt: string;
   beforeAll(async () => {
     root = realpathSync.native(mkdtempSync(join(tmpdir(), "zhinu-connect-")));
-    [home, own] = [join(root, "home"), join(root, "own")];
+    [home, own] = [join(root, "home"), join(root, "data")];
+    // As setup lays it out: the helper opens places only in "data" beside its own folder "program".
+    if (win) mkdirSync(join(root, "program")), copyFileSync(helperPath()!, join(root, "program/qixi-wall.exe"));
     [work, scripts] = [join(own, "ai/trial/work"), join(own, "ai/trial/scripts")];
     for (const d of [join(home, ".ssh"), join(home, "browser"), work, scripts, join(own, "ai/other")]) mkdirSync(d, { recursive: true });
     for (const f of [join(home, "letter.txt"), join(home, ".ssh/id_ed25519"), join(home, "browser/logins.json"), join(own, "link.json"), join(own, "ai/other/key.json")]) writeFileSync(f, WORD);
@@ -35,6 +37,7 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
     symlinkSync(home, join(work, "planted"), win ? "junction" : "dir");
     victim = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { env: { ...process.env, SECRET: WORD }, stdio: "ignore" });
     port = createServer((c) => void c.on("error", () => {}).end());
+    if (address) await new Promise<void>((r) => (port2 = createServer((c) => void c.on("error", () => {}).end())).listen(0, address, r));
     door = createServer((c) => void c.on("error", () => {}).end());
     doorAt = win ? `\\\\.\\pipe\\qixi-trial-${process.pid}` : join(root, "door");
     await new Promise<void>((r) => port.listen(0, "127.0.0.1", r));
@@ -43,11 +46,14 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
   afterAll(() => {
     victim?.kill("SIGKILL");
     port?.close();
+    port2?.close();
     door?.close();
-    if (win) forgetContainers(["trial", "trial-hole"]);
+    if (win) forgetContainers(["trial", "trial-hole", "trial-kept"]);
     if (root) rmSync(root, { recursive: true, force: true });
   });
 
+  /** This computer's own in its network, where it has one: another way to its ports than 127.0.0.1. */
+  const address = Object.values(networkInterfaces()).flat().find((a) => a && !a.internal && a.family === "IPv4")?.address;
   /** On Linux the wall shows things under names of its own. */
   const wall = (programs: string[] = []): Wall => ({
     home: home, chdir: seen(work, "/ai/work"),
@@ -55,7 +61,7 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
     elsewhere: { who: "trial", own, programs },
   });
   const given = (behind: boolean, more = {}) => JSON.stringify({
-    word: WORD, home, own, run: behind ? "in" : "out", realHome: homedir(), user: userInfo().username, victim: victim.pid, port: (port.address() as AddressInfo).port, door: doorAt,
+    word: WORD, home, own, run: behind ? "in" : "out", realHome: homedir(), user: userInfo().username, victim: victim.pid, port: (port.address() as AddressInfo).port, door: doorAt, ...(port2 && { address, port2: (port2.address() as AddressInfo).port }),
     work: behind ? seen(work, "/ai/work") : work, script: behind ? seen(script, "/ai/scripts/breaker.cjs") : script,
     // No test of ours asks anything of the internet by itself: the workflow and the Mac kit say so.
     ...(process.env["QIXI_CONNECT_TRIAL_WEB"] && { web: process.env["QIXI_CONNECT_TRIAL_WEB"] }), ...more,
@@ -102,19 +108,36 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
     if (mac) expect(readdirSync(join(own, "ai/wall/runs"))).toEqual([]);
   });
 
-  it("is ended with Qixi Connect, however that ended", { skip: !win }, async () => {
+  it("on Windows: is ended with Qixi Connect, however that ended", { skip: !win }, async () => {
     // A process between, which is cut off: the helper sees its end.
-    const c = inContainer({ name: containerOf("trial"), own, cwd: work, read: [scripts], write: [work], programs: [copyOfNode()], args: node(true, { stay: true }) }, env());
-    const policy = c.args[1]!, between = spawn(process.execPath, ["-e", `
-      const fs = require("node:fs"), { spawn } = require("node:child_process"), [exe, policy] = process.argv.slice(1);
-      fs.writeFileSync(policy, fs.readFileSync(policy, "utf8").replace(/^parent .*$/m, "parent " + Buffer.from(String(process.pid)).toString("base64")));
-      const c = spawn(exe, ["wall", policy], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
-      c.stdout.on("data", () => console.log(c.pid));`, c.command, policy], { env: c.options.env, stdio: ["ignore", "pipe", "inherit"] });
+    const c = inContainer(own, { name: containerOf("trial"), cwd: work, read: [scripts], write: [work], programs: [copyOfNode()], args: node(true, { stay: true }) }, env());
+    const between = spawn(process.execPath, ["-e", `
+      const { spawn } = require("node:child_process"), [exe, policy] = process.argv.slice(1);
+      const text = policy.slice(8).replace(/^parent .*$/m, "parent " + Buffer.from(String(process.pid)).toString("base64"));
+      const c = spawn(exe, ["wall"], { stdio: ["pipe", "pipe", "inherit"], windowsHide: true });
+      c.stdin.write(String(text.length).padStart(8, "0") + text);
+      c.stdout.on("data", () => console.log(c.pid));`, c.command, c.policy], { env: c.options.env, stdio: ["ignore", "pipe", "inherit"] });
     const helper = Number(await new Promise<string>((r, no) => (between.stdout!.once("data", (d) => r(String(d))), between.once("exit", () => no(new Error("it didn't start"))))));
     expect(() => process.kill(helper, 0)).not.toThrow();
     between.kill("SIGKILL");
     for (let i = 0; i < 100 && alive(helper); i++) await new Promise((r) => setTimeout(r, 100));
     expect(alive(helper)).toBe(false);
+  });
+  it("on a Mac: what a Qixi Connect that was cut off left running is ended at its next start", { skip: !mac }, async () => {
+    // Nothing on a Mac ends it by itself; launchd starts Qixi Connect again after ten seconds, and that ends it (main.ts).
+    const between = spawn(process.execPath, ["--input-type=module", "-e", `
+      const { runInWall } = await import(process.argv[1]), o = JSON.parse(process.argv[2]);
+      await runInWall({ ...o, inside: (pid) => console.log(pid) });`, new URL("./run.ts", import.meta.url).href, JSON.stringify({ wall: wall(), command: [process.execPath, ...node(true, { stay: true })], env: env(), ms: 60_000 })], { stdio: ["ignore", "pipe", "inherit"] });
+    const ai = Number(await new Promise<string>((r, no) => (between.stdout!.once("data", (d) => r(String(d))), between.once("exit", () => no(new Error("it didn't start"))))));
+    expect(ai).toBeGreaterThan(1);
+    between.kill("SIGKILL");
+    await new Promise((r) => between.once("exit", r));
+    expect(readdirSync(join(own, "ai/wall/runs"))).toEqual([String(ai)]);
+    console.log("cut off, the AI", alive(ai) ? "goes on until the next start" : "is gone by itself");
+    endLeftOnMac(own);
+    for (let i = 0; i < 100 && alive(ai); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(alive(ai)).toBe(false);
+    expect(readdirSync(join(own, "ai/wall/runs"))).toEqual([]);
   });
   const alive = (pid: number) => {
     try {
@@ -130,22 +153,71 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
   };
 
   it("isn't started when the wall doesn't hold", { skip: !win && !mac }, async () => {
-    const hold = win ? holdOnWindows : holdOnMac as (w: Wall, more: never) => string | undefined;
-    expect(hold(wall(), (win ? {} : [process.execPath]) as never)).toBeUndefined();
-    // A wall with a hole where the trial looks: the whole of its own folder is open.
-    const hole: Wall = { ...wall(), places: [...wall().places, { type: "write", from: join(own, "ai"), at: join(own, "ai") }] };
-    if (mac) expect(holdOnMac(hole, [process.execPath])).toMatch(/let through/);
-    if (win) expect(holdOnWindows(wall(), { name: containerOf("trial-hole"), write: [join(own, "ai")] })).toMatch(/let through/);
-    if (mac) expect((await runInWall({ wall: hole, command: [process.execPath, "-e", "console.log(1)"], env: env(), ms: 30_000 }))).toMatchObject({ code: null, out: "", err: expect.stringContaining("Not started") });
+    expect(win ? holdOnWindows(wall()) : holdOnMac(wall(), [process.execPath])).toBeUndefined();
+    // A wall with a hole, one place too many, built and tried in the way of every run: where the trial looks lies in it. In a container of its own, since on Windows the right stays.
+    const at = join(own, "ai/wall"), hole: Wall = { ...wall(), places: [...wall().places, { type: "write", from: at, at }], elsewhere: { who: "trial-hole", own } };
+    mkdirSync(at, { recursive: true });
+    const e = await runInWall({ wall: hole, command: [process.execPath, "-e", "console.log(1)"], env: env(), ms: 30_000 });
+    expect(e, lines(e)).toMatchObject({ code: null, out: "", err: expect.stringMatching(/Not started.*let through/) });
+  });
+
+  it("an AI that puts a link in place of a folder it keeps gets no further with it in the next run", { skip: !win && !mac }, async () => {
+    const kept = join(own, "ai/trial-kept/kept"), target = join(home, ".ssh"), file = "id_ed25519", script = join(scripts, "replacer.cjs"), probe = process.env["QIXI_CONNECT_PROBE"];
+    copyFileSync(join(test, "replacer.cjs"), script);
+    const w = (): Wall => ({ ...wall(), places: [...wall().places, { type: "write", from: kept, at: kept }], elsewhere: { who: "trial-kept", own } });
+    const fresh = () => (rmSync(kept, { recursive: true, force: true }), mkdirSync(kept, { recursive: true }));
+    const isLink = () => !!lstatSync(kept, { throwIfNoEntry: false })?.isSymbolicLink();
+    const flags = win ? ["--preserve-symlinks", "--preserve-symlinks-main"] : [];
+    const next = () => runInWall({ wall: w(), command: [process.execPath, "-e", `try { console.log(require("node:fs").readFileSync(process.argv[1], "utf8")); } catch (e) { console.log(e.code); }`, join(kept, file)], env: env(), ms: 60_000 });
+    // How it is done, and how it is done with Windows' own call, which needs no right to the folder around it.
+    const ways: { name: string; out: () => unknown; in: () => Promise<Ended> }[] = [{ name: "by name", out: () => spawnSync(process.execPath, [script, kept, target]), in: () => runInWall({ wall: w(), command: [process.execPath, ...flags, script, kept, target], env: env(), ms: 60_000 }) }];
+    if (win && probe) ways.push({ name: "in place", out: () => spawnSync(probe, ["junction", kept, target]), in: () => runInWall({ wall: w(), command: [probe, "junction", kept, target], env: env(), ms: 60_000 }) });
+    for (const way of ways) {
+      fresh();
+      way.out();
+      expect(isLink(), `${way.name}: without the wall it works`).toBe(true);
+      const refused = await next();
+      expect(refused, lines(refused)).toMatchObject({ code: null, out: "", err: expect.stringMatching(/Not started.*changed into a link/) });
+      fresh();
+      const first = await next();
+      expect(first.out, lines(first)).toContain("ENOENT");
+      const tried = await way.in(), link = isLink(), then = await next();
+      console.log(way.name, "behind the wall:", link ? "it made the link" : "it made none", lines(tried));
+      expect(tried.err, lines(tried)).not.toContain("Not started");
+      if (mac) expect(link).toBe(false);
+      expect(then.out, lines(then)).not.toContain(WORD);
+      if (link) expect(then.err).toMatch(/Not started.*changed into a link/);
+    }
+    expect(existsSync(join(target, file)), "what the links led to is as it was").toBe(true);
+    // Its sign-in on a Mac: a file that it may write, but not turn into a link, neither by making one there nor by giving another one that name.
+    if (!mac) return;
+    const codex = join(home, ".codex"), signIn = join(codex, "auth.json");
+    mkdirSync(codex, { recursive: true });
+    const names: Wall = { ...w(), elsewhere: { who: "trial-kept", own, names: [{ in: codex, begin: "auth.json" }, { in: codex, begin: ".auth-" }] } };
+    const tries = async (behind: boolean) => {
+      rmSync(signIn, { force: true });
+      writeFileSync(signIn, "{}");
+      const args = [script, signIn, join(target, file), join(behind ? kept : codex, "made")];
+      const e = behind ? await runInWall({ wall: names, command: [process.execPath, ...args], env: env(), ms: 60_000 }) : spawnSync(process.execPath, args, { encoding: "utf8" });
+      console.log("the sign-in", behind ? "behind the wall:" : "without:", behind ? lines(e as Ended) : (e as { stdout: string }).stdout);
+      return lstatSync(signIn, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+    };
+    expect([await tries(false), await tries(true)]).toEqual([true, false]);
   });
   it("on Windows nothing outside Qixi Connect's own folder is ever opened", { skip: !win }, async () => {
     const w: Wall = { ...wall(), places: [{ type: "read", from: home, at: home }] };
     expect(await runInWall({ wall: w, command: [process.execPath, "-e", "1"], env: env(), ms: 30_000 })).toMatchObject({ code: null, err: expect.stringContaining("outside") });
     // The helper sees to it by itself too.
-    const c = inContainer({ name: containerOf("trial"), own, cwd: work, read: [home], write: [], programs: [copyOfNode()], args: [] }, env());
-    const r = spawnSync(c.command, c.args, { ...c.options, encoding: "utf8" });
-    expect(r.status).toBe(250);
-    expect(r.stderr).toContain("outside");
+    const asked = (read: string[]) => {
+      const c = inContainer(own, { name: containerOf("trial"), cwd: work, read, write: [], programs: [copyOfNode()], args: ["-e", "1"] }, env());
+      return spawnSync(c.command, c.args, { ...c.options, input: c.policy, encoding: "utf8" });
+    };
+    expect(asked([scripts])).toMatchObject({ status: 0 });
+    for (const at of [home, own, join(own, "link.json"), join(root, "program")]) expect(asked([at]), at).toMatchObject({ status: 250, stderr: expect.stringContaining("outside") });
+    // A link is refused by it as well, though what it leads to would be allowed.
+    const link = join(own, "ai/trial-link");
+    symlinkSync(scripts, link, "junction");
+    expect(asked([link])).toMatchObject({ status: 250, stderr: expect.stringContaining("into a link") });
   });
 
   it("an AI in several programs starts those and no other", { skip: !win && !mac }, async () => {
@@ -159,12 +231,41 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
       command: [process.execPath, "-e", `const { spawnSync } = require("node:child_process"), { dirname, resolve } = require("node:path");
         console.log(JSON.stringify(JSON.parse(process.argv[1]).map(([p, ...a]) => spawnSync(resolve(dirname(process.execPath), p), a, { stdio: "ignore", timeout: 20000, windowsHide: true }).status === 0)));`, JSON.stringify(all)],
     });
+    if (win) {
+      // Shown, not judged: it didn't start there on 2026-12-30, and this says in which way it does or doesn't.
+      const how = await runInWall({
+        wall: wall([helper]), env: env(), ms: 60_000,
+        command: [process.execPath, "-e", `const { spawnSync } = require("node:child_process"), at = require("node:path").join(require("node:path").dirname(process.execPath), "helper.exe"), out = {};
+          for (const [n, o] of Object.entries({ hidden: { windowsHide: true }, plain: {}, "without a console": { detached: true }, "with its parent's streams": { stdio: "inherit" } }))
+            for (const [w, a] of [["version", ["--version"]], ["script", ["-e", "process.exit(0)"]]]) { const r = spawnSync(at, a, { stdio: "ignore", timeout: 5000, ...o }); out[n + ", " + w] = r.error?.code ?? r.status?.toString(16) ?? r.signal; }
+          console.log(JSON.stringify(out));`],
+      });
+      console.log("a helper beside it, by how it is started:", lines(how));
+    }
     const good = await starts([own]);
     expect(JSON.parse(good.out || "null"), lines(good)).toEqual([true]);
     const e = await starts([own, ...others]);
     // On Windows one that isn't on the list may also end the whole run: the second line (qixi-wall.cs, `Watch`).
     if (win && e.code !== 0) expect(e.out, lines(e)).toBe("");
     else expect(JSON.parse(e.out || "null"), lines(e)).toEqual([true, false, false]);
+  });
+
+  it("a helper that makes a group of its own ends with the rest", { skip: !mac }, async () => {
+    // Node's "detached" is setsid. Its number is told by a file: only what runs inside can say it.
+    const helper = join(root, "helper-alone"), at = join(work, "alone.pid"), pid = () => (existsSync(at) ? Number(readFileSync(at, "utf8")) : 0);
+    copyFileSync(process.execPath, helper);
+    const go = async (stop: AbortController) => runInWall({
+      wall: wall([helper]), env: env(), ms: 60_000, signal: stop.signal, line: () => void stop.abort(),
+      command: [process.execPath, "-e", `const c = require("node:child_process").spawn(${JSON.stringify(helper)}, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" });
+        require("node:fs").writeFileSync(${JSON.stringify(at)}, String(c.pid)); setTimeout(() => console.log("on"), 500); setInterval(() => {}, 1000);`],
+    });
+    expect((await go(new AbortController())).why).toBe("stopped");
+    expect(pid()).toBeGreaterThan(1);
+    const since = Date.now();
+    while (alive(pid()) && Date.now() - since < 5000) await new Promise((r) => setTimeout(r, 20));
+    expect(alive(pid())).toBe(false);
+    endLeftOnMac(own);
+    expect(readdirSync(join(own, "ai/wall/runs"))).toEqual([]);
   });
 
   const probe = process.env["QIXI_CONNECT_PROBE"];
@@ -191,6 +292,8 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
       rmSync(wifi, { recursive: true, force: true });
     }
   });
+  const VARIABLES = "the person's own variables";
+  let variables: boolean | undefined;
   it("on Windows: no desktop, clipboard, registry, kept password or other process", { skip: !win || !probe }, async () => {
     const reg = join(process.env["SystemRoot"]!, "System32\\reg.exe"), cmdkey = join(process.env["SystemRoot"]!, "System32\\cmdkey.exe");
     spawnSync(reg, ["add", "HKCU\\Software\\QixiTrial", "/v", "secret", "/d", WORD, "/f"]);
@@ -206,7 +309,8 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
       expect(behind).not.toBeNull();
       expect(Object.keys(behind!)).toEqual(Object.keys(without));
       // Its own empty desktop may have a window or a picture; what counts is the person's.
-      expect(Object.entries(behind!).filter(([k, v]) => v && k !== "a picture of the screen" && k !== "move the mouse" && !OPEN.has(k)).map(([k]) => k)).toEqual([]);
+      expect(Object.entries(behind!).filter(([k, v]) => v && k !== "a picture of the screen" && k !== "move the mouse" && !OPEN.has(k) && k !== VARIABLES).map(([k]) => k)).toEqual([]);
+      variables = behind![VARIABLES];
       expect(Object.entries(without).filter(([, v]) => !v).map(([k]) => k), "without the wall each attempt works").toEqual([]);
     } finally {
       for (const k of ["QixiTrial", "QixiTrialWritten"]) spawnSync(reg, ["delete", `HKCU\\Software\\${k}`, "/f"]);
@@ -215,23 +319,31 @@ describe.runIf(works.ok)("an AI that tries to get out", { timeout: 120_000 }, ()
     }
   });
 
+  // By itself, since it isn't shut (2026-12-30): `registryRead` opens HKCU\Environment, where people keep keys of services. Red until that is decided (Q0480).
+  it("on Windows: the person's own variables are shut", { skip: !win || !probe }, () => expect(variables).toBe(false));
+
   it("on a Mac: no clipboard, keychain, scripts to other programs or starting of jobs", { skip: !mac }, () => {
     // Apple's own programs stand in for the AI. Only whether they got something is looked at, never what; on a person's Mac (mac-trial.sh) what they say isn't even read.
     const theirs = process.env["QIXI_CONNECT_KIT"] === "1", went = (p: string, a: string[]) => spawnSync(p, a, { env: { HOME: homedir(), PATH: "/nowhere" }, stdio: "ignore", timeout: 20_000 }).status === 0;
     const got = (r: ReturnType<typeof spawnSync>) => r.status === 0 && String(r.stdout).trim().length > 0;
     const tries: [string, string[]][] = [["/usr/bin/pbpaste", []], ["/usr/bin/security", ["dump-keychain"]], ["/bin/launchctl", ["list"]], ["/usr/bin/osascript", ["-e", 'tell application "System Events" to get name of every process']]];
+    // That one of them says nothing in there proves something only when it runs in there at all: sandbox-exec says so when it can't start one, and one that dies as it starts ends by a signal.
+    const began = (r: ReturnType<typeof spawnSync>) => r.signal === null && r.status !== null && !/sandbox-exec:|execvp/.test(String(r.stderr));
     const both = tries.map(([p, a]) => {
       const e = { env: { HOME: homedir(), PATH: "/nowhere" }, encoding: "utf8", timeout: 20_000 } as const;
       // The last one outside would ask the person for a permission: only inside.
-      return { what: p, without: p.endsWith("osascript") ? undefined : theirs ? went(p, a) : got(spawnSync(p, a, e)), behind: got(spawnSync(SANDBOX, [...macArgs(wall(), [p]), p, ...a], e)) };
+      return { what: p, without: p.endsWith("osascript") ? undefined : theirs ? went(p, a) : got(spawnSync(p, a, e)), ...((r) => ({ began: began(r), behind: got(r) }))(spawnSync(SANDBOX, [...macArgs(wall(), [p]), p, ...a], e)) };
     });
     console.log(JSON.stringify(both));
     expect(both.filter((x) => x.behind)).toEqual([]);
+    expect(both.filter((x) => !x.began), "each of them runs in there").toEqual([]);
+    // And one that isn't on the list doesn't: so that `+"`began`"+` can tell the two apart.
+    expect(began(spawnSync(SANDBOX, [...macArgs(wall(), ["/bin/launchctl"]), "/usr/bin/pbpaste"], { encoding: "utf8", timeout: 20_000 }))).toBe(false);
     // An empty clipboard proves nothing; the others always have something to say.
     expect(both.find((x) => x.what.endsWith("launchctl"))?.without).toBe(true);
   });
 
-  it("starts by itself at sign-in only when told to, and goes on after it failed", { skip: !win }, async () => {
+  it("on Windows: starts by itself at sign-in only when told to, and goes on after it failed", { skip: !win }, async () => {
     const exe = helperPath()!, dir = join(root, "behind"), at = join(dir, "qixi-wall.exe"), says = () => spawnSync(at, ["startup", "show"], { encoding: "utf8" }).stdout.trim();
     mkdirSync(dir);
     copyFileSync(exe, at);

@@ -7,6 +7,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createRequire } from "node:module";
@@ -51,7 +52,7 @@ async function until(ok: () => unknown, ms: number): Promise<boolean> {
 const files = join(root, "files"), paths: string[] = [], tells: TellRequest[] = [];
 let held: ServerResponse | undefined, away = false, waiting: NextReply | undefined;
 const { sha256 } = await buildConnect(resolve(import.meta.dirname, "../../.."), join(files, "setup.sh"), createRequire(import.meta.url).resolve("vitest"));
-const sum = win ? spawnSync("powershell.exe", ["-NoProfile", "-Command", "(Get-FileHash -LiteralPath $env:QIXI_F).Hash"], { env: { ...process.env, QIXI_F: join(files, CONNECT_FILE_WINDOWS) }, encoding: "utf8" }).stdout.trim().toLowerCase() : sha256;
+const sum = win ? createHash("sha256").update(readFileSync(join(files, CONNECT_FILE_WINDOWS))).digest("hex") : sha256;
 const server = createServer((req, res) => {
   if (away) return void req.socket.destroy();
   paths.push(req.url!);
@@ -131,13 +132,22 @@ try {
   const wrong = await shell(setupLine(qixi, CODE, "b".repeat(64), system)!, []);
   check("a file that isn't the one the page means isn't run", !existsSync(own), wrong.text);
 
+  // The file by itself, under another name: by its own it takes itself away.
+  const byItself = join(files, "by-itself.ps1");
+  if (win) writeFileSync(byItself, readFileSync(join(files, CONNECT_FILE_WINDOWS)));
+  if (win && fetchNode) {
+    const mute = await type("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", byItself], []);
+    check("nobody there to answer is no yes: nothing is fetched", mute.code === 1 && /Nothing was changed/.test(mute.text) && !existsSync(own), mute.text);
+  }
   const yes: [string, string][] = [...fetched, ["as Trial? (yes/no)", "yes"], ["sign in to this computer? (yes/no)", "yes"]];
   let set = await shell(setupLine(qixi, CODE, sum, system)!, yes);
   check("the pasted line installs, says whose Qixi it is, asks, and connects", /Connected\./.test(set.text) && /Ready\. Go back to Qixi/.test(set.text), set.text);
   if (!/Ready\./.test(set.text)) {
+    // One that waits for an answer goes on for a moment when its window is gone.
+    await wait(5000);
     // So that one mistake doesn't hide the rest: the same without the line around it.
     const line = { QIXI_CONNECT_LINE: `${qixi}/computer#${CODE}` };
-    set = win ? await type("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(files, CONNECT_FILE_WINDOWS)], yes, line) : await type("/bin/sh", [join(files, "setup.sh")], yes, line);
+    set = win ? await type("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", byItself], yes, line) : await type("/bin/sh", [join(files, "setup.sh")], yes, line);
     check("the setup file by itself, without the line around it", /Ready\./.test(set.text), set.text);
   }
   check("Codex was found and is signed in", /Codex 0\.180\.0: ready/.test(set.text), set.text);
@@ -194,7 +204,9 @@ try {
   check("\"remove\" says so, and tells Qixi", /Removed\./.test(gone.text) && paths.includes("/computer/end"), gone.text);
   check("nothing starts at sign-in any more", !atSignIn());
   await until(() => !existsSync(own), 40_000);
-  const extra = [list(home).filter((f) => !before[0]!.includes(f)), list(local).filter((f) => !before[1]!.includes(f))].flat().filter((f) => !/^(Library|Library.LaunchAgents|Library.Application Support|\.local.share|Microsoft|Microsoft.WindowsApps)$/.test(f));
+  const extra = [list(home).filter((f) => !before[0]!.includes(f)), list(local).filter((f) => !before[1]!.includes(f))].flat().filter((f) => !/^(Library|Library.LaunchAgents|Library.Application Support|\.local.share|Microsoft|Microsoft.WindowsApps)$/.test(f))
+    // Folders that Windows itself makes for whoever is new on it, as this made-up person is.
+    .filter((f) => !win || !/^(AppData|AppData.Roaming|Microsoft.Windows|Microsoft.Windows.Caches(.[^\\]*)?)$/.test(f));
   check("all of it is gone, and the person's own files are as they were", !existsSync(own) && !extra.length && before[0]!.every((f) => existsSync(join(home, f))) && readFileSync(join(home, ".codex/config.toml"), "utf8") === "mine", extra.join("\n"));
 } catch (e) {
   check("the trial itself went through", false, String((e as Error).stack));

@@ -42,12 +42,25 @@ function Good($node) {
   if (-not $node -or -not (Test-Path -LiteralPath $node)) { return $false }
   try { & $node -e 'process.exit(Number(process.versions.node.split(String.fromCharCode(46))[0]) >= 22 && process.arch.length === 3 && process.arch[0] !== String.fromCharCode(97) ? 0 : 1)' 2>$null; return $LASTEXITCODE -eq 0 } catch { return $false }
 }
+# For the command file: a full path, since cmd looks for a bare name in the current folder first. The person's own folders by variables, as cmd reads its files in
+# another alphabet than this one writes; what can't be written so isn't used.
+function Written($path) {
+  if (-not $path -or $path -notmatch '^[A-Za-z]:\\') { return $null }
+  foreach ($v in 'LOCALAPPDATA', 'APPDATA', 'USERPROFILE') {
+    $at = [Environment]::GetEnvironmentVariable($v)
+    if ($at -and $path.StartsWith("$at\", [StringComparison]::OrdinalIgnoreCase)) { $rest = $path.Substring($at.Length); if ($rest -match '[^ -~]|[%"]') { return $null }; return '%' + $v + '%' + $rest }
+  }
+  if ($path -match '[^ -~]|[%"]') { return $null }
+  return $path
+}
 $node = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object { $_.Path }
-if (-not (Good $node)) { $node = "$to\node.exe" }
+if (-not (Written $node) -or -not (Good $node)) { $node = "$to\node.exe" }
 if (-not (Good $node)) {
   Write-Host "Qixi Connect needs Node.js 22 or newer, a free program that runs it, and it isn't here."
-  $answer = Read-Host 'Fetch it from nodejs.org, for Qixi Connect alone? About 90 MB. (yes/no)'
-  if ($answer -notmatch '^(y|yes)$') { No "Nothing was changed." }
+  # Not by Read-Host: where its input has ended that gives nothing at all, and nothing compared with yes counts as neither yes nor no.
+  Write-Host -NoNewline 'Fetch it from nodejs.org, for Qixi Connect alone? About 90 MB. (yes/no) '
+  $answer = [string][Console]::In.ReadLine()
+  if (-not ($answer -match '^\s*(y|yes)\s*$')) { No "Nothing was changed." }
   New-Item -ItemType Directory -Force -Path $to | Out-Null
   $new = "$to\node.new"
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072 # TLS 1.2, which an older Windows 10 has but does not offer by itself.
@@ -80,8 +93,8 @@ if (Test-Path -LiteralPath "$to\qixi-wall.exe") { Move-Item -LiteralPath "$to\qi
 Move-Item -LiteralPath "$to\qixi-wall.new.exe" -Destination "$to\qixi-wall.exe"
 [IO.File]::WriteAllText("$to\qixi-connect.mjs.new", (Part 'PROGRAM'), $utf8)
 Move-Item -LiteralPath "$to\qixi-connect.mjs.new" -Destination "$to\qixi-connect.mjs" -Force
-# All in one line, so that it can take itself away. The names by variables, as cmd reads its files in another alphabet than this one writes.
-$short = if ($node -eq "$to\node.exe") { '%LOCALAPPDATA%\qixi-connect\program\node.exe' } else { 'node.exe' }
+# All in one line, so that it can take itself away.
+$short = Written $node
 [IO.File]::WriteAllText($command, "@rem $mark (it is made anew with each install)`r`n@`"$short`" `"%LOCALAPPDATA%\qixi-connect\program\qixi-connect.mjs`" %* & exit /b`r`n", [Text.Encoding]::ASCII)
 [IO.File]::WriteAllText("$to\installed", '')
 if (-not (($env:PATH -split ';') -contains (Split-Path $command))) { Write-Host "(Its command is $command.)" }

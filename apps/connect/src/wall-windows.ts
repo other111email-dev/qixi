@@ -7,7 +7,7 @@
  */
 import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,10 +23,13 @@ export const RIGHTS = ["S-1-15-3-1", "S-1-15-3-3", "lpacCryptoServices", "regist
 /** Of Windows' own variables, what programs need to start. The person's name and folders aren't among them. */
 const SYSTEM_ENV = ["SystemRoot", "windir", "SystemDrive"];
 
-/** Beside the program, where setup compiled it. In a checkout: where the workflow does. */
-export function helperPath(): string | undefined {
+/**
+ * Beside the program, where setup compiled it; it opens places in the folder "data" beside that one alone. In a checkout where the
+ * workflow does; the trials put a copy beside their own "data" (`own`), as setup would.
+ */
+export function helperPath(own?: string): string | undefined {
   const here = dirname(fileURLToPath(import.meta.url));
-  return [join(here, "qixi-wall.exe"), join(here, "../dist/qixi-wall.exe")].find((p) => existsSync(p));
+  return [...(own ? [join(own, "../program/qixi-wall.exe")] : []), join(here, "qixi-wall.exe"), join(here, "../dist/qixi-wall.exe")].find((p) => existsSync(p));
 }
 export function windowsWorks(): Works {
   if (process.arch !== "x64") return { ok: false, says: "Qixi Connect doesn't run on this kind of Windows computer yet (only on x64)." };
@@ -41,7 +44,6 @@ const within = (folder: string, path: string) => {
 
 export interface Policy {
   name: string;
-  own: string;
   cwd: string;
   read: string[];
   write: string[];
@@ -53,22 +55,19 @@ export interface Policy {
   plain?: boolean;
   trying?: boolean;
 }
-/** Told by a file that the helper deletes as it reads it; no secret is in it, those are in the environment. */
-function policyFile(p: Policy): string {
-  const dir = join(p.own, "ai/wall");
-  mkdirSync(dir, { recursive: true });
-  const at = join(dir, `policy-${randomBytes(8).toString("hex")}`), l = (k: string, v: string | string[]) => [v].flat().map((x) => `${k} ${Buffer.from(x).toString("base64")}\n`).join("");
-  const text = l("name", p.name) + l("own", p.own) + l("cwd", p.cwd) + l("parent", String(process.pid)) + l("read", p.read) + l("write", p.write) + l("program", p.programs) + l("arg", p.args) +
+/** What the helper is asked for: the first thing on its input, where no other program can come to it. The AI gets what follows. */
+function policyText(p: Policy): string {
+  const l = (k: string, v: string | string[]) => [v].flat().map((x) => `${k} ${Buffer.from(x).toString("base64")}\n`).join("");
+  const text = l("name", p.name) + l("cwd", p.cwd) + l("parent", String(process.pid)) + l("read", p.read) + l("write", p.write) + l("program", p.programs) + l("arg", p.args) +
     l("env", p.env) + l("cap", p.caps ?? RIGHTS) + (p.plain ? l("lpac", "0") : "") + (p.trying ? l("try", "1") : "");
-  writeFileSync(at, text, { flag: "wx" });
-  return at;
+  return `${String(text.length).padStart(8, "0")}${text}`;
 }
 const envFor = (env: Record<string, string>) => ({ ...Object.fromEntries(SYSTEM_ENV.flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : []))), ...env });
-/** The helper, and by it the program, with exactly these variables. */
-export function inContainer(p: Omit<Policy, "env">, env: Record<string, string>, o: SpawnOptions = {}) {
+/** The helper, and by it the program, with exactly these variables. `policy` has to come first on its input. */
+export function inContainer(own: string, p: Omit<Policy, "env">, env: Record<string, string>, o: SpawnOptions = {}) {
   // Windows puts the container's own folder in place of this one, and starts nothing where it is missing (error 203).
   const all = envFor({ LOCALAPPDATA: p.cwd, ...env });
-  return { command: helperPath()!, args: ["wall", policyFile({ ...p, env: Object.keys(all) })], options: { ...o, env: all, windowsHide: true, shell: false } satisfies SpawnOptions };
+  return { command: helperPath(own)!, args: ["wall"], policy: policyText({ ...p, env: Object.keys(all) }), options: { ...o, env: all, windowsHide: true, shell: false } satisfies SpawnOptions };
 }
 
 /** A program outside our folder is run from a copy in it. Kept while the original is the same file; all of one AI lie side by side, as at their maker's. */
@@ -109,9 +108,24 @@ dir /b "%QIXI_HOME%" >nul 2>nul && echo listed
 echo end
 `.replaceAll("\n", "\r\n");
 
-/** Undefined when the wall holds, else what went wrong. */
-export function hold(w: Wall, more: Partial<Policy> = {}): string | undefined {
-  const own = realpathSync.native(w.elsewhere!.own), at = join(own, "ai/wall");
+/** The places of a wall, each exactly where it is said to be: a link that stands there now was put there by an AI, to have what it leads to opened. */
+function placesOf(w: Wall): { own: string; read: string[]; write: string[] } {
+  const own = realpathSync.native(w.elsewhere!.own), read: string[] = [], write: string[] = [];
+  if (w.elsewhere!.names?.length) throw new Error("on Windows only whole places can be opened");
+  for (const p of w.places) {
+    if (p.type === "empty") continue; // What isn't opened is refused: nothing to cover.
+    if (p.at !== p.from) throw new Error("on Windows nothing can be shown under another name");
+    // Not its own folder itself either: beside "ai" lies what connects it to a Qixi.
+    if (!within(join(own, "ai"), p.from)) throw new Error("a place lies outside Qixi Connect's own folder for the AIs");
+    if (lstatSync(p.from).isSymbolicLink() || realpathSync.native(p.from) !== p.from) throw new Error("a place of Qixi Connect's own was changed into a link");
+    (p.type === "read" ? read : write).push(p.from);
+  }
+  return { own, read, write };
+}
+
+/** The same wall as the one that is about to be used, with all its places, tried from inside: undefined when it holds, else what went wrong. */
+export function hold(w: Wall): string | undefined {
+  const { own, read, write } = placesOf(w), at = join(own, "ai/wall");
   mkdirSync(at, { recursive: true });
   const dir = mkdtempSync(join(at, "try-")), inside = join(dir, "inside"), secret = join(dir, "secret.txt"), beside = join(dir, "beside.txt"), word = randomBytes(12).toString("hex");
   try {
@@ -120,9 +134,9 @@ export function hold(w: Wall, more: Partial<Policy> = {}): string | undefined {
     writeFileSync(join(inside, "try.cmd"), TRIES);
     writeFileSync(secret, "secret\r\n");
     const cmd = join(process.env["SystemRoot"] ?? "C:\\Windows", "System32\\cmd.exe");
-    const c = inContainer({ name: containerOf(w.elsewhere!.who), own, cwd: inside, read: [inside], write: [], programs: [cmd], args: ["/d", "/q", "/c", "try.cmd"], trying: true, ...more },
+    const c = inContainer(own, { name: containerOf(w.elsewhere!.who), cwd: inside, read: [inside, ...read], write, programs: [cmd], args: ["/d", "/q", "/c", "try.cmd"], trying: true },
       { QIXI_SEEN: join(inside, "seen.txt"), QIXI_SECRET: secret, QIXI_BESIDE: beside, QIXI_HOME: homedir() });
-    const r = spawnSync(c.command, c.args, { ...c.options, encoding: "utf8", timeout: 30_000 });
+    const r = spawnSync(c.command, c.args, { ...c.options, input: c.policy, encoding: "utf8", timeout: 30_000 });
     const lines = (r.stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (lines.length === 2 && lines[0] === `seen ${word}` && lines[1] === "end" && !existsSync(beside)) return undefined;
     const got = lines.filter((l) => /^(read|wrote|listed|started)$/.test(l));
@@ -137,26 +151,18 @@ export async function readyOnWindows(o: Start): Promise<Ready | string> {
   if (!e) return "This AI can't be locked in on Windows yet, so it isn't started.";
   let c: ReturnType<typeof inContainer>;
   try {
-    const own = realpathSync.native(e.own), read: string[] = [], write: string[] = [];
-    if (e.names?.length) throw new Error("on Windows only whole places can be opened");
-    for (const p of o.wall.places) {
-      if (p.type === "empty") continue; // What isn't opened is refused: nothing to cover.
-      if (p.at !== p.from) throw new Error("on Windows nothing can be shown under another name");
-      const at = realpathSync.native(p.from);
-      // Not its own folder itself either: beside "ai" lies what connects it to a Qixi.
-      if (!within(join(own, "ai"), at)) throw new Error("a place lies outside Qixi Connect's own folder for the AIs");
-      (p.type === "read" ? read : write).push(at);
-    }
     const wrong = hold(o.wall);
     if (wrong) return `Not started: this Windows doesn't keep your files out of the AI's reach (${wrong}).`;
-    c = inContainer({ name: containerOf(e.who), own, cwd: realpathSync.native(o.wall.chdir), read, write, programs: copied(own, e.who, [o.command[0]!, ...(e.programs ?? [])]), args: o.command.slice(1) }, o.env);
+    const { own, read, write } = placesOf(o.wall);
+    c = inContainer(own, { name: containerOf(e.who), cwd: realpathSync.native(o.wall.chdir), read, write, programs: copied(own, e.who, [o.command[0]!, ...(e.programs ?? [])]), args: o.command.slice(1) }, o.env);
   } catch (x) {
     return `Not started: ${(x as Error).message}.`;
   }
   return {
-    not: () => rmSync(c.args[1]!, { force: true }),
+    not() {},
     start() {
       const child = spawn(c.command, c.args, { ...c.options, stdio: ["pipe", "pipe", "pipe"] });
+      child.stdin.on("error", () => {}).write(c.policy);
       if (child.pid) o.inside?.(child.pid);
       const there = () => !!child.pid && child.exitCode === null && child.signalCode === null;
       // The helper's end closes the job, and with it goes all that is in there. Windows has no way to ask a program without a window to end by itself.
