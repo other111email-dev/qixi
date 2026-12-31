@@ -3,20 +3,24 @@
  * (Zhinü D0025, D0074, D0144; shared in batch 9, D0227). One store per app: what is said, what waits to
  * go with the next message (ink, images), whether an answer is coming.
  */
-import type { ChatAttachment, ChatEvent, PermissionAnswer, PermissionRequest, SavedAttachment } from "@zhinu/core";
+import type { AiChoice, ChatAttachment, ChatEvent, PermissionAnswer, PermissionRequest, SavedAttachment } from "@zhinu/core";
 import { type ChatKept, keepChat } from "./chat-kept.ts";
+import type { CallTo } from "./at-call.ts";
 import { boxText } from "./box-text.ts";
 import type { Video } from "../media/lens.ts";
 import { preparePdf, prepareImage, prepareVideo } from "./images.ts";
 
 /** What the button under an answer that isn't whole sends. */
-export interface Again { text: string; files?: true; begun?: true }
+export interface Again { text: string; files?: true; begun?: true; /** The AI that was called, by its name (Q0450). */ called?: string; /** Which one that is: its name may be another's later. */ ai?: AiChoice }
 
 /** An attachment as the chat shows it: a thumbnail (data URL now, or a saved file to fetch) and its words. */
 export type ShownAttachment = { title?: string; text?: string; src?: string; saved?: string; id?: string; own?: boolean; /** The video whose pictures these are (Q0390): here, or saved. */ film?: string; filmSaved?: string };
 
 export type ChatItem =
-  | { kind: "user"; text: string; attachments?: ShownAttachment[] }
+  /** `called`: the AI it was put to with an @ (Q0450); `ai`: which one that is. */
+  | { kind: "user"; text: string; called?: string; ai?: AiChoice; attachments?: ShownAttachment[] }
+  /** To oneself: no AI got it. */
+  | { kind: "note"; text: string; attachments?: ShownAttachment[] }
   /** `actions`: buttons under a command's answer, drawn by the app (`renderActions`). */
   /** `by`: who wrote it, as the saved chat keeps it (`ChatExchange.model`); nobody: Qixi itself; "": not said yet. */
   | { kind: "text"; text: string; actions?: unknown[]; by?: string }
@@ -37,7 +41,7 @@ export const shownOf = (a: ChatAttachment): ShownAttachment => ({ ...(a.title ? 
 export const shownSaved = (a: SavedAttachment): ShownAttachment => ({ ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.image ? { saved: a.image } : {}), ...(a.video ? { filmSaved: a.video } : {}), ...(a.id ? { id: a.id } : {}), ...(a.kind === "image" ? { own: true } : {}) });
 
 /** `key`: what was open when it was written (the app's `historyKey`). `held`: it goes only when the person sends it; `why`. */
-export interface Queued { text: string; key?: unknown; held?: boolean; why?: string }
+export interface Queued { text: string; key?: unknown; held?: boolean; why?: string; /** The AI it is for (Q0450). */ to?: CallTo }
 const OTHER_OPEN = "Not sent: you wrote it with something else open.";
 
 export interface AskedNow { id: string; raw: string; text: string; files: number; there?: true }
@@ -71,12 +75,12 @@ function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
 /** As core's (connect-protocol.ts; a test compares them): this file takes only types from there, so that it loads fast. */
 export const PART_DONE = "Part of it may be done";
 /** The request once more, or to go on with it: asked again after a tool has run, it could be done twice. */
-export const againOf = (q: { text: string; files: boolean }, tools: boolean, why: string): Again => ({ text: q.text, ...(q.files ? { files: true as const } : {}), ...(tools || why.includes(PART_DONE) || q.text.startsWith(GO_ON) ? { begun: true as const } : {}) });
+export const againOf = (q: { text: string; files: boolean; called?: string | undefined; ai?: AiChoice | undefined }, tools: boolean, why: string): Again => ({ text: q.text, ...(q.called !== undefined ? { called: q.called } : {}), ...(q.ai ? { ai: q.ai } : {}), ...(q.files ? { files: true as const } : {}), ...(tools || why.includes(PART_DONE) || q.text.startsWith(GO_ON) ? { begun: true as const } : {}) });
 /** An answer that ended on an error says how to ask again; not when another model goes on with it at one tap. */
 function withAgain(items: ChatItem[]): ChatItem[] {
   const last = items.at(-1), at = items.findLastIndex((x) => x.kind === "user"), q = items[at];
   if (last?.kind !== "error" || last.again || last.goOn || q?.kind !== "user") return items;
-  return [...items.slice(0, -1), { ...last, again: againOf({ text: q.text.replace(/^🎤 /, ""), files: !!q.attachments?.length }, items.slice(at).some((x) => x.kind === "tool"), last.text) }];
+  return [...items.slice(0, -1), { ...last, again: againOf({ text: q.text.replace(/^🎤 /, ""), files: !!q.attachments?.length, called: q.called, ai: q.ai }, items.slice(at).some((x) => x.kind === "tool"), last.text) }];
 }
 
 export interface ChatStore {
@@ -89,7 +93,7 @@ export interface ChatStore {
    * anew when the page changes between the computer's and the phone's layout (Q0126).
    */
   queued: readonly Queued[];
-  queue(text: string, key?: unknown): void;
+  queue(text: string, key?: unknown, to?: CallTo): void;
   unqueue(at: number): void;
   /** The person sends a held one after all: it goes with what is open now, at its place in the order. */
   release(at: number, key: unknown): void;
@@ -103,6 +107,8 @@ export interface ChatStore {
   /** One that was taken is on its way. */
   sendingQueued: boolean;
   queuedGoing?: string | undefined;
+  /** Whom the one that was taken is for. */
+  queuedTo?: CallTo | undefined;
   /** Messages that stand in the talk but were never sent, and aren't back in the box either; and the lines that say so. */
   unsent: WeakSet<ChatItem>;
   /** The line saying that the message still in the box wasn't sent; the next try takes it off. */
@@ -168,8 +174,8 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
     running: false,
     queued: [],
     sendingQueued: false,
-    queue(text, key) {
-      store.queued = [...store.queued, { text, key }];
+    queue(text, key, to) {
+      store.queued = [...store.queued, { text, key, ...(to ? { to } : {}) }];
       store.set(store.items);
     },
     unqueue(at) {
@@ -177,18 +183,18 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
       store.set(store.items);
     },
     release(at, key) {
-      store.queued = store.queued.map((q, i) => (i === at ? { text: q.text, key } : q));
+      store.queued = store.queued.map((q, i) => (i === at ? { text: q.text, key, ...(q.to ? { to: q.to } : {}) } : q));
       store.set(store.items);
     },
     takeQueued(key) {
       if (store.sendingQueued || store.running) return undefined;
-      let next: string | undefined;
+      let next: string | undefined, to: CallTo | undefined;
       const left: Queued[] = [];
       for (const q of store.queued) {
         // What was written before anything was open belongs to what opened first.
         const here = !q.key || q.key === key;
         if (next !== undefined || q.held) left.push(q);
-        else if (here) next = q.text;
+        else if (here) (next = q.text), (to = q.to);
         else if (key) left.push({ ...q, held: true, why: OTHER_OPEN });
         else return undefined;
       }
@@ -196,12 +202,13 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
       store.queued = left;
       store.sendingQueued = next !== undefined;
       store.queuedGoing = next;
+      store.queuedTo = to;
       store.set(store.items);
       return next;
     },
     queuedDone() {
       store.sendingQueued = false;
-      store.queuedGoing = undefined;
+      store.queuedGoing = store.queuedTo = undefined;
       store.set(store.items);
     },
     unsent: new WeakSet(),
@@ -265,13 +272,13 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         const shown = [...(e.saved?.map(shownSaved) ?? []), ...(e.attachments?.map(shownOf) ?? [])];
         // A page that loads asks more than once: before it knows its cell, and after.
         const again = store.cameBack?.id === e.id ? store.items.indexOf(store.cameBack.at) : -1;
-        const said: ChatItem = { kind: "user", text: e.question, ...(shown.length ? { attachments: shown } : {}) };
+        const said: ChatItem = { kind: "user", text: e.question, ...(e.called !== undefined ? { called: e.called } : {}), ...(e.calledAi ? { ai: e.calledAi } : {}), ...(shown.length ? { attachments: shown } : {}) };
         const before = (again >= 0 ? store.items.slice(0, again) : store.items).filter((x) => !(x.kind === "permission" && cards.has(x.request.id)) && !(e.instead && store.lastSaved?.includes(x)));
         const items = e.events.reduce(withEvent, [...before, said]);
         store.cameBack = { id: e.id, at: said };
         if (e.instead) store.lastSaved = undefined;
         // One its person stopped has no error to end on.
-        if (e.ended !== undefined && items.at(-1)?.kind !== "error") items.push({ kind: "info", text: e.ended, again: againOf({ text: e.question, files: shown.length > 0 }, e.events.some((x) => x.type === "tool_call"), e.ended) });
+        if (e.ended !== undefined && items.at(-1)?.kind !== "error") items.push({ kind: "info", text: e.ended, again: againOf({ text: e.question, files: shown.length > 0, called: e.called, ai: e.calledAi }, e.events.some((x) => x.type === "tool_call"), e.ended) });
         store.set(e.running ? items : withAgain(items), e.running);
         return;
       }

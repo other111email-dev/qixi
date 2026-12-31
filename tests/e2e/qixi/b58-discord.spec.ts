@@ -85,9 +85,14 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   expect(typed).toMatch(/^\/qixi link [A-Z2-9]{4}-[A-Z2-9]{4}$/);
   await shot(page, "2-code");
 
-  const kai = d.user("Kai"), channel = d.channel(d.guild("Robotics Club"), "motor-board");
+  const kai = d.user("Kai"), guild = d.guild("Robotics Club"), channel = d.channel(guild, "motor-board");
+  d.mayRoles(guild, false); // as on a server that added the app before Q0460
   expect(await d.type(channel, kai, "link", { code: typed.split(" ").at(-1)! })).toContain("Linked");
   await expect(page.getByTestId("discord-link")).toContainText("Linked with #motor-board in Robotics Club.");
+  await expect(page.getByTestId("discord-hint")).toHaveText("To have agents in the @ list of Robotics Club, in colour, somebody there turns on Manage Roles for the role “Qixi Test” (Server Settings, Roles).");
+  await shot(page, "2b-manage-roles");
+  d.mayRoles(guild, true);
+  await expect(page.getByTestId("discord-hint")).toHaveCount(0);
   await page.getByRole("button", { name: "Done" }).click();
   await expect(page.getByTestId("room-list")).toContainText("Linked with Discord");
   await page.getByTestId("room-list").getByRole("button", { name: /^General/ }).click();
@@ -132,6 +137,11 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   await there.getByRole("radio", { name: "Everybody" }).click();
   await expect(agent.getByRole("note")).toContainText("work without asking you");
   d.write(channel, own, "@my agent is it the RS version?");
+  // The agent is in Discord's own @ list now (Q0460), and a mention of it reads as its name here.
+  // It waits ten seconds first: somebody may only be trying the buttons.
+  await expect.poll(() => d.roles(guild).map((r) => r.name), { timeout: 30_000 }).toEqual([expect.stringMatching(/'s agent$/)]);
+  const role = d.roles(guild)[0]!;
+  d.write(channel, kai, `<@&${role.id}> which driver is it?`);
   await page.setViewportSize({ width: 390, height: 844 });
   await goTo(page, "Your account");
   await agent.scrollIntoViewIfNeeded();
@@ -139,6 +149,9 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   await shot(page, "3b-your-agent-phone");
   await goTo(page, "Chat");
   await expect(page.locator(".room-msg", { hasText: "is it the RS version" })).toContainText(", from Discord");
+  const called = page.locator(".room-msg", { hasText: "which driver is it?" });
+  await expect(called).toContainText(`@${role.name} which driver is it?`);
+  await expect(called.locator(".room-at")).toHaveText(`@${role.name}`);
 
   // A phone: the same mark in the talk, and the end of it from the list.
   await page.setViewportSize({ width: 390, height: 844 });
@@ -155,6 +168,7 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   await page.getByRole("button", { name: "End the link", exact: true }).click();
   await expect(page.getByTestId("room-list")).not.toContainText("Linked with Discord");
   await expect.poll(() => d.hooks().length).toBe(0);
+  await expect.poll(() => d.roles(guild)).toEqual([]);
   expect(d.messages(channel).at(-1)!.content).toContain("isn't linked with Qixi any more");
   await page.getByRole("button", { name: "More for General" }).click();
   await page.getByRole("menuitem", { name: "Link with Discord…" }).click();

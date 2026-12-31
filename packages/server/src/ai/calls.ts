@@ -44,6 +44,8 @@ export class AiRefusal extends Error {
   readonly unsent: boolean;
   /** Another model that can go on with the chat, offered as a button under the message. */
   goOn?: { model: string; name: string };
+  /** What a service answered with, for the log. */
+  status?: number;
   constructor(message: string, unsent = false) {
     super(message);
     this.unsent = unsent;
@@ -235,17 +237,25 @@ function toolCalls(body: unknown): number {
   return (Array.isArray(asked) ? asked.length : 0) + (Array.isArray(b?.content) ? b.content.filter((x) => (x as { type?: unknown } | null)?.type === "tool_use").length : 0);
 }
 
-/** A model that can't take a picture or call tools says so with a 4xx, which the provider answers by asking again without. */
-const RETRIED_WITHOUT = /image|vision|multimodal|mmproj|support (tools|tool)|tools? (are|is) not supported/i;
+/** A model that can't take a picture or call tools, or names the longest answer otherwise (say.ts), says so with a 4xx, which the provider answers by asking again without. */
+const RETRIED_WITHOUT = /image|vision|multimodal|mmproj|support (tools|tool)|tools? (are|is) not supported|max_(completion_)?tokens/i;
 
-async function call(c: AiCaller, url: URL, body: string, beta: string | null, signal?: AbortSignal | null, waiting?: (words: string) => void): Promise<Response> {
+/** What a question may bring along beside its body. */
+export interface Asked {
+  /** Told when it waits for Google by itself. */
+  waiting?: (words: string) => void;
+  /** The longest that it may wait for Google altogether (ms): whoever gives up after a while themselves says so. */
+  patience?: number;
+}
+
+async function call(c: AiCaller, url: URL, body: string, beta: string | null, signal: AbortSignal | null | undefined, asked: Asked, seen: { status?: number }): Promise<Response> {
   const t = c.target();
   const to = t.where === "anthropic" ? `${t.baseUrl}/v1/messages${url.search}` : `${t.baseUrl}/chat/completions`;
   const failed = (p: AiProblem): never => {
     c.state(p);
     throw new AiRefusal(c.reasons ? `${NOT_NOW}: ${p.why}` : NOT_NOW);
   };
-  let waits = 0;
+  let waits = 0, patience = asked.patience ?? Infinity;
   for (let again = 0; ; again++) {
     let res: Response, text: string;
     try {
@@ -270,15 +280,17 @@ async function call(c: AiCaller, url: URL, body: string, beta: string | null, si
       if (n > CALLS_MAX) throw new AiRefusal(`This AI asked for ${n} tools in one answer, and ${CALLS_MAX} is the most: nothing of it was done. Ask again, for less at a time`);
       return new Response(text, { status: 200, headers: { "content-type": "application/json" } });
     }
+    seen.status = res.status;
     const why = said(text, t.key);
     if (t.gemini) {
       const p = geminiProblem(res.status, text, why, Date.now());
-      const ms = p.kind === "minute" && p.waitMs !== undefined && p.waitMs <= GOOGLE_WAIT_MS && waits < GOOGLE_WAITS ? p.waitMs + 500 : p.kind === "busy" && again < 2 ? 1000 * 4 ** again : undefined;
+      const ms = p.kind === "minute" && p.waitMs !== undefined && p.waitMs <= Math.min(GOOGLE_WAIT_MS, patience) && waits < GOOGLE_WAITS ? p.waitMs + 500 : p.kind === "busy" && again < 2 ? 1000 * 4 ** again : undefined;
       if (ms !== undefined) {
         if (p.kind === "minute") {
           waits++;
+          patience -= ms;
           const s = Math.ceil(ms / 1000);
-          waiting?.(`Google's limit for this minute is reached. Qixi goes on by itself in ${s} second${s === 1 ? "" : "s"}.`);
+          asked.waiting?.(`Google's limit for this minute is reached. Qixi goes on by itself in ${s} second${s === 1 ? "" : "s"}.`);
         }
         await (c.wait ?? sleep)(ms, signal);
         if (signal?.aborted) throw signal.reason; // stopped while it waited: not asked again
@@ -339,7 +351,13 @@ export function callingFetch(c: AiCaller): typeof fetch {
     const answer = inTurn(c.turn, async () => {
       if (signal?.aborted) throw stopped();
       sent = true;
-      return call(c, url, body, beta, signal, (init as { waiting?: (words: string) => void } | undefined)?.waiting);
+      const seen: { status?: number } = {};
+      try {
+        return await call(c, url, body, beta, signal, (init ?? {}) as Asked, seen);
+      } catch (e) {
+        if (e instanceof AiRefusal && seen.status !== undefined) e.status = seen.status;
+        throw e;
+      }
     });
     if (!signal) return answer;
     return new Promise((ok, no) => {

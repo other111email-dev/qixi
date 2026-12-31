@@ -21,7 +21,7 @@ import { basename, dirname, isAbsolute, join, normalize, relative, resolve } fro
 import { fileURLToPath } from "node:url";
 import { anthropicCredentials, ChatAgent, type ChatImage, type ChatModel, claudeCodeStatus, createModel, createViewer, DEFAULT_CONFIG, imageModelConfig, type ModelAccess, probeOpenAICompat, providerLabel, SessionLink, whereOf } from "@zhinu/agent";
 import { computerGoesTo } from "./ai/goes-to.ts";
-import { type AiAsk, type AlwaysFile, type AlwaysRule, type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, type ClaudeCodeMode, describePermission, guardedPath, needsAiOk, offersFor, parseAlwaysFile, type PermissionAnswer, type PermissionRequest, ruleCovers, WRITE_TOOLS } from "@zhinu/core";
+import { type AiAsk, type AiChoice, type AlwaysFile, type AlwaysRule, type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, type ClaudeCodeMode, describePermission, guardedPath, needsAiOk, offersFor, parseAlwaysFile, type PermissionAnswer, type PermissionRequest, ruleCovers, WRITE_TOOLS } from "@zhinu/core";
 import type { ContextPart, PermissionAsk, PermissionReply } from "@zhinu/agent";
 import { NO_PICTURES } from "./connect/offer.ts";
 import { type Actor, Anchor, type ChatAttachment, type ChatConfig, type ChatEvent, type ChatStatus, connectSession, type DataRoute, type ImageModelConfig, type SavedAttachment, type SocketCtor } from "@zhinu/core";
@@ -87,7 +87,7 @@ export interface ChatRoute {
 }
 
 /** What the chat says to someone who picked no AI, or has none to pick. */
-export const NO_AI = "Your chat has no AI: pick one under the message box, or bring your own there. Everything else in Qixi works without one";
+export const NO_AI = "Your chat has no AI: pick one in Your account, or add your own there. Everything else in Qixi works without one";
 
 interface Conversation {
   route: ChatRoute;
@@ -311,9 +311,9 @@ export const CHAT_OF = "chat:";
 export class ChatHost {
   private file: string;
   /** The model for a window's chat; none: its person has no AI. Default: this computer's own choice, for everyone. */
-  routeOf: (window: string, chat?: string) => ChatRoute | undefined = () => this.computer();
+  routeOf: (window: string, chat?: string, /** Called by a message, instead of the one they chose (Q0450). */ ai?: AiChoice) => ChatRoute | undefined = () => this.computer();
   /** Why a window has none, in its person's words. */
-  whyNone: (window: string) => string = () => NO_AI;
+  whyNone: (window: string, ai?: AiChoice) => string = () => NO_AI;
   /** Throws unless this person said OK to what they write going there (Q0420). Asked before every way out of here. `picture`: the host that they allowed pictures to before. The session sets it. */
   mayGo: (person: string, to: AiAsk | undefined, picture?: string) => void = (_p, to) => {
     if (to) throw needsAiOk(to);
@@ -544,7 +544,7 @@ export class ChatHost {
    */
   verifier(person: string, model?: string, route: ChatRoute = this.computer()): { cfg: ChatConfig; access?: ModelAccess; actor: Actor & { kind: "agent" }; /** Throws once its person said no. */ may(): void } {
     // An AI picked from the server's or their own is that one model: another name on the same key would be nobody's choice.
-    if (route.access && model && model !== route.config.model) throw new Error(`Your AI now is ${route.access.name}: pick another under the message box for a second look by another model`);
+    if (route.access && model && model !== route.config.model) throw new Error(`Your AI now is ${route.access.name}: pick another in Your account for a second look by another model`);
     const cfg: ChatConfig = { ...route.config, ...(model ? { model } : {}) };
     const id = cfg.model || (cfg.provider === "openai-compatible" ? "" : "claude-opus-5-5");
     if (!id) throw new Error("No model is set up (Model settings): a person verifies instead, as before (a second model is a power feature, Q0040)");
@@ -601,7 +601,6 @@ export class ChatHost {
     const id = conv.model.conversationId?.();
     if (!id || !conv.resumeKey) return;
     const all = this.resumable(), model = this.resumeFor(conv);
-    if (all[conv.resumeKey]?.id === id && all[conv.resumeKey]?.model === model) return;
     all[conv.resumeKey] = { id, model, at: new Date().toISOString() };
     const keep = Object.entries(all).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 200);
     try {
@@ -642,18 +641,18 @@ export class ChatHost {
     return c ? () => this.modelFor(c) : () => "";
   }
 
-  /** Another AI picked, or its setup changed: the next message starts with that one, told what was said before (`recap`). */
-  refresh(window: string): void {
+  /** Another AI called or picked, or its setup changed: the next message starts with that one, told what was said before (`recap`). */
+  refresh(window: string, ai?: AiChoice): void {
     const c = this.conversations.get(window);
-    if (c && this.outdated(window, c) && !this.goOn(window, c)) this.drop(window);
+    if (c && this.outdated(window, c, ai) && !this.goOn(window, c, ai)) this.drop(window);
   }
 
   /**
    * Another model of the same Gemini key (Qixi Q0210): the conversation goes on with everything in it, so nothing is
    * looked up twice when one model's day is over. What it does from now on carries the new model's name.
    */
-  private goOn(window: string, c: Conversation): boolean {
-    const to = this.routeOf(window, c.id), own = "own:gemini:";
+  private goOn(window: string, c: Conversation, ai?: AiChoice): boolean {
+    const to = this.routeOf(window, c.id, ai), own = "own:gemini:";
     if (!to?.key.startsWith(own) || !c.route.key.startsWith(own) || !c.model.goOnWith) return false;
     const human: Actor = { kind: "human", id: c.person };
     c.model.goOnWith(to.config.model, to.access?.fetch);
@@ -672,8 +671,8 @@ export class ChatHost {
   }
 
   /** Nothing is being answered, and the window's AI is another one now: the next message won't go on with this conversation. */
-  private outdated(window: string, c: Conversation): boolean {
-    return c.route.key !== this.routeOf(window)?.key && !c.agent.running && !c.preparing;
+  private outdated(window: string, c: Conversation, ai?: AiChoice): boolean {
+    return c.route.key !== this.routeOf(window, undefined, ai)?.key && !c.agent.running && !c.preparing;
   }
 
   /**
@@ -681,17 +680,19 @@ export class ChatHost {
    * with its first message, so it knows what was said before (D0057).
    * `resumeKey` (the design): a Claude Code chat continues its own earlier
    * conversation about it instead, when there is one (D0155).
+   * `ai`: the one this message calls (Q0450). `since`: what others answered in this chat after a time, for a
+   * conversation that goes on where it was then.
    */
-  send(clientId: string, human: Actor, text: string, emit: (e: ChatEvent) => void, recap?: string, attachments: ChatAttachment[] = [], onUsage?: (u: { input: number; output: number }) => void, resumeKey?: string): void {
+  send(clientId: string, human: Actor, text: string, emit: (e: ChatEvent) => void, recap?: string, attachments: ChatAttachment[] = [], onUsage?: (u: { input: number; output: number }) => void, resumeKey?: string, opts: { ai?: AiChoice | undefined; since?: (at: string, model: string) => string } = {}): void {
     if (human.kind !== "human") throw new Error("The built-in chat is for people; agents can use the session directly.");
-    const to = this.routeOf(clientId);
-    if (!to) throw new Error(this.whyNone(clientId));
+    const to = this.routeOf(clientId, undefined, opts.ai);
+    if (!to) throw new Error(this.whyNone(clientId, opts.ai));
     if (to.own && attachments.length) throw new Error(NO_PICTURES);
     this.mayGo(human.id, this.goesTo(to));
-    this.refresh(clientId);
+    this.refresh(clientId, opts.ai);
     let conv = this.conversations.get(clientId);
     if (!conv) {
-      const url = this.rpcUrl(), id = `${CHAT_OF}${randomUUID()}`, route = this.routeOf(clientId, id)!;
+      const url = this.rpcUrl(), id = `${CHAT_OF}${randomUUID()}`, route = this.routeOf(clientId, id, opts.ai)!;
       // The chat's agent works on the design of the window it was started from, and follows it there (D0189),
       // in process and through Claude Code's MCP bridge alike.
       // All of Claude Code (Qixi Q0015): its cwd is the knowledge base (scratch/ set up there), its mode the chat's.
@@ -712,6 +713,8 @@ export class ChatHost {
       const resumed = !!saved && saved.model === this.resumeFor(conv) && !inUse(saved.id) && !!model.resume;
       if (resumed) model.resume!(saved!.id);
       this.conversations.set(clientId, conv);
+      const missed = resumed && !route.own ? opts.since?.(saved!.at, saved!.model) : undefined;
+      if (missed) text = `[Said in this chat since your last answer, and answered by another AI; for context only]\n${missed}\n[End of it]\n\n${text}`;
       if (recap && !resumed && !route.own) text = `[Earlier conversation about this cell, saved by Zhinü; for context only]\n${recap}\n[End of earlier conversation]\n\n${text}`;
     }
     if (conv.agent.running || conv.preparing) throw new Error("Still answering the previous message");
@@ -977,6 +980,11 @@ export class ChatHost {
     const c = this.conversations.get(clientId);
     c?.preparing?.abort();
     c?.agent.stop();
+  }
+
+  /** The AI that a chat's agent is, for what its own tools ask of an AI: the one that was called, not another company's (Q0450). */
+  aiOfAgent(chat: string): ChatRoute | undefined {
+    return chat.startsWith(CHAT_OF) ? [...this.conversations.values()].find((c) => c.id === chat)?.route : undefined;
   }
 
   /** The connection in whose place a chat's agent works now; undefined: no such chat, or it is over. */

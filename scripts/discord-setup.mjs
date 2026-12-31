@@ -16,8 +16,8 @@ const TRY = process.env.QIXI_DISCORD_TRY, DIR = TRY || "/etc/qixi";
 const HERE = process.env.QIXI_DISCORD_STAND_IN;
 const API = TRY && /^http:\/\/127\.0\.0\.1:\d+$/.test(HERE ?? "") ? HERE : "https://discord.com/api/v10";
 const ENV = join(DIR, "server.env"), TOKEN = join(DIR, "discord-token");
-/** View Channel, Read Message History, Manage Webhooks: as `inviteAddress` in packages/server/src/discord/bridge.ts. */
-const PERMISSIONS = "536937472";
+/** View Channel, Read Message History, Manage Webhooks, Manage Roles: as `inviteAddress` in packages/server/src/discord/bridge.ts. */
+const PERMISSIONS = "805372928";
 // Application flags (docs.discord.com, Application): the full intent of a checked app, and the limited ones, the only ones an app may set itself.
 const CONTENT = 1 << 18, LIMITED = { presence: 1 << 13, members: 1 << 15, content: 1 << 19 };
 

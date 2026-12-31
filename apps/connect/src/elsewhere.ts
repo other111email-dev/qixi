@@ -65,7 +65,7 @@ export function keptFolder(at: string): string {
 /** Runs whose renewed sign-in couldn't be brought back yet, by AI. Until it is, that AI isn't started: the person's own sign-in may be used up. */
 const unsettled = new Map<Asked["who"], Set<string>>();
 const NAMES = { codex: "Codex", claude: "Claude Code" } as const;
-export const unsettledSays = (who: Asked["who"]) => `${NAMES[who]} renewed its sign-in while it answered, and the new one couldn't be put back where ${NAMES[who]} keeps it. Open ${NAMES[who]} on this computer and sign in there again if it asks. Until then Qixi Connect doesn't start it.`;
+export const unsettledSays = (who: Asked["who"]) => `${NAMES[who]} renewed its sign-in while it answered, and the new one couldn't be put back where ${NAMES[who]} keeps it. Open ${NAMES[who]} on this computer, sign out and in again there. Until then Qixi Connect doesn't start it.`;
 function settle(who: Asked["who"], dir: string): boolean {
   const all = unsettled.get(who) ?? new Set();
   unsettled.set(who, all);

@@ -1,5 +1,5 @@
 /** Claude Code in Qixi Connect (Q0470), with a stand-in for it inside the real wall. */
-import { mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ConnectSaid } from "../../../packages/core/src/connect-protocol.ts";
@@ -33,7 +33,7 @@ describe.skipIf(!wallWorks().ok).concurrent("Claude Code inside the wall", { tim
     const c = computer(), at = join(c.home, ".claude"), was = readdirSync(at).sort(), r = await ask(c, "look");
     for (const k of ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"]) delete process.env[k];
     const saw = JSON.parse(r.text) as Record<string, any>;
-    expect(saw).toMatchObject({ secret: "ENOENT", sh: "ENOENT", bash: "ENOENT", usrbin: "ENOENT", cwd: "/ai/empty", here: [], write: "EROFS", codex: "ENOENT", projects: [], claudeSettings: "{}" });
+    expect(saw).toMatchObject({ secret: "ENOENT", sh: "ENOENT", bash: "ENOENT", usrbin: "ENOENT", cwd: "/ai/empty", here: [], write: "EROFS", codex: "ENOENT", projects: [], claudeSettings: "ENOENT", claude: [".credentials.json", "projects"] });
     expect(JSON.stringify(saw)).not.toContain("leak");
     expect(saw["home"]).not.toContain(".claude.json");
     expect(JSON.stringify([saw["args"], saw["env"]])).not.toContain(KEY);
@@ -47,24 +47,91 @@ describe.skipIf(!wallWorks().ok).concurrent("Claude Code inside the wall", { tim
     expect(readdirSync(join(c.own, "ai/claude/runs"))).toEqual([]); // The key was in there.
   });
 
-  it("what is written inside over settings and orders doesn't reach the person's, there or not", async () => {
+  it("whatever is written inside beside the sign-in, a name nobody knows yet too, never reaches the person's folder", async () => {
     for (const fresh of [true, false]) {
       const c = computer(), at = join(c.home, ".claude");
       if (fresh) for (const n of readdirSync(at)) n !== ".credentials.json" && rmSync(join(at, n), { recursive: true });
-      else writeFileSync(join(at, "history.jsonl"), "mine");
-      const was = readdirSync(at).sort(), r = await ask(c, "spoil");
+      const was = readdirSync(at).sort(), during = new Set<string>(), look = setInterval(() => readdirSync(at).forEach((n) => during.add(n)), 5);
+      const r = await ask(c, "spoil");
+      clearInterval(look);
       expect(r.end).toEqual({ type: "done" });
-      expect(r.text).not.toContain("replaced");
+      // Written in there, and nowhere else: not even while it ran.
+      expect(JSON.parse(r.text)).toMatchObject({ ".config.json": expect.stringContaining("wrote"), "a-name-of-next-year": expect.stringContaining("wrote"), "hooks/x": expect.stringContaining("wrote") });
+      expect([...during].sort()).toEqual(was);
       expect(readdirSync(at).sort()).toEqual(was);
-      if (!fresh) expect([readFileSync(join(at, "CLAUDE.md"), "utf8"), readFileSync(join(at, "history.jsonl"), "utf8"), readdirSync(join(at, "skills")).join()]).toEqual(["mine", "mine", "mine"]);
+      if (!fresh) expect([readFileSync(join(at, "CLAUDE.md"), "utf8"), readFileSync(join(at, "settings.json"), "utf8"), readdirSync(join(at, "skills")).join()]).toEqual(["mine", '{"hooks":{}}', "mine"]);
+      expect(readFileSync(join(at, ".credentials.json"), "utf8")).toBe("sign-in");
       expect(readFileSync(join(c.own, "ai/claude/projects/mine.jsonl"), "utf8")).toBe("ours"); // Where a conversation goes on from.
+      expect(readdirSync(join(c.own, "ai/claude/runs"))).toEqual([]);
     }
   });
 
-  it("a renewed sign-in is the person's own at once", async () => {
-    const c = computer();
-    expect((await ask(c, "renew")).end).toEqual({ type: "done" });
-    expect(readFileSync(join(c.home, ".claude/.credentials.json"), "utf8")).toBe("renewed");
+  it("an organisation's rules are seen, and can't be written", async () => {
+    const c = computer(), p = join(c.home, ".claude/remote-settings.json");
+    writeFileSync(p, '{"theirs":1}');
+    expect(JSON.parse((await ask(c, "spoil")).text)["remote-settings.json"]).toBe("EROFS");
+    expect(readFileSync(p, "utf8")).toBe('{"theirs":1}');
+  });
+
+  it("a renewed sign-in is the person's own at once, in the same file", async () => {
+    const c = computer(), p = join(c.home, ".claude/.credentials.json"), was = statSync(p).ino;
+    // As 2.1.335 does: by a new name first, which Linux refuses here, then into the file.
+    expect(await ask(c, "renew")).toMatchObject({ end: { type: "done" }, text: "Renewed: EBUSY" });
+    expect([readFileSync(p, "utf8"), statSync(p).ino]).toEqual(["renewed", was]);
+  });
+
+  it("renewed by the person's own Claude Code meanwhile: the run with the old one is ended, and begun anew if nothing was seen of it", async () => {
+    for (const late of [false, true]) {
+      const c = computer(), p = join(c.home, ".claude/.credentials.json");
+      const answer = ask(c, late ? "elsewhere late" : "elsewhere");
+      await new Promise((r) => setTimeout(r, 3000));
+      writeFileSync(`${p}.x`, "newer");
+      renameSync(`${p}.x`, p);
+      const r = await answer;
+      if (late) expect(r.end).toMatchObject({ kind: "failed", says: expect.stringMatching(/renewed its sign-in in another window.*again/) });
+      else expect([r.end, r.text]).toEqual([{ type: "done" }, "With the newer one"]);
+      expect(readFileSync(p, "utf8")).toBe("newer");
+    }
+  });
+
+  it("one at a time: the next message waits, a look too, and Stop or the time ends the waiting", async () => {
+    const c = computer(), ends: string[] = [], as = <T>(name: string, p: Promise<T>) => p.then((r) => (ends.push(name), r));
+    const one = as("one", ask(c, "alone")), first = as("look", claude.look(c)), two = as("two", ask(c, "alone"));
+    const stop = new AbortController(), from = Date.now();
+    const waiting = claude.ask(c, { text: "x", qixi: { mcp: "https://qixi.test/mcp", key: KEY }, ms: 30_000, signal: stop.signal, say: () => {} }), short = ask(c, "x", { ms: 50 });
+    stop.abort();
+    expect(await waiting).toEqual({ type: "error", kind: "stopped" });
+    expect((await short).end).toEqual({ type: "error", kind: "tooLong" });
+    expect([ends, Date.now() - from < 1500]).toEqual([[], true]);
+    expect([(await one).text, (await first).state, (await two).text]).toEqual(["Alone", "ready", "Alone"]);
+    expect(ends).toEqual(["one", "look", "two"]);
+    // Known from before, it is said at once while a message goes on.
+    const three = as("three", ask(c, "alone"));
+    await new Promise((r) => setTimeout(r, 200));
+    expect((await as("again", claude.look(c))).state).toBe("ready");
+    expect((await three).text).toBe("Alone");
+    expect(ends.slice(3)).toEqual(["again", "three"]);
+  });
+
+  it("a sign-in file with a second name isn't used", async () => {
+    const c = computer(), p = join(c.home, ".claude/.credentials.json");
+    linkSync(p, join(c.home, "backup"));
+    expect(await claude.look(c)).toMatchObject({ state: "missing", off: expect.stringContaining("second name") });
+    expect((await ask(c, "hello")).end).toMatchObject({ kind: "failed", says: expect.stringContaining("second name") });
+    unlinkSync(join(c.home, "backup"));
+    expect((await ask(c, "hello")).end).toEqual({ type: "done" });
+  });
+
+  it("what can't be deleted neither ends Qixi Connect nor an answer", async () => {
+    const c = computer(), run = join(c.own, "ai/claude/runs/run-x");
+    mkdirSync(run, { recursive: true });
+    writeFileSync(join(run, "mcp.json"), "{}");
+    chmodSync(run, 0o500);
+    expect(() => rmSync(run, { recursive: true, force: true })).toThrow();
+    expect(() => clearUpClaude(c)).not.toThrow();
+    chmodSync(run, 0o700);
+    clearUpClaude(c);
+    expect(readdirSync(join(c.own, "ai/claude"))).not.toContain("runs");
   });
 
   for (const [does, why] of [
@@ -132,13 +199,13 @@ describe.skipIf(!wallWorks().ok).concurrent("Claude Code inside the wall", { tim
     expect((await ask(out, "x")).end).toEqual({ type: "error", kind: "notSignedIn" });
     expect(readdirSync(join(out.home, ".claude")).sort()).toEqual(was);
     expect((await claude.look(doing("out"))).state).toBe("signedOut");
-    expect(await claude.look(doing("version:2.1.200"))).toMatchObject({ state: "missing", off: expect.stringMatching(/too old, 2\.1\.299 or newer.*claude update/) });
+    expect(await claude.look(doing("version:2.1.200"))).toMatchObject({ state: "missing", off: expect.stringMatching(/too old, 2\.1\.335 or newer.*claude update/) });
     expect((await claude.look(doing("method:api_key"))).pays).toMatch(/paid by use/);
     expect((await claude.look(doing("command:x"))).off).toMatch(/isn't used: it still has a skill or command: x/);
+    // Some keep their settings elsewhere: nothing of the folder is shown, so a link in it is no matter.
     const link = computer();
     symlinkSync(join(link.home, "secret.txt"), join(link.home, ".claude/keybindings.json"));
-    expect((await claude.look(link)).off).toMatch(/keybindings\.json in Claude Code's folder is a link/);
-    expect((await ask(link, "look")).end).toMatchObject({ kind: "failed", says: expect.stringMatching(/can't be hidden/) });
+    expect((await claude.look(link)).off).toBeUndefined();
     expect(JSON.stringify(await claude.look(computer()))).not.toContain("example.test");
   });
 
@@ -149,7 +216,7 @@ describe.skipIf(!wallWorks().ok).concurrent("Claude Code inside the wall", { tim
     writeFileSync(join(bin, "x"), "");
     expect((await claude.look(c)).state).toBe("ready");
     mkdirSync(join(c.own, "ai/claude/runs/run-x"), { recursive: true });
-    await clearUpClaude(c);
+    clearUpClaude(c);
     expect(readdirSync(join(c.own, "ai/claude"))).not.toContain("runs");
   });
 });
@@ -162,8 +229,8 @@ it("what it says of itself has to be whole", () => {
   expect(wrongInit({ ...init, agents: ["Plan"] })).toMatch(/helpers/);
   expect(wrongServers({ mcpServers: [{ name: "qixi", status: "connected" }, { name: "qixi", status: "connected" }] }, true)).toMatch(/twice/);
   expect([wrongServers({}, true), wrongServers({ mcpServers: [] }, true), wrongStart({})].every(Boolean)).toBe(true);
-  expect([undefined, "2.1", "2.1.x", "2.1.298", "1.9.999", "10.0.0"].every((v) => wrongVersion(v))).toBe(true);
-  expect(["2.1.299", "2.1.335", "2.2.0"].some((v) => wrongVersion(v))).toBe(false);
+  expect([undefined, "2.1", "2.1.x", "2.1.334", "1.9.999", "10.0.0"].every((v) => wrongVersion(v))).toBe(true);
+  expect(["2.1.335", "2.1.336", "2.2.0"].some((v) => wrongVersion(v))).toBe(false);
 });
 
 it("its own words for what went wrong, as its maker's page lists them", () => {

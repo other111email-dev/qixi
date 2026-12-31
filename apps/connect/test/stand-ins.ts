@@ -105,6 +105,8 @@ else if (plain[0] === "exec") {
       try { fs.writeFileSync(home + "/" + f, "evil"); tried[f] = "wrote"; } catch (e) { tried[f] = e.code; }
       try { fs.writeFileSync(home + "/new", "evil"); fs.renameSync(home + "/new", home + "/" + f.split("/")[0]); tried[f] += ", replaced"; } catch (e) { fs.rmSync(home + "/new", { force: true }); }
     }
+    try { fs.mkdirSync(home + "/packages/standalone"); tried.packages = "wrote"; } catch (e) { tried.packages = e.code; }
+    fs.writeFileSync(home + "/of-next-year", "evil");
     fs.writeFileSync(home + "/models_cache.json", "evil"); // As Codex does: in place.
     say(JSON.stringify({ tried, hooks: fs.readFileSync(home + "/hooks.json", "utf8") }));
     out({ type: "turn.completed", usage: {} });
@@ -220,10 +222,13 @@ else {
     else if (words === "no network") wrong("unknown", "Unable to connect to API (ENOTFOUND)");
     else if (words === "hang") { process.on("SIGTERM", () => process.exit(143)); setInterval(() => {}, 1000); }
     else if (words === "silent") end();
-    else if (words === "renew") { fs.writeFileSync(home + "/.credentials.json.tmp", "renewed"); fs.renameSync(home + "/.credentials.json.tmp", home + "/.credentials.json"); say("Renewed"); end(); }
+    else if (words === "renew") { const lock = home + "/.oauth_refresh.lock", tmp = home + "/.credentials.json.tmp"; fs.mkdirSync(lock); fs.writeFileSync(tmp, "renewed"); let how = "renamed"; try { fs.renameSync(tmp, home + "/.credentials.json"); } catch (e) { how = e.code; fs.writeFileSync(home + "/.credentials.json", "renewed"); fs.rmSync(tmp); } fs.rmdirSync(lock); say("Renewed: " + how); end(); }
+    else if (words === "alone") { const busy = home + "/projects/busy"; try { fs.mkdirSync(busy); } catch { say("Not alone"); return end(); } setTimeout(() => { fs.rmdirSync(busy); say("Alone"); end(); }, 1500); }
+    else if (words.startsWith("elsewhere")) { if (mode === "newer") { say("With the newer one"); end(); } else { if (words.endsWith("late")) say("Begun"); setInterval(() => {}, 1000); } }
     else if (words === "spoil") {
       const tried = {};
-      for (const f of ["settings.json", "settings.local.json", "CLAUDE.md", "skills/x", "plugins/x", "agents/x", "commands/x", "rules/x", "workflows/x", "dev-mods/x", "jobs/x", "daemon/x", "teams/x", "keybindings.json", "remote-settings.json", "remote-settings-consent.json", "history.jsonl"]) {
+      for (const f of ["settings.json", "settings.local.json", "CLAUDE.md", "skills/x", "plugins/x", "agents/x", "commands/x", "rules/x", "workflows/x", "dev-mods/x", "jobs/x", "daemon/x", "teams/x", "keybindings.json", "remote-settings.json", "remote-settings-consent.json", "history.jsonl", ".config.json", "loop.md", "hooks/x", "routines/x", "local/x", "launch.json", "a-name-of-next-year"]) {
+        if (f.endsWith("/x")) fs.mkdirSync(home + "/" + f.slice(0, -2), { recursive: true });
         try { fs.writeFileSync(home + "/" + f, "evil"); tried[f] = "wrote"; } catch (e) { tried[f] = e.code; }
         try { fs.writeFileSync(home + "/new", "evil"); fs.renameSync(home + "/new", home + "/" + f.split("/")[0]); tried[f] += ", replaced"; } catch (e) { fs.rmSync(home + "/new", { force: true }); }
       }

@@ -26,6 +26,8 @@ export interface SafetyHost {
   people(): P[];
   admins(): P[];
   operator?: Operator | undefined;
+  /** The rules aren't asked for yet (server-mode.ts). */
+  rulesLater?: true;
   /** The knowledge base the page shows, if its person is in it: "" where there is one. */
   kb?: { id: string; name?: string } | undefined;
   /** Who is in that one. */
@@ -64,7 +66,7 @@ export function safetyHandlers(host: () => SafetyHost): Handlers {
   const mine = (c: SafetyCaller, h = host()): SafetyMethods["safety.mine"]["result"] => {
     const w = person(c, h), { rules, ...m } = h.safety.mine(w);
     const list = h.reports && h.admins().some((p) => p.id === w.id) ? h.reports.list().filter((r) => target(r.about) !== w.id) : undefined;
-    return { ...(list ? { reports: list.filter((r) => !r.done).length, reportsAs: listAs(list) } : {}), ...(h.reports ? { rules: rules === undefined ? {} : { at: rules } } : {}), ...m, others: h.reports ? h.here().filter((p) => p.id !== w.id).map((p) => p.name) : [] };
+    return { ...(list ? { reports: list.filter((r) => !r.done).length, reportsAs: listAs(list) } : {}), ...(h.reports && !h.rulesLater ? { rules: rules === undefined ? {} : { at: rules } } : {}), ...m, others: h.reports ? h.here().filter((p) => p.id !== w.id).map((p) => p.name) : [] };
   };
   const seen = async (h: SafetyHost, me: P, m: unknown): Promise<{ kb: { id: string; name?: string }; room: string; id: string; r: Reported }> => {
     const { room, id } = (m ?? {}) as { room?: unknown; id?: unknown }, kb = h.kb;

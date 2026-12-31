@@ -7,16 +7,20 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { WebSocket, WebSocketServer } from "ws";
 import { INTENTS } from "./gateway.ts";
+import type { DiscordRole } from "./roles.ts";
 import type { DiscordMessage, DiscordUser } from "./words.ts";
 
 export const STAND_IN_TOKEN = "made-up-token.for-the.stand-in-discord";
 export const STAND_IN_APP = "100000000000000001";
 const BOT: DiscordUser = { id: "100000000000000002", username: "Qixi Test", bot: true };
-/** The three permissions the bot is invited with. */
+/** What the bot has in a channel. */
+const MANAGE_ROLES = 1n << 28n;
 const GIVEN = String((1n << 10n) | (1n << 16n) | (1n << 29n));
 
 interface Channel { id: string; name: string; type: number; parent_id?: string; guild: string }
-interface Guild { id: string; name: string; roles: { id: string; name: string }[] }
+/** `position`: from the lowest up; a bot changes only what is below its own. */
+export type StandInRole = DiscordRole & { position: number; colour?: number; hoist?: boolean };
+interface Guild { id: string; name: string; roles: StandInRole[] }
 export type Kept = DiscordMessage & { files?: { name: string; bytes: Buffer }[]; buttons?: { label: string; url: string }[] };
 interface Hook { id: string; token: string; channel: string; name: string }
 
@@ -36,6 +40,18 @@ export interface StandInDiscord {
   delete(...m: Kept[]): void;
   /** Somebody types /qixi …; gives what Discord then shows them. */
   type(c: Channel, by: DiscordUser, sub: "link" | "status" | "unlink", o?: { me?: boolean; code?: string; permissions?: bigint; app?: string }): Promise<string>;
+  /** The roles there but @everyone's and the bot's own. */
+  roles(g: Guild): StandInRole[];
+  /** Somebody there makes, changes or deletes a role. */
+  role(g: Guild, name: string, o?: Partial<StandInRole>): StandInRole;
+  changeRole(g: Guild, r: { id: string }, to: Partial<StandInRole>): void;
+  deleteRole(g: Guild, r: { id: string }): void;
+  /** Whether the bot has Manage Roles in this server. */
+  mayRoles(g: Guild, may: boolean): void;
+  /** Doesn't tell that a role was made: as when that comes late. */
+  lateRoles: boolean;
+  /** The app is added again. */
+  addBot(g: Guild): void;
   removeBot(g: Guild): void;
   deleteChannel(c: Channel): void;
   deleteHook(c: Channel): void;
@@ -82,7 +98,11 @@ export async function standInDiscord(port = 0): Promise<StandInDiscord> {
     }
   };
   const guildOf = (g: Guild) => ({ id: g.id, name: g.name, roles: g.roles, channels: channels.filter((c) => c.guild === g.id && c.type < 10), threads: channels.filter((c) => c.guild === g.id && c.type >= 10) });
+  const ownRole = (g: Guild) => g.roles.find((r) => r.tags?.bot_id === BOT.id)!;
+  /** Which roles a text mentions: only ones that are there, may be mentioned, and aren't written with a \\ before. */
+  const mentioned = (c: Channel, text: string) => [...text.matchAll(/(?<!\\)<@&(\d+)>/g)].flatMap(([, id]) => (guilds.find((g) => g.id === c.guild)?.roles.some((r) => r.id === id && r.mentionable) ? [id!] : []));
   const add = (c: Channel, m: Kept) => {
+    m.mention_roles ??= mentioned(c, m.content ?? "");
     all.get(c.id)!.push(m);
     const { files: _f, buttons: _b, ...said } = m;
     tell("MESSAGE_CREATE", { ...said, guild_id: c.guild });
@@ -160,6 +180,38 @@ export async function standInDiscord(port = 0): Promise<StandInDiscord> {
         return end(200, l.reverse().map(({ files: _f, buttons: _b, ...m }) => m));
       }
     }
+    if (seg[0] === "guilds") {
+      if (needBot()) return;
+      const g = guilds.find((x) => x.id === seg[1]);
+      if (!g) return no(404, 10004, "Unknown Guild");
+      const mine = ownRole(g);
+      if (seg[2] === "members" && req.method === "GET") return seg[3] === BOT.id ? end(200, { user: BOT, roles: [mine.id] }) : no(404, 10007, "Unknown Member");
+      if (seg[2] !== "roles") return no(404, 0, "404");
+      if (req.method === "GET") return end(200, g.roles);
+      if (!(BigInt(mine.permissions!) & MANAGE_ROLES)) return no(403, 50013, "Missing Permissions");
+      const give = (r: StandInRole) => {
+        const { name, permissions, mentionable, hoist, colors } = body as { name?: string; permissions?: string; mentionable?: boolean; hoist?: boolean; colors?: { primary_color: number } };
+        return Object.assign(r, name === undefined ? {} : { name }, permissions === undefined ? {} : { permissions }, mentionable === undefined ? {} : { mentionable }, hoist === undefined ? {} : { hoist }, colors ? { colour: colors.primary_color } : {});
+      };
+      if (typeof body["name"] === "string" && (!body["name"].trim() || body["name"].length > 100)) return no(400, 50035, "Invalid Form Body");
+      if (req.method === "POST") {
+        if (g.roles.length >= 250) return no(400, 30005, "Maximum number of guild roles reached (250)");
+        // Without `permissions` a new role has those of @everyone, as documented.
+        const r = give({ id: newId(), name: "new role", permissions: g.roles[0]!.permissions!, mentionable: false, hoist: false, position: 1 });
+        g.roles.push(r);
+        if (!me.lateRoles) tell("GUILD_ROLE_CREATE", { guild_id: g.id, role: { ...r } });
+        return end(200, { ...r });
+      }
+      const r = g.roles.find((x) => x.id === seg[3]);
+      if (!r) return no(404, 10011, "Unknown Role");
+      if (r.position >= mine.position || r === g.roles[0]) return no(403, 50013, "Missing Permissions");
+      if (req.method === "PATCH") {
+        give(r);
+        tell("GUILD_ROLE_UPDATE", { guild_id: g.id, role: { ...r } });
+        return end(200, { ...r });
+      }
+      if (req.method === "DELETE") return me.deleteRole(g, r), end(204);
+    }
     if (seg[0] === "webhooks") {
       const h = hooks.find((x) => x.id === seg[1]);
       if (!h) return no(404, 10015, "Unknown Webhook");
@@ -227,9 +279,9 @@ export async function standInDiscord(port = 0): Promise<StandInDiscord> {
   });
 
   const me: StandInDiscord = {
-    base: "", asked: [], away: false, history: true, intent: true, token: STAND_IN_TOKEN, seen: { beats: 0, identifies: 0, resumes: 0 }, mute: false, rang: [],
+    base: "", asked: [], away: false, lateRoles: false, history: true, intent: true, token: STAND_IN_TOKEN, seen: { beats: 0, identifies: 0, resumes: 0 }, mute: false, rang: [],
     guild(name) {
-      const g = { id: newId(), name, roles: [] };
+      const id = newId(), g: Guild = { id, name, roles: [{ id, name: "@everyone", permissions: "1024", mentionable: false, position: 0 }, { id: newId(), name: BOT.username, permissions: String(BigInt(GIVEN) | MANAGE_ROLES), mentionable: false, position: 100, tags: { bot_id: BOT.id } }] };
       guilds.push(g);
       tell("GUILD_CREATE", guildOf(g));
       return g;
@@ -257,6 +309,7 @@ export async function standInDiscord(port = 0): Promise<StandInDiscord> {
     },
     edit(m, content, files) {
       m.content = content;
+      m.mention_roles = mentioned(channels.find((c) => c.id === m.channel_id)!, content);
       if (files) m.attachments = m.attachments!.filter((_a, i) => files.includes(i));
       m.edited_timestamp = new Date().toISOString().replace("Z", "+00:00");
       const { files: _f, buttons: _b, ...said } = m;
@@ -280,6 +333,29 @@ export async function standInDiscord(port = 0): Promise<StandInDiscord> {
           data: { name: o.me ? "qixi-me" : "qixi", type: 1, options: [{ type: 1, name: sub, options: o.code === undefined ? [] : [{ type: 3, name: "code", value: o.code }] }] },
         });
       });
+    },
+    roles: (g) => g.roles.filter((r) => r.position > 0 && !r.tags),
+    role(g, name, o = {}) {
+      const r: StandInRole = { id: newId(), name, permissions: "0", mentionable: true, position: 1, ...o };
+      g.roles.push(r);
+      tell("GUILD_ROLE_CREATE", { guild_id: g.id, role: { ...r } });
+      return r;
+    },
+    changeRole(g, r, to) {
+      const x = Object.assign(g.roles.find((y) => y.id === r.id)!, to);
+      tell("GUILD_ROLE_UPDATE", { guild_id: g.id, role: { ...x } });
+    },
+    deleteRole(g, r) {
+      g.roles.splice(g.roles.findIndex((x) => x.id === r.id), 1);
+      tell("GUILD_ROLE_DELETE", { guild_id: g.id, role_id: r.id });
+    },
+    mayRoles(g, may) {
+      const r = ownRole(g);
+      me.changeRole(g, r, { permissions: String(may ? BigInt(r.permissions!) | MANAGE_ROLES : BigInt(r.permissions!) & ~MANAGE_ROLES) });
+    },
+    addBot(g) {
+      guilds.push(g);
+      tell("GUILD_CREATE", guildOf(g));
     },
     removeBot(g) {
       guilds.splice(guilds.indexOf(g), 1);

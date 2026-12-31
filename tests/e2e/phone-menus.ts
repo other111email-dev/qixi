@@ -4,7 +4,7 @@ import { expect, type Page } from "@playwright/test";
 /** The ☰: its name says which window is seen, and which room is written to. */
 export const who = (p: Page) => p.getByRole("button", { name: /^Windows:/ });
 export const sheet = (p: Page) => p.getByRole("group", { name: "Windows", exact: true });
-/** What the message box says before anything is typed: which AI answers, or which room it writes to. */
+/** The message box; before anything is typed it says whose chat it is, or which room it writes to. */
 export const says = (p: Page) => p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
 /** The menu of windows, open. */
 export async function windowsMenu(p: Page) {
@@ -31,16 +31,12 @@ export async function pick(p: Page, which: "Which chat", name: string | RegExp, 
   await expect(sheet(p).getByRole("listbox")).toHaveCount(0);
   if (!o.stay && await sheet(p).isVisible()) await who(p).click();
 }
-/** "Your AIs" in Your account, from a phone's ☰, and from the chat's list of AIs on a computer (Q0370). */
+/** "Your AIs" in Your account, from a phone's ☰, and from the AI's name under the chat's box on a computer (Q0450). */
 export async function yourAis(p: Page, chat = p.locator("body")) {
   const part = p.getByRole("region", { name: "Your AIs" });
   if (await part.isVisible()) return part;
   if (await who(p).isVisible()) await (await windowsMenu(p)).getByRole("button", { name: "Your account" }).click();
-  else {
-    const button = chat.getByRole("button", { name: "Set up AIs…" });
-    if (!(await button.isVisible())) await chat.locator(".chat-model").first().click();
-    await button.click();
-  }
+  else await chat.locator(".chat-model").first().click();
   await expect(part).toBeVisible();
   return part;
 }
@@ -49,7 +45,7 @@ export const addAi = async (p: Page) => (await yourAis(p)).getByRole("button", {
 export async function pickAi(p: Page, name: string | RegExp) {
   const field = (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" }), option = field.locator("option").filter({ hasText: name }).first();
   await field.selectOption((await option.getAttribute("value"))!);
-  await expect(field.locator("option:checked")).toHaveText(name);
+  await expect(field.locator("option:checked")).toContainText(name);
 }
 /** The page as a computer has it: in Settings, Display. */
 export async function computerLayout(p: Page) {

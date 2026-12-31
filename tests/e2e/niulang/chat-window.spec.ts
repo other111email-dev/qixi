@@ -10,7 +10,7 @@ test("Niulang chat: model button, mode menu, + menu, ☰", async ({ page }) => {
   await page.goto("/?item=ecc83-in-enclosure");
   const chat = page.locator(".nl-chat");
   await expect(chat.locator(".chat-model")).toBeVisible({ timeout: 30_000 });
-  await expect(chat.getByRole("button", { name: "Model settings", exact: true })).toHaveCount(0);
+  await expect(chat.locator(".chat-input").getByRole("button", { name: "Model settings", exact: true })).toHaveCount(0);
   await chat.locator(".chat-model").click();
   await expect(page.getByRole("form", { name: "Model settings" })).toBeVisible();
   await chat.locator(".chat-model").click();

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { away, clearUpAway, keptFolder } from "./elsewhere.ts";
+import { away, clearUpAway, keptFolder, unsettledSays } from "./elsewhere.ts";
 import { macRules, startedBy } from "./wall-mac.ts";
 
 const sign = (refresh: string, more = {}) => JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens: { id_token: "i", access_token: "x", refresh_token: refresh, account_id: "a1" }, last_refresh: "2026-12-01T00:00:00Z", ...more });
@@ -75,11 +75,22 @@ it("a renewed sign-in that can't be put back is kept, said, and holds the AI bac
   expect(existsSync(copy)).toBe(true);
   expect(() => c.go()).toThrow(/renewed its sign-in/);
   expect(readFileSync(c.signIn)).toEqual(was);
-  // The person signs in again: that one is theirs, and the kept one is of no more use.
-  writeFileSync(c.signIn, sign("three"));
+  // Asked again and again it stays so, "remove" too, and the person is told the one thing that helps.
+  expect(clearUpAway(c.host, "codex")).toBe(false);
+  expect(unsettledSays("codex")).toContain("sign out and in again there");
+  // Signed in again: that one is theirs, and the kept one is of no more use. Had they only signed out, just as well.
+  writeFileSync(c.signIn, sign("three", { something: { new: 2 } }));
   c.go();
   expect(existsSync(run)).toBe(false);
-  expect(readFileSync(c.signIn, "utf8")).toBe(sign("three"));
+  expect(readFileSync(c.signIn, "utf8")).toBe(sign("three", { something: { new: 2 } }));
+
+  mkdirSync(join(run, "home"), { recursive: true });
+  writeFileSync(copy, sign("two", { something: { new: 1 }, another: "x" }));
+  writeFileSync(join(run, "sign-in.json"), JSON.stringify({ real: c.signIn, copy, was: hash(readFileSync(c.signIn)) }));
+  expect(clearUpAway(c.host, "codex")).toBe(false);
+  rmSync(c.signIn);
+  expect(clearUpAway(c.host, "codex")).toBe(true);
+  expect(existsSync(run)).toBe(false);
 });
 it("what a cut-off run left is brought back and deleted", () => {
   const c = computer(), run = join(c.own, "ai/codex/runs/run-cut"), copy = join(run, "home/auth.json");

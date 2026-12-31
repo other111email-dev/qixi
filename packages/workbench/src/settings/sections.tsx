@@ -241,7 +241,7 @@ export function AgentsSection({ o }: { o: SharedSectionsOptions }) {
           <option value="go">Go ahead</option>
         </select>
       </Setting>
-      <Setting id="claude-code-mode" label="Claude Code" scope="person" hint="When the chat model is Claude Code: its own mode for new chats (each chat can change its own: click the model under the message box). Whatever the mode, design files change only through Zhinü's commands, and anything leaving the computer asks (Qixi Q0015).">
+      <Setting id="claude-code-mode" label="Claude Code" scope="person" hint="When the chat model is Claude Code: its own mode for new chats (each chat can change its own: click the name of the model under the message box). Whatever the mode, design files change only through Zhinü's commands, and anything leaving the computer asks (Qixi Q0015).">
         <select value={mode} onChange={(e) => o.setPrefs({ claudeCodeMode: e.target.value as ClaudeCodeMode })} aria-label="Claude Code mode for new chats">
           {CLAUDE_CODE_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}: {m.line}</option>)}
         </select>

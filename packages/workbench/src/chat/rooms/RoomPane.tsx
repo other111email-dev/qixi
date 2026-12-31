@@ -5,7 +5,7 @@
  */
 import { CameraCapture, type CameraVideo } from "../../media/CameraCapture.tsx";
 import { useWebcam } from "../../media/camera.ts";
-import { GENERAL_ROOM, REPORT_LIMITS, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, roomPicture, type RoomSummary, type WhenCalled } from "@zhinu/core";
+import { GENERAL_ROOM, REPORT_LIMITS, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, type RoomPersonAi, roomPicture, type RoomSummary, type WhenCalled } from "@zhinu/core";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStaysAtEnd } from "../stays-at-end.ts";
 import type { ChatRoomsHost } from "../../adapters.ts";
@@ -14,7 +14,7 @@ import { when } from "../ChatChats.tsx";
 import { useMenu } from "../use-menu.ts";
 import { openAccount } from "../../account/account-open.ts";
 import { Markdown } from "../Markdown.tsx";
-import { callChoices, callNames, typedCall } from "./call-list.ts";
+import { callChoices, callNames, callsNote, typedCall, withoutCalls } from "./call-list.ts";
 import { attach, filmed, type Attached, bytesOf, save } from "./files.ts";
 import { lazyPanel } from "../../lazy-panel.tsx";
 import { AskCard } from "../../safety/AskCard.tsx";
@@ -38,12 +38,22 @@ const WHEN: { value: WhenCalled; label: string; line: string }[] = [
 /** `ai`: which AI answers in the person's own chat. It is shown here too, though it doesn't answer in a room (Ben, 2026-12-28: "Please have it show in both"). */
 export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { rooms: RoomsState; room: string; head?: ReactNode; over?: ReactNode; narrow?: boolean; ai?: ReactNode; aiList?: ReactNode }) {
   const { host } = rooms, starting = room === NEW_THREAD;
-  const [read, setRead] = useState<{ room: RoomSummary; messages: RoomMessage[]; more: boolean }>();
+  const [read, setRead] = useState<{ room: RoomSummary; messages: RoomMessage[]; more: boolean; paused?: string }>();
   const [people, setPeople] = useState<RoomPerson[]>([]);
   const [err, setErr] = useState<string>();
   const list = useRef<HTMLDivElement>(null);
   const many = useRef(PAGE), asked = useRef(0), atEnd = useRef(true);
 
+  // The people are the same in every room: for a thread that isn't there yet, any one says them.
+  const at = starting ? rooms.list?.rooms[0]?.id : room, peopleAsked = useRef(0);
+  const lookPeople = useCallback(() => {
+    const n = ++peopleAsked.current;
+    if (at !== undefined) host.call("rooms.people", { room: at }).then((p) => n === peopleAsked.current && setPeople(p), () => undefined);
+  }, [host, at]);
+  useEffect(() => {
+    if (starting) lookPeople();
+    return () => void peopleAsked.current++;
+  }, [starting, lookPeople]);
   const look = useCallback(() => {
     if (starting) return;
     const n = ++asked.current, seen = (list.current?.ownerDocument ?? document).visibilityState === "visible";
@@ -52,8 +62,8 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
       setRead(r);
       if (seen && r.room.fresh === 0) rooms.refresh();
     }, (e: Error) => n === asked.current && setErr(plainError(e)));
-    host.call("rooms.people", { room }).then((p) => n === asked.current && setPeople(p), () => undefined);
-  }, [host, room, starting, rooms.refresh]);
+    lookPeople();
+  }, [host, room, starting, rooms.refresh, lookPeople]);
   useEffect(() => {
     look();
     const off = host.on((r) => r === room && look());
@@ -82,6 +92,9 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
   const discord = read?.room.discord, general = room === GENERAL_ROOM, about = read?.room.about, show = about && host.show?.(about);
   const mayWrite = starting ? !!rooms.list?.mayStart : read?.room.mayWrite;
   const me = people.find((p) => p.you);
+  /** Somebody's AI was called here: whoever writes here may have all of them stop. */
+  const aisHere = !starting && !!mayWrite && !!read?.messages.some((m) => m.ai || m.turns?.length);
+  const pause = (paused: boolean) => void host.call("rooms.ai.pause", { room, paused }).catch((e: Error) => setErr(plainError(e)));
   return (
     <div className="chat" aria-label={starting ? "New thread" : read?.room.title ?? "Shared room"} data-testid="room">
       {(head || about || narrow || discord) && (
@@ -100,20 +113,21 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList }: { room
           {read?.more && <button type="button" className="mini" onClick={older}>Show older messages</button>}
           {starting && <div className="msg-info">Everyone in this knowledge base will read this thread. Its first line becomes its title.</div>}
           {read && !read.messages.length && <div className="msg-info">Nothing here yet. {general ? "Everyone on this server reads what you write here." : ""}</div>}
-          {read?.messages.map((m) => <Message key={m.id} m={m} room={room} host={host} fail={setErr} blocked={look} answered={read.messages.some((x) => x.mine && x.agent && x.at > m.at)} />)}
+          {read?.messages.map((m) => <Message key={m.id} m={m} mine={me?.ais} room={room} host={host} fail={setErr} blocked={look} answered={read.messages.some((x) => x.mine && x.agent && x.at > m.at)} />)}
           {read?.room.makesRoom && (
             <div className="msg-info" role="status">
               {read.room.makesRoom.includes("you") ? "Your oldest messages here" : "Your agent's oldest messages here"}{read.room.makesRoom.length > 1 ? ", and your agent's," : ""} make room for new ones. Keep what you still need somewhere else.{" "}
               <button type="button" className="mini" onClick={() => void host.call("rooms.mine", { knows: room }).then(look, (e: Error) => setErr(plainError(e)))}>OK</button>
             </div>
           )}
+          {read?.paused !== undefined && <div className="msg-info" role="status">{read.paused} paused the AIs here: none answers.{mayWrite && <>{" "}<button type="button" className="mini" onClick={() => pause(false)}>Let them go on</button></>}</div>}
           {err && <div className="msg-error">{err}</div>}
         </div>
       </div>
       {mayWrite ? (
-        <RoomBox key={room} discord={discord} rooms={rooms} room={room} people={people} mayFile={starting || !!read?.room.mayFile} sent={() => { atEnd.current = true; setErr(undefined); }} />
+        <RoomBox key={room} discord={discord} rooms={rooms} room={room} people={people} begun={lookPeople} mayFile={starting || !!read?.room.mayFile} sent={() => { atEnd.current = true; setErr(undefined); }} />
       ) : read && <div className="msg-info room-readonly">You can read this thread. Writing in it needs the permission Editor.</div>}
-      {(ai || (me?.agent && rooms.list)) && <div className="chat-line" aria-label="Chat settings">{ai}{me?.agent && rooms.list && <WhenMenu mine={rooms.list.whenCalled} listening={!!rooms.list.listening} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} />}</div>}
+      {(ai || aisHere || (me?.agent && rooms.list)) && <div className="chat-line" aria-label="Chat settings">{ai}{aisHere && read?.paused === undefined && <button type="button" className="chat-line-item" title="No AI answers in this room until somebody lets them go on" onClick={() => pause(true)}>Pause AIs</button>}{me?.agent && rooms.list && <WhenMenu mine={rooms.list.whenCalled} listening={!!rooms.list.listening} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} />}</div>}
     </div>
   );
 }
@@ -134,9 +148,9 @@ function WhenMenu({ mine, listening, set }: { mine: WhenCalled; listening: boole
 }
 
 /** A person's line breaks stay line breaks, as in the box they typed in; an agent writes Markdown. */
-const lines = (m: RoomMessage) => (m.agent || m.text.includes("```") ? m.text : m.text.replace(/([^\n])\n(?=[^\n])/g, "$1  \n"));
+const lines = (m: RoomMessage) => (m.agent || m.ai || m.text.includes("```") ? m.text : m.text.replace(/([^\n])\n(?=[^\n])/g, "$1  \n"));
 
-function Message({ m, room, host, fail, answered, blocked }: { m: RoomMessage; room: string; host: ChatRoomsHost; fail(e: string): void; answered: boolean; /** Somebody was blocked: read the room again. */ blocked(): void }) {
+function Message({ m, mine, room, host, fail, answered, blocked }: { m: RoomMessage; /** The reader's own AIs. */ mine: readonly RoomPersonAi[] | undefined; room: string; host: ChatRoomsHost; fail(e: string): void; answered: boolean; /** Somebody was blocked: read the room again. */ blocked(): void }) {
   const [doing, setDoing] = useState<"back" | "report" | "block">(), [unfolded, setUnfolded] = useState(false), done = () => setDoing(undefined);
   const said = callNames(m).join("\n"), names = useMemo(() => (said ? said.split("\n") : undefined), [said]);
   const me = m.mine && !m.agent, who = m.agent ? `${m.by}'s agent` : m.by, time = new Date(m.at).toLocaleString();
@@ -144,29 +158,31 @@ function Message({ m, room, host, fail, answered, blocked }: { m: RoomMessage; r
   // Whom one blocked (Q0420): folded, and it always says that something is there.
   if (m.blocked && !unfolded) return (
     <div className="msg-info" data-message={m.id} data-testid="folded" title={time}>
-      {m.removed ? "Taken back: a message" : "A message"} by {who}, whom you blocked{m.files?.length ? `, with ${m.files.length} file${m.files.length === 1 ? "" : "s"}` : ""}.{!m.removed && <>{" "}<button type="button" className="mini" onClick={() => setUnfolded(true)}>Show it</button></>}
+      {m.removed ? "Taken back: a message" : "A message"} by {who}, {m.ai ? `an AI of ${m.ai.of}, ` : ""}whom you blocked{m.files?.length ? `, with ${m.files.length} file${m.files.length === 1 ? "" : "s"}` : ""}.{!m.removed && <>{" "}<button type="button" className="mini" onClick={() => setUnfolded(true)}>Show it</button></>}
     </div>
   );
   const from = !me && (
     <div className="room-from" style={{ "--person": `var(--person-${m.colour})` } as CSSProperties}>
-      <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title={m.is ? `Written in Discord by ${m.is.name}, whose account there is linked` : "Written in Discord, by somebody who isn't signed in here"}>{m.is ? `${m.is.name}, from Discord` : "from Discord"}</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}<span className="muted" title={time}>{when(m.at)}</span>
+      <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title={m.is ? `Written in Discord by ${m.is.name}, whose account there is linked` : "Written in Discord, by somebody who isn't signed in here"}>{m.is ? `${m.is.name}, from Discord` : "from Discord"}</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}{m.ai && <span className="room-tag" title={`An AI of ${m.ai.of}'s: it answers with words alone`}>AI · {m.ai.model}</span>}<span className="muted" title={time}>{when(m.at)}</span>
     </div>
   );
   if (m.removed) return <div>{from}<div className="msg-info">{me ? "You took this message back." : "Taken back."}</div></div>;
-  const call = m.calls?.find((c) => c.you && c.agent && !m.mine);
+  // One's own agent may call one's own AI, on one's own key: that is asked too.
+  const calls = (m.calls ?? []).filter((c) => c.you && (c.agent ? !m.mine : c.ai && !me)), asks = calls.filter((c) => c.state === "waiting"), call = calls.find((c) => c.agent);
+  const yours = (c: { name: string; ai?: string; program?: string }) => c.ai?.slice(`${c.name}'s `.length) ?? c.program ?? "agent", asked = asks.map(yours).join(" and your "), to = [...new Set(asks.flatMap((c) => (c.ai ? mine?.find((a) => a.name === yours(c))?.goesTo ?? "its service" : [])))].join(" and ");
   const answer = (allow: boolean) => void host.call("rooms.answer", { room, message: m.id, allow }).catch((e: Error) => fail(plainError(e)));
   // Before the person says yes they see it letter for letter: Markdown has words it doesn't draw (comments, unused links).
-  const raw = call?.state === "waiting";
+  const raw = asks.length > 0;
   const files = m.files?.length ? <Files files={m.files} room={room} host={host} mine={!!me} raw={raw} /> : null;
   const quote = m.quote && <div className="muted room-quote">{m.quote}</div>;
   const text = m.text && (raw ? <pre className="msg room-raw">{m.text}</pre> : <Markdown className={me ? "msg msg-user" : "msg"} text={lines(m)} {...(names ? { names } : {})} />);
   // One's own agent: its answer is an AI's, and goes as such.
-  const safety = host.safety?.signIn ? host.safety : undefined, other = !m.mine && !m.left, whom = m.is?.name ?? m.by;
+  const safety = host.safety?.signIn ? host.safety : undefined, own = m.mine || !!m.ai?.yours, other = !own && !m.left, whom = m.is?.name ?? m.ai?.of ?? m.by;
   const items: MoreItem[] = [
     ...(m.blocked ? [{ label: "Fold it again", run: () => setUnfolded(false) }] : []),
     ...(m.mayRemove ? [{ label: "Take back…", run: () => setDoing("back") }] : []),
     ...(safety && !me ? [{ label: "Report…", line: "To the server admins. You see first what goes", run: () => setDoing("report") }] : []),
-    ...(safety && other && !m.blocked ? [{ label: `Block ${whom}…`, line: m.agent ? "And their agent, which wrote this" : "They aren't told", run: () => setDoing("block") }] : []),
+    ...(safety && other && !m.blocked ? [{ label: `Block ${whom}…`, line: m.agent ? "And their agent, which wrote this" : m.ai ? "And their AI, which wrote this" : "They aren't told", run: () => setDoing("block") }] : []),
   ];
   const more = doing === "back" ? (
     <span className="room-more on">Take it back, words and files?{" "}
@@ -174,31 +190,37 @@ function Message({ m, room, host, fail, answered, blocked }: { m: RoomMessage; r
       <button type="button" className="mini" onClick={done}>Keep it</button>
     </span>
   ) : doing === "report" && safety ? (
-    <ReportForm about={m.mine ? { answer: { ai: `${m.agent?.program ?? "My"} agent, in a room`, text: m.text.slice(0, REPORT_LIMITS.answer) } } : { message: { room, id: m.id } }} {...(other && (!m.discord || m.is) ? { person: whom } : {})} safety={safety} close={done} />
+    <ReportForm about={own ? { answer: { ai: m.ai ? `${m.by} (${m.ai.model}), in a room` : `${m.agent?.program ?? "My"} agent, in a room`, text: m.text.slice(0, REPORT_LIMITS.answer) } } : { message: { room, id: m.id } }} {...(other && (!m.discord || m.is) ? { person: whom } : {})} safety={safety} close={done} />
   ) : doing === "block" && safety ? (
     <div className="chat-consent" role="group" aria-label={`Block ${whom}?`}>
       <p><strong>Block {whom}?</strong> Their messages in rooms are folded for you; you can still open each. They can't call you or your agent, or invite you. They aren't told. Undo it in Your account.</p>
       <div className="chat-settings-actions"><button type="button" className="primary" onClick={() => void safety.call("safety.block", { message: { room, id: m.id } }).then(() => (done(), safetyChanged(), blocked()), (e: Error) => fail(plainError(e)))}>Block</button><button type="button" onClick={done}>Cancel</button></div>
     </div>
   ) : <MoreMenu items={items} left={!!me} />;
-  const waits = m.mine && (m.calls ?? []).filter((c) => c.agent && !c.you && c.state !== "yes");
+  const waits = m.mine && (m.calls ?? []).filter((c) => (c.agent || c.ai) && !c.you && c.state !== "yes");
+  const went = [...new Set((m.turns ?? []).flatMap((t) => (t.state !== "stopped" && t.goesTo ? [t.goesTo] : [])))].join(" and ");
+  const writing = (m.turns ?? []).filter((t) => t.state === "writing"), whys = [...new Set((m.turns ?? []).flatMap((t) => t.why ?? []))];
   return (
     <div className={`room-msg${me ? " mine" : ""}`} data-message={m.id} title={me ? time : undefined}>
       {from}
       {me ? <>{files}{text}</> : <>{quote}{text}{m.helpers?.length ? (
         <details className="tool" open={raw}><summary>✓ {m.helpers.length} helper{m.helpers.length === 1 ? "" : "s"} worked on this</summary>{m.helpers.map((h, i) => <div key={i}>{h}</div>)}</details>
       ) : null}{files}</>}
-      {waits && waits.length > 0 && <div className="muted room-note">{waits.map((c) => (c.state === "waiting" ? `${c.name}'s agent answers only if ${c.name} says yes.` : c.state === "no" ? `${c.name} said not now.` : `${c.name} lets nobody call their agent now.`)).join(" ")}</div>}
+      {waits && waits.length > 0 && <div className="muted room-note">{waits.map((c) => (c.state === "waiting" ? `${c.ai ?? `${c.name}'s ${c.program ?? "agent"}`} answers only if ${c.name} says yes.` : c.state === "no" ? `${c.name} said not now.` : c.ai ? `${c.ai} isn't open to others: ${c.name} says who may call it.` : `${c.name} lets nobody call their agent now.`)).join(" ")}</div>}
       {me && m.calls?.some((c) => c.you && c.follow) && <div className="muted room-note">Your agent gets this too, since it just answered you here.</div>}
+      {m.agent && m.mine && m.calls?.some((c) => c.you && c.ai && c.state === "off") && <div className="muted room-note">Your chat AIs aren't open to your coding agent. You say so in Your account, under Your agent.</div>}
+      {went && <div className="muted room-note">The newest messages here went to {went}.</div>}
+      {writing.map((t) => <div key={t.member} className="muted room-note" role="status">{t.name} is writing… <button type="button" className="mini" aria-label={`Stop ${t.name}`} onClick={() => void host.call("rooms.ai.stop", { room, message: m.id, member: t.member }).catch((e: Error) => fail(plainError(e)))}>Stop</button></div>)}
+      {whys.map((w) => <div key={w} className="muted room-note">{m.turns!.filter((t) => t.why === w).map((t) => t.name).join(", ")}: {w}.</div>)}
       {more}
-      {call?.state === "waiting" && (
-        <div className="chat-permission" role="group" aria-label={`${who} calls your agent`}>
-          <div className="chat-permission-head"><b>{who} calls your agent</b></div>
-          <div>Let it answer here? Above is exactly what it gets{m.files?.length ? ", with the files" : ""}. It uses your own allowance.</div>
-          <div className="chat-permission-actions"><button type="button" className="mini primary" onClick={() => answer(true)}>Let it answer</button><button type="button" className="mini" onClick={() => answer(false)}>Not now</button></div>
+      {asks.length > 0 && (
+        <div className="chat-permission" role="group" aria-label={`${who} calls your ${asked}`}>
+          <div className="chat-permission-head"><b>{who} calls your {asked}</b></div>
+          <div>Let {asks.length > 1 ? "them" : "it"} answer here? {asks.some((c) => c.agent) && <>Above is exactly what {asks.length > 1 ? "your agent" : "it"} gets{m.files?.length ? ", with the files" : ""}. </>}{to && <>The newest messages here, this one with them, go to {to}. </>}It uses your own {to ? "key or allowance" : "allowance"}.</div>
+          <div className="chat-permission-actions"><button type="button" className="mini primary" onClick={() => answer(true)}>Let {asks.length > 1 ? "them" : "it"} answer</button><button type="button" className="mini" onClick={() => answer(false)}>Not now</button></div>
         </div>
       )}
-      {call?.state === "yes" && !answered && <div className="muted room-note">Your agent may answer this. It reads it when it next looks here.</div>}
+      {call?.state === "yes" && !answered && <div className="muted room-note">Your {call.program ?? "agent"} may answer this. It reads it when it next looks here.</div>}
     </div>
   );
 }
@@ -300,7 +322,7 @@ function Attachment({ f }: { f: Attached }) {
 // ---- The box ------------------------------------------------------------------------------------------------------
 
 const TALLEST = 200;
-function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: RoomSummary["discord"] | undefined; rooms: RoomsState; room: string; people: RoomPerson[]; mayFile: boolean; sent(): void }) {
+function RoomBox({ rooms, room, people, begun, mayFile, sent, discord }: { discord: RoomSummary["discord"] | undefined; rooms: RoomsState; room: string; people: RoomPerson[]; /** Somebody is about to be called: who can be is asked again. */ begun(): void; mayFile: boolean; sent(): void }) {
   const { host } = rooms, starting = room === NEW_THREAD, general = room === GENERAL_ROOM;
   // No button beside a phone's box says which room it writes to: the box does, also once something is in it.
   const named = !phoneLayout() ? undefined : general ? "General" : starting ? "New thread" : rooms.list?.rooms.find((r) => r.id === room)?.title ?? "Thread";
@@ -330,6 +352,8 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
   }, [text]);
 
   const typed = away ? undefined : typedCall(text.slice(0, cursor)), choices = typed === undefined ? [] : callChoices(people, typed);
+  const calling = typed !== undefined, calls = useMemo(() => callsNote(text, people), [text, people]);
+  useEffect(() => void (calling && begun()), [calling, begun]);
   const chosen = Math.min(pick, choices.length - 1);
   const put = (say: string) => {
     const from = cursor - typed!.length, next = `${text.slice(0, from)}${say} ${text.slice(cursor)}`, at = from + say.length + 1;
@@ -356,7 +380,7 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
   const send = () => sendBox(room, {
     start: starting ? async (words, l) => {
       // Without its call: a title is read by those whom nobody called too.
-      const title = (people.reduce((t, p) => t.replaceAll(`@${p.name}'s agent`, ""), words.split("\n")[0]!).trim() || l[0]?.name || "").replace(/[#*_`>]/g, "").trim();
+      const title = (withoutCalls(words.split("\n")[0]!, people).trim() || l[0]?.name || "").replace(/[#*_`>]/g, "").trim();
       return (await host.call("rooms.start", { title: title.length > 60 ? `${title.slice(0, 59)}…` : title || "Thread", ...(here && aboutIt ? { about: here } : {}) })).id;
     } : undefined,
     write: (to, words, l) => host.call("rooms.write", { room: to, text: words, ...(l.length ? { files: l.map(({ name, data }) => ({ name, data })) } : {}) }),
@@ -369,6 +393,7 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
       {err && <div className="msg-error room-error" role="alert">{err}</div>}
       {here && <div className="chat-chats-filters room-about"><button type="button" className={`chip${aboutIt ? " on" : ""}`} aria-pressed={aboutIt} title="The thread gets a button that shows it" onClick={() => setAboutIt(!aboutIt)}>About {aboutText(here)}</button></div>}
       {reading > 0 && <div className="muted room-note" role="status">Getting the file ready…</div>}
+      {calls && <div className="muted room-note room-calling" role="status">{calls}</div>}
       {files.length > 0 && (
         <div className="chat-attach" aria-label="Files for your next message">
           {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} />{f.note && <span className="muted room-att-note">{f.note}</span>}<button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => roomBoxes.set(room, (b) => ({ files: b.files.filter((x) => x !== f) }))}>×</button></div>)}
@@ -396,7 +421,7 @@ function RoomBox({ rooms, room, people, mayFile, sent, discord }: { discord: Roo
           {choices.length > 0 && (
             <div className="chat-menu chat-menu-up room-calls" role="listbox" aria-label="Call somebody">
               {choices.map((c, i) => <button key={c.say} type="button" role="option" aria-selected={i === chosen} className={i === chosen ? "on" : ""} onMouseDown={(e) => e.preventDefault()} onClick={() => put(c.say)}><span>{c.say}</span><span className="muted">{c.note}</span></button>)}
-              <div className="muted room-calls-note">Qixi can't start a program on somebody's computer. An agent that isn't running reads this when its person next lets it look.</div>
+              {choices.some((c) => c.program) && <div className="muted room-calls-note">Qixi can't start a program on somebody's computer. An agent that isn't running reads this when its person next lets it look.</div>}
             </div>
           )}
           <textarea

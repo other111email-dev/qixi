@@ -83,6 +83,12 @@ it("both ways through the front; the process never has the token; what came whil
   expect(env).not.toMatch(/DISCORD|made-up-token/);
   expect(log.join("\n")).not.toMatch(/made-up/);
 
+  // Over the line too (Q0460): an agent that is opened there has its role, and a mention of it is a call.
+  await b.call("rooms.mine", { fromDiscord: "itself" });
+  await expect.poll(() => d.roles(g).map((r) => r.name)).toEqual(["Bao's agent"]);
+  d.write(c, kai, `<@&${d.roles(g)[0]!.id}> look`);
+  await expect.poll(async () => (await said(b, room)).at(-1)).toMatchObject({ text: "@Bao's agent look", calls: [{ name: "Bao", agent: true }] });
+
   // It sleeps: nobody wakes it from Discord.
   b.close();
   await f.processes.end(bao.id);
@@ -91,12 +97,14 @@ it("both ways through the front; the process never has the token; what came whil
   expect(f.processes.awake().map((a) => a.kb.id)).toEqual(["shared"]);
   b = await page(bao.id, "Bao");
   await expect.poll(async () => (await said(b, room)).at(-1)!.text, { timeout: 10_000 }).toBe("while it slept");
-  expect((await said(b, room)).length).toBe(3);
+  expect((await said(b, room)).length).toBe(4);
+  expect(d.roles(g).map((r) => r.name)).toEqual(["Bao's agent"]);
 
   b.close();
   await f.processes.end(bao.id);
   kbs.change(bao.id, (k) => void (k.deleted = { at: new Date().toISOString(), by: id["Bao"]! }));
   await f.look();
   await expect.poll(() => d.hooks().length).toBe(0);
+  await expect.poll(() => d.roles(g)).toEqual([]);
   expect(d.messages(c).at(-1)!.content).toContain("The room was deleted in Qixi");
 }, 120_000);

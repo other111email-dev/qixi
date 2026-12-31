@@ -80,6 +80,14 @@ function ask(path: string, person?: string, headers: Record<string, string> = {}
     r.end();
   });
 }
+const fetchAs = (path: string, headers: Record<string, string>, body: object) => new Promise<{ body: string; session: string }>((ok, no) => {
+  const r = request({ host: "127.0.0.1", port: f.port, method: "POST", path, headers, agent: false }, (res) => {
+    let b = "";
+    res.on("data", (d) => (b += d)).on("end", () => ok({ body: b, session: String(res.headers["mcp-session-id"]) }));
+  });
+  r.on("error", no);
+  r.end(JSON.stringify(body));
+});
 const HTML = { accept: "text/html" };
 const WS = createRequire(join(REPO, "packages/server/package.json"))("ws") as new (url: string, o: object) => object;
 function page(kb: string | undefined, person: string, port = f.port, more: Record<string, string> = {}): Promise<SessionClient> {
@@ -209,6 +217,35 @@ describe("an agent that waits to be called (Q0124)", () => {
       await mine.call("rooms.write", { room: t.id, text: "@my agent hello" });
       expect((await held).body).toMatch(/Qixi: CALLED[^\n]*\n$/);
     } finally {
+      mine.close();
+    }
+  }, 60_000);
+
+  it("is told when its key ended, and that apart from a person who isn't in this one any more", async () => {
+    const mine = await page(mei.id, "Mei"), was = belongs[mei.id]!;
+    const held = async () => {
+      const { id: program, key } = store.addProgram("Mei", "Hers"), headers = { "content-type": "application/json", accept: "application/json, text/event-stream", ...PROXY, authorization: `Bearer ${key}` };
+      const post = (body: object, more: Record<string, string> = {}) => fetchAs(`/k/${mei.id}/mcp`, { ...headers, ...more }, body);
+      const { session } = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } } });
+      await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "rooms_read", arguments: {} } }, { "mcp-session-id": session }); // an unread call would end it at once
+      const { body } = await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "rooms_watch", arguments: {} } }, { "mcp-session-id": session });
+      const line = ask(`/k/${mei.id}/mcp/watch`, undefined, { authorization: `Bearer ${/qixi-watch-[\w-]{43}/.exec(body)![0]}` });
+      await expect.poll(async () => (await mine.call("rooms.list", {})).listening, { timeout: 10_000 }).toBe(true);
+      return { program, line, again: () => post({}) };
+    };
+    try {
+      const a = await held();
+      store.removeDevice(a.program);
+      await f.look();
+      expect((await a.line).body).toMatch(/Qixi: STOP, your key has ended[^\n]*\n$/);
+      expect((await a.again()).body).toMatch(/missing, wrong or has ended.*Add an AI/);
+      const b = await held();
+      belongs[mei.id] = [];
+      await f.look();
+      expect((await b.line).body).toMatch(/Qixi: STOP, no access[^\n]*\n$/);
+    } finally {
+      belongs[mei.id] = was;
+      await f.look();
       mine.close();
     }
   }, 60_000);

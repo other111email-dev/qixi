@@ -6,9 +6,11 @@ import {
 } from "../../../packages/core/src/connect-protocol.ts";
 import type { Agent, Host, Look } from "./agent.ts";
 import { shown } from "./shown.ts";
-import { CONVERSATION, forgetLink, knowsConversation, laterOnes, loadLink, rememberConversation, sameQixi, saveLink, type Link } from "./store.ts";
+import { CONVERSATION, forgetLink, knowsConversation, laterOnes, loadLink, rememberConversation, saidYes, sameQixi, saveLink, type Link } from "./store.ts";
 
 export const PROGRAM = "0.4.0";
+
+export const needsYes = (ai: ConnectAi) => `it isn't used until you say yes on that computer. Type there: qixi-connect allow ${ai}`;
 
 export class Refused extends Error {
   readonly status: number;
@@ -120,18 +122,28 @@ export function connect(o: Options): Client {
   /** Of those that came later only the ones that this Qixi offers now: no other is looked for, spoken of or started. */
   let more: ConnectAi[] = [];
   const offered = (ai: ConnectAi) => !CONNECT_LATER.includes(ai) || more.includes(ai);
+  /** And the person said yes to it here: only then is it looked for, spoken of or started. */
+  const may = (ai: ConnectAi) => offered(ai) && saidYes(o.dir, link.qixi, ai);
+  let mayNow = "";
+  const waiting = () => o.agents.filter((a) => offered(a.ai) && !may(a.ai)).map((a): Look => ({ ai: a.ai, state: "missing", off: needsYes(a.ai) }));
   const look = () =>
-    (looking ??= Promise.all(o.agents.filter((a) => offered(a.ai)).map((a) => a.look(o.host).catch((e: Error): Look => ({ ai: a.ai, state: "missing", off: e.message })))).then((l) => {
+    (looking ??= Promise.all(o.agents.filter((a) => may(a.ai)).map((a) => a.look(o.host).catch((e: Error): Look => ({ ai: a.ai, state: "missing", off: e.message })))).then((l) => {
       looks = l;
       lookedAt = Date.now();
       looking = undefined;
     }));
   const offers = async (now: ConnectAi[]) => {
-    if (now.join() === more.join()) return;
-    more = now;
-    // For the commands in a terminal, which don't ask Qixi.
-    const { more: _, ...l } = link;
-    if (loadLink(o.dir)?.link === link.link) saveLink(o.dir, { ...l, ...(more.length && { more }) });
+    if (now.join() !== more.join()) {
+      more = now;
+      // For the commands in a terminal, which don't ask Qixi.
+      const { more: _, ...l } = link;
+      if (loadLink(o.dir)?.link === link.link) saveLink(o.dir, { ...l, ...(more.length && { more }) });
+      for (const l of waiting()) o.log(`${CONNECT_AIS[l.ai]}: ${l.off}`);
+    }
+    // A yes can come in a terminal at any time.
+    const may_ = more.filter(may).join();
+    if (may_ === mayNow) return;
+    mayNow = may_;
     // A look that goes on began without it. Qixi is asked again soon, however long this takes.
     await Promise.race([Promise.resolve(looking).then(look), wait(10_000, all.signal)]);
   };
@@ -204,9 +216,9 @@ export function connect(o: Options): Client {
     stop.signal.addEventListener("abort", stopped, { once: true });
     if (stop.signal.aborted) stopped();
     await before;
-    const agent = o.agents.find((a) => a.ai === job.ai && offered(a.ai));
+    const agent = o.agents.find((a) => a.ai === job.ai && may(a.ai));
     if (tooMany) say({ type: "error", kind: "failed", says: `Not started: this computer takes ${CONNECT_LIMITS.jobsPerHour} messages an hour.` });
-    else if (!agent) say({ type: "error", kind: "failed", says: "Not started: it is off in Qixi Connect on this computer." });
+    else if (!agent) say({ type: "error", kind: "failed", says: Object.hasOwn(CONNECT_AIS, job.ai) && offered(job.ai) && !saidYes(o.dir, link.qixi, job.ai) ? `Not started: ${needsYes(job.ai)}` : "Not started: it is off in Qixi Connect on this computer." });
     else if (!stop.signal.aborted) {
       const minutes = Math.min(CONNECT_LIMITS.jobMinutes, Number(job.minutes) > 0 ? Number(job.minutes) : CONNECT_LIMITS.jobMinutes);
       const answer = await agent
@@ -247,7 +259,7 @@ export function connect(o: Options): Client {
     for (let tries = 0; !all.signal.aborted; ) {
       if (Date.now() - lookedAt > (looks.some((l) => l.state === "ready") ? 600_000 : 30_000)) void look();
       try {
-        const body: NextRequest = { v: CONNECT_VERSION, run, program: PROGRAM, jobs: [...jobs.keys()], ais: looks.filter((l) => offered(l.ai)).map(({ ai, state, model }) => ({ ai, state, ...(model && { model: model.replace(/[^\p{L}\p{N}\p{P} ]/gu, "").trim().slice(0, 60) }) })) };
+        const body: NextRequest = { v: CONNECT_VERSION, run, program: PROGRAM, jobs: [...jobs.keys()], ais: looks.filter((l) => may(l.ai)).map(({ ai, state, model }) => ({ ai, state, ...(model && { model: model.replace(/[^\p{L}\p{N}\p{P} ]/gu, "").trim().slice(0, 60) }) })) };
         const r = (await post(link.qixi + CONNECT_PATHS.next, link.link, body, all.signal, CONNECT_LIMITS.holdMs + 15_000)) as NextReply;
         if (!connected) o.log(`Connected to ${link.qixi} as ${link.person}.`);
         connected = true;
@@ -276,5 +288,5 @@ export function connect(o: Options): Client {
     }
   })();
 
-  return { over, stop: () => finish("stopped"), status: () => ({ connected, says, jobs: jobs.size, ais: looks }) };
+  return { over, stop: () => finish("stopped"), status: () => ({ connected, says, jobs: jobs.size, ais: [...looks.filter((l) => may(l.ai)), ...waiting()] }) };
 }

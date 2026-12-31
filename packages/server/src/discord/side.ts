@@ -26,10 +26,16 @@ export interface FromDiscord {
   text: string;
   /** What the writer typed, without names others chose: only here somebody is called (Q0380). */
   own?: string;
+  /** Agents whose role the writer mentioned there themselves (Q0460), by their keys: the same as writing their names. Who may is asked here. */
+  calls?: string[];
   /** What it answers, somebody else's words: shown to people, never given to an agent. */
   quote?: string;
   files?: DiscordFile[];
 }
+/** An agent that people on Discord may call in a room (Q0460). `key`: stays the same (`agentKey`); `name`: as `agentCall` says it, without the @; `person` and `ai`: the two names in it, no `ai` for the primary one. */
+export interface OpenAgent { key: string; name: string; person: string; ai?: string | undefined }
+/** `who`: a person's id here, or what stands for it; `ai`: which of their AIs, "" for the primary one. */
+export const agentKey = (who: string, ai = ""): string => JSON.stringify([who, ai]);
 /** `id`: the attachment's at Discord. Without `data` it is only there. */
 export interface DiscordFile { id: string; name: string; size: number; data?: string }
 /** An agent that was called from Discord and doesn't answer right now: it waits for its person's yes, or until it runs. Which message, by its id there. */
@@ -69,6 +75,8 @@ export interface RoomsSide {
   file(o: { room: string; file: string; from: number }): Promise<{ data: string; more: boolean } | undefined>;
   /** Where a message went. */
   sent(o: { room: string; id: string; to: string[] }): Promise<void>;
+  /** Agents that people on Discord may call in this room now, or ask for (Q0380, Q0460). */
+  open(o: { room: string }): Promise<OpenAgent[]>;
   /** Messages from Discord, the oldest first. One that is there already is left out. */
   put(o: { room: string; messages: FromDiscord[] }): Promise<CalledThere[] | undefined>;
   /** Somebody typed a code of `maker`'s on Discord: that account is theirs in this knowledge base's rooms from now on (Q0380). undefined: they aren't here. */
@@ -96,6 +104,7 @@ const nothing = z.unknown().transform(() => undefined);
 export const FORMS: { [W in SideWord]: z.ZodType<Awaited<ReturnType<RoomsSide[W]>>, any> } = {
   show: nothing, sent: nothing, edit: nothing, remove: nothing, note: nothing,
   may: z.boolean(),
+  open: z.array(z.object({ key: z.string().min(1).max(400), name: z.string().min(1).max(300), person: z.string().min(1).max(300), ai: z.string().min(1).max(300).optional() })).max(200),
   put: z.array(z.object({ id: Snowflake, name: z.string().max(200), is: z.enum(["asked", "later", "ok"]) })).max(200).optional(),
   me: z.object({ name: z.string().max(200) }).optional(), whoIs: z.object({ name: z.string().max(200) }).optional(),
   linked: z.object({ title: z.string().max(200), at: z.string().max(40) }).optional(),
@@ -115,6 +124,8 @@ export interface BridgeSide {
   me(o: { maker: string }): Promise<{ code: string; until: string }>;
   /** Something was written or taken back. */
   changed(o: { room: string }): Promise<void>;
+  /** Whom people on Discord may call may have changed (Q0460). */
+  agents(o: Record<string, never>): Promise<void>;
   /** The room was deleted. */
   gone(o: { room: string }): Promise<void>;
   state(o: Record<string, never>): Promise<DiscordState>;
@@ -124,6 +135,7 @@ const Room = z.string().min(1).max(60), By = z.string().max(200);
 /** What a process asks, in its form. */
 export const ASKED: { [W in BridgeWord]: z.ZodType<Parameters<BridgeSide[W]>[0], any> } = {
   code: z.object({ room: Room, title: z.string().max(200), by: By, maker: z.string().max(100) }), unlink: z.object({ room: Room, by: By }), me: z.object({ maker: z.string().min(1).max(100) }), changed: z.object({ room: Room }), gone: z.object({ room: Room }),
+  agents: z.object({}) as unknown as z.ZodType<Record<string, never>, any>,
   state: z.object({}) as unknown as z.ZodType<Record<string, never>, any>,
 };
 

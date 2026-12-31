@@ -1,5 +1,5 @@
 /** The knowledge base's shared task list in the chat window (Qixi Q0125, mockup docs/mockups/chat-tasks.html): what is open, being done, to check and done, with a person's buttons. */
-import { type RoomAbout, type Task, TASK_KIND_WORDS, TASK_KINDS, TASK_LIMITS, TASK_STATES, type TaskChoosing, type TaskKind, type TaskMay, TASKS_PER_DAY, type TasksMethods, type TaskState, type TaskWho } from "@zhinu/core";
+import { type RoomAbout, type Task, TASK_KIND_WORDS, TASK_KINDS, TASK_LIMITS, TASK_STATES, taskWhose, type TaskChoosing, type TaskKind, type TaskMay, TASKS_PER_DAY, type TasksMethods, type TaskState, type TaskWho } from "@zhinu/core";
 import { type CSSProperties, type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { plainError } from "../../plain-error.ts";
 import { when } from "../ChatChats.tsx";
@@ -13,10 +13,11 @@ const DO: Partial<Record<TaskMay, string>> = {
 };
 /** The first of these a person may do is the one that stands out. */
 const FIRST: readonly TaskMay[] = ["add", "take", "over", "finish", "accept"];
+type More = { text?: string; kind?: TaskKind; person?: boolean; program?: string };
 type List = TasksMethods["tasks.list"]["result"];
 
 const ago = (at: string) => { const w = when(at); return /^\d+ (min|h)$/.test(w) ? `${w} ago` : w; };
-const name = (w: TaskWho) => (w.you ? (w.agent ? "your agent" : "you") : `${w.name}${w.agent ? "'s agent" : ""}${w.left ? " (not here any more)" : ""}`);
+const name = (w: TaskWho) => `${taskWhose(w)}${w.left && !w.you ? " (not here any more)" : ""}`;
 const Name = (w: TaskWho) => { const n = name(w); return n[0]!.toUpperCase() + n.slice(1); };
 const dot = (w: TaskWho) => <i className="person-dot" aria-hidden style={{ "--person": `var(--person-${w.colour})` } as CSSProperties} />;
 
@@ -51,7 +52,7 @@ export function TaskPane({ rooms, head, over }: { rooms: RoomsState; head?: Reac
     return () => { asked.current++; clearTimeout(t); clearInterval(every); off?.(); };
   }, [look, host]);
   const go = (s: TaskState) => { many.current = TASK_LIMITS.page; setList((l) => l && { ...l, tasks: [], more: false }); taskPlace.set({ tab: s }); };
-  const act = async (t: Task, what: TaskMay, more: { text?: string; kind?: TaskKind; person?: boolean } = {}) => {
+  const act = async (t: Task, what: TaskMay, more: More = {}) => {
     try {
       const now = await call("tasks.do", { task: t.id, lease: t.lease, what, ...more });
       setErr(undefined);
@@ -87,7 +88,7 @@ export function TaskPane({ rooms, head, over }: { rooms: RoomsState; head?: Reac
           </div>
           {err && <div className="msg-error" role="alert">{err}</div>}
           {adding && <Add rooms={rooms} done={(t) => { taskPlace.closeForm(); if (t) { setErr(undefined); setOpen(undefined); if (tab === "open") look(); else go("open"); } }} />}
-          {list?.tasks.map((t) => <Card key={t.id} t={t} open={open === t.id} toggle={() => setOpen(open === t.id ? undefined : t.id)} agent={!!list.agent} rooms={rooms} act={(w, m) => void act(t, w, m)} ask={() => void ask(t)} fail={setErr} />)}
+          {list?.tasks.map((t) => <Card key={t.id} t={t} open={open === t.id} toggle={() => setOpen(open === t.id ? undefined : t.id)} agent={!!list.agent} programs={list.agent?.programs ?? []} rooms={rooms} act={(w, m) => void act(t, w, m)} ask={() => void ask(t)} fail={setErr} />)}
           {list?.more && <button type="button" className="mini" onClick={() => { many.current += TASK_LIMITS.page; look(); }}>Show more</button>}
           {list && !list.tasks.length && <div className="msg-info">Nothing here.</div>}
         </div>
@@ -135,11 +136,13 @@ function Add({ rooms, done }: { rooms: RoomsState; done(t?: Task): void }) {
   );
 }
 
-function Card({ t, open, toggle, agent, rooms, act, ask, fail }: { t: Task; open: boolean; toggle(): void; agent: boolean; rooms: RoomsState; act(what: TaskMay, more?: { text?: string; kind?: TaskKind; person?: boolean }): void; ask(): void; fail(e: string): void }) {
+function Card({ t, open, toggle, agent, programs, rooms, act, ask, fail }: { t: Task; open: boolean; toggle(): void; agent: boolean; programs: readonly string[]; rooms: RoomsState; act(what: TaskMay, more?: More): void; ask(): void; fail(e: string): void }) {
   const half = useTaskPlace().back, back = half?.task === t.id ? half.text : undefined, setBack = (text: string | undefined) => taskPlace.set({ back: text === undefined ? undefined : { task: t.id, text } });
   const [kind, setKind] = useState<For>(t.person ? "person" : t.kind), [changes, setChanges] = useState<TasksMethods["tasks.changes"]["result"]>();
   const l = t.links[0], show = l && rooms.host.show?.({ cell: l.id, label: l.label, ...(l.part ? { part: l.part } : {}) });
   const may = (Object.keys(DO) as TaskMay[]).filter((m) => t.may.includes(m) && ((m !== "give" && m !== "look") || agent)), first = FIRST.find((m) => may.includes(m));
+  // Several programs of one's own: which one is asked. One alone is "my agent", as ever.
+  const [which, setWhich] = useState<TaskMay>(), names = (m: TaskMay) => (m === "give" && programs.length > 1 ? programs : m === "look" && (programs.length > 1 || (t.handed?.by.you && t.handed.by.agent)) ? t.look ?? [] : []);
   const word = (m: TaskMay) => (m === "give" && t.holder ? "Give it to my agent again" : m === "drop" && !t.suggested ? "Take it off the list" : DO[m]!);
   return (
     <div className="task">
@@ -157,17 +160,27 @@ function Card({ t, open, toggle, agent, rooms, act, ask, fail }: { t: Task; open
               <dt>Checked by Qixi</dt>
               <dd>{!t.checks ? "Checking…" : !t.checks.length ? "Nothing checked by Qixi" : t.checks.map((c, i) => <div key={i} className={c.ok ? "good" : "bad"}>{c.ok ? "✓" : "✗"} {c.name}: {c.said}<span className="muted"> {c.on}, {new Date(c.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span></div>)}</dd>
             </>}
-            {t.opinions?.map((o, i) => <span key={i} className="task-row"><dt>{Name(o.by)}</dt><dd className="task-said">{o.good ? "Finds it all right" : "Finds something wrong"}{o.text ? `: ${o.text}` : ""}</dd></span>)}
+            {!!t.asked?.length && <><dt>Asked</dt><dd>{t.asked.map(name).join(", ")}<span className="muted"> no answer yet</span></dd></>}
+            {t.opinions?.map((o, i) => <span key={i} className="task-row"><dt>{Name(o.by)}</dt><dd className="task-said">{o.own && <span className="muted">An opinion, by another agent of the same person. </span>}{o.good ? "Finds it all right" : "Finds something wrong"}{o.text ? `: ${o.text}` : ""}</dd></span>)}
           </dl>
           {t.beyond && <div className="task-who bad">Changed more than notes, though the task was {TASK_KIND_WORDS[t.kind!].toLowerCase()}.</div>}
           {t.suggested && t.may.includes("add") && <Kinds value={kind} set={setKind} />}
           {changes && <div className="room-doc">{changes.cells.map((c, i) => <div key={i}><b>{c.label}</b>{c.lines.map((x, j) => <div key={j}><span className="muted">{ago(x.at)}</span> {x.by ? `${x.by}: ` : ""}{x.text}</div>)}{c.more ? <div className="muted">and {c.more} more, in the cell's history</div> : null}{c.note && <div className="muted">{c.note}</div>}</div>)}{!changes.cells.length && "Nothing was changed."}</div>}
+          {which && may.includes(which) && back === undefined && (
+            <div className="pick-row" role="group" aria-label={which === "give" ? "Which of your agents gets it" : "Which of your agents looks at it"}>
+              {names(which).map((n) => <button key={n} type="button" className="chip" onClick={() => { setWhich(undefined); act(which, { program: n }); }}>My {n}</button>)}
+              {which === "give" && <button type="button" className="chip" title="Whichever of your agents looks first" onClick={() => { setWhich(undefined); act("give"); }}>Any of them</button>}
+            </div>
+          )}
           {back !== undefined ? <>
             <textarea rows={2} autoFocus aria-label="What is missing" placeholder="What is missing?" value={back} maxLength={TASK_LIMITS.text} onChange={(e) => setBack(e.target.value)} />
             <div className="chat-actions"><button type="button" className="mini primary" disabled={!back.trim()} onClick={() => { act("send", { text: back }); setBack(undefined); }}>Send back</button><button type="button" className="mini" onClick={() => setBack(undefined)}>Cancel</button></div>
           </> : (may.length > 0 || t.may.includes("ask")) && (
             <div className="chat-actions">
-              {may.map((m) => <button key={m} type="button" className={`mini${m === first ? " primary" : ""}`} onClick={() => act(m, m === "add" ? forWhom(kind) : {})}>{word(m)}</button>)}
+              {may.map((m) => {
+                const ask = names(m).length > 0;
+                return <button key={m} type="button" className={`mini${m === first ? " primary" : ""}`} aria-expanded={ask ? which === m : undefined} onClick={() => (ask ? setWhich(which === m ? undefined : m) : act(m, m === "add" ? forWhom(kind) : {}))}>{ask ? (m === "give" ? "Give it to…" : "Ask to check it…") : word(m)}</button>;
+              })}
               {!!t.changes?.length && <button type="button" className="mini" aria-expanded={!!changes} onClick={() => (changes ? setChanges(undefined) : void rooms.host.call("tasks.changes", { task: t.id }).then(setChanges, (e: Error) => fail(plainError(e))))}>Look at the changes</button>}
               {t.may.includes("send") && <button type="button" className="mini" onClick={() => setBack("")}>Send back…</button>}
               {t.may.includes("ask") && <button type="button" className="mini" onClick={ask} title="A thread about it, which everyone in this knowledge base reads">Ask about it</button>}
@@ -201,7 +214,7 @@ function Choosing({ mine, setting, setSetting, set }: { mine: TaskChoosing; sett
       <b>Your agent may choose open tasks by itself</b>
       <div className="pick-row"><span className="muted">Which</span>{TASK_KINDS.map((k) => { const on = mine.kinds.includes(k); return <button key={k} type="button" className={`chip${on ? " on" : ""}`} aria-pressed={on} onClick={() => set({ kinds: TASK_KINDS.filter((x) => (x === k ? !on : mine.kinds.includes(x))) })}>{TASK_KIND_WORDS[k]}</button>; })}</div>
       <div className="pick-row"><span className="muted">At most</span>{TASKS_PER_DAY.map((n) => <button key={n} type="button" className={`chip${n === mine.perDay ? " on" : ""}`} aria-pressed={n === mine.perDay} onClick={() => set({ perDay: n })}>{n} a day</button>)}</div>
-      <div className="muted">It uses your own allowance, takes one task at a time, and a person checks what it did.</div>
+      <div className="muted">It uses your own allowance, and a person checks what it did. Each of your programs takes one task at a time; the number a day is for all of them together.</div>
       <div className="chat-actions"><button type="button" className="mini primary" onClick={() => setSetting(false)}>OK</button><button type="button" className="mini" onClick={() => { set({ choose: "told" }); setSetting(false); }}>Stop choosing</button></div>
     </div>
   );

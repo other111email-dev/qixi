@@ -10,7 +10,7 @@
  * attachments the ink layer made (pictures and words), and `history` entries may carry attachments.
  */
 import type { SafetyClient } from "./safety/safety-host.ts";
-import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods, TasksMethods } from "@zhinu/core";
+import type { AiChoice, ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods, TasksMethods } from "@zhinu/core";
 import type { ChatAttachment, ChatEvent, ChatFocus, ChatList, InkAcross, InkDescription, InkInfo, InkSpace, KbWhiteboard, SavedAttachment, Stroke } from "@zhinu/core";
 import type { DrawTarget } from "./ink/draw-mode.ts";
 import type { ChatItem } from "./chat/chat-store.ts";
@@ -152,13 +152,24 @@ export interface SavedExchange {
   tools?: string[];
   /** Why the answer isn't whole (Qixi Q0250). */
   ended?: string;
+  /** The AI that was called with an @, by its name (Qixi Q0450). */
+  called?: string;
+  /** Which AI that is. */
+  calledAi?: AiChoice;
+  /** A note to oneself: these words, and no question or answer. */
+  note?: string;
+  /** What was kept with the note. */
+  noteAttachments?: SavedAttachment[];
 }
 
 export interface ChatHost {
   /** Whether a model is set up; without one, only slash commands answer. */
   status(): { model?: string; ready: boolean; offline?: boolean };
   /** `focus`: where the person is (D0447), filled in by the chat. `ask`: the page's own name for the question (Qixi Q0250). */
-  send(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string): Promise<void>;
+  /** `to`: the AI that this message calls (Qixi Q0450); without one it is their chosen one's. */
+  send(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string, to?: { ai?: AiChoice; called?: string }): Promise<void>;
+  /** A note to oneself, kept in the chat; no AI gets it. Answers with it as saved. */
+  note?(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string): Promise<SavedExchange>;
   /** The connection behind it: the same one is the same conversation, also for a host made anew with the chat's window. */
   connection?: object;
   /** Streamed steps of the answer to this person's question. */

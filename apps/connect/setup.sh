@@ -33,10 +33,13 @@ case $(uname -s)${QIXI_CONNECT_TRIAL:-} in
   *) no "Qixi Connect runs on Linux only for now. Nothing was changed." ;;
 esac
 [ "$(id -u)" != 0 ] || no "Paste it into a terminal of your own, without sudo and not as root. Nothing was changed."
-case $(uname -m) in
+cpu=$(uname -m)
+# In a terminal that runs under Rosetta an Apple silicon Mac calls itself x86_64.
+[ "$os" != darwin ] || [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ] || cpu=arm64
+case $cpu in
   x86_64) arch=x64 sum=$NODE_X64 ;;
   aarch64 | arm64) arch=arm64 sum=$NODE_ARM64 ;;
-  *) no "Qixi Connect doesn't run on this kind of computer ($(uname -m)) yet. Nothing was changed." ;;
+  *) no "Qixi Connect doesn't run on this kind of computer ($cpu) yet. Nothing was changed." ;;
 esac
 
 case ${XDG_DATA_HOME:-} in /*) data=$XDG_DATA_HOME/qixi-connect ;; *) data=$HOME/.local/share/qixi-connect ;; esac

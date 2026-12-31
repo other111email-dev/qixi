@@ -9,7 +9,7 @@ import type { Agent, Ask } from "./agent.ts";
 import { connect, pair, type Client } from "./client.ts";
 import { startByItself, dontStartByItself, unitFile, unitText, wontStay } from "./service.ts";
 import { shownLines } from "./shown.ts";
-import { knowsConversation, loadLink, pastedAddress, rememberConversation, sameQixi, saveLink } from "./store.ts";
+import { knowsConversation, loadLink, pastedAddress, rememberConversation, sameQixi, saveLink, sayYes } from "./store.ts";
 
 const LINK = `qixi-computer-${"a".repeat(43)}`, KEY = "qixi-key-0123456789abcdef";
 let server: Server, qixi: string, dir: string, client: Client | undefined, log: string[];
@@ -302,6 +302,7 @@ it("a Qixi that doesn't offer Claude Code, or is from before it, never hears of 
 
 it("where it is offered it is looked for, said and started, and no more once it isn't", async () => {
   const c = second();
+  sayYes(dir, qixi, "claude");
   both(c.agent);
   offer({ more: ["claude", "something-newer" as never] });
   await until(() => spoken().at(-1) === "codex,claude");
@@ -316,4 +317,25 @@ it("where it is offered it is looked for, said and started, and no more once it 
   offer({ jobs: [job({ id: "j2", ai: "claude" })] });
   await until(() => said("j2").some((s) => s.type === "error"));
   expect(asked).toHaveLength(1);
+});
+
+it("a server that names Claude Code can't have it started: only a yes at this computer, for this Qixi, does, and it counts at once", async () => {
+  const c = second();
+  sayYes(dir, "https://another.test", "claude");
+  both(c.agent);
+  offer({ more: ["claude"], jobs: [job({ ai: "claude" })] });
+  await until(() => said().some((s) => s.type === "error"));
+  expect(said().at(-1)).toMatchObject({ kind: "failed", says: expect.stringMatching(/^Not started: .*say yes.*qixi-connect allow claude$/) });
+  await until(() => spoken().length > 1);
+  expect([[...new Set(spoken())], c.looks(), asked.length]).toEqual([["codex"], 0, 0]);
+  expect(client!.status().ais.find((l) => l.ai === "claude")?.off).toContain("allow claude");
+  // Codex goes on without a question.
+  offer({ more: ["claude"], jobs: [job({ id: "j2" })] });
+  await until(() => said("j2").some((s) => s.type === "done"));
+  sayYes(dir, qixi, "claude");
+  offer({ more: ["claude"], jobs: [] });
+  await until(() => spoken().at(-1) === "codex,claude");
+  offer({ more: ["claude"], jobs: [job({ id: "j3", ai: "claude" })] });
+  await until(() => said("j3").some((s) => s.type === "done"));
+  expect(client!.status().ais).toHaveLength(2);
 });

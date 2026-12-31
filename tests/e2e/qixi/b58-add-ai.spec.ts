@@ -13,6 +13,7 @@ import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stu
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 import { addAi, says, yourAis } from "../phone-menus.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 12, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, google: GeminiStub | undefined, ai: Stub | undefined, owner: Page | undefined, link = "", live = true;
@@ -144,21 +145,19 @@ test("on a phone: Gemini with a free key, from the first question to the answer"
   await shot(p, "phone-6-ready");
   await d.getByRole("button", { name: "Start chatting" }).tap();
   await expect(d).toHaveCount(0);
-  await p.getByRole("textbox", { name: "Message" }).filter({ visible: true }).fill("hello there");
+  await p.getByRole("textbox", { name: "Message" }).filter({ visible: true }).fill(ask("hello there"));
   await p.getByRole("button", { name: "Send", exact: true }).tap();
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("hello there", { timeout: 30_000 });
   // Closed for good: it doesn't open again by itself.
   await p.reload();
-  await expect(says(p)).toHaveAttribute("placeholder", /^Only me: ask Gemini/, { timeout: 60_000 });
+  await expect(says(p)).toHaveAttribute("placeholder", /^Only me: ask, or/, { timeout: 60_000 });
   await expect(d).toHaveCount(0);
 });
 
 test("on a computer: a refused key, a service with several models, a program that comes in, and Codex", async ({ browser }) => {
   test.setTimeout(240_000);
-  const p = await signIn(browser, await invited(browser, "Ann"), false), d = add(p), list = p.getByRole("group", { name: "Which AI answers" }), choice = list.getByRole("combobox", { name: "AI", exact: true });
-  await expect(list).toBeVisible({ timeout: 60_000 });
-  // The chat's list has only what is ready to be used (Q0370).
-  expect(await choice.locator("option").allTextContents()).toEqual(["No AI"]);
+  const p = await signIn(browser, await invited(browser, "Ann"), false), d = add(p), noAi = p.locator(".chat-call", { hasText: "No AI yet." }), choice = p.getByRole("region", { name: "Your AIs" }).getByRole("combobox", { name: "Answers in your chat" });
+  await expect(noAi).toBeVisible({ timeout: 60_000 });
   const open = async (maker: RegExp, way?: RegExp) => {
     if (!(await d.isVisible())) await addAi(p);
     await d.getByRole("button", { name: maker }).click();
@@ -254,11 +253,10 @@ test("on a computer: a refused key, a service with several models, a program tha
   await shot(p, "computer-8-codex-ready");
   await d.getByRole("button", { name: "Start chatting" }).click();
   await expect(p.locator(".chat-model")).toContainText("Codex (gpt-test) on my computer");
-  // All that is ready is in the chat's list, by the names in Your account, and one click picks it.
+  // One click there leads to Your account, which has all of them to pick from (Q0450).
   await p.locator(".chat-model").click();
-  await expect(choice.locator("option")).toHaveText(["Codex on Laptop", "Anthropic", "Your own model", "No AI"]);
+  await expect(choice.locator("option")).toHaveText(["Codex on Laptop", "Anthropic", "Your own model", /^(GitHub )?Copilot, in its own window/, "No AI"]);
   await expect(choice).toHaveValue("connect:codex");
-  // Your account, open beside it, has the same at the same time.
   await expect((await yourAis(p)).getByRole("listitem").filter({ hasText: "Codex on Laptop" })).toContainText("Ready", { timeout: 2000 });
   await shot(p, "computer-9-the-chats-list");
   // Changed and taken away in Your account; gone from there, it is gone from the list.
@@ -274,7 +272,7 @@ test("on a computer: a refused key, a service with several models, a program tha
 test("Claude Code in Qixi's chat: only for whom the server names, through Qixi Connect (Q0470)", async ({ browser }) => {
   test.setTimeout(180_000);
   const p = await signIn(browser, await invited(browser, "Cleo"), false), d = add(p);
-  await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await expect(p.getByRole("group", { name: "Which AI answers" })).toBeVisible({ timeout: 60_000 }); // Open by itself for one without an AI; a click before that would close it.
   await addAi(p);
   await d.getByRole("button", { name: /^Claude/ }).click();
   await expect.poll(() => names(p)).toEqual(["With my Claude plan, in Qixi's chat", "With my Claude plan, in Claude Code's window", "With an Anthropic key"]);

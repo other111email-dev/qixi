@@ -25,7 +25,7 @@ for (const touch of [true, false]) {
       await (touch ? p.touchscreen.tap(x, y) : p.mouse.click(x, y));
     };
     await p.goto("/");
-    await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+    await expect(p.locator(".conn-live")).toBeAttached({ timeout: 60_000 });
     const tools = p.getByRole("toolbar", { name: "Ink", exact: true });
     for (const tool of ["Pen", "Eraser", "Select"]) {
       await press(draw(p));
