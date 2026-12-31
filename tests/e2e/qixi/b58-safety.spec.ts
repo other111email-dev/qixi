@@ -7,7 +7,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { connectSession, type SessionClient } from "@zhinu/core";
+import { connectSession, RULES_VERSION, type SessionClient } from "@zhinu/core";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { goTo, pick } from "../phone-menus.ts";
@@ -130,6 +130,9 @@ test("the rules before one writes to others, then a report and a block", async (
   const form = lan.getByTestId("report-form");
   await expect(form.getByTestId("report-goes")).toContainText("This goes to the server admin, with your name");
   await expect(form.getByTestId("report-goes")).toContainText("Mei: Somebody here is a nuisance");
+  await expect(form.getByTestId("report-goes")).toContainText(/When it was written goes along too, and the room's title, “[^”]+”/);
+  // Qixi's fields, not the browser's own.
+  for (const f of ["combobox", "textbox"] as const) expect(await form.getByRole(f).evaluate((e) => getComputedStyle(e).borderRadius)).toBe("10px");
   await expect(form.getByRole("button", { name: "Send the report" })).toBeDisabled();
   await form.getByRole("combobox").selectOption({ label: "Harassment, threats or hate" });
   await form.getByRole("textbox").fill("It is about me");
@@ -174,6 +177,10 @@ test("an answer in one's own chat: that answer, and the question only when ticke
 
 test("the admin's list: as it was, taken back from there, done", async () => {
   test.setTimeout(120_000);
+  const sent: string[] = [], hear = (s: string | Buffer | null) => sent.push(...(String(s).match(/report\.list|safety\.mine/g) ?? []));
+  ben.on("request", (r) => hear(r.postData()));
+  ben.on("websocket", (w) => w.on("framesent", (f) => hear(f.payload)));
+  await ben.clock.install();
   await ben.goto(`${BASE}/?settings=reports`);
   const list = ben.getByTestId("reports");
   await expect(list.locator("li")).toHaveCount(2, { timeout: 60_000 });
@@ -181,6 +188,11 @@ test("the admin's list: as it was, taken back from there, done", async () => {
   await expect(one).toContainText("Somebody here is a nuisance");
   await expect(one).toContainText("Lan says: It is about me");
   await expect(list).not.toContainText("question:");
+  // Left open: a small question now and then, and not the whole list again while nothing changed.
+  sent.length = 0;
+  for (let i = 0; i < 3; i++) (await ben.clock.fastForward(61_000), await ben.waitForTimeout(300));
+  expect(sent).toContain("safety.mine");
+  expect(sent).not.toContain("report.list");
   await shot(ben, "7-reports-wide");
   await one.getByRole("button", { name: "Take the message back…" }).click();
   await one.getByRole("button", { name: "Take it back" }).click();
@@ -202,11 +214,36 @@ test("Your account: whom chats go to, and who is blocked, both undone there", as
   await goes.scrollIntoViewIfNeeded();
   await expect(goes).toContainText("ai.example.test");
   await expect(blocked).toContainText("Mei");
+  expect(await lan.getByLabel("Somebody here").evaluate((e) => getComputedStyle(e).borderRadius)).toBe("10px");
   await shot(lan, "9-your-account-phone");
   await blocked.getByRole("button", { name: "Unblock Mei" }).click();
   await expect(blocked).toContainText("Nobody.");
   await goes.getByRole("button", { name: /^Take back the OK/ }).click();
   await expect(goes.getByRole("button", { name: "OK, it may" })).toBeVisible();
+});
+
+test("an agent that called somebody's: its person finds the question in Your account", async () => {
+  test.setTimeout(120_000);
+  const [m, l] = [await sessionOf(mei), await sessionOf(lan)], programs: SessionClient[] = [];
+  const program = async (c: SessionClient, name: string) => {
+    const { key } = await c.call("ai.program.add", { name }), p = await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "agent", id: name, model: "m", provider: "p" }, class extends WebSocket { constructor(url: string) { super(url, { headers: { authorization: `Bearer ${key}` } } as never); } } as never, 20_000);
+    programs.push(p);
+    return p;
+  };
+  await program(m, "Hers");
+  const mine = await program(l, "Mine");
+  await l.call("safety.rules", { version: RULES_VERSION });
+  await expect(mine.call("rooms.write", { room: "general", text: "@Mei's agent hello" })).rejects.toThrow(/Your account/);
+  // Where the notice opens.
+  await lan.goto(`${BASE}/?settings=account`);
+  const goes = lan.getByRole("region", { name: "Who your chats go to" });
+  await expect(goes).toContainText("Your agent wanted to call it in a room", { timeout: 60_000 });
+  await goes.scrollIntoViewIfNeeded();
+  await shot(lan, "11-an-agents-ask-phone");
+  await goes.getByRole("button", { name: "OK, it may: Mei's agent" }).click();
+  await expect(goes.getByRole("button", { name: "Take back the OK for Mei's agent" })).toBeVisible();
+  await mine.call("rooms.write", { room: "general", text: "@Mei's agent hello" });
+  for (const c of [...programs, m, l]) c.close();
 });
 
 test("/terms, before signing in, on a phone", async ({ browser }) => {

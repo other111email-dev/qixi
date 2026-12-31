@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { REPORT_LIMITS as MOST, REPORT_REASONS, type ReportReason } from "@zhinu/core";
 import { z } from "zod";
 import { writeSecret } from "../access/accounts.ts";
+import { LEFT } from "./store.ts";
 
 const Who = z.object({ name: z.string(), person: z.string().optional() });
 const FileKept = z.object({ name: z.string(), size: z.number(), kind: z.enum(["markdown", "text", "image", "other"]), kept: z.literal(true).optional() });
@@ -29,8 +30,6 @@ export type KeptReport = z.infer<typeof Report>;
 const File = z.object({ schemaVersion: z.literal(1), reports: z.array(Report) });
 
 const DAY = 86_400_000;
-/** Who sent it is gone from this server. */
-export const LEFT = "Somebody who isn't here any more";
 /** When it is deleted: some days after it was done, and at the latest a year after it came. */
 export const endsAt = (r: Pick<KeptReport, "at" | "done">): number => Math.min(Date.parse(r.at) + MOST.mostDays * DAY, r.done ? Date.parse(r.done.at) + MOST.doneDays * DAY : Infinity);
 
@@ -83,6 +82,17 @@ export class Reports {
     return this.data;
   }
 
+  private readonly sending = new Set<string>();
+  /** One report of a person at a time, from the first look at the message until it is kept: many at once would each read their files before one counts. */
+  async oneAtATime<T>(person: string, send: () => Promise<T>): Promise<T> {
+    if (this.sending.has(person)) throw new Error("Your last report is still being sent. Try again in a moment");
+    this.sending.add(person);
+    try {
+      return await send();
+    } finally {
+      this.sending.delete(person);
+    }
+  }
   /** Whether this person may send one more now; else throws why not. */
   mayAdd(person: string, about: KeptAbout): void {
     const all = this.list(), now = this.now(), own = all.filter((r) => r.by.person === person), since = (ms: number) => own.filter((r) => Date.parse(r.at) > now - ms).length;

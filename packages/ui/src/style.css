@@ -441,7 +441,9 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 /* What is reported, as it goes (Qixi Q0420). */
 .chat-consent.report-form { margin: 4px 0; }
 .report-form { display: flex; flex-direction: column; gap: 8px; width: 100%; box-sizing: border-box; font-size: 13px; }
-.report-form textarea { width: 100%; box-sizing: border-box; }
+.report-form textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.report-form :is(select, textarea), .account-part select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--fg); max-width: 100%; }
+:root[data-phone] :is(.report-form, .account-part) select { min-height: 40px; }
 .report-goes blockquote, .reports blockquote { margin: 4px 0; padding: 4px 10px; border-left: 3px solid var(--border); max-height: 180px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .room-card { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 12px; max-width: min(280px, 100%); padding: 8px 14px 8px 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); color: var(--fg); cursor: pointer; }
 .room-card:hover, .room-card:focus-visible { border-color: var(--accent); }

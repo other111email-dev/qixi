@@ -43,6 +43,7 @@ import { connectFor, refuse } from "../connect/offer.ts";
 import { setupFile } from "../connect/setup-file.ts";
 import { hostName, type ServerMode } from "./server-mode.ts";
 import { type Endpoints, FLOW_MS, isService, type Purpose, START_AGAIN, ServiceSettings, SignInFault, SignInWith, WAIT_MS } from "./services.ts";
+import { backFromOlder } from "../safety/kept.ts";
 import { Reports } from "../safety/reports.ts";
 import { SafetyOfKb, SafetyStore } from "../safety/store.ts";
 import { AccessStore, DEVICE_DAYS, IDLE_DAYS, type Named } from "./store.ts";
@@ -131,6 +132,7 @@ export class Gate {
     this.signIn = !!o.signIn || !!o.server;
     this.store = o.store ?? new AccessStore();
     this.with = o.behind || !o.server ? undefined : new SignInWith({ origin: o.server.origin, settings: new ServiceSettings(this.store.dir), now: this.store.now, ...(o.endpoints ? { endpoints: o.endpoints } : {}) });
+    if (!o.behind) backFromOlder(this.store.dir);
     this.safety = o.behind ? new SafetyOfKb() : new SafetyStore(this.store.dir, this.store.now);
     this.reports = o.behind || !this.signIn ? undefined : new Reports(this.store.dir, this.store.now);
     this.store.signInOff = !this.signIn;

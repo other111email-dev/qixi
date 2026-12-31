@@ -112,7 +112,8 @@ export function safetyHandlers(host: () => SafetyHost): Handlers {
           : { kind: "message", ...(a.kbName !== undefined ? { kb: a.kbName } : {}), room: a.room, title: a.title, message: a.message, by: a.by.name, ...(here(a.by) ? { here: true } : {}), ...(a.agent !== undefined ? { agent: a.agent } : {}), ...(a.discord !== undefined ? { discord: true } : {}), at: a.at, text: a.text, files: a.files },
       };
     };
-    return { reports: all.map(show).sort((x, y) => Number(!!x.done) - Number(!!y.done) || y.at.localeCompare(x.at)) };
+    // Newest first; of the same millisecond the one that came later (they are kept as they came, and sorting leaves equals as they are).
+    return { reports: all.map(show).reverse().sort((x, y) => Number(!!x.done) - Number(!!y.done) || y.at.localeCompare(x.at)) };
   };
   const told = async (c: SafetyCaller, h: SafetyHost) => (await h.told?.(), mine(c, h));
 
@@ -159,28 +160,30 @@ export function safetyHandlers(host: () => SafetyHost): Handlers {
       const by = h.operator && { name: h.operator.name, contact: h.operator.contact };
       return {
         admins: to.length, ...(to.some((p) => p.id === me.id) ? { you: true } : {}), ...(t !== undefined && h.admins().some((p) => p.id === t) ? { aboutAdmin: true } : {}), ...(by ? { operator: by } : {}),
-        ...(kept.kind === "message" ? { message: { by: kept.by.name, ...(kept.agent !== undefined ? { agent: kept.agent } : {}), ...(kept.discord !== undefined ? { discord: true } : {}), text: kept.text, files: kept.files.map((f) => f.name) } } : {}),
+        ...(kept.kind === "message" ? { message: { by: kept.by.name, ...(kept.agent !== undefined ? { agent: kept.agent } : {}), ...(kept.discord !== undefined ? { discord: true } : {}), text: kept.text, files: kept.files.map((f) => f.name), at: kept.at, title: kept.title, ...(kept.kbName !== undefined ? { kb: kept.kbName } : {}) } } : {}),
       } satisfies ReportPreview;
     },
     "report.send": async ({ about: a, reason, words }, c) => {
       const h = host(), { me, reports } = signedIn(c, h), own = text(words, MOST.words, "What you write with a report");
       if (!REPORT_REASONS.some((r) => r.id === reason)) throw new Error("Choose what is wrong with it");
-      const { kept, ids } = await about(h, me, a), to = readers(h, kept);
-      if (!to.length) throw new Error("There is no other server admin here who could look at this, so it wasn't sent");
-      reports.mayAdd(me.id, kept);
-      const files: (Uint8Array | undefined)[] = [];
-      if (kept.kind === "message") {
-        let left: number = MOST.fileBytes;
-        for (const [n, f] of ids.entries()) {
-          // More than may be kept, or gone just now: its name says that there was one.
-          const b = f.size <= left ? await fileOf(h, kept, f.id, left).catch(() => undefined) : undefined;
-          files.push(b);
-          if (b) (left -= b.length), (kept.files[n]!.kept = true);
+      return reports.oneAtATime(me.id, async () => {
+        const { kept, ids } = await about(h, me, a), to = readers(h, kept);
+        if (!to.length) throw new Error("There is no other server admin here who could look at this, so it wasn't sent");
+        reports.mayAdd(me.id, kept); // before a file is read
+        const files: (Uint8Array | undefined)[] = [];
+        if (kept.kind === "message") {
+          let left: number = MOST.fileBytes;
+          for (const [n, f] of ids.entries()) {
+            // More than may be kept, or gone just now: its name says that there was one.
+            const b = f.size <= left ? await fileOf(h, kept, f.id, left).catch(() => undefined) : undefined;
+            files.push(b);
+            if (b) (left -= b.length), (kept.files[n]!.kept = true);
+          }
         }
-      }
-      reports.add({ by: { name: me.name, person: me.id }, reason, words: own, about: kept }, files);
-      for (const p of to) if (p.id !== me.id) h.tell?.({ person: p.id, kind: "called", what: "report", who: me.name, from: me.id });
-      return { admins: to.length };
+        reports.add({ by: { name: me.name, person: me.id }, reason, words: own, about: kept }, files);
+        for (const p of to) if (p.id !== me.id) h.tell?.({ person: p.id, kind: "called", what: "report", who: me.name, from: me.id });
+        return { admins: to.length };
+      });
     },
     "report.list": (_p, c) => list(c),
     "report.file": ({ id, file }, c) => {

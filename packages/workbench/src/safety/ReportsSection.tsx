@@ -7,17 +7,19 @@ import type { SettingsClient } from "../settings/sections.tsx";
 import { settingsSection } from "../settings/model.ts";
 import { onSafety, safetyChanged, safetyOf } from "./safety-host.ts";
 
-const LOOK_MS = 15_000;
+/** How often it is asked whether others changed something: only a number comes, and the list again when that is another one. */
+const LOOK_MS = 60_000;
 const at = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 export function ReportsSection({ client }: { client: SettingsClient }) {
   const [safety] = useState(() => safetyOf(client)), [list, setList] = useState<Report[]>(), [error, setError] = useState(""), [sure, setSure] = useState<string>(), [busy, setBusy] = useState(false);
   useEffect(() => {
-    let live = true;
-    const look = () => document.visibilityState === "visible" && void safety.call("report.list", {}).then((r) => live && setList(r.reports), (e: Error) => live && setError(plainError(e)));
-    look();
-    const t = setInterval(look, LOOK_MS), off = onSafety(look);
+    let live = true, open = -1;
+    const load = () => void safety.call("report.list", {}).then((r) => live && (setList(r.reports), (open = r.reports.filter((x) => !x.done).length)), (e: Error) => live && setError(plainError(e)));
+    const look = () => document.visibilityState === "visible" && void safety.call("safety.mine", {}).then((m) => live && m.reports !== undefined && m.reports !== open && load(), () => undefined);
+    load();
+    const t = setInterval(look, LOOK_MS), off = onSafety(load);
     return () => (live = false, clearInterval(t), off());
   }, [safety]);
   const act = (work: Promise<ReportList>) => {

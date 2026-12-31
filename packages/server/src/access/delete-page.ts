@@ -3,7 +3,7 @@
  * since app stores link to it, and needs no page of a knowledge base: somebody may be in none, or theirs may not start.
  * What it says about what goes and stays is what the code does (apps/qixi/src/front/leaving.ts, leave-for-good.ts): change both.
  */
-import { DELETE_ACCOUNT_PATH, LEAVE_DAYS } from "@zhinu/core";
+import { DELETE_ACCOUNT_PATH, LEAVE_DAYS, REPORT_LIMITS as MOST } from "@zhinu/core";
 import { escape, HEAD, PAGE_CSS } from "./page.ts";
 
 const MORE_CSS = `[hidden]{display:none!important}main{max-width:560px}h2{font-size:15px;margin:18px 0 4px}ul{margin:4px 0;padding-left:20px}li{margin:4px 0}button.no{background:none;color:var(--accent);border:1px solid var(--border)}.do{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.error{color:#b3261e}@media (prefers-color-scheme:dark){.error{color:#ff8a80}}summary{cursor:pointer;padding:8px 0}`;
@@ -11,14 +11,21 @@ const page = (nonce: string, title: string, body: string, js = "") => `<!doctype
 <h1>${escape(title)}</h1>${body}${js ? `\n<script nonce="${nonce}">"use strict";\n${js}</script>` : ""}
 </main></body></html>`;
 
+/** Of what one said once, and of reports (Qixi Q0420; safety/store.ts and safety/reports.ts, `forget`). */
+const SAID = `<li>What you said OK to, and whom you blocked. Of reports you sent: your name and what you wrote with them, and those about an answer in your own chat whole.</li>`;
+const REPORTED = `<li>A message or person you reported, without your name. A report about you too: your name, the message and its files, as they were. Each is deleted ${MOST.doneDays} days after a server admin is done with it, and ${MOST.mostDays} days after it came at the latest.</li>
+<li>That somebody blocked you, without your name: what you wrote in rooms stays folded for them.</li>`;
+
 /** The two lists, for who does it and for who only reads. */
 const WHAT = `<h2>What is deleted</h2><ul>
 <li>You, on this Qixi's list of people: your name, your picture, the Google or GitHub accounts you linked, and every browser, program and computer that is signed in as you.</li>
 <li>Your chats with AIs, with their pictures and videos, and the AI keys and settings you saved, in every knowledge base.</li>
+${SAID}
 <li>Your private knowledge base, and every other one that nobody else is left in, with all that is in them.</li>
 <li>Knowledge bases that you deleted before, for the others who were in them too.</li>
 </ul><h2>What stays</h2><ul>
 <li>What you made or wrote in knowledge bases and rooms that others keep, with your name in their history. Take out what you don't want to leave there before you delete your account.</li>
+${REPORTED}
 <li>Copies in the server's backups, until those are thrown away. Of the ones Qixi makes every night, the newest 8 are kept. Those from before an update or a change of format, or asked for in Settings, stay until newer ones take their place. Those the server admin made in the terminal stay until they delete them.</li>
 <li>When the server admin puts a backup back, what was there before is kept beside it on the server, until they delete it.</li>
 <li>What is somewhere else: an AI key still works until you end it where you got it, and messages of a room that is linked with Discord stay there.</li>
@@ -30,8 +37,8 @@ export function deleteAccountPage(o: { nonce: string; kind: "several" | "one" | 
   const title = "Delete your Qixi account", at = o.host ? ` at ${escape(o.host)}` : "";
   if (o.kind === "open") return page(o.nonce, title, `<p>Nobody signs in to this Qixi, so there is no account here to delete. All that it has is on the computer it runs on: the folder of the knowledge base, and Qixi's settings folder. Whoever uses that computer can delete them.</p><p><a href="/">Back to Qixi</a></p>`);
   if (o.kind === "one") return page(o.nonce, title, `<p>On this Qixi${at} the server admin deletes accounts. Ask them to remove you: in Settings, under Server.</p>
-<h2>What is deleted</h2><ul><li>You, on the list of people, with the accounts you linked, everything that is signed in as you, and the AI keys you saved here.</li></ul>
-<h2>What stays</h2><ul><li>What you made or wrote here, with your name in its history. Everybody here works in the same knowledge base.</li><li>Your chats with AIs. Nobody sees them in Qixi any more. Delete them yourself before that, in the chat's list, or ask the server admin to take the files away.</li><li>Copies in the server's backups, until those are thrown away.</li></ul><p><a href="/">Back to Qixi</a></p>`);
+<h2>What is deleted</h2><ul><li>You, on the list of people, with the accounts you linked, everything that is signed in as you, and the AI keys you saved here.</li>${SAID}</ul>
+<h2>What stays</h2><ul><li>What you made or wrote here, with your name in its history. Everybody here works in the same knowledge base.</li>${REPORTED}<li>Your chats with AIs. Nobody sees them in Qixi any more. Delete them yourself before that, in the chat's list, or ask the server admin to take the files away.</li><li>Copies in the server's backups, until those are thrown away.</li></ul><p><a href="/">Back to Qixi</a></p>`);
   const how = `<p>If you change your mind, you have ${LEAVE_DAYS} days: sign in again and press Keep my account. After that it is gone, and nobody can bring it back.</p>`;
   if (!o.signedIn) return page(o.nonce, title, `<p>On this Qixi${at} you delete your account yourself: sign in, look at what goes, and type your name.</p>${how}
 <div class="do"><button type="button" id="in">Sign in to delete it</button></div>${WHAT}

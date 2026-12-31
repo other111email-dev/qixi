@@ -814,6 +814,24 @@ one_folder() {
   as qixi rmdir -- "$own" 2>/dev/null || true
 }
 
+# for_newer <version>: before going back to it. A version from before Q0420 takes what people said once and their reports for Global's settings, one from
+# before Q0400 whose account is being deleted, and moves
+# them into Global's folder, where its process could change them. So they go under a name that every version leaves with the server's own; a version that knows
+# them has them back at its start (packages/server/src/safety/kept.ts). Qixi is stopped.
+FOR_NEWER=access.json.for-a-newer-version
+for_newer() {
+  local f to=$VAR/config/$FOR_NEWER own=$OPT/releases/$1/apps/qixi/src/front/own-settings.ts
+  [ -f "$own" ] || return 0 # it moves nothing
+  for f in safety.json reports.json reports leaving.json; do
+    [ -e "$VAR/config/$f" ] || continue
+    if grep -qF "\"$f\"" "$own"; then continue; fi
+    as qixi mkdir -p -m 700 -- "$to" || return 1
+    # Left there from an earlier time: what is newer counts, and nothing is thrown away.
+    [ ! -e "$to/$f" ] || as qixi mv -T -- "$to/$f" "$to/$f.before-$(date -u +%Y%m%d%H%M%S)-$RANDOM" || return 1
+    as qixi mv -T -- "$VAR/config/$f" "$to/$f" || return 1
+  done
+}
+
 # ---- a Linux user for each knowledge base (Q0144) ----
 # While Qixi runs, each one's folders are its own user's: kb or kbs/<id>, settings/<id>, homes/<id>, carry/<id>. This script knows them as they were
 # before, all of them Qixi's user's and the settings in config/kbs/<id>: `gather` makes them so whenever it stops Qixi, and `spread` gives them out again
@@ -1826,6 +1844,7 @@ cmd_update() {
     unpack "$PACKED" "$put" || { trap - EXIT; die "the data from before the update couldn't be put back, so Qixi is stopped. It is in $PACKED: sudo qixi-server restore $PACKED"; }
   fi
   if { walled || some_walls; } && ! knows_users "$old"; then no_walls; fi
+  for_newer "$old" || say "what people said OK to, whom they blocked, what they reported and whose account is being deleted couldn't be put aside: $old moves it into $VAR/config/kbs/shared" >&2
   knows_apart "$old" || one_folder || say "Global's settings (AI keys, preferences) are still in $VAR/config/kbs/shared, where $old doesn't look" >&2
   start
   answers || die "and $old doesn't answer either. Its log: sudo journalctl -u qixi -n 50"
@@ -1893,6 +1912,7 @@ cmd_back() {
   if [ $data = 1 ] && ! unpack "$file" "$put"; then start; die "nothing has changed"; fi
   if { walled || some_walls; } && ! knows_users "$to"; then no_walls; say "version $to knows no users for each knowledge base: all processes are Qixi's own user with it, as before"; fi
   if ! knows_apart "$to" && ! one_folder; then start; die "Global's settings couldn't be put back where $to looks for them, so $now runs on"; fi
+  if ! for_newer "$to"; then start; die "what people said OK to, whom they blocked, what they reported and whose account is being deleted couldn't be put aside for a newer version, so $now runs on"; fi
   point current "$to"
   point previous "$now"
   start

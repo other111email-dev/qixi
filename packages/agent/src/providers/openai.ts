@@ -9,7 +9,7 @@
 import { ChatTools, definitionsText, FIND_TOOLS, FREE_STEPS, type ToolAnswer } from "../tool-search.ts";
 import { googleTool } from "./plain-schema.ts";
 import { Standing } from "./standing.ts";
-import { type ChatImage, type ChatModel, cutShort, takenBack, type TurnContext } from "./types.ts";
+import { type ChatImage, type ChatModel, cutShort, sentOn, takenBack, type TurnContext } from "./types.ts";
 
 export interface OpenAICompatOptions {
   /** e.g. http://localhost:11434/v1 (Ollama), http://localhost:8080/v1 (llama.cpp) */
@@ -92,6 +92,7 @@ export class OpenAICompatModel implements ChatModel {
         headers: { "content-type": "application/json", ...(this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {}) },
         body: JSON.stringify({ model: this.opts.model, messages: [{ role: "system", content: this.noTools ? this.standing.system : [this.standing.system, this.tools.inWords].filter(Boolean).join("\n\n") }, ...this.history], ...(tools.length ? { tools } : {}), stream: false }),
         signal: ctx.signal,
+        redirect: "manual",
         waiting,
       } as RequestInit).catch((e: unknown) => {
         if (step === 0 && takenBack(e)) {
@@ -101,6 +102,8 @@ export class OpenAICompatModel implements ChatModel {
         }
         throw e;
       });
+      const on = sentOn(res.status);
+      if (on) throw on;
       if (!res.ok) {
         const err = (await res.text()).slice(0, 300);
         // A model without vision: Ollama, llama.cpp and vLLM refuse image parts with a 4xx naming images/vision/multimodal. Retry with words only.
@@ -166,7 +169,9 @@ export class OpenAICompatModel implements ChatModel {
 /** Is a local model server answering? Lists its models if so. */
 export async function probeOpenAICompat(baseUrl: string, apiKey?: string): Promise<{ ok: boolean; models: string[]; error?: string }> {
   try {
-    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {}, signal: AbortSignal.timeout(1500) });
+    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {}, signal: AbortSignal.timeout(1500), redirect: "manual" });
+    const on = sentOn(res.status);
+    if (on) return { ok: false, models: [], error: on.message };
     if (!res.ok) return { ok: false, models: [], error: `answered ${res.status}` };
     const body = (await res.json()) as { data?: { id: string }[] };
     return { ok: true, models: (body.data ?? []).map((m) => m.id) };

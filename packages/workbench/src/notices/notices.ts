@@ -6,7 +6,7 @@
 import { APP_IPHONE, APP_NOTICES, APP_NOTICES_FROM, browserName, kbOfPath, LOOKING_S, NOTICES_PATH, type NoticeKind, type NoticesAsk, type NoticesMine, SHARE_CACHE, SHARE_PATH, SHARE_WORKER_PATH, type ShareWho } from "@zhinu/core";
 import { useSyncExternalStore } from "react";
 import { goTo, goToOf } from "./go-to.ts";
-import { openSettings } from "../account/account-open.ts";
+import { openAccount, openSettings } from "../account/account-open.ts";
 import { settingsSection } from "../settings/model.ts";
 
 /** web: Web Push. app: Qixi's Android app. The others can't, and Settings says why. */
@@ -135,6 +135,7 @@ function look(): void {
 function toSettings(search: string): boolean {
   const s = new URLSearchParams(search).get("settings");
   if (!s || !/^[a-z-]{1,40}$/.test(s)) return false;
+  if (s === "account") return setTimeout(() => openAccount("goes"), 0), true;
   settingsSection.ask(s);
   setTimeout(openSettings, 0);
   return true;

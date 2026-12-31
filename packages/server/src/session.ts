@@ -121,6 +121,7 @@ import {
   checkFootprints, compareFootprintPads, footprintPadNumbers, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, ROOM_WATCH_PATH, type WholeBom, type Transaction } from "@zhinu/core";
 import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isStepFile, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { isAbsolute, join } from "node:path";
+import { agentService } from "./ai/goes-to.ts";
 import { AiHost } from "./ai/host.ts";
 import { programHandlers } from "./ai/programs.ts";
 import { type SafetyHost, safetyHandlers } from "./safety/host.ts";
@@ -240,7 +241,7 @@ import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, Netl
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, type CellThere, type FileMap, cellFolderName, cellNameKey, filesHash, takenWords, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
-import { type AiAsk, needsAiOk, withoutAsk, type AiMethods, accessAllows, amongOthers, type AccessLevel, AccessRefusal, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
+import { type AiAsk, askedIn, needsAiOk, withoutAsk, type AiMethods, accessAllows, amongOthers, type AccessLevel, AccessRefusal, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
 import { type DrcEnv, drcRules, keepWaiver, lastDrc, renameDrc, runDesignDrc, unwaive, waiveFinding } from "./drc-host.ts";
 import { lastFabFiles, renameFabFiles, writeDesignFabFiles } from "./fab-host.ts";
 import { drcLayout } from "./drc-host.ts";
@@ -326,6 +327,8 @@ for (const m of POUR_CAPABILITIES) METHOD_CAPABILITIES[m] = "edit_design";
 // Routing: proposals and files in the design's folder (plan and rules only read).
 for (const m of ["layout.route.autoroute", "layout.route.exportDsn", "layout.route.importSes", "layout.route.freeroute"]) METHOD_CAPABILITIES[m] = "edit_design";
 METHOD_CAPABILITIES["sketch.expand"] = "edit_design";
+/** Agents of others that one person's Your account asks about at once. */
+const MOST_WANTED = 20;
 METHOD_CAPABILITIES["sketch.recognize"] = "edit_design";
 METHOD_CAPABILITIES["sketch.image"] = "edit_design";
 // Unit-context adapters read local files and may call an MES (D0070): configured by an engineer, not from the bench.
@@ -1199,6 +1202,13 @@ export class Session {
       called: (to, by, room, agent, from) => { if (to.person !== undefined) this.notices?.tell({ person: to.person, kind: agent ? "asks" : "called", ...(agent ? { what: "agent" as const } : {}), who: by, from: from.person ?? from.name, room }); },
       accepted: (w) => !this.gate?.signIn || w.person === undefined || this.safety.accepted({ name: w.name, id: w.person }),
       agreed: (w, to) => this.safety.agreed(w.person === undefined ? { name: w.name } : { name: w.name, id: w.person }, to.id),
+      wants: (w, to) => {
+        const key = w.person ?? personKey(w.name), had = this.wanted.get(key) ?? new Map<string, AiAsk>(), fresh = to.some((a) => !had.has(a.id));
+        for (const a of to) (had.delete(a.id), had.set(a.id, a));
+        this.wanted.set(key, new Map([...had].slice(-MOST_WANTED)));
+        // Once for each it wants to call, not at every try.
+        if (fresh && w.person !== undefined) this.notices?.tell({ person: w.person, kind: "asks", what: "ok" });
+      },
       blocked: (w, by) => this.safety.blocked(w.person === undefined ? { name: w.name } : { name: w.name, id: w.person }, by),
       mayKnowTask: (task, w) => this.sharedTasks().mayKnow(task, w),
     }));
@@ -3002,7 +3012,8 @@ export class Session {
       if (msg.method === "hello") this.send(client, { event: "presence", data: await this.as(client, () => this.handlers["presence.list"]({}, client as Client & { actor: Actor })) });
     } catch (e) {
       if (e instanceof CellTaken && client.actor) e.message = takenWords(this.withWhose(client as Client & { actor: Actor }, e.there));
-      this.send(client, { id: msg.id, error: { message: (e as Error).message, ...(e instanceof CellTaken ? { there: e.there } : {}), ...(e instanceof AccessRefusal ? { refused: true as const } : {}) } });
+      const words = (e as Error).message, asks = askedIn(words);
+      this.send(client, { id: msg.id, error: { message: withoutAsk(words), ...(asks ? { asks } : {}), ...(e instanceof CellTaken ? { there: e.there } : {}), ...(e instanceof AccessRefusal ? { refused: true as const } : {}) } });
     }
   }
 
@@ -3673,6 +3684,8 @@ export class Session {
     // Blocked, or no more: the rooms look different to that person.
     this.broadcast("rooms", { room: "" });
   };
+  /** Whom somebody's agent wanted to call in a room, by the person: Your account asks them (chat.status). Until Qixi starts again; the agent's next try brings it back. */
+  private readonly wanted = new Map<string, Map<string, AiAsk>>();
   /** For `safety.*` and `report.*`, where this session is the whole server (safety/host.ts). */
   private safetyHost(): SafetyHost {
     const g = this.gate, on = !!g?.signIn && !!g.reports, people = () => (on ? g!.store.people().map(({ name, id }) => ({ name, id })) : []);
@@ -5033,7 +5046,7 @@ export class Session {
           this.dispatchFrom(verifier, { type: cmd, args: { target: it.id, note: v.note, how: "re-derived" } } as never, `a second look by ${actor.model}, asked by ${person}`);
           verdicts.push({ id: it.id, title: it.title, verdict: v.verdict, note: v.note });
         } catch (e) {
-          failed.push({ id: it.id, why: e instanceof Error ? e.message : String(e) });
+          failed.push({ id: it.id, why: e instanceof Error ? withoutAsk(e.message) : String(e) });
         }
       }
       const ok = verdicts.filter((v) => v.verdict === "verified").length;
@@ -6312,6 +6325,8 @@ export class Session {
       const mine = client.actor.kind === "human" ? this.ai.mineOf(client) : undefined;
       const s = await this.chat.status(allowed, { route: ai }), who = this.named(client);
       const asks = ai && client.actor.kind === "human" ? [this.chat.goesTo(ai), this.chat.picturesGoTo(ai)].filter((x, i, all): x is AiAsk => !!x && !this.safety.agreed(who, x.id) && all.findIndex((y) => y?.id === x.id) === i) : [];
+      // An agent in a room of somebody who is still here.
+      if (client.actor.kind === "human") for (const a of this.wanted.get(who.id ?? personKey(who.name))?.values() ?? []) if (!this.safety.agreed(who, a.id) && (!this.gate?.signIn || this.gate.store.people().some((p) => agentService(p.id) === a.id))) asks.push(a);
       return { ...s, ...(mine ? { mine } : {}), ...(asks.length ? { asks } : {}) };
     },
     "chat.configure": ({ config }, client) => {

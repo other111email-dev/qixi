@@ -16,7 +16,7 @@
  * - Nothing here starts a program, and nothing written becomes a path, a command or HTML.
  */
 import { agentGoesTo } from "../ai/goes-to.ts";
-import { type AiAsk, needsAiOk, needsRules } from "@zhinu/core";
+import { type AiAsk, needsAgentOk, needsAiOk, needsRules } from "@zhinu/core";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
@@ -73,6 +73,8 @@ export interface RoomsHost {
    */
   accepted(w: Whom): boolean;
   agreed(w: Whom, to: AiAsk): boolean;
+  /** This person's agent wanted to call these, and only the person can say OK to it: they are told, and Your account asks. */
+  wants?(w: Whom, to: AiAsk[]): void;
   blocked(w: Whom, by: { person?: string | undefined; discord?: string | undefined }): boolean;
   /** Somebody is called with @, or (`agent`) their agent is and it waits for their yes (Q0260): for their notifications. `from`: whose writing it is, also their agent's. */
   called?(to: Whom, by: string, room: string, agent: boolean, from: Whom): void;
@@ -763,9 +765,10 @@ export class Rooms {
         if (Array.isArray(files) && files.length && w.level === "viewer") throw new Error("You have the permission Viewer here: you can write, but not add files");
         const did = w.program !== undefined && Array.isArray(helpers) ? helpers.slice(0, MOST.helpers).map((h) => line(h, 200)).filter(Boolean) : [];
         if (!this.host.accepted(w)) throw needsRules();
-        const calls = this.callsIn(words, r, w), first = this.unasked(w, calls)[0];
+        const calls = this.callsIn(words, r, w), no = this.unasked(w, calls);
         // Nothing is written before the OK: the page asks and sends the same words again.
-        if (first) throw needsAiOk(first);
+        if (no.length && w.program !== undefined) throw (this.host.wants?.(w, no), needsAgentOk(no));
+        if (no.length) throw needsAiOk(no[0]!);
         this.brake(w, calls);
         if (!calls.length && this.follows(words, r, w)) calls.push({ name: w.name, ...(w.person !== undefined ? { person: w.person } : {}), agent: true, state: "yes", follow: true });
         // General drops one's oldest words; many threads would each keep a share.

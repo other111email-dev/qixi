@@ -5,7 +5,7 @@
  * The app supplies a `ChatHost` (how a message is sent and the answer streams back) and plugs in its
  * extras: the head (model, settings), its own items and actions, more buttons by the message box.
  */
-import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, type Asked, askedIn, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, REPORT_LIMITS, TASKS_ROOM } from "@zhinu/core";
+import { type ChatAgentState, CLAUDE_CODE_MODE_DEFAULT, claudeCodeModeInfo, claudeCodeMoreThanUsual, type ClaudeCodeMode, type ChatAttachment, type ChatFocus, type Asked, askedOf, FILE_FOR_YOU_RE, PERMISSION_ANSWERS, type PermissionRequest, REPORT_LIMITS, TASKS_ROOM } from "@zhinu/core";
 import { AskCard } from "../safety/AskCard.tsx";
 import { MoreMenu } from "../safety/MoreMenu.tsx";
 import type { SafetyClient } from "../safety/safety-host.ts";
@@ -540,7 +540,7 @@ export function Chat(p: ChatProps) {
       // Only when the line went nobody knows; the page asks when it is back.
       if (plainError(e) !== MAYBE_DONE && store.asked?.id === ask) store.asked = undefined;
       // It would go to a service that the person hasn't said OK to (Q0420): asked, with everything where it was before.
-      const needs = host.safety && askedIn((e as Error).message);
+      const needs = host.safety && askedOf(e);
       if (needs) {
         store.set(store.items.filter((x) => x !== said), false);
         store.pending = [...own, ...store.pending];

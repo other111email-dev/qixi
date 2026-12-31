@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { askedIn, connectSession, type ReportList, RULES_VERSION, type SafetyMine, type SessionClient } from "@zhinu/core";
+import { askedOf, connectSession, type ReportList, RULES_VERSION, type SafetyMine, type SessionClient } from "@zhinu/core";
 import { AccessStore } from "@zhinu/server/access";
 import type { KbMember } from "@zhinu/server/behind-front";
 import { Gate } from "@zhinu/server/gate";
@@ -58,7 +58,7 @@ const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
 
 it("an OK counts at once; a report reaches the admin of the server, who isn't in that knowledge base and sees nothing else of it", async () => {
   const b = await page(bao.id, "Bao"), l = await page(bao.id, "Lan");
-  expect(askedIn(await why(b.call("rooms.start", { title: "Motor" })))).toEqual({ rules: RULES_VERSION });
+  expect(askedOf(await b.call("rooms.start", { title: "Motor" }).then(() => undefined, (e: Error) => e))).toEqual({ rules: RULES_VERSION });
   // Never of the process itself, which may not be trusted.
   expect(await why(b.call("safety.rules", { version: RULES_VERSION }))).not.toBe("");
   for (const p of ["Bao", "Lan"]) await front(p, bao.id, "safety.rules", { version: RULES_VERSION });
@@ -66,7 +66,8 @@ it("an OK counts at once; a report reaches the admin of the server, who isn't in
   const m = await b.call("rooms.write", { room, text: "nasty", files: [{ name: "a.txt", data: Buffer.from("x".repeat(1_900_000)).toString("base64") }] });
   await b.call("rooms.write", { room, text: "something private" });
   const about = { message: { room, id: m.id } };
-  expect(await front("Lan", bao.id, "report.preview", { about })).toMatchObject({ admins: 1, message: { by: "Bao", files: ["a.txt"] } });
+  expect(await front("Lan", bao.id, "report.preview", { about })).toMatchObject({ admins: 1, message: { by: "Bao", files: ["a.txt"], title: "Motor" } });
+  expect(JSON.stringify(await front("Lan", bao.id, "report.preview", { about }))).not.toContain("secret plan"); // nor does the form say that it goes along
   expect(await why(front("Mei", bao.id, "report.preview", { about }))).toMatch(/aren't in that knowledge base/);
   await front("Lan", bao.id, "report.send", { about, reason: "harassment" });
   const { reports } = await front<ReportList>("Mei", "shared", "report.list");

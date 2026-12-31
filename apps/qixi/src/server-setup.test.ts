@@ -2,6 +2,7 @@
  * scripts/server-setup.sh (Q0059) rehearsed in a throwaway folder (--rehearse): nothing outside it is written, nothing
  * of the system is run. The "source" is a stand-in whose build is a stand-in `pnpm`; its data files are Qixi's own.
  */
+import { FOR_NEWER } from "../../../packages/server/src/safety/kept.ts";
 import { FRONT_FILES } from "./front/own-settings.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -1306,6 +1307,21 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
       file(own("access.json.lock"), "");
       file(own("knowledge-bases.json"), "made up");
     };
+    // What people said once and their reports (Q0420), with a version that moves them into the shared one's folder in between: put aside for the next that knows them.
+    const settings = join(source, "apps/qixi/src/front/own-settings.ts"), aside = (f: string) => data(FOR_NEWER, f);
+    file(settings, "an older one");
+    expect(await update()).toMatchObject({ code: 0 });
+    file(settings, 'export const FRONT_FILES = ["safety.json", "reports.json", "reports", "leaving.json"];');
+    expect(await update()).toMatchObject({ code: 0 });
+    file(aside("safety.json"), "from an earlier time");
+    for (const f of ["safety.json", "reports.json", "reports/a-0", "leaving.json"]) file(data(f), `now ${f}`);
+    expect(run("back").code).toBe(0);
+    expect(["safety.json", "reports.json", "reports/a-0", "leaving.json"].map((f) => [read(aside(f)), existsSync(data(f))])).toEqual([["now safety.json", false], ["now reports.json", false], ["now reports/a-0", false], ["now leaving.json", false]]);
+    expect(readdirSync(data(FOR_NEWER)).filter((f) => f.startsWith("safety.json.before-")).map((f) => read(aside(f)))).toEqual(["from an earlier time"]);
+    expect(FRONT_FILES.some((f) => FOR_NEWER.startsWith(`${f}.`))).toBe(true); // which every version leaves where it is
+    spawnSync("rm", ["-rf", data(FOR_NEWER), settings]);
+    expect(await update()).toMatchObject({ code: 0 });
+
     const before = version("current")!;
     file(join(source, "apps/qixi/src/front/own-settings.ts"), "");
     expect(await update()).toMatchObject({ code: 0 });

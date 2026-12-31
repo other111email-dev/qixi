@@ -53,7 +53,7 @@ export function ReportForm({ about, person, question, safety, close }: { about: 
           {m ? <blockquote>{m.agent !== undefined ? `${m.by}'s agent` : m.by}{m.discord ? ", from Discord" : ""}: {m.text || "(no words)"}{m.files.length > 0 && <span className="muted"> With {m.files.join(", ")}</span>}</blockquote>
             : "answer" in what ? <>{what.answer.question && <blockquote>Your question: {what.answer.question}</blockquote>}<blockquote>{what.answer.ai}: {what.answer.text}</blockquote></>
             : <blockquote>The name {"person" in what ? what.person : ""}, and what you wrote above</blockquote>}
-          <p className="muted">{"answer" in what ? "Nothing else of your chat goes along. " : "They keep it as it is now, also if it is taken back. "}Deleted {REPORT_LIMITS.doneDays} days after they are done with it.</p>
+          <p className="muted">{"answer" in what ? "Nothing else of your chat goes along. " : m ? `When it was written goes along too, and the room's title, “${m.title}”${m.kb !== undefined ? `, with the name of the knowledge base, “${m.kb}”` : ""}. They keep it as it is now, also if it is taken back. ` : ""}Deleted {REPORT_LIMITS.doneDays} days after they are done with it.</p>
         </div>
       ) : (
         <p role="status">This server has no {preview.aboutAdmin ? "other " : ""}admin who could look at it, so it can't be sent{preview.aboutAdmin ? ": it is about the only one" : ""}.{preview.operator ? ` ${preview.operator.name} runs the server: ${preview.operator.contact}` : ""} You can block somebody yourself.</p>

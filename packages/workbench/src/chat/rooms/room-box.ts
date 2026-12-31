@@ -3,7 +3,7 @@
  * window, since that is closed and drawn anew when the page changes between the computer's and the phone's layout (Q0126).
  * By room; the page has one person and one connection, so nobody else's is here. Kept over a reload by chat-kept.ts.
  */
-import { type Asked, askedIn } from "@zhinu/core";
+import { type Asked, askedOf } from "@zhinu/core";
 import { useSyncExternalStore } from "react";
 import { plainError } from "../../plain-error.ts";
 import type { Attached } from "./files.ts";
@@ -62,7 +62,7 @@ export async function sendBox(room: string, how: { start?: ((words: string, file
     if (how.start) to = await how.start(words, files);
     await how.write(to, words, files);
   } catch (e) {
-    const asks = askedIn((e as Error).message), err = asks ? undefined : `Not sent. ${plainError(e)}`;
+    const asks = askedOf(e), err = asks ? undefined : `Not sent. ${plainError(e)}`;
     roomBoxes.set(to, () => ({ ...roomBoxes.get(room), busy: false, err, asks }));
     if (to !== room) {
       roomBoxes.drop(room);

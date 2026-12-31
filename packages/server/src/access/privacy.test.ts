@@ -74,6 +74,12 @@ describe("the page", () => {
     expect(METHOD_ACCESS["voice.transcribe"]).toBe("owner");
   });
 
+  it("says what a report takes along", async () => {
+    const { body } = await (await serve())("/privacy");
+    expect(body).toMatch(/when it was written, the room's title and the knowledge base's name/);
+    expect(body).toMatch(/your name and what you wrote go from the reports you sent/);
+  });
+
   it("promises to delete an account by oneself only where that is there", () => {
     expect(privacyPage({ nonce: "n", deletes: false })).not.toContain("/delete-account");
     expect(privacyPage({ nonce: "n", deletes: true })).toContain('href="/delete-account"');

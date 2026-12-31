@@ -3,7 +3,7 @@
  * with its card. Through the same methods as everybody, so nothing in the product knows of tests.
  */
 import type { Gate } from "../access/gate.ts";
-import { askedIn, RULES_VERSION, type SessionClient } from "@zhinu/core";
+import { askedOf, RULES_VERSION, type SessionClient } from "@zhinu/core";
 
 export async function saysOk<C extends Pick<SessionClient, "call">>(c: C, o: { rules?: boolean } = {}): Promise<C> {
   const call = c.call.bind(c) as (m: string, p: unknown) => Promise<unknown>;
@@ -13,9 +13,9 @@ export async function saysOk<C extends Pick<SessionClient, "call">>(c: C, o: { r
       try {
         return await call(m, p);
       } catch (e) {
-        const a = askedIn((e as Error).message);
+        const a = askedOf(e);
         if (!a || !("ai" in a) || asked === 5) throw e;
-        await call("safety.ai.ok", a.ai);
+        await call("safety.ai.ok", { id: a.ai.id, name: a.ai.name });
       }
     }
   }) as never;

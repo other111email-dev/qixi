@@ -5,7 +5,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AccessLevel, type Actor, askedIn, type AiAsk, connectSession, REPORT_LIMITS, RULES_VERSION, type SessionClient, withoutAsk } from "@zhinu/core";
+import { type AccessLevel, type Actor, askedOf, type AiAsk, connectSession, REPORT_LIMITS, RULES_VERSION, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket as WS } from "ws";
 
@@ -21,8 +21,9 @@ const AT = "ai.example.test";
 const real = dns.lookup;
 let http: Server, port = 0, stub: Awaited<ReturnType<typeof stubAi>>, theirs: Awaited<ReturnType<typeof stubAi>>;
 const store = new AccessStore(), open: SessionClient[] = [];
+const err = (p: Promise<unknown>) => p.then(() => undefined, (e: Error) => e);
 const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
-const asked = async (p: Promise<unknown>): Promise<AiAsk | undefined> => { const a = askedIn(await why(p)); return a && "ai" in a ? a.ai : undefined; };
+const asked = async (p: Promise<unknown>): Promise<AiAsk | undefined> => { const a = askedOf(await err(p)); return a && "ai" in a ? a.ai : undefined; };
 async function enter(person: string, level: AccessLevel) {
   const { token } = store.redeem(store.invite({ person, level, by: "test" }).code, "")!, headers = { cookie: `qixi_device_${port}=${token}`, origin: `http://127.0.0.1:${port}` };
   const c = await connectSession(`ws://127.0.0.1:${port}/rpc`, { kind: "human", id: person } as Actor, class extends WS { constructor(url: string) { super(url, { headers }); } } as never, 5000);
@@ -81,6 +82,9 @@ describe("whom a chat goes to", () => {
     ["https://openrouter.ai/api/v1", "", "openrouter.ai"], ["https://ai.mine.example/v1", "", "ai.mine.example"], ["https://8.8.8.8/v1", "", "8.8.8.8"], ["not an address", "", "not an address"],
     // Nothing leaves: this computer, its own network.
     ["http://localhost:11434/v1", "qwen3", undefined], ["http://127.0.0.1:1234/v1", "", undefined], ["http://[::1]:1234/v1", "", undefined], ["http://172.20.1.20:11434/v1", "", undefined], ["http://workshop:11434/v1", "", undefined], ["http://workshop.local/v1", "", undefined],
+    // IPv6 that carries an IPv4 address: where that one is.
+    ["http://[::ffff:8.8.8.8]/v1", "", "[::ffff:808:808]"], ["http://[64:ff9b::8.8.8.8]/v1", "", "[64:ff9b::808:808]"], ["http://[2606:4700::1111]/v1", "", "[2606:4700::1111]"],
+    ["http://[::ffff:172.20.1.20]:11434/v1", "", undefined], ["http://[::ffff:127.0.0.1]/v1", "", undefined], ["http://[fd00::5]:11434/v1", "", undefined], ["http://[fe80::1]/v1", "", undefined],
     // …but for a model that Ollama runs on its own servers.
     ["http://localhost:11434/v1", "gpt-oss:120b-cloud", "ollama"], ["http://localhost:11434/v1", "kimi-k2:cloud", "ollama"],
   ])("%s %s: %s", (url, m, id) => expect(goesTo(url, m)?.id).toBe(id));
@@ -113,25 +117,37 @@ describe("closed before the OK, open after it", () => {
       await ben.call("knowledge.record", { kind: "observation", about: [], text: "It hums at 100 Hz" } as never);
     }, go: async () => {
       const r = await ben.call("knowledge.verifyWithModel", {});
-      if (r.failed.length && askedIn(r.failed[0]!.why)) throw new Error(r.failed[0]!.why);
+      // It answers with what failed: words alone.
+      const no = r.failed[0]?.why;
+      if (no) throw Object.assign(new Error(no), no.startsWith("Nothing was sent") ? { asks: { ai: ANTHROPIC } } : {});
       return r;
     } },
     { road: "a schematic read from a picture", as: () => ben, to: ANTHROPIC, set: () => ben.call("ai.choose", { choice: `server:${model}` }), go: () => ben.call("image.schematic", { image: { mediaType: "image/png", data: "iVBORw0KGgo=" } }) },
+    { road: "a drawn block diagram read as a picture", as: () => ben, to: ANTHROPIC, set: async () => {
+      await ben.call("ai.choose", { choice: `server:${model}` });
+      await ben.call("cell.open", { id: (await ben.call("cell.create", { name: "drawn" })).designId });
+    }, go: async () => {
+      // Without the AI it is read by plain code, and says why.
+      const no = await why(ben.call("sketch.recognize", { path: "/", image: { mediaType: "image/png", data: "iVBORw0KGgo=" }, crop: { x: 0, y: 0, w: 10, h: 10 } }));
+      const said = /Vision model not used \((Nothing was sent[^)]*)\)/.exec(no)?.[1];
+      if (said) throw Object.assign(new Error(said), { asks: { ai: ANTHROPIC } });
+    } },
   ];
   it.each(roads)("$road", async ({ as, to, set, go }) => {
     await set();
     stub.calls = [];
     theirs.calls = [];
     expect((await as().call("chat.status", {})).asks).toEqual([expect.objectContaining(to)]);
-    const no = await why(go());
-    expect(askedIn(no), no).toEqual({ ai: to });
-    expect(withoutAsk(no)).toMatch(new RegExp(`^Nothing was sent: this would go to ${to.name} for the first time`));
+    const no = (await err(go()))!;
+    expect(askedOf(no), no.message).toEqual({ ai: to });
+    // Words alone, also for a page from before this (it shows them as they come).
+    expect(no.message).toMatch(new RegExp(`^Nothing was sent: this would go to ${to.name} for the first time[^[]*$`));
     expect([stub.calls, theirs.calls]).toEqual([[], []]);
     // Another person's OK isn't theirs.
     await (as() === mei ? ben : mei).call("safety.ai.ok", to);
     expect(await asked(go())).toEqual(to);
     await as().call("safety.ai.ok", to);
-    await go().catch((e: Error) => expect(askedIn(e.message)).toBeUndefined()); // what the made-up AI says may be no schematic
+    await go().catch((e: Error) => expect(askedOf(e)).toBeUndefined()); // what the made-up AI says may be no schematic
     expect(stub.calls.length + theirs.calls.length).toBeGreaterThan(0);
     expect((await as().call("chat.status", {})).asks).toBeUndefined();
     vi.unstubAllEnvs();

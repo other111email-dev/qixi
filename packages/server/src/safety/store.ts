@@ -12,8 +12,11 @@ import { join } from "node:path";
 import { type AiAsk, RULES_VERSION, type SafetyMine } from "@zhinu/core";
 import { z } from "zod";
 import { writeSecret } from "../access/accounts.ts";
+import { agentService } from "../ai/goes-to.ts";
 import { type Named, personKey } from "../access/store.ts";
 
+/** Who sent a report, or is blocked, and is gone from this server. */
+export const LEFT = "Somebody who isn't here any more";
 /** Chosen, far above what a person needs: then the oldest OK goes and is asked for again; a block is refused instead. */
 const MAX_AIS = 200, MAX_BLOCKS = 500;
 
@@ -33,8 +36,8 @@ export interface SafetyHere {
   id: string;
   rules?: true;
   ais?: string[];
-  /** Of people only those who are here too. */
-  blocks?: { name: string; person?: string; discord?: string }[];
+  /** No names. Also of people who aren't here now: what they wrote before still is. */
+  blocks?: { person?: string; discord?: string }[];
 }
 
 /** Whoever is asked about: by the id in the list, or by name where nobody signs in. */
@@ -134,22 +137,28 @@ export class SafetyStore {
     const p = this.of(w);
     return {
       ...(p?.rules && this.accepted(w) ? { rules: p.rules.at } : {}), ais: Object.entries(p?.ais ?? {}).map(([id, a]) => ({ id, ...a })),
-      blocks: (p?.blocks ?? []).map((b) => ({ id: b.id, name: b.name, at: b.at, ...(b.person === undefined ? { discord: true as const } : {}) })),
+      blocks: (p?.blocks ?? []).map((b) => ({ id: b.id, name: b.name || LEFT, at: b.at, ...(b.person === undefined ? { discord: true as const } : {}) })),
     };
   }
-  /** For a knowledge base's process: of those who are in it, and only of them. */
+  /** For a knowledge base's process: of those who are in it. Whom they blocked by id only, whoever is in it: a message of somebody who was taken out stays folded. */
   here(ids: readonly string[]): SafetyHere[] {
     return ids.flatMap((id) => {
       const w = { name: "", id }, p = this.of(w);
       if (!p) return [];
-      const blocks = p.blocks.flatMap(({ name, person, discord }) => (discord !== undefined || (person !== undefined && ids.includes(person)) ? [{ name, ...(person !== undefined && ids.includes(person) ? { person } : {}), ...(discord !== undefined ? { discord } : {}) }] : []));
+      const blocks = p.blocks.map(({ person, discord }) => ({ ...(person !== undefined ? { person } : {}), ...(discord !== undefined ? { discord } : {}) }));
       return [{ id, ...(this.accepted(w) ? { rules: true as const } : {}), ...(Object.keys(p.ais).length ? { ais: Object.keys(p.ais) } : {}), ...(blocks.length ? { blocks } : {}) }];
     });
   }
 
-  /** All that is kept of a person here, and their name in others' lists of blocked people: for one who is removed or deletes their account. */
+  /**
+   * For one who is removed or deletes their account: all that is kept of them, others' OKs to their agent, and their name wherever somebody
+   * blocked them. That block stays, with an id that says nothing: what they wrote stays in the rooms, and folded for who blocked them.
+   */
   forget(...ids: string[]): void {
-    const gone = new Set(ids), people = Object.fromEntries(Object.entries(this.people).filter(([k]) => !gone.has(k)).map(([k, p]) => [k, p.blocks.some((b) => b.person !== undefined && gone.has(b.person)) ? { ...p, blocks: p.blocks.flatMap(({ person, ...b }) => (person === undefined || !gone.has(person) ? [{ ...b, ...(person !== undefined ? { person } : {}) }] : b.discord !== undefined ? [b] : [])) } : p]));
+    const gone = new Set(ids), agents = new Set(ids.map((id) => agentService(id)));
+    const people = Object.fromEntries(Object.entries(this.people).filter(([k]) => !gone.has(k)).map(([k, p]) => [k, {
+      ...p, ais: Object.fromEntries(Object.entries(p.ais).filter(([id]) => !agents.has(id))), blocks: p.blocks.map((b) => (b.person !== undefined && gone.has(b.person) ? { ...b, name: "" } : b)),
+    }] as const).filter(([, p]) => p.rules || Object.keys(p.ais).length || p.blocks.length));
     if (JSON.stringify(people) !== JSON.stringify(this.people)) this.save(people);
   }
 }
@@ -166,7 +175,7 @@ export class SafetyOfKb extends SafetyStore {
   set(all: readonly SafetyHere[]): void {
     this.people = Object.fromEntries(all.map((p) => [p.id, {
       ...(p.rules ? { rules: { at: "", version: RULES_VERSION } } : {}), ais: Object.fromEntries((p.ais ?? []).map((id) => [id, { name: id, at: "" }])),
-      blocks: (p.blocks ?? []).map((b) => ({ id: "", at: "", ...b })),
+      blocks: (p.blocks ?? []).map((b) => ({ id: "", at: "", name: "", ...b })),
     }]));
     for (const f of [...this.onChange]) f();
   }

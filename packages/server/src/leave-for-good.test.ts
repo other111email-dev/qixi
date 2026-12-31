@@ -115,6 +115,12 @@ it("where there is one knowledge base nobody can ask for it: the server admin re
 it("the page says who can do it where Qixi itself can't, and shows no button that would fail", () => {
   const one = deleteAccountPage({ nonce: "n", kind: "one", host: "q.example.com", signedIn: true }), open = deleteAccountPage({ nonce: "n", kind: "open", signedIn: false });
   expect(one).toMatch(/server admin deletes accounts[\s\S]*What is deleted[\s\S]*What stays[\s\S]*Your chats with AIs/);
+  // Reports, blocks and OKs (Q0420): what goes, what stays, and how long.
+  for (const p of [one, deleteAccountPage({ nonce: "n", kind: "several", host: "q.example.com", signedIn: false } as never)]) {
+    const [goes, stays] = p.split("What stays");
+    expect(goes).toMatch(/What you said OK to, and whom you blocked[\s\S]*your name and what you wrote with them[\s\S]*answer in your own chat/);
+    expect(stays).toMatch(/you reported, without your name[\s\S]*about you too: your name, the message and its files[\s\S]*30 days[\s\S]*365 days/);
+  }
   expect(open).toMatch(/Nobody signs in to this Qixi/);
   for (const p of [one, open]) expect(p).not.toMatch(/<button|<script/);
 });

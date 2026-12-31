@@ -36,7 +36,7 @@ ${list(
     "<b>What you write:</b> your chats with an AI, with the pictures, videos and files you add, and your messages in shared rooms. From photos that you add there, the place where they were taken is removed, unless you choose to keep it or your browser can't read the photo. Other files, videos too, stay as they are.",
     "<b>Your settings,</b> and how much you used the server's own AIs. Commands typed with “/” are counted, without names.",
     "<b>What you said once:</b> that you're OK with the <a href=\"/terms\">rules for writing to others</a>, which AI services your chats may go to, and whom you blocked. Your account lists the last two, and you can undo them there.",
-    `<b>Reports:</b> who reported what and why, with the message and its files as they were, or an answer of an AI with what its person chose to send. A report is deleted ${MOST.doneDays} days after a server admin has marked it as done, and after ${MOST.mostDays} days at the latest.`,
+    `<b>Reports:</b> who reported what and why, with the message and its files as they were, its writer, when it was written and the room's title, or an answer of an AI with what its person chose to send. A report is deleted ${MOST.doneDays} days after a server admin has marked it as done, and after ${MOST.mostDays} days at the latest. When you leave the server, your name and what you wrote go from the reports you sent, and those about an answer in your own chat go whole; a report about you stays until its time is over.`,
     "<b>Keys for an AI</b> that you enter, until you remove them; if you choose not to have one remembered, until you sign out. They aren't encrypted on the server.",
     "<b>For notifications,</b> if you turn them on: the address your browser's maker gives for it, until you turn them off or sign out there.",
     "<b>Its log</b> of what went wrong. Network addresses are used to hold back floods of requests, in memory only; one that sends far too many can get into the log. The log ends as the server's system is set up.",
@@ -46,7 +46,7 @@ ${list(
 <h2>Who can see it here</h2>
 ${list(
     "The people in a knowledge base see what is in it, with the names of who made it. Rooms are read by everybody who is in them. Your chats with an AI are shown to nobody else.",
-    "What you report goes to the server admins, with your name; not to one it is about. In Qixi, nobody else is told that you reported or blocked somebody.",
+    "What you report goes to the server admins, with your name; not to one it is about. Of a message they also see when it was written, the room's title and the knowledge base's name, but not the name of a private one. In Qixi, nobody else is told that you reported or blocked somebody.",
     "<b>Whoever runs the server can read everything on it,</b> chats and saved keys too.",
     "A program or agent that you connect sees what you may see, until you disconnect it.",
   )}

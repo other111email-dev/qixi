@@ -39,10 +39,17 @@ export function askedIn(message: string): Asked | undefined {
     return undefined;
   }
 }
+/** The same of an error as a page or program gets it: over the connection what is missing goes beside the words (client.ts), so a page from before Q0420 and an agent read words alone. */
+export const askedOf = (e: unknown): Asked | undefined => (e as { asks?: Asked } | undefined)?.asks ?? askedIn(e instanceof Error ? e.message : "");
 /** The words alone. */
 export const withoutAsk = (message: string): string => (askedIn(message) ? message.slice(0, message.lastIndexOf(MARK)) : message);
 
 export const needsAiOk = (a: AiAsk): Error => askingError(`Nothing was sent: this would go to ${a.name}${a.way ? ` (${a.way})` : ""} for the first time, and the person hasn't said OK to that. They do in Qixi: in the chat, or in Your account, under Who your chats go to.`, { ai: a });
+/** For a person's agent that calls somebody's: nobody can ask on its way, so its words say who can, and where. */
+export const needsAgentOk = (all: AiAsk[]): Error => {
+  const names = all.map((a) => a.name).join(" and "), it = all.length > 1 ? "them" : "it";
+  return askingError(`Nothing was written. What you write would go to ${names}, and your person hasn't said OK to that yet; only they can. Tell them: in Qixi, with this knowledge base open, "Your account", "Who your chats go to", "OK, it may". ${all.length > 1 ? "Each has" : "It has"} a line there now. Then write it again. Without calling ${it} you can write it now.`, { ai: all[0]! });
+};
 export const needsRules = (): Error => askingError(`Nothing was sent: who writes to others here says OK to the rules once (${TERMS_PATH}). A person does that in Qixi, in the room.`, { rules: RULES_VERSION });
 
 export interface SafetyBlock {
@@ -102,7 +109,7 @@ export interface ReportPreview {
   /** Who runs the server, where its owner said so. */
   operator?: { name: string; contact: string };
   /** Of a message: what goes along. */
-  message?: { by: string; agent?: string; discord?: true; text: string; files: string[] };
+  message?: { by: string; agent?: string; discord?: true; text: string; files: string[]; at: string; /** The room's title. */ title: string; /** The knowledge base's name, where the admins get it. */ kb?: string };
 }
 
 export interface ReportFile extends Pick<RoomFile, "name" | "size" | "kind"> {
