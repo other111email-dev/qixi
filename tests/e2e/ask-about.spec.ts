@@ -280,7 +280,7 @@ test("talking while drawing: releasing the talk key sends the words with chips w
   expect(seen.length).toBeGreaterThan(sentBefore);
   const msg = seen.at(-1)!.messages.findLast((m) => m.role === "user")!;
   // The message as sent (its first line; the model also gets each chip's reference and the picture's words after it).
-  chipsPlaced((await mine.evaluate((el) => [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)?.textContent ?? "")).replace(/^🎤 /, ""));
+  chipsPlaced((await mine.locator(".said-words").evaluate((el) => [...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)?.textContent ?? "")).replace(/^🎤 /, ""));
   expect(textOf(msg)).toContain("circled R1");
   // The picture of the ink went with it, and what the chips stand for (D0165).
   expect(typeof msg.content !== "string" && (msg.content ?? []).some((p) => p.type === "image_url" || p.type === "image")).toBe(true);

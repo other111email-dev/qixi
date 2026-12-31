@@ -245,16 +245,31 @@ export function applyLayoutCommand(db: Layout, command: LayoutCommand, provenanc
       return done(withCell(db, cmd.cell, (c) => ({ ...c, vias: (c.vias ?? []).filter((_, k) => k !== cmd.index) })), { op: "add_via", cell: cmd.cell, via, index: cmd.index });
     }
     case "add_vias": {
-      const cell = db.cells[cellIndex(db, cmd.cell)]!, list = cell.vias ?? [], n = list.length + cmd.vias.length;
+      const cell = db.cells[cellIndex(db, cmd.cell)]!, list = cell.vias ?? [];
+      let set = cmd.set, put = cmd.vias;
+      const had = set && cell.stitching?.find((s) => s.set === set!.set);
+      if (set && had && JSON.stringify(had) !== JSON.stringify(set)) {
+        // Another set took the name meanwhile (two proposals for one net): this one takes the next that is free.
+        const names = new Set([...(cell.stitching ?? []).map((s) => s.set), ...list.map((v) => v.stitch)]), base = set.set.replace(/ \d+$/, "");
+        let k = 1;
+        while (names.has(`${base} ${k}`)) k++;
+        const name = `${base} ${k}`;
+        put = put.map((v) => (v.stitch === set!.set ? { ...v, stitch: name } : v));
+        set = { ...set, set: name };
+      } else if (had && !cmd.at) {
+        // The same set again: no second via where it has one.
+        const there = new Set(list.flatMap((v) => (v.stitch === had.set ? [`${v.at.x},${v.at.y}`] : [])));
+        put = put.filter((v) => !there.has(`${v.at.x},${v.at.y}`));
+      }
+      const n = list.length + put.length;
       const layers = new Set(db.technology.layers.map((l) => l.id));
-      for (const v of cmd.vias) for (const l of [v.from, v.to]) if (!layers.has(l)) throw new Error(`Layer "${l}" isn't in the technology ${db.technology.id}`);
-      const at = cmd.at ?? cmd.vias.map((_, k) => list.length + k);
-      if (at.length !== cmd.vias.length || at.some((i, k) => i >= n || (k > 0 && i <= at[k - 1]!))) throw new Error("add_vias: the places must be one per via, rising, within the list");
+      for (const v of put) for (const l of [v.from, v.to]) if (!layers.has(l)) throw new Error(`Layer "${l}" isn't in the technology ${db.technology.id}`);
+      const at = cmd.at ?? put.map((_, k) => list.length + k);
+      if (at.length !== put.length || at.some((i, k) => i >= n || (k > 0 && i <= at[k - 1]!))) throw new Error("add_vias: the places must be one per via, rising, within the list");
       const vias: LayoutVia[] = [];
-      for (let i = 0, a = 0, o = 0; i < n; i++) vias.push(at[a] === i ? cmd.vias[a++]! : list[o++]!);
-      const set = cmd.set, had = set && cell.stitching?.find((s) => s.set === set.set);
-      if (set && had && JSON.stringify(had) !== JSON.stringify(set)) throw new Error(`The board has stitching vias "${set.set}" made otherwise already: make that set again, or take it off first`);
-      const stitching = set && !had ? [...(cell.stitching ?? []), set].sort((x, y) => (x.set < y.set ? -1 : 1)) : undefined;
+      for (let i = 0, a = 0, o = 0; i < n; i++) vias.push(at[a] === i ? put[a++]! : list[o++]!);
+      const known = set && cell.stitching?.some((s) => s.set === set!.set);
+      const stitching = set && !known ? [...(cell.stitching ?? []), set].sort((x, y) => (x.set < y.set ? -1 : 1)) : undefined;
       return done(withCell(db, cmd.cell, (c) => ({ ...c, vias, ...(stitching ? { stitching } : {}) })), { op: "remove_vias", cell: cmd.cell, indices: at, ...(stitching ? { set: set!.set } : {}) });
     }
     case "remove_vias": {

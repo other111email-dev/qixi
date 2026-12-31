@@ -126,4 +126,24 @@ test("the layout under fingers: pinch, pan, tap, drag; the layer list closes by 
   const ends = await placed();
   for (const i of [0, 1]) expect(Math.hypot(ends[i]!.x - mm[i + 1]!.x, ends[i]!.y - mm[i + 1]!.y)).toBeLessThan(1);
   await page.screenshot({ path: `${process.env["ZHINU_SHOTS"] ?? "shots"}/layout-phone-path.png` });
+  // A tap, a via and another tap without waiting: the first on this layer, the via at its end, the second goes on from it on the next.
+  const start = { shapes: (await top()).shapes.length, vias: (await top()).vias?.length ?? 0 };
+  const back = [{ x: 212, y: 385 }, { x: 196, y: 385 }].map((q) => ({ x: (q.x - c.x - v.ox) / v.scale, y: (q.y - c.y - v.oy) / v.scale }));
+  const tap = async (q: P) => { await touch("touchStart", [await screenOf(page, q)]); await touch("touchEnd", []); };
+  await tap(back[0]!);
+  await page.keyboard.press("v");
+  await tap(back[1]!);
+  await expect.poll(async () => { const t = await top(); return [t.shapes.length - start.shapes, (t.vias?.length ?? 0) - start.vias]; }, { timeout: 15_000 }).toEqual([2, 1]);
+  const [one, two] = (await top()).shapes.slice(-2), hole = (await top()).vias!.at(-1)!.at;
+  expect(one!.layer).not.toBe(two!.layer);
+  if (one!.geom.type !== "path" || two!.geom.type !== "path") throw new Error("not tracks");
+  expect([one!.geom.points.at(-1), two!.geom.points[0]]).toEqual([hole, hole]);
+  // Esc while the via is on its way: the route stays stopped.
+  await page.keyboard.press("v");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(1500);
+  const then = (await top()).shapes.length;
+  await tap(back[0]!);
+  await page.waitForTimeout(1500);
+  expect((await top()).shapes.length).toBe(then);
 });

@@ -325,8 +325,15 @@ describe("stitching vias (D0551)", () => {
     const again = rebaseOps(moved, ops, targets);
     expect(again.missing).toBe(0);
     expect(top(applyPlaceOps(moved, again.ops, prov).db).vias!.map((v) => v.id)).toEqual(["n0"]);
-    // A set of that name made otherwise isn't mixed up with it.
-    expect(() => applyPlaceOps(one.db, [{ op: "command", command: { op: "add_vias", cell: "board", vias: [], set: { set: plan.set, kind: "grid", pitch: 1 } } }], prov)).toThrow(/made otherwise already/);
+    // Another set that took the name meanwhile (two proposals for one net) goes on under the next free one; the same set again adds nothing.
+    const list = top(one.db).vias!, other: PlaceOp = { op: "command", command: { op: "add_vias", cell: "board", vias: [{ ...list[0]!, id: "x", at: P(1, 1), stitch: plan.set! }], set: { set: plan.set!, kind: "grid", pitch: 1 } } };
+    const both = applyPlaceOps(one.db, [other], prov);
+    expect(top(both.db).stitching!.map((q) => q.set)).toEqual([plan.set, plan.set!.replace(/\d+$/, "2")]);
+    expect(top(both.db).vias!.at(-1)!.stitch).toBe(plan.set!.replace(/\d+$/, "2"));
+    expect(top(applyCommands(both.db, both.inverse, prov).db)).toEqual(top(one.db));
+    const twice = applyPlaceOps(one.db, plan.ops.map((command) => ({ op: "command" as const, command })), prov);
+    expect(top(twice.db).vias).toHaveLength(list.length);
+    expect(applyCommands(twice.db, twice.inverse, prov).db).toEqual(one.db);
   });
 
   it("a pour without a net stands in the way: nothing would fill it again", () => {

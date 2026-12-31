@@ -25,9 +25,11 @@ const ROUTE = "#ffb347";
 
 // ---- state shared with the Route section (a tiny store) ----------------------------------------
 
+/** A place a finger tapped, and what was asked for right after it: a via (up or down), or the route's end. */
+type Tap = NmPoint & { then?: 1 | -1 | "end" };
 interface RouteState {
   /** A route in progress. */
-  active?: { net: string | null; layer: string; from: NmPoint; plan?: PlannedRoute; want?: NmPoint; asking: boolean; again: boolean; /** Where a finger tapped: placed one after the other, each when the plan to there is in. */ taps?: NmPoint[]; /** Its copper is being placed: done when this is. */ placing?: Promise<void>; /** Tapped, and there was no way all the way there. */ offered?: NmPoint };
+  active?: { net: string | null; layer: string; from: NmPoint; plan?: PlannedRoute; want?: NmPoint; asking: boolean; again: boolean; /** Where a finger tapped: placed one after the other, each when the plan to there is in. */ taps?: Tap[]; /** Its copper is being placed: done when this is. */ placing?: Promise<void>; /** Tapped, and there was no way all the way there. */ offered?: NmPoint };
   /** The plain path on a non-copper layer. */
   plain: NmPoint[];
   hover?: NmPoint;
@@ -112,6 +114,7 @@ function plan(ctx: ToolContext) {
 async function commit(ctx: ToolContext, end = false, tapped = false): Promise<void> {
   const a = rs.active;
   if (!a) return;
+  if (end && a.taps?.length) return void (a.taps.at(-1)!.then = "end"); // the taps first
   if (a.placing) {
     // The second click of a double one, or Enter, while the first is on its way: the route ends once that is there.
     if (!end) return;
@@ -127,30 +130,41 @@ async function place(ctx: ToolContext, a: Active, tapped: boolean): Promise<void
   // What is shown now: another plan may come while this is being placed.
   const shown = a.plan, pts = shown?.points ?? [];
   if (!shown || pts.length < 2) {
-    if (tapped) a.taps?.shift(); // the place it stands on already
-    if (a.taps?.length) plan(ctx);
-    return;
+    return void goOn(ctx, a, tapped ? a.taps?.shift() : undefined); // the place it stands on already
   }
   const text = await ctx.edit([{ op: "add_shape", shape: { layer: a.layer, ...(a.net ? { net: a.net } : {}), purpose: "track", geom: { type: "path", points: pts, width: shown.width, ends: "round" } } }], `routed by hand in the layout view (${a.net ?? "no net"}, ${shown.rules})`);
-  if (text === undefined) return void delete a.taps; // refused, and said: the route stays where it was
+  if (text === undefined) {
+    // Refused, and said: the route stays where it was.
+    delete a.taps;
+    return;
+  }
   if (rs.active !== a) return; // stopped meanwhile
   if (shown.joined) {
     ctx.toast(`Connected${a.net ? `: ${a.net}` : ""}`);
     return void setRs({ active: undefined, note: `Connected ${a.net ?? ""} on ${a.layer}.` });
   }
   // A tap that came meanwhile goes on from here.
-  const taps = (a.taps ?? []).slice(tapped ? 1 : 0);
+  const [tap, taps] = tapped ? [a.taps?.[0], a.taps?.slice(1) ?? []] : [undefined, a.taps ?? []];
   setRs({ active: goesOn(a, { from: pts.at(-1)!, taps }) });
-  if (taps.length) plan(ctx);
+  goOn(ctx, rs.active!, tap);
+}
+/** After a tap's piece: the via or end asked for right after it, then the next tap. */
+function goOn(ctx: ToolContext, a: Active, tap: Tap | undefined) {
+  if (tap?.then === "end") setRs({ active: undefined });
+  else if (tap?.then) {
+    delete a.placing;
+    void via(ctx, tap.then, true);
+  } else if (a.taps?.length) plan(ctx);
 }
 /** The same route from another place: nothing asked, shown or on its way yet. */
 const goesOn = (a: Active, to: Partial<Active>): Active => ({ net: a.net, layer: a.layer, from: a.from, ...(a.want ? { want: a.want } : {}), asking: false, again: false, ...to });
 
 /** A via at the route's end, and on on the next copper layer (up or down). */
-async function via(ctx: ToolContext, dir: 1 | -1) {
+async function via(ctx: ToolContext, dir: 1 | -1, now = false) {
   const a = rs.active;
   if (!a) return void stepLayer(ctx, dir === 1 ? 1 : -1);
   if (!ctx.pcb()) return void ctx.toast("On a chip, change metal with a cut: draw it with Via outside a route (vias in routes are PCB only for now)");
+  if (!now && a.taps?.length) return void (a.taps.at(-1)!.then = dir); // the taps first
   if (a.placing) await a.placing;
   else if (a.plan?.points.length && a.plan.points.length >= 2) await commit(ctx);
   const cur = rs.active;
@@ -158,13 +172,22 @@ async function via(ctx: ToolContext, dir: 1 | -1) {
   const cu = conductors(ctx);
   const i = cu.findIndex((l) => l.id === cur.layer);
   const next = cu[(i + dir + cu.length) % cu.length];
-  if (!next || next.id === cur.layer) return void ctx.toast("Only one copper layer");
-  const r = await ctx.client?.call("layout.route.rules", { net: cur.net });
-  if (!r?.via) return;
-  await ctx.edit([{ op: "add_via", via: { at: cur.from, net: cur.net, diameter: r.via.diameter, drill: r.via.drill, from: cu[0]!.id, to: cu.at(-1)!.id, tented: [] } }], `via while routing ${cur.net ?? ""} in the layout view`);
-  ctx.set({ active: next.id, note: `Active layer: ${next.name}` });
-  setRs({ active: goesOn(cur, { layer: next.id }) });
-  plan(ctx);
+  if (!next || next.id === cur.layer) {
+    ctx.toast("Only one copper layer");
+    if (cur.taps?.length) plan(ctx);
+    return;
+  }
+  // On its way like a piece: taps meanwhile wait, and go on from it on the new layer.
+  cur.placing = (async () => {
+    const r = await ctx.client?.call("layout.route.rules", { net: cur.net });
+    if (!r?.via || rs.active !== cur) return void delete cur.taps;
+    const text = await ctx.edit([{ op: "add_via", via: { at: cur.from, net: cur.net, diameter: r.via.diameter, drill: r.via.drill, from: cu[0]!.id, to: cu.at(-1)!.id, tented: [] } }], `via while routing ${cur.net ?? ""} in the layout view`);
+    if (text === undefined || rs.active !== cur) return void delete cur.taps; // refused, and said; or stopped meanwhile
+    ctx.set({ active: next.id, note: `Active layer: ${next.name}` });
+    setRs({ active: goesOn(cur, { layer: next.id, taps: cur.taps ?? [] }) });
+    plan(ctx);
+  })().finally(() => delete cur.placing);
+  await cur.placing.catch((e: Error) => (delete cur.taps, ctx.toast(e.message)));
 }
 
 registerLayoutTool({
