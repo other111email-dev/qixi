@@ -1,5 +1,5 @@
 import { beforeEach, expect, it } from "vitest";
-import { isNews } from "./talk-news.ts";
+import { isNews, sameTalk } from "./talk-news.ts";
 
 const kept = new Map<string, string>();
 beforeEach(() => {
@@ -21,4 +21,13 @@ it("each talk has its own; one never seen here has nothing new", () => {
   expect(isNews("general", "g7", true)).toBe(false);
   expect(isNews("general", "g8", true)).toBe(true);
   expect(isNews("own", "m1", true)).toBe(false);
+});
+it("the first answer of a new chat is new, also when the chat gets its id with it", () => {
+  expect(isNews("own", undefined, false)).toBe(false); // empty, in sight
+  expect(isNews("own", "a1", true)).toBe(true);
+  sameTalk("own", "chat-7");
+  expect(isNews("chat-7", "a1", true)).toBe(true);
+  expect(isNews("chat-7", "a1", false)).toBe(false);
+  sameTalk("own", "chat-7"); // what is known of it stays
+  expect(isNews("chat-7", "a1", true)).toBe(false);
 });

@@ -490,7 +490,7 @@ export function applyPlotOps(view: PlotView, ops: PlotOp[], plot: Pick<PlotData,
         break;
       case "measure": {
         const m = o.measurement;
-        const kept = cleanMeasurement({ ...m, by: m.by ?? by ?? "unknown", at: m.at ?? new Date().toISOString() });
+        const kept = cleanMeasurement({ ...(m.tag === undefined ? { tag: v.measurements?.find((x) => x.id === m.id)?.tag } : {}), ...m, by: m.by ?? by ?? "unknown", at: m.at ?? new Date().toISOString() });
         known(kept.a.signal);
         if (kept.b) known(kept.b.signal);
         v.measurements = [...(v.measurements ?? []).filter((x) => x.id !== kept.id), kept].slice(-200);

@@ -209,6 +209,14 @@ describe("a side's width and height (Niulang 0271)", () => {
     const m = measureOne({ kind: "face", face: fitFaces([c])[1]!, size: size! });
     expect(m.text).toContain("20.00 × 20.00 mm");
     expect(m.size).toEqual(size);
+    // A round end counts to its outermost place, and only if the arc comes by there.
+    const arc = (from: number, to: number, n: number, r: number, cx = 0): Vec3[] => Array.from({ length: n + 1 }, (_, i) => { const w = ((from + ((to - from) * i) / n) * Math.PI) / 180; return [cx + r * Math.cos(w), r * Math.sin(w), 0]; });
+    const line = (a: Vec3, b: Vec3) => ({ faces: [1], straight: true, ends: [a, b], length: Math.hypot(a[0] - b[0], a[1] - b[1]), chains: [[a, b]] });
+    const round = (pts: Vec3[], r: number, cx = 0) => ({ faces: [1], straight: false, ends: [pts[0]!, pts.at(-1)!], length: 0, chains: [pts], circle: { center: [cx, 0, 0], radius: r, full: false } });
+    const wide = (edges: unknown[]) => flatSize(1, [0, 0, 1], edges as never)!.map((x) => +x.toFixed(2));
+    for (const n of [6, 7, 8]) expect(wide([line([-10, 5, 0], [10, 5, 0]), line([-10, -5, 0], [10, -5, 0]), round(arc(-90, 90, n, 5, 10), 5, 10), round(arc(90, 270, n, 5, -10), 5, -10)])).toEqual([30, 10]);
+    const cutArc = arc(15, 165, 6, 10);
+    expect(wide([line(cutArc[0]!, cutArc.at(-1)!), round(cutArc, 10)])[0]).toBe(19.32);
     const p = pin(0, 0, 3, 10);
     fitFaces([p]).forEach((f) => { if (f.surface === "plane") expect(flatSize(f.index, f.normal, meshEdges([p]))).toBeUndefined(); });
   });

@@ -271,7 +271,7 @@ Cited in code as Q0001. 160 records.
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 482 records.
+Cited in code as D0001 (or Zhinü D0001). 483 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -755,6 +755,7 @@ Cited in code as D0001 (or Zhinü D0001). 482 records.
 - **D0541** A cell's layout is placed in the layout above as one block, a copy that whatever reads copper takes apart — proposed
 - **D0542** Displays in the live run are simulated at their pins, and what they show is in the run's state — proposed
 - **D0543** Cells' layouts to any depth and on the other side of the board, taken apart from the inside out — proposed
+- **D0544** A plot's measurement is taken by its label, and strips by the line between them — proposed
 
 ### Niulang (mechanical CAD)
 

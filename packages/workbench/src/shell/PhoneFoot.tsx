@@ -128,7 +128,7 @@ export function PhoneFoot(p: ShellBarProps) {
   const last = side.used, name = last === CHAT_PANEL ? "Chat" : last === FILES_PANEL ? "Workspace and files" : shown?.title;
   useLineRoom(foot);
   useTalkScrolls(foot);
-  const toNews = useRef<() => void>(undefined), line = useTalkLine(foot, side.talk, () => (toNews.current ? toNews.current() : phoneSide.set({ tucked: !side.tucked })));
+  const line = useTalkLine(foot, side.talk, () => phoneSide.set({ tucked: !side.tucked }));
   useLayoutEffect(() => { const talk = side.talk ?? talkKept(); if (talk !== side.talk) phoneSide.set({ talk }); }, []);
   // Ending or starting to draw changes the row under an open menu.
   useEffect(close, [p.draw.on]);
@@ -159,9 +159,7 @@ export function PhoneFoot(p: ShellBarProps) {
   const news = useTalkNews(foot, bar.rooms?.room ?? bar.chat, side.tucked && !side.chat);
   // Here, or in another room: one dot, on the talk's button, not on ☰ as well (Ben, 2026-12-31).
   const waiting = !!bar.news || news;
-  // Only elsewhere: the button says where, and goes there.
-  const elsewhere = bar.news && !news ? bar.rooms?.list?.rooms.find((r) => r.fresh > 0 && r.id !== bar.rooms?.room) : undefined;
-  toNews.current = elsewhere && (() => (bar.rooms!.open(elsewhere.id), phoneSide.set({ tucked: false })));
+  const elsewhere = bar.news ? bar.rooms?.list?.rooms.find((r) => r.fresh > 0 && r.id !== bar.rooms?.room) : undefined;
   // Tasks is a list, not a talk with a line to write in: it is seen in the Chat window, and left with it.
   const tasks = bar.rooms?.room === TASKS_ROOM;
   useEffect(() => void (tasks && !side.chat && phoneSide.set({ chat: true, menu: undefined })), [tasks]);
@@ -213,7 +211,9 @@ export function PhoneFoot(p: ShellBarProps) {
         {side.menu === "windows" && <div className="phone-sheet" role="group" aria-label="Windows"><WindowsMenu bar={p} close={close} news={news} /></div>}
         <div ref={sheet} className="phone-sheet" role="group" aria-label={`Tools: ${shown?.title ?? ""}`} hidden={side.menu !== "tools"} />
         <div className="phone-talk" data-drags={line.drags || undefined}>
-          <button type="button" className="chip" aria-pressed={elsewhere ? undefined : !side.tucked} title={side.tucked || elsewhere ? undefined : "Drag it up or down: more or less of the talk"} {...line.on}>{elsewhere ? `New in ${elsewhere.id === GENERAL_ROOM ? "General" : elsewhere.title}` : side.tucked ? "Show talk" : "Hide talk"}{waiting && <span className="room-new" role="img" aria-label="something new" />}</button>
+          <button type="button" className="chip" aria-pressed={!side.tucked} title={side.tucked ? undefined : "Drag it up or down: more or less of the talk"} {...line.on}>{side.tucked ? "Show talk" : "Hide talk"}{news && <span className="room-new" role="img" aria-label="something new" />}</button>
+          {/* Only while there is something new in another room: says where, and goes there. */}
+          {elsewhere && <button type="button" className="chip phone-elsewhere" onClick={() => (bar.rooms!.open(elsewhere.id), phoneSide.set({ tucked: false }))}>New in {elsewhere.id === GENERAL_ROOM ? "General" : elsewhere.title}<span className="room-new" role="img" aria-label="something new" /></button>}
           <span className="ink-talk" ref={inkTalkPlace} />
         </div>
         <div className="phone-tools" role="toolbar" aria-label="Tools">

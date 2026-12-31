@@ -658,10 +658,11 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   const heightOf = (s: { id: string; height?: number }) => sizes?.[s.id] ?? s.height, sized = strips.some((s) => heightOf(s) !== undefined);
   const measureStrips = () => void (sizeFrom.current = Object.fromEntries([...(root.current?.querySelectorAll<HTMLElement>(".plot-strip") ?? [])].map((e) => [e.dataset["strip"]!, e.offsetHeight])));
   const sizeStrips = (k: number, px: number) => {
+    if (!px && !sizesRef.current) return; // only touched
     const from = sizeFrom.current, a = strips[k - 1]!.id, b = strips[k]!.id, all = Object.values(from), mean = all.reduce((n, x) => n + x, 0) / all.length;
     const by = Math.max(LEAST_STRIP - from[a]!, Math.min(from[b]! - LEAST_STRIP, px));
     if (from[a]! + from[b]! < 2 * LEAST_STRIP || !mean) return;
-    const next = Object.fromEntries(Object.entries({ ...from, [a]: from[a]! + by, [b]: from[b]! - by }).map(([id, h]) => [id, Math.round((h / mean) * 1000) / 1000]));
+    const next = Object.fromEntries(Object.entries({ ...from, [a]: from[a]! + by, [b]: from[b]! - by }).map(([id, h]) => [id, Math.max(0.2, Math.min(10, Math.round((h / mean) * 1000) / 1000))]));
     sizesRef.current = next;
     setSizes(next);
   };
@@ -1202,7 +1203,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
           {data && !strips.length && <div className="wb-message">Nothing plotted. Tick signals on the left, or drag them here.</div>}
           {data && aligned && view &&
             strips.map((s, k) => (
-              <div key={s.id} className="plot-strip" data-strip={s.id} {...(sized ? { "data-sized": "" } : {})} style={sized ? { flex: `${heightOf(s) ?? 1} 0 0px`, minHeight: STRIP * (heightOf(s) ?? 1) } : undefined} onMouseEnter={() => (hoverStrip.current = s.id)} onMouseLeave={() => hoverStrip.current === s.id && (hoverStrip.current = undefined)} onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={(e) => onDropStrip(e, s.id)}>
+              <div key={s.id} className="plot-strip" data-strip={s.id} {...(sized ? { "data-sized": "" } : {})} style={sized ? { flex: `${heightOf(s) ?? 1} 0 0px`, "--high": heightOf(s) ?? 1 } as React.CSSProperties : undefined} onMouseEnter={() => (hoverStrip.current = s.id)} onMouseLeave={() => hoverStrip.current === s.id && (hoverStrip.current = undefined)} onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={(e) => onDropStrip(e, s.id)}>
                 {k > 0 && <Splitter orientation="horizontal" label={`Resize strips ${k} and ${k + 1}`} onStart={measureStrips} onDrag={(px) => sizeStrips(k, px)} onDone={() => keepSizes()} onReset={() => keepSizes(Object.fromEntries(strips.map((x) => [x.id, 1])))} />}
                 <div className="plot-legend">
                   {s.signals.map((name, i) => {
@@ -1400,8 +1401,8 @@ interface StripProps {
   fullX(): Range | undefined;
 }
 
-/** A strip's usual least height (workbench.css), and the least it can be dragged to, css px. */
-const STRIP = 170, LEAST_STRIP = 110;
+/** The least a strip can be dragged to, css px. */
+const LEAST_STRIP = 110;
 /** The room for the × on a selected measurement's label, css px. */
 const TAG_X = 20;
 
@@ -1544,7 +1545,7 @@ function Strip(s: StripProps) {
     const theme = { fg: css.getPropertyValue("--fg").trim() || (s.dark ? "#ece8f6" : "#2b2340"), bg: css.getPropertyValue("--bar").trim() || (s.dark ? "#26222f" : "#ffffff"), accent: css.getPropertyValue("--accent").trim() || (s.dark ? "#a98cff" : "#7c5cd6"), bad: css.getPropertyValue("--bad").trim() || "#d6455d" };
     // The hover bubble and the measure in progress (D0501).
     /** The measurements' labels as drawn (css px in the plot area), and the one being dragged. */
-    let tags: { id: string; x: number; y: number; w: number; h: number; picked: boolean }[] = [];
+    let tags: { id: string; x: number; y: number; w: number; h: number; ownX: number; ownY: number; picked: boolean }[] = [];
     let tagDrag: { id: string; x: number; y: number } | undefined;
     let hover: { pt: PlotPoint; px: number; py: number } | undefined;
     let dragTo: { x: number; y: number } | undefined;
@@ -1633,9 +1634,10 @@ function Strip(s: StripProps) {
               // The one selected has a × to remove it.
               const words = ctx.measureText(text).width + 12 * dpr, w = words + (picked ? TAG_X * dpr : 0), h = 18 * dpr;
               const by = tagDrag?.id === m.id ? tagDrag : m.tag;
-              const mx = Math.max(u.bbox.left, Math.min((a[0] + b[0]) / 2 - words / 2 + (by?.x ?? 0) * dpr, u.bbox.left + u.bbox.width - w));
-              const my = Math.max(u.bbox.top, Math.min(Math.min(a[1], b[1]) - h - 6 * dpr + (by?.y ?? 0) * dpr, u.bbox.top + u.bbox.height - h));
-              tags.push({ id: m.id, x: (mx - u.bbox.left) / dpr, y: (my - u.bbox.top) / dpr, w: w / dpr, h: h / dpr, picked });
+              const ownX = (a[0] + b[0]) / 2 - words / 2, ownY = Math.min(a[1], b[1]) - h - 6 * dpr;
+              const mx = Math.max(u.bbox.left, Math.min(ownX + (by?.x ?? 0) * dpr, u.bbox.left + u.bbox.width - w));
+              const my = Math.max(u.bbox.top, Math.min(ownY + (by?.y ?? 0) * dpr, u.bbox.top + u.bbox.height - h));
+              tags.push({ id: m.id, x: (mx - u.bbox.left) / dpr, y: (my - u.bbox.top) / dpr, w: w / dpr, h: h / dpr, ownX: (ownX - u.bbox.left) / dpr, ownY: (ownY - u.bbox.top) / dpr, picked });
               ctx.fillStyle = theme.bg;
               ctx.strokeStyle = colour;
               ctx.lineWidth = dpr;
@@ -1889,23 +1891,26 @@ function Strip(s: StripProps) {
     };
     const noMenu = (e: Event) => e.preventDefault();
     // A measurement's label: tapped or dragged, before anything else has the press (also while measuring).
-    let press: { id: string; pointer: number; x: number; y: number; from: { x: number; y: number }; cross: boolean } | undefined;
+    let press: { id: string; pointer: number; x: number; y: number; tag: (typeof tags)[number]; cross: boolean } | undefined;
     const tagDown = (e: PointerEvent) => {
-      if (e.button !== 0 || press) return;
-      const b = over.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, more = e.pointerType === "touch" ? 10 : 2;
+      if (press) return e.stopImmediatePropagation(); // another finger while one holds a label
+      if (e.button !== 0) return;
+      const b = over.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, more = e.pointerType === "touch" && !live.current.measuring.current ? 10 : 2;
       const t = [...tags].reverse().find((q) => x >= q.x - more && x <= q.x + q.w + more && y >= q.y - more && y <= q.y + q.h + more);
       if (!t) return;
       // No mouse events after it, and no other hand on it.
       e.preventDefault();
       e.stopImmediatePropagation();
       over.setPointerCapture?.(e.pointerId);
-      press = { id: t.id, pointer: e.pointerId, x: e.clientX, y: e.clientY, from: live.current.measurements.current?.find((m) => m.id === t.id)?.tag ?? { x: 0, y: 0 }, cross: t.picked && x >= t.x + t.w - TAG_X };
+      press = { id: t.id, pointer: e.pointerId, x: e.clientX, y: e.clientY, tag: t, cross: t.picked && x >= t.x + t.w - TAG_X };
     };
     const tagMove = (e: PointerEvent) => {
       if (press?.pointer !== e.pointerId) return;
       const dx = e.clientX - press.x, dy = e.clientY - press.y;
       if (!tagDrag && Math.hypot(dx, dy) < 6) return;
-      tagDrag = { id: press.id, x: press.from.x + dx, y: press.from.y + dy };
+      // Never past the plot's edge: the place kept is where it is seen.
+      const t = press.tag, to = (at: number, room: number) => Math.max(0, Math.min(at, room));
+      tagDrag = { id: press.id, x: to(t.x + dx, u.bbox.width / devicePixelRatio - t.w) - t.ownX, y: to(t.y + dy, u.bbox.height / devicePixelRatio - t.h) - t.ownY };
       u.redraw(false, false);
     };
     const tagUp = (e: PointerEvent) => {

@@ -907,7 +907,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 /* Drawing in the Chat: the talk lies under the ink, its row of tools and its box over it. */
 :root[data-phone-chat]:has(.uink[data-drawing="on"]) .phone-foot { position: absolute; z-index: auto; }
 /* The windows' own frame is over the Chat then, empty: a stroke is not on it. */
-:root[data-phone-chat]:not([data-phone-two]):has(.uink[data-drawing="on"]) .app .body { pointer-events: none; }
+:root[data-phone-over]:has(.uink[data-drawing="on"]) .app .body { pointer-events: none; }
 :root[data-phone-chat]:has(.uink[data-drawing="on"]) .phone-foot > .phone-tools { z-index: 1501; }
 :root[data-phone-chat]:has(.uink[data-drawing="on"]) .phone-foot .chat-input { z-index: 1501; }
 :root[data-phone-chat]:not([data-phone-two]):has(.uink[data-drawing="on"]) .phone-foot .chat-input { position: relative; }

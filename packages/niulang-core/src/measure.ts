@@ -193,8 +193,10 @@ export function flatSize(face: number, normal: Vec3 | undefined, edges: readonly
   const w: Vec3 = [normal[1] * d[2] - normal[2] * d[1], normal[2] * d[0] - normal[0] * d[2], normal[0] * d[1] - normal[1] * d[0]];
   // An arc's outermost place is seldom one of its points: its circle's own, where the arc comes by there.
   const outermost = (e: MeshEdge, u: Vec3): number[] => {
-    const c = e.circle, pts = e.chains.flat(), step = Math.max(0, ...e.chains.flatMap((ch) => ch.slice(1).map((p, i) => dist(p, ch[i]!))));
-    return !c ? [] : [1, -1].flatMap((s) => { const q = add(c.center, scale(u, s * c.radius)); return c.full || pts.some((p) => dist(p, q) <= step * 0.75) ? [dot(q, u)] : []; });
+    const c = e.circle;
+    // Between two neighbouring points of the arc, not beyond its end.
+    const passes = (q: Vec3) => e.chains.some((ch) => ch.slice(1).some((p, i) => { const l = dist(p, ch[i]!) * (1 + 1e-6); return dist(p, q) <= l && dist(ch[i]!, q) <= l; }));
+    return !c ? [] : [1, -1].flatMap((s) => { const q = add(c.center, scale(u, s * c.radius)); return c.full || passes(q) ? [dot(q, u)] : []; });
   };
   const across = (u: Vec3) => { const at = own.flatMap((e) => [...e.chains.flat().map((p) => dot(p, u)), ...outermost(e, u)]); return Math.max(...at) - Math.min(...at); };
   return [across(d), across(w)];

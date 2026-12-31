@@ -119,7 +119,7 @@ describe.skipIf(!ngspice.available)(`plot views of runs with ${ngspice.version ?
     expect(fileNames).toContain("V(/OUT)");
     expect(fileNames.some((n) => extra.test(n)), fileNames.join(", ")).toBe(true);
     // Its view goes beside it, not into the design.
-    const w = await person.call("files.writePlotView", { root: "design", path: `${all.dir}/out.raw`, view: { schemaVersion: 6, layout: "unit", strips: [{ id: "s1", signals: ["V(/OUT)"] }], styles: {} } });
+    const w = await person.call("files.writePlotView", { root: "design", path: `${all.dir}/out.raw`, view: { schemaVersion: 7, layout: "unit", strips: [{ id: "s1", signals: ["V(/OUT)"] }], styles: {} } });
     expect(w.path).toBe(`${all.dir}/plot-view.json`);
     expect(checkPlotView(JSON.parse(readFileSync(join(folder, "plot-view.json"), "utf8"))).strips[0]!.signals).toEqual(["V(/OUT)"]);
 
