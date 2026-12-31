@@ -239,7 +239,7 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["360x78
     await send.click();
     await card.getByRole("button", { name: "OK" }).click();
     await expect(talk).toContainText(`Waits for ${agent}, which hasn't looked yet.`);
-    await talk.getByRole("button", { name: "Take back" }).click();
+    await talk.getByRole("button", { name: "Take back", exact: true }).click();
     await expect(talk.locator(".msg-note", { hasText: never })).toBeVisible();
 
     const waits = codex.call("rooms.news", { seconds: 45 });
