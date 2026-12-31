@@ -296,6 +296,21 @@ test("the talk lies over the drawing: the newest line in sight, the rest by scro
   await expect(go).toBeVisible();
   expect(await hit()).toBe(true);
   await oneBox(p);
+  // A tall one beside the room's talk: the two share the place and stand still.
+  const heights = await go.evaluate(async (e) => {
+    const card = e.closest<HTMLElement>("[data-permission]")!, seen = new Set<string>();
+    card.style.minHeight = "50dvh";
+    const long = [...document.querySelectorAll(".phone-foot .chat-list")].filter((l) => !l.contains(card)).map((l) => l.appendChild(Object.assign(document.createElement("div"), { className: "msg-error", style: "min-height: 100dvh" })));
+    for (let i = 0; i < 30; i++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      if (i > 9) seen.add([...document.querySelectorAll(".phone-foot .chat-list")].map((l) => l.clientHeight).join(" "));
+    }
+    card.style.minHeight = "";
+    for (const e of long) e.remove();
+    return [...seen];
+  });
+  expect(heights.length, heights.join(", ")).toBe(1);
+  expect(heights[0]!.split(" ").filter((h) => h !== "0")).toHaveLength(2);
   // A room whose list hasn't come yet has no name: it is not one's own AI for what others read.
   // (Taken away again at each picture until the page has drawn it: the list's answer gives the name back.)
   const unnamed = await p.evaluate(async (path) => {

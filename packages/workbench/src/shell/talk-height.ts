@@ -116,9 +116,10 @@ export function useTalkScrolls(foot: RefObject<HTMLElement | null>): void {
       }
       // The rows that grow by themselves: a line more in the box changes no element, and the foot at its most stays as high.
       for (const r of el.querySelectorAll(ROWS)) if (!seen.has(r)) seen.add(r), ro.observe(r);
-      const l = listIn(el), most = parseFloat(getComputedStyle(el).maxHeight);
-      if (!l || !(most > 0) || document.documentElement.hasAttribute("data-phone-chat")) return;
-      const room = `${Math.max(ROOM_LEAST, Math.floor(most - (el.scrollHeight - l.clientHeight)))}px`;
+      // Two of them while a question of the own chat waits over a room's talk: they share the place, or each would change the other's without end.
+      const lists = [...el.querySelectorAll(".chat-list")].map((l) => l.clientHeight).filter((h) => h > 0), most = parseFloat(getComputedStyle(el).maxHeight);
+      if (!lists.length || !(most > 0) || document.documentElement.hasAttribute("data-phone-chat")) return;
+      const room = `${Math.max(ROOM_LEAST, Math.floor((most - (el.scrollHeight - lists.reduce((a, h) => a + h, 0))) / lists.length))}px`;
       if (el.style.getPropertyValue("--talk-room") !== room) el.style.setProperty("--talk-room", room);
     };
     const later = () => void (soon ||= requestAnimationFrame(look));
