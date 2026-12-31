@@ -1,12 +1,14 @@
 // The wall on Windows (Qixi Q0480), and the two small things around it that Node can't do there: starting without a window at sign-in, and forgetting the wall.
 //
-//   qixi-wall wall <policy>        starts an AI's program in an AppContainer of its own, with its three streams, and ends it with all it started
+//   qixi-wall wall                 starts an AI's program in an AppContainer of its own, with its three streams, and ends it with all it started. What is asked
+//                                  for stands at the beginning of its input; what comes after that is the AI's. It opens places in one folder alone: "data"
+//                                  beside the folder "program" that it lies in itself, whatever it is asked for
 //   qixi-wall forget <name>...     takes such containers away again
 //   qixi-wall behind <folder>      runs Qixi Connect without a window, as <folder>\behind.txt says
 //   qixi-wall startup set|clear|show   Qixi Connect at sign-in, for this person only: Task Manager lists it under Startup apps
 //
 // It is compiled on the person's computer from this very text, by the C# compiler that is part of Windows (.NET Framework 4, C# 5: no newer words here), so
-// nothing unsigned is downloaded. NOT YET TRIED ON WINDOWS: see `PASSED` in ../src/wall.ts.
+// nothing unsigned is downloaded. Off on Windows until all of its trials pass there: see `PASSED` in ../src/wall.ts.
 //
 // Read 2026-12-30 at learn.microsoft.com: "Implementing an AppContainer", "UpdateProcThreadAttribute", "Process Creation Flags", "Job Objects",
 // "CreateWindowStationW", "Run and RunOnce Registry Keys".
@@ -15,6 +17,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
@@ -31,7 +34,7 @@ static class QixiWall
     {
         try
         {
-            if (a.Length == 2 && a[0] == "wall") return Wall(a[1]);
+            if (a.Length == 1 && a[0] == "wall") return Wall();
             if (a.Length >= 2 && a[0] == "forget") return Forget(a);
             if (a.Length == 2 && a[0] == "behind") return Behind(a[1]);
             if (a.Length == 2 && a[0] == "startup") return Startup(a[1]);
@@ -48,18 +51,18 @@ static class QixiWall
 
     sealed class Policy
     {
-        public string Name = "", Own = "", Cwd = "";
+        public string Name = "", Cwd = "";
         public int Parent;
         public bool Lpac = true, Try;
         public readonly List<string> Read = new List<string>(), Write = new List<string>(), Programs = new List<string>(), Args = new List<string>(), Env = new List<string>(), Caps = new List<string>();
 
         /// <summary>Lines of a word and, in base64, what it is. An unknown word is an error: never a wall with less in it than was asked for.</summary>
-        public static Policy From(string file)
+        public static Policy From(IntPtr input)
         {
             Policy p = new Policy();
-            string[] lines = File.ReadAllLines(file, Encoding.ASCII);
-            File.Delete(file);
-            foreach (string line in lines)
+            int size;
+            if (!int.TryParse(Take(input, 8), NumberStyles.None, CultureInfo.InvariantCulture, out size) || size < 1 || size > 4000000) throw new Exception("the policy isn't whole");
+            foreach (string line in Take(input, size).Split('\n'))
             {
                 if (line.Length == 0) continue;
                 int at = line.IndexOf(' ');
@@ -69,7 +72,6 @@ static class QixiWall
                 switch (line.Substring(0, at))
                 {
                     case "name": p.Name = v; break;
-                    case "own": p.Own = v; break;
                     case "cwd": p.Cwd = v; break;
                     case "parent": p.Parent = int.Parse(v); break;
                     case "read": p.Read.Add(v); break;
@@ -85,8 +87,23 @@ static class QixiWall
                 }
             }
             CheckName(p.Name);
-            if (p.Own.Length == 0 || p.Cwd.Length == 0 || p.Programs.Count == 0 || p.Parent <= 0) throw new Exception("the policy isn't whole");
+            if (p.Cwd.Length == 0 || p.Programs.Count == 0 || p.Parent <= 0) throw new Exception("the policy isn't whole");
             return p;
+        }
+
+        /// <summary>So many bytes and not one more: the rest is the AI's.</summary>
+        static string Take(IntPtr input, int size)
+        {
+            byte[] all = new byte[size];
+            for (int at = 0; at < size; )
+            {
+                byte[] some = new byte[Math.Min(size - at, 65536)];
+                int n;
+                if (!ReadFile(input, some, some.Length, out n, IntPtr.Zero) || n < 1) throw new Exception("the policy isn't whole");
+                Array.Copy(some, 0, all, at, n);
+                at += n;
+            }
+            return Encoding.ASCII.GetString(all);
         }
     }
 
@@ -98,11 +115,14 @@ static class QixiWall
 
     // ---------------------------------------------------------------- the wall
 
-    static int Wall(string file)
+    static int Wall()
     {
-        Policy p = Policy.From(file);
-        string own = Final(p.Own);
-        if (Path.GetPathRoot(own).TrimEnd('\\').Length >= own.TrimEnd('\\').Length) throw new Exception("its own folder can't be a whole drive");
+        Policy p = Policy.From(GetStdHandle(-10));
+        // From where it lies itself, never from what it is told.
+        string program = Path.GetDirectoryName(Final(Process.GetCurrentProcess().MainModule.FileName));
+        if (!Same(Path.GetFileName(program), "program")) throw new Exception("it doesn't lie where setup puts it");
+        string own = Path.Combine(Path.GetDirectoryName(program), "data"), ai = Path.Combine(own, "ai");
+        if (!Same(Final(ai), ai)) throw new Exception("Qixi Connect's own folder is a link");
         string cmd = Final(Path.Combine(Environment.SystemDirectory, "cmd.exe"));
         List<string> programs = new List<string>(), places = new List<string>();
         foreach (string x in p.Programs)
@@ -112,17 +132,17 @@ static class QixiWall
             if (!Within(own, at) && !(p.Try && Same(at, cmd))) throw new Exception("a program lies outside Qixi Connect's own folder");
             programs.Add(at);
         }
-        foreach (string x in p.Read) places.Add(Inside(own, x));
-        foreach (string x in p.Write) places.Add(Inside(own, x));
-        string cwd = Inside(own, p.Cwd);
+        foreach (string x in p.Read) places.Add(Inside(ai, x));
+        foreach (string x in p.Write) places.Add(Inside(ai, x));
+        string cwd = Inside(ai, p.Cwd);
 
         IntPtr parent = OpenProcess(SYNCHRONIZE, false, p.Parent);
         if (parent == IntPtr.Zero) throw Bad("Qixi Connect is gone");
 
         IntPtr sid = Container(p.Name, true);
         SecurityIdentifier who = new SecurityIdentifier(sid);
-        foreach (string x in programs) if (Within(own, x)) Give(x, who, FileSystemRights.ReadAndExecute, places);
-        for (int i = 0; i < places.Count; i++) Give(places[i], who, i < p.Read.Count ? FileSystemRights.ReadAndExecute : FileSystemRights.Modify, places);
+        foreach (string x in programs) if (Within(own, x)) Give(x, who, FileSystemRights.ReadAndExecute);
+        for (int i = 0; i < places.Count; i++) Give(places[i], who, i < p.Read.Count ? FileSystemRights.ReadAndExecute : FileSystemRights.Modify);
 
         string desktop = Desktop();
         IntPtr job = Job(programs.Count > 1 ? 8u : 1u);
@@ -133,7 +153,7 @@ static class QixiWall
         try
         {
             if (!AssignProcessToJobObject(job, pi.hProcess)) throw Bad("the AI couldn't be bound to its bounds");
-            Verify(pi.hProcess, job, who);
+            Verify(pi.hProcess, job, who, p.Lpac);
         }
         catch (Exception)
         {
@@ -156,10 +176,12 @@ static class QixiWall
 
     static bool Same(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
     static bool Within(string folder, string path) { return path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase); }
-    static string Inside(string own, string path)
+    static string Inside(string folder, string path)
     {
         string at = Final(path);
-        if (!Within(own, at)) throw new Exception("a place lies outside Qixi Connect's own folder");
+        if (!Within(folder, at)) throw new Exception("a place lies outside Qixi Connect's own folder for the AIs");
+        // It is told real places. A link there now was put there by an AI, to have what it leads to opened.
+        if (!Same(at, path)) throw new Exception("a place of Qixi Connect's own was changed into a link");
         return at;
     }
 
@@ -192,44 +214,54 @@ static class QixiWall
     static int Derive(string name, out IntPtr sid) { return DeriveAppContainerSidFromAppContainerName(name, out sid); }
 
     /// <summary>
-    /// Lets this container at one place inside Qixi Connect's own folder. Where that is so already nothing is touched: rights are handed down to what lies in a folder,
-    /// and an AI may have put a link there. For the same reason such links are taken away first.
+    /// Lets this container at one place inside Qixi Connect's own folder, and at what lies in it. Rights are given to the very thing that was looked at, by its
+    /// handle, never by a name: another run of the same AI may be putting a link there just now. For the same reason Windows isn't asked to hand them down.
+    /// Where the place has them already nothing is touched, so where an AI has been nothing is ever given.
     /// </summary>
-    static void Give(string path, SecurityIdentifier who, FileSystemRights rights, List<string> places)
-    {
-        bool folder = Directory.Exists(path);
-        if (folder) NoLinksOut(path, places);
-        FileSystemSecurity s = folder ? (FileSystemSecurity)Directory.GetAccessControl(path, AccessControlSections.Access) : File.GetAccessControl(path, AccessControlSections.Access);
-        InheritanceFlags down = folder ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit : InheritanceFlags.None;
-        FileSystemRights full = rights | FileSystemRights.Synchronize;
-        int has = 0, right = 0;
-        foreach (FileSystemAccessRule r in s.GetAccessRules(true, false, typeof(SecurityIdentifier)))
-        {
-            if (!r.IdentityReference.Equals(who)) continue;
-            has++;
-            if (r.AccessControlType == AccessControlType.Allow && r.FileSystemRights == full && r.InheritanceFlags == down && r.PropagationFlags == PropagationFlags.None) right++;
-        }
-        if (has == 1 && right == 1) return;
-        s.PurgeAccessRules(who);
-        s.AddAccessRule(new FileSystemAccessRule(who, full, down, PropagationFlags.None, AccessControlType.Allow));
-        if (folder) Directory.SetAccessControl(path, (DirectorySecurity)s); else File.SetAccessControl(path, (FileSecurity)s);
-    }
+    static void Give(string path, SecurityIdentifier who, FileSystemRights rights) { Give(path, who, (int)(rights | FileSystemRights.Synchronize), true); }
 
-    static void NoLinksOut(string folder, List<string> places)
+    static void Give(string path, SecurityIdentifier who, int rights, bool top)
     {
-        foreach (string x in Directory.GetFileSystemEntries(folder))
+        // READ_CONTROL, WRITE_DAC, FILE_READ_ATTRIBUTES; the link itself, if it is one.
+        IntPtr h = CreateFile(path, 0x00060080, 7, IntPtr.Zero, 3, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero);
+        if (h == INVALID) throw Bad("a place can't be opened to the AI");
+        try
         {
-            FileAttributes at = File.GetAttributes(x);
-            bool dir = (at & FileAttributes.Directory) != 0;
-            if ((at & FileAttributes.ReparsePoint) == 0) { if (dir) NoLinksOut(x, places); continue; }
-            string to = null;
-            try { to = Final(x); } catch (Exception) { }
-            bool ours = false;
-            foreach (string p in places) if (to != null && Same(p, to)) ours = true;
-            if (ours) continue;
-            // The link itself, never what it leads to.
-            if (dir) Directory.Delete(x, false); else File.Delete(x);
+            BY_HANDLE_FILE_INFORMATION is_;
+            if (!GetFileInformationByHandle(h, out is_)) throw Bad("a place can't be looked at");
+            bool link = ((FileAttributes)is_.Attributes & FileAttributes.ReparsePoint) != 0, folder = ((FileAttributes)is_.Attributes & FileAttributes.Directory) != 0;
+            // What lies in a place may be a link (to another place of this run): it isn't followed, and needs nothing. A second name for a file is one of somebody else's.
+            if (!top && (link || !folder && is_.Links != 1)) return;
+            if (link || !Same(FinalOf(h), path)) throw new Exception("a place of Qixi Connect's own was changed into a link");
+            if (!folder && is_.Links != 1) throw new Exception("a program has a second name");
+
+            int size;
+            GetKernelObjectSecurity(h, 4, null, 0, out size); // 4: who may do what
+            byte[] now = new byte[Math.Max(size, 1)];
+            if (!GetKernelObjectSecurity(h, 4, now, now.Length, out size)) throw Bad("a place's rights can't be read");
+            CommonSecurityDescriptor s = new CommonSecurityDescriptor(folder, false, now, 0);
+            AceFlags down = folder ? AceFlags.ContainerInherit | AceFlags.ObjectInherit : AceFlags.None;
+            int has = 0, right = 0;
+            foreach (GenericAce x in s.DiscretionaryAcl)
+            {
+                CommonAce a = x as CommonAce;
+                if (a == null || a.SecurityIdentifier != who || (a.AceFlags & AceFlags.Inherited) != 0) continue;
+                has++;
+                if (a.AceQualifier == AceQualifier.AccessAllowed && a.AccessMask == rights && a.AceFlags == down) right++;
+            }
+            if (has > 0)
+            {
+                if (top && (has != 1 || right != 1)) throw new Exception("a place has other rights than it was given");
+                return;
+            }
+            // What lies in it first, itself last: having them means that all in it has them, also after it was cut off.
+            if (folder) foreach (string x in Directory.GetFileSystemEntries(path)) Give(x, who, rights, false);
+            s.DiscretionaryAcl.AddAccess(AccessControlType.Allow, who, rights, folder ? InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit : InheritanceFlags.None, PropagationFlags.None);
+            byte[] then = new byte[s.BinaryLength];
+            s.GetBinaryForm(then, 0);
+            if (!SetKernelObjectSecurity(h, 4, then)) throw Bad("a place can't be opened to the AI");
         }
+        finally { CloseHandle(h); }
     }
 
     /// <summary>A desktop that nobody sees, on a window station (with its own clipboard) that isn't the person's.</summary>
@@ -394,7 +426,7 @@ static class QixiWall
     }
 
     /// <summary>It hasn't run yet: whether it is in this container and in these bounds, as Windows says it, not as we asked for it.</summary>
-    static void Verify(IntPtr process, IntPtr job, SecurityIdentifier who)
+    static void Verify(IntPtr process, IntPtr job, SecurityIdentifier who, bool strict)
     {
         bool inside;
         if (!IsProcessInJob(process, job, out inside) || !inside) throw new Exception("the AI isn't in its bounds");
@@ -406,6 +438,8 @@ static class QixiWall
             int n;
             if (!GetTokenInformation(token, 29, b, 4, out n) || Marshal.ReadInt32(b) == 0) throw new Exception("the AI isn't in a container");
             if (!GetTokenInformation(token, 31, b, 256, out n) || Marshal.ReadIntPtr(b) == IntPtr.Zero || !new SecurityIdentifier(Marshal.ReadIntPtr(b)).Equals(who)) throw new Exception("the AI isn't in its own container");
+            // TokenIsLessPrivilegedAppContainer: the strict kind. A Windows that can't say so gets no AI.
+            if (strict && (!GetTokenInformation(token, 46, b, 4, out n) || Marshal.ReadInt32(b) == 0)) throw new Exception("the AI isn't in the strict kind of container, or this Windows can't tell");
             Marshal.FreeHGlobal(b);
         }
         finally { CloseHandle(token); }
@@ -586,7 +620,7 @@ static class QixiWall
     }
 
     static readonly IntPtr INVALID = new IntPtr(-1);
-    const uint INFINITE = 0xFFFFFFFF, SYNCHRONIZE = 0x00100000, FILE_FLAG_BACKUP_SEMANTICS = 0x02000000, WINSTA_ALL = 0x000F037F, DESKTOP_ALL = 0x000F01FF;
+    const uint INFINITE = 0xFFFFFFFF, SYNCHRONIZE = 0x00100000, FILE_FLAG_BACKUP_SEMANTICS = 0x02000000, FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000, WINSTA_ALL = 0x000F037F, DESKTOP_ALL = 0x000F01FF;
 
     [StructLayout(LayoutKind.Sequential)] struct SECURITY_ATTRIBUTES { public int nLength; public IntPtr lpSecurityDescriptor; public int bInheritHandle; }
     [StructLayout(LayoutKind.Sequential)] struct SID_AND_ATTRIBUTES { public IntPtr Sid; public uint Attributes; }
@@ -619,6 +653,8 @@ static class QixiWall
         public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes;
         public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    struct BY_HANDLE_FILE_INFORMATION { public uint Attributes, CreatedLow, CreatedHigh, AccessLow, AccessHigh, WriteLow, WriteHigh, Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow; }
     [StructLayout(LayoutKind.Sequential)] struct JOBOBJECT_ASSOCIATE_COMPLETION_PORT { public IntPtr Key, Port; }
 
     [DllImport("userenv.dll", CharSet = CharSet.Unicode)] static extern int CreateAppContainerProfile(string name, string display, string description, IntPtr capabilities, uint count, out IntPtr sid);
@@ -634,6 +670,10 @@ static class QixiWall
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, string device, IntPtr mode, uint flags, uint access, ref SECURITY_ATTRIBUTES sa);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool GetUserObjectInformation(IntPtr what, int which, StringBuilder text, int size, out int needed);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFile(string name, uint access, uint share, IntPtr sa, uint how, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadFile(IntPtr file, byte[] to, int size, out int got, IntPtr overlapped);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetFileInformationByHandle(IntPtr file, out BY_HANDLE_FILE_INFORMATION info);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetKernelObjectSecurity(IntPtr handle, int what, byte[] descriptor, int size, out int needed);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetKernelObjectSecurity(IntPtr handle, int what, byte[] descriptor);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern uint GetFinalPathNameByHandle(IntPtr file, StringBuilder path, uint size, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int size);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr sa, string name);
