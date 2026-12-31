@@ -34,6 +34,8 @@ const said = async (c: Client, name: string, args: Record<string, unknown> = {})
   const r = (await c.callTool({ name, arguments: args })) as { content: { text?: string }[]; isError?: boolean };
   return `${r.isError ? "ERROR " : ""}${r.content.map((x) => x.text ?? "").join("\n")}`;
 };
+/** What a program that waits is woken with, long before its wait is over by itself: that would bring the call too, and hide that nothing woke it. */
+const woken = <T,>(p: Promise<T>): Promise<T | string> => Promise.race([p, new Promise<string>((ok) => setTimeout(() => ok("NOT WOKEN"), 3000))]);
 const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
 const call = async (text: string, to = "Codex") => (await ben.call("chat.note", { text, program: { id: ids[to]!, called: to } })).toProgram!;
 const states = async (c = ben) => (await c.call("chat.history", {})).map((x) => [x.note, x.toProgram?.state ?? (x.fromProgram ? `by ${x.fromProgram.name}` : "note")]);
@@ -130,13 +132,13 @@ it("the OK taken back holds what waits, and it goes on once it is there again; w
   expect(await said(its, "chat_answer", { call: read, text: "still mine" })).toContain("in your person's chat");
   for (const o of (await kim.call("chat.history", {})).filter((x) => x.toProgram?.state === "has")) await said(its, "chat_answer", { call: o.toProgram!.call, text: "ok" });
   let woke = false;
-  const listens = said(its, "rooms_wait", { seconds: 20 }).then((t) => ((woke = true), t));
+  const listens = said(its, "rooms_wait", { seconds: 45 }).then((t) => ((woke = true), t));
   await expect.poll(async () => (await kim.call("rooms.own.programs", {})).programs[0]!.listens).toBe(true);
   await new Promise((ok) => setTimeout(ok, 300));
   expect(woke).toBe(false);
   // The OK again, from anywhere: it goes on by itself.
   await kim.call("safety.ai.ok", { id: mine.id, name: mine.name });
-  const got = await listens;
+  const got = await woken(listens);
   expect(got).toContain("| STILL WAITING");
   expect(got).toContain("| OLD WORDS");
   expect(heard.filter((e) => e.type === "program" && e.call === waits).map((e) => (e as { state: string }).state)).toEqual(["held", "waits", "has"]);
@@ -145,10 +147,14 @@ it("the OK taken back holds what waits, and it goes on once it is there again; w
 it("one that waits or listens is woken, and only that one; the page says who listens", async () => {
   const listens = async () => Object.fromEntries((await ben.call("rooms.own.programs", {})).programs.map((p) => [p.name, !!p.listens]));
   expect(await listens()).toEqual({ Codex: false, "Claude Code": false });
-  const waits = said(codex, "rooms_wait", { seconds: 20 });
+  const waits = said(codex, "rooms_wait", { seconds: 45 });
   await expect.poll(async () => (await listens())["Codex"]).toBe(true);
   await call("wake up");
-  expect(await waits).toContain("| wake up");
+  expect(await woken(waits)).toContain("| wake up"); // the first words of a new chat
+  const more = said(codex, "rooms_wait", { seconds: 45 });
+  await expect.poll(async () => (await listens())["Codex"]).toBe(true);
+  await call("and again");
+  expect(await woken(more)).toContain("| and again"); // in a chat that is there
   const command = await said(claude, "rooms_watch"), [, token, url] = /Bearer (\S+)" "([^"]+)"/.exec(command)!;
   const line = fetch(url!, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.text());
   await expect.poll(async () => (await listens())["Claude Code"]).toBe(true);
@@ -156,7 +162,7 @@ it("one that waits or listens is woken, and only that one; the page says who lis
   expect(await said(claude, "rooms_read")).not.toContain("not you");
   expect(await listens()).toMatchObject({ "Claude Code": true });
   await call("you", "Claude Code");
-  expect((await line).trim().split("\n").at(-1)).toBe(SAYS.called);
+  expect((await woken(line)).trim().split("\n").at(-1)).toBe(SAYS.called);
   expect(await said(claude, "rooms_read")).toContain("| you");
 });
 

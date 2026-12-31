@@ -155,13 +155,14 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["412x91
       await expect(other).toBeVisible({ timeout: 30_000 });
       await expect(talk.locator(".msg-info", { hasText: "Then @Sonnet 5.6" })).toBeVisible();
       // The second has the first one's answer.
-      await expect(talk.locator(".msg-ai", { hasText: /^\s*claude-sonnet-5-6 heard: / }).filter({ hasText: /Haiku 5\.5: claude-haiku-5-5 heard: / })).toBeVisible({ timeout: 30_000 });
+      await expect(talk.locator(".msg-ai", { hasText: /^\s*claude-sonnet-5-6 heard: / }).filter({ hasText: `and you, ${words}?` })).toBeVisible({ timeout: 30_000 });
       await expect(talk.locator(".chat-thinking")).toHaveCount(0);
       await expect(box).toHaveValue("@Sonnet 5.6 ");
       // It was told what came before, and never the note.
       const told = JSON.stringify(stub!.calls.slice(asked).map((c) => c.body));
       expect(told).toContain(`what is this, ${words}?`);
       expect(told).not.toContain("the long screws");
+      expect(JSON.stringify(stub!.calls.findLast((c) => c.body["model"] === "claude-sonnet-5-6")?.body)).toMatch(/Haiku 5\.5: claude-haiku-5-5 heard: /);
 
       // A command needs no AI, with the @ before it too.
       const before = stub!.calls.length;

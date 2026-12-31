@@ -61,7 +61,7 @@ export class OwnCalls {
     if (this.open(w).filter((o) => o.program.id === id && !o.read && findChat(o.dir, o.chat)).length >= ROOM_LIMITS.calls) throw new Error(`${ROOM_LIMITS.calls} messages wait for ${p.name} already: take one back, or wait until it has looked`);
     return { call: randomUUID(), id: p.id, name: typeof x.called === "string" && x.called.trim() ? keyName(x.called) : p.name };
   }
-  /** Before the message is written into the chat: one that couldn't be is dropped again. */
+  /** Before the message is written into the chat: one that couldn't be is dropped again, and once it is there `there` wakes the program. */
   add(w: Whom, x: ToProgram, at: string, chat: { dir: string; id: string }): void {
     this.change((all) => {
       const mine = (o: Open) => sameWhom(o.of, w) && o.program.id === x.id;
@@ -69,6 +69,9 @@ export class OwnCalls {
       const read = all.filter((o) => mine(o) && o.read), old = new Set(read.slice(0, Math.max(0, read.length + 1 - ROOM_LIMITS.calls)));
       return [...all.filter((o) => !old.has(o)), { call: x.call, of: { name: w.name, ...(w.person !== undefined ? { person: w.person } : {}) }, program: { id: x.id, name: x.name }, at, dir: chat.dir, chat: chat.id }];
     });
+  }
+  /** The message stands in the chat. Not sooner: a new chat has no file before, so whoever looks finds nothing, and looks no second time. */
+  there(w: Whom): void {
     this.host.changed(w);
   }
   drop(call: string): void {

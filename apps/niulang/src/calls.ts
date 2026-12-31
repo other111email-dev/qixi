@@ -33,9 +33,10 @@ export const CACHED_READS = new Set([
 
 /**
  * Reads shared only while they are on their way, never kept: asked again after the answer, they are sent again. The add-on
- * list is asked by three places as the page opens (the windows, the companion, the settings; batch 46).
+ * list is asked by three places as the page opens (the windows, the companion, the settings; batch 46). Which of the
+ * person's own agents are connected (Qixi Q0490) the box asks as it opens; it is no change, so it empties nothing.
  */
-const SHARED_IN_FLIGHT = new Set(["features.list"]);
+const SHARED_IN_FLIGHT = new Set(["features.list", "rooms.own.programs"]);
 
 /** Calls that change nothing in the knowledge base: they don't empty the cache (their answers aren't kept either). */
 const NO_CHANGE = new Set([

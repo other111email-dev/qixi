@@ -6719,6 +6719,7 @@ export class Session {
         if (to) this.ownCalls().drop(to.call);
         throw e;
       }
+      if (to) this.ownCalls().there(caller!);
       if (cur.title) renameChat(dir, cur.id, cur.title, "agent"); // as for a first answer
       this.chatCurrent.set(client.id, { dir, id: cur.id });
       const pk = placeKey(where);
