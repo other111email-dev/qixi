@@ -970,6 +970,8 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    */
   undo: { params: { anyway?: boolean; runs?: { opening: string; first: number; last: number }[] }; result: UndoReply | null };
   redo: { params: { anyway?: boolean; runs?: { opening: string; first: number; last: number }[] }; result: UndoReply | null };
+  /** Whether the caller has a change of their own to undo or redo in the open cell, so a button can be greyed (D0555, additive). */
+  "query.undoable": { params: Record<string, never>; result: { undo: boolean; redo: boolean } };
   "query.netlist": { params: Record<string, never>; result: { nets: NetInfo[]; itemNets: [string, string][] } };
   "query.resolve": { params: { target: string }; result: { anchors: Anchor[]; description: string } };
   "query.trace": { params: { from: string; to: string; options?: TraceOptions }; result: TraceResult | null };

@@ -5827,6 +5827,7 @@ export class Session {
       const n = this.netlist();
       return { nets: n.nets.map((x) => ({ name: x.name, nodes: x.nodes.map((y) => `${y.ref}.${y.pin}`), power: x.power })), itemNets: [...n.itemNets] };
     },
+    "query.undoable": (_p, client) => this.engine?.undoable(client.actor) ?? { undo: false, redo: false },
     "query.resolve": ({ target }) => resolveTarget(this.requireEngine().state, target, this.netlist().nets.map((n) => n.name)),
     "query.trace": ({ from, to, options }) => tracePath(this.netlist().nets, from, to, options) ?? null,
     // Saved history (from earlier sessions) plus what changed since the last save.

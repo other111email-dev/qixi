@@ -180,3 +180,20 @@ describe("undo your own changes (D0362)", () => {
     expect(undoNote("undo", e.undo(ben)!.undone, ben)).toBe("Undid: drew on Board (you)");
   });
 });
+
+describe("undoable says what a button can (D0555): each person's own changes", () => {
+  it("nothing at first; undo after a change, redo after an undo, no redo after a new change; another person's are not yours", () => {
+    const e = new Engine(project(), host());
+    expect(e.undoable(ben)).toEqual({ undo: false, redo: false });
+    move(e, ben, "r1", 20);
+    expect(e.undoable(ben)).toEqual({ undo: true, redo: false });
+    expect(e.undoable(claude)).toEqual({ undo: false, redo: false });
+    e.undo(ben);
+    expect(e.undoable(ben)).toEqual({ undo: false, redo: true });
+    e.redo(ben);
+    expect(e.undoable(ben)).toEqual({ undo: true, redo: false });
+    e.undo(ben);
+    move(e, ben, "r2", 40);
+    expect(e.undoable(ben)).toEqual({ undo: true, redo: false });
+  });
+});

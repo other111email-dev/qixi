@@ -59,6 +59,8 @@ export * from "./whiteboard/shape-words.ts";
 export * from "./whiteboard/Whiteboard.tsx";
 export * from "./ink/ink-ops.ts";
 export * from "./ink/across-store.ts";
+export * from "./ink/page-ink.ts";
+export { drawToChat } from "./chat/rooms/ink-to-room.ts";
 // The chat's microphone and camera (Zhinü D0036, D0144, D0145; shared in batch 10, D0234).
 export * from "./media/voice.ts";
 export * from "./media/voice-failed.ts";

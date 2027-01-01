@@ -18,7 +18,7 @@ import "dockview-react/dist/styles/dockview.css";
 import { clockWords, setClockChoice, drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { useTheme } from "@qixi/ui";
 import { type Actor, keymapOf, showCombo, kbAddress } from "@zhinu/core";
-import { chatStore, niulangChatInk } from "./chat.ts";
+import { chatStore, niulangDrawInk } from "./chat.ts";
 import { NIULANG_CALL_EVENT, NiulangCompanion, useCompanionOn } from "./companion.tsx";
 import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
 import type { SketchSupport } from "@niulang/core";
@@ -444,7 +444,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
           drawKeys={drawKeys}
           keysOff={helpOpen !== false}
           storageKey="niulang.ink"
-          chat={niulangChatInk}
+          chat={niulangDrawInk}
           toast={(t) => state.setError(t)}
           whiteboards={{ open: () => window.dispatchEvent(new CustomEvent("niulang-panel", { detail: "whiteboard" })) }}
         />

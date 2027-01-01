@@ -2631,6 +2631,11 @@ export class Engine {
     return this.replay(actor, "redo", opts.anyway ?? false);
   }
 
+  /** Whether this actor has a change of their own to undo, and one to redo (D0362): what the buttons say before a press. */
+  undoable(actor: Actor): { undo: boolean; redo: boolean } {
+    return { undo: this.stackOf(this.undoStacks, actor).length > 0, redo: this.stackOf(this.redoStacks, actor).length > 0 };
+  }
+
   /**
    * As `undo` / `redo`, for a run of the actor's own changes that belong together (a circuit an AI drew in one call,
    * Qixi Q0210): when their newest change is in one of `runs`, the run goes whole, never further back than its first,

@@ -25,6 +25,7 @@ import { boxQuote, QuoteStrip, replyItem } from "../quote.tsx";
 import { copyItem, type MoreItem, MoreMenu } from "../../safety/MoreMenu.tsx";
 import { safetyChanged } from "../../safety/safety-host.ts";
 import { roomBoxes, sendBox, useRoomBox } from "./room-box.ts";
+import { roomInk, withWords } from "./ink-to-room.ts";
 import { aboutText, NEW_THREAD, readers, type RoomsState } from "./use-rooms.ts";
 import { phoneLayout, touchOnly } from "../../shell/narrow.ts";
 
@@ -101,6 +102,9 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList, client }
   const me = people.find((p) => p.you);
   /** Somebody's AI was called here: whoever writes here may have all of them stop. */
   const aisHere = !starting && !!mayWrite && !!read?.messages.some((m) => m.ai || m.turns?.length);
+  // A thread one may only read has no box for a drawing.
+  const noBox = !mayWrite && !!read;
+  useEffect(() => (noBox ? roomInk.taker(room, () => (setErr("You can only read this thread. Under Only me, a drawing goes into your own chat."), false)) : undefined), [noBox, room]);
   const pause = (paused: boolean) => void host.call("rooms.ai.pause", { room, paused }).catch((e: Error) => setErr(plainError(e)));
   return (
     <div className="chat" aria-label={starting ? "New thread" : read?.room.title ?? "Shared room"} data-testid="room">
@@ -401,6 +405,16 @@ function RoomBox({ rooms, room, people, begun, mayFile, sent, discord, client }:
       setErr(r.error);
     }).catch((e: Error) => setErr(plainError(e))).finally(() => roomBoxes.set(room, (b) => ({ reading: b.reading - 1 })));
   };
+  // A drawing from Draw comes in as a file added here does; drawn on and added again, it takes its own place (Q0575).
+  const takeInk = useRef<Parameters<typeof roomInk.taker>[1]>(() => false);
+  takeInk.current = ({ files: got, words }) => {
+    if (!mayFile || (starting && busy)) return add(got), false;
+    const names = new Set(got.map((f) => f.name));
+    roomBoxes.set(room, (b) => ({ files: b.files.filter((f) => !names.has(f.name)), text: withWords(b.text, words, ROOM_LIMITS.text) }));
+    add(got);
+    return true;
+  };
+  useEffect(() => roomInk.taker(room, (i) => takeInk.current(i)), [room]);
   const send = async () => (quote && !text.trim() && !files.length ? undefined : sendBox(room, {
     start: starting ? async (words, l) => {
       // Without its call: a title is read by those whom nobody called too.
@@ -423,7 +437,7 @@ function RoomBox({ rooms, room, people, begun, mayFile, sent, discord, client }:
       </div>}
       {calls && <div className="muted room-note room-calling" role="status">{calls}</div>}
       {files.length > 0 && (
-        <div className="chat-attach" aria-label="Files for your next message">
+        <div className="chat-attach" data-ink-taps aria-label="Files for your next message">
           {files.map((f, i) => <div key={i} className="room-att"><Attachment f={f} />{f.note && <span className="muted room-att-note">{f.note}</span>}<button type="button" className="mini close" aria-label={`Take ${f.name} out`} onClick={() => roomBoxes.set(room, (b) => ({ files: b.files.filter((x) => x !== f) }))}>×</button></div>)}
         </div>
       )}

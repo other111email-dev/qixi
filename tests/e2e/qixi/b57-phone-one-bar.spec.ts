@@ -6,7 +6,7 @@
  */
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { byCell } from "../cell-id.ts";
 import { computerLayout, goTo, pick, yourAis } from "../phone-menus.ts";
@@ -95,7 +95,7 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
     await fits(p);
     await shot("windows");
     const rows = await menu(p, "Tools");
-    const words = app === "zhinu" ? ["Select", "Wire", "Label", "Add part", "Undo", "Redo", "Fit", "Check", "Export to KiCad", "All commands", /rc_filter/, "View only", /Sheet notes/, /Checks/, /Netlist/, /Export…/] : [/ECC83 enclosure/, "Fit view", /See through/, /Keys and commands/];
+    const words = app === "zhinu" ? ["Select", "Wire", "Label", "Add part", "Undo", "Redo", "Fit", "All commands", /rc_filter/, "View only", /Sheet notes/, /Checks/, /Netlist/, /Export…/] : [/ECC83 enclosure/, "Fit view", /See through/, /Keys and commands/];
     for (const name of words) await expect(rows.getByRole("button", { name, exact: typeof name === "string" }).first(), String(name)).toBeVisible();
     if (app === "zhinu") await expect(rows.getByRole("combobox").or(rows.getByRole("textbox")).or(rows.getByRole("searchbox")).first()).toBeVisible();
     await fits(p);
@@ -243,7 +243,7 @@ test("the talk lies over the drawing: the newest line in sight, the rest by scro
   await expect(p.locator(".phone-chat-head")).toHaveCount(0);
 
   // The line itself: the button dragged up shows more, down less, the newest line stays in sight, and it is kept when the page loads again.
-  const hide = p.getByRole("button", { name: "Hide talk" }), line = async () => (await hide.boundingBox())!;
+  const hide = p.getByRole("button", { name: "Hide chat" }), line = async () => (await hide.boundingBox())!;
   await list.evaluate((e) => { e.scrollTop = e.scrollHeight; });
   const pull = async (by: number) => { const b = await line(), y = b.y + b.height / 2; await swipe(b.x + b.width / 2, y, y + by); };
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/talk-line-0.png` });
@@ -282,7 +282,7 @@ test("the talk lies over the drawing: the newest line in sight, the rest by scro
   await hide.tap();
   await expect(list.getByText("second")).toBeHidden();
   await say(p, [{ kind: "text", text: "fourth" }]);
-  const show = p.getByRole("button", { name: /Show talk/ });
+  const show = p.getByRole("button", { name: /Show chat/ });
   await expect(show.getByRole("img", { name: "something new" })).toBeVisible();
   // A question is shown whatever is hidden, also over another room's talk, and its button is what a finger hits.
   await say(p, [{ kind: "permission", request: { id: "ask-1", tool: "Bash", title: "rm build.log", offers: ["allow", "deny"], at: new Date().toISOString() } }]);
@@ -379,7 +379,7 @@ test("the talk lies over the drawing: the newest line in sight, the rest by scro
 
 test("the talk hidden: what was seen before the page loaded again isn't new, what came since is, and one's own words never are", async ({ browser }) => {
   test.setTimeout(90_000);
-  const p = await open(browser, "zhinu", [390, 780]), hide = p.getByRole("button", { name: "Hide talk" }), dot = p.locator(".phone-foot").getByRole("img", { name: "something new" });
+  const p = await open(browser, "zhinu", [390, 780]), hide = p.getByRole("button", { name: "Hide chat" }), dot = p.locator(".phone-foot").getByRole("img", { name: "something new" });
   const words = (...l: string[]) => l.map((text, i) => ({ kind: i ? "text" : "user", text }));
   await say(p, words("first", "second"));
   await expect(hide).toBeVisible();
@@ -390,7 +390,7 @@ test("the talk hidden: what was seen before the page loaded again isn't new, wha
   // Hidden before its messages come, as when the app loads itself again (what this test says is on no server: said again here).
   await p.evaluate(async (path) => ((await import(/* @vite-ignore */ path)) as { phoneSide: { set(x: object): void } }).phoneSide.set({ tucked: true }), `/@fs${resolve(import.meta.dirname, "../../../packages/workbench/src/shell/phone-side.ts")}`);
   await say(p, words("first", "second"));
-  await expect(p.getByRole("button", { name: "Show talk" })).toBeVisible();
+  await expect(p.getByRole("button", { name: "Show chat" })).toBeVisible();
   await p.waitForTimeout(1500);
   await expect(dot).toHaveCount(0);
   await say(p, [{ kind: "user", text: "mine" }]);
@@ -398,16 +398,54 @@ test("the talk hidden: what was seen before the page loaded again isn't new, wha
   await expect(dot).toHaveCount(0);
   await say(p, [{ kind: "text", text: "an answer" }]);
   await expect(dot).toHaveCount(1);
-  await expect(p.getByRole("button", { name: /^Show talk/ }).getByRole("img", { name: "something new" })).toBeVisible();
-  await p.getByRole("button", { name: /^Show talk/ }).tap();
+  await expect(p.getByRole("button", { name: /^Show chat/ }).getByRole("img", { name: "something new" })).toBeVisible();
+  await p.getByRole("button", { name: /^Show chat/ }).tap();
   await expect(dot).toHaveCount(0);
+  await p.context().close();
+});
+
+test("something new in another room: one dot on the chat's button, and the dots lead to the room", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const p = await open(browser, "zhinu", [360, 640]), foot = p.locator(".phone-foot");
+  await say(p, [{ kind: "user", text: "asked" }, { kind: "text", text: "answered" }]);
+  const show = p.getByRole("button", { name: /^(Show|Hide) chat/ }), dot = (b: Locator) => b.getByRole("img", { name: "something new" });
+  await expect(show).toHaveText("Hide chat");
+  await expect(dot(show)).toHaveCount(0);
+  const george = await connectSession(`ws://127.0.0.1:${process.env.QIXI_E2E_PORT ?? 5208}/rpc`, { id: "George", kind: "human" }, WebSocket as never);
+  const title = `Which LED ${Date.now().toString(36)}?`, { id } = await george.call("rooms.start", { title });
+  await george.call("rooms.write", { room: id, text: "Red or green?" });
+  // With the chat shown, and hidden; no words of its own beside it.
+  await expect(dot(show)).toBeVisible({ timeout: 20_000 });
+  await expect(foot.locator(".phone-talk").getByRole("button")).toHaveCount(1);
+  await expect(foot).not.toContainText("New in");
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/chat-dot.png` });
+  await show.tap();
+  await expect(show).toHaveText("Show chat");
+  await expect(dot(show)).toBeVisible();
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/chat-dot-hidden.png` });
+  // The Chat: its list's button, then Shared, then the room.
+  await goTo(p, "Chat");
+  const chats = p.getByRole("button", { name: "Chats", exact: true });
+  await expect(dot(chats)).toBeInViewport();
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/chat-dot-window.png` });
+  await chats.tap();
+  const shared = p.getByRole("button", { name: /^Shared/ }), row = p.getByTestId("room-list").locator(".chat-chats-row", { hasText: title });
+  await expect(dot(shared)).toBeInViewport();
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/chat-dot-list.png` });
+  await shared.tap();
+  await expect(row.getByRole("img", { name: /^\d+ new$/ })).toBeInViewport();
+  if (SHOTS) await p.screenshot({ path: `${SHOTS}/chat-dot-room.png` });
+  await row.getByRole("button").first().tap();
+  await expect(p.getByText("Red or green?").first()).toBeVisible();
+  await expect(row.getByRole("img", { name: /new$/ })).toHaveCount(0);
+  george.close();
   await p.context().close();
 });
 
 test("a short talk: beside it the finger is the drawing's, a pull never makes it low, and the line is there again after loading", async ({ browser }) => {
   const p = await open(browser, "zhinu", [390, 780]);
   await say(p, [{ kind: "user", text: "asked" }, { kind: "text", text: "short" }]);
-  const list = p.locator(".phone-foot .chat:not([hidden]) .chat-list"), hide = p.getByRole("button", { name: "Hide talk" });
+  const list = p.locator(".phone-foot .chat:not([hidden]) .chat-list"), hide = p.getByRole("button", { name: "Hide chat" });
   await expect(list.getByText("short")).toBeVisible();
   const beside = async () => { const b = (await list.boundingBox())!; return p.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest(".chat-list"), [375, b.y + b.height - 12]); };
   await expect.poll(beside).toBe(false);

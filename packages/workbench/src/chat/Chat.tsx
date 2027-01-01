@@ -909,7 +909,7 @@ export function Chat(p: ChatProps) {
       </div>
 
       {pending.length > 0 && (
-        <div className="chat-attach" aria-label="Attached to your next message">
+        <div className="chat-attach" data-ink-taps aria-label="Attached to your next message">
           {pending.map((a, i) => (
             <figure key={i} title={isInkAttachment(a) ? shownInkText(a.text) : a.text}>
               {a.image ? <img src={`data:${a.image.mediaType};base64,${a.image.data}`} alt={a.title ?? "Attached view"} /> : null}

@@ -42,6 +42,13 @@ test("the layout under fingers: pinch, pan, tap, drag; the layer list closes by 
   await expect(canvas(page)).toBeVisible({ timeout: 60_000 });
   const side = page.locator(".layout-side");
   await expect(side).toHaveCount(0);
+  // A phone's layout opens in View (D0554); here a finger edits.
+  const edit = async () => {
+    await page.getByRole("button", { name: /^Tools/ }).first().tap();
+    await page.getByRole("button", { name: "Edit", exact: true }).tap();
+  };
+  await edit();
+  await page.getByRole("button", { name: /^Tools/ }).first().tap();
 
   const cdp = await page.context().newCDPSession(page);
   const touch = (type: "touchStart" | "touchMove" | "touchEnd", points: P[], timestamp?: number) => cdp.send("Input.dispatchTouchEvent", { type, ...(timestamp ? { timestamp } : {}), touchPoints: points.map((p, i) => ({ ...p, id: i + 1, radiusX: 2, radiusY: 2, force: 0.5 })) });
@@ -103,7 +110,7 @@ test("the layout under fingers: pinch, pan, tap, drag; the layer list closes by 
   await drag({ x: s.x + 40, y: s.y + 200 }, { x: s.x + 180, y: s.y + 210 });
   await expect(side).toHaveCount(0);
 
-  // Path takes taps, one quickly after the other: each place that was tapped is where a piece ends.
+  // Route (the computer's Path) takes taps, one quickly after the other: each place that was tapped is where a piece ends.
   await page.reload();
   await goTo(page, "Layout");
   await expect(canvas(page)).toBeVisible({ timeout: 60_000 });
@@ -111,8 +118,8 @@ test("the layout under fingers: pinch, pan, tap, drag; the layer list closes by 
   let seen = "";
   await expect.poll(async () => { const now = JSON.stringify(await view(page)), same = now === seen; seen = now; return same; }, { intervals: [500] }).toBe(true); // fitted
   const cu = (await top()).shapes.length, v = await view(page), c = (await canvas(page).boundingBox())!;
-  await page.getByRole("button", { name: /^Tools/ }).first().tap();
-  await page.getByRole("button", { name: /^Path/ }).filter({ visible: true }).first().tap();
+  await edit();
+  await page.getByRole("button", { name: "Route", exact: true }).tap();
   // Within the valve's ring of pads, where the top has no copper.
   const mm = [{ x: 180, y: 385 }, { x: 180, y: 355 }, { x: 212, y: 355 }].map((q) => ({ x: (q.x - c.x - v.ox) / v.scale, y: (q.y - c.y - v.oy) / v.scale }));
   for (const q of mm) {

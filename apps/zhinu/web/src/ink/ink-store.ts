@@ -3,7 +3,7 @@
  * ink overlays, changed through `dispatch` (one change, one batch of commands: D0107's one stroke, one
  * undo step), described by what it marks on the design (describeInk), and sheet ink follows its part (D0128).
  */
-import { describeInk, followStrokes, inkAnchor, inkLifetime, type InkDescription, type InkSpace, isDesignSpace, type NetlistResult, type Overlay, placeName, type Project, type SessionClient, type Stroke } from "@zhinu/core";
+import { describeInk, describePlace, followStrokes, inkAnchor, inkLifetime, type InkDescription, type InkSpace, isDesignSpace, type NetlistResult, type Overlay, placeName, type Project, type SessionClient, type Stroke } from "@zhinu/core";
 import type { DrawTarget, InkMark, InkStore, NewInk } from "@qixi/workbench";
 import { viewerFor } from "../board/api.ts";
 import { undoRedo } from "../undo-note.ts";
@@ -53,7 +53,8 @@ export function zhinuInkStore(o: {
     // Your own design step, with the note on what it undid (D0362).
     undoOther: (which) => void undoRedo(client, which, false, true),
     describe: (space: InkSpace, marks: InkMark[], t: DrawTarget | undefined): InkDescription => {
-      if (!project) return { where: "", marks: [], text: "", anchors: [] };
+      // No cell: what lies under it in the window, in words.
+      if (!project) return describePlace(space, marks.flatMap((m) => m.strokes), t?.info?.(space) ?? { name: t?.name(space) ?? placeName(space) });
       const list = overlaysOf(marks);
       if (t?.describe && isDesignSpace(space)) return t.describe(list);
       const board = space.type === "board" ? viewerFor().get().board : undefined;

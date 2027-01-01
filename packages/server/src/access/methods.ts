@@ -46,7 +46,7 @@ export const METHOD_ACCESS = {
   "cell.importProject": "owner", "cell.importAltium": "owner", "cell.importPads": "owner", "cell.importOrcad": "owner", "cell.reimport": "owner", "cell.setLinked": "owner", "cell.move": "owner",
   "features.list": "viewer", "features.set": "owner", "features.decide": "owner",
   "state.get": "viewer", "source.get": "viewer", dispatch: "editor", undo: "editor", redo: "editor",
-  "query.netlist": "viewer", "query.resolve": "viewer", "query.trace": "viewer", "query.history": "viewer",
+  "query.netlist": "viewer", "query.resolve": "viewer", "query.trace": "viewer", "query.history": "viewer", "query.undoable": "viewer",
 
   // Files and folders: the knowledge base's designs (GUARDS), never a folder of the server's disk.
   "files.list": "viewer", "files.read": "viewer", "files.readBytes": "viewer", "files.fabView": "viewer", "files.writePlotView": "editor",

@@ -5,7 +5,8 @@
  * default, highlight what was clicked.
  */
 import { ViewBarChips } from "../view-bar.tsx";
-import { EdgeMarker, phoneLayout, PhoneRows, registerCommands, typingIn, usePlaybackFrame } from "@qixi/workbench";
+import { EdgeMarker, phoneLayout, registerCommands, typingIn, usePhoneLayout, usePlaybackFrame } from "@qixi/workbench";
+import { PhoneMenu } from "./PhoneMenu.tsx";
 import { openFind } from "../FindDialog.tsx";
 import "./board.css";
 import { Board, layoutFromBoard, padKey } from "@zhinu/board";
@@ -119,6 +120,9 @@ export interface BoardRow {
 export interface BoardWindowPrefs {
   viewOnly: boolean;
   setViewOnly(on: boolean): void;
+  /** On a phone a layout opens in View, so that a finger changes nothing by a slip; Edit is chosen here (D0554). It is not `viewOnly`, which the chat's AI is told. */
+  edits: boolean;
+  setEdits(on: boolean): void;
   layers: boolean;
   setLayers(on: boolean): void;
   /** The side a window opened for a step card shows (batch 28 e9, D0493). */
@@ -163,7 +167,10 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   const [ownViewOnly, setOwnViewOnly] = useState(false);
   const [ownLayers, setOwnLayers] = useState(() => !phoneLayout());
   const [layersOpen, setLayersOpen] = useState(false);
-  const viewOnlyAsked = prefs ? prefs.viewOnly : ownViewOnly;
+  const [ownEdits, setOwnEdits] = useState(false);
+  const phone = usePhoneLayout();
+  const keptViewOnly = prefs ? prefs.viewOnly : ownViewOnly;
+  const viewOnlyAsked = keptViewOnly || (phone && s.from === "layout" && !(prefs ? prefs.edits : ownEdits));
   const layersShown = prefs ? prefs.layers : ownLayers;
   const setLayersShown = prefs ? prefs.setLayers : setOwnLayers;
   const [hover, setHover] = useState<Hit | { net: string }>();
@@ -462,7 +469,8 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   const viewOnly = fixed || viewOnlyAsked;
   const editing = z.has("layout") && mode === "2d" && (s.from === "layout" || !!fixedLayout);
   if (editing) hadEditor.current = true;
-  const canStart = main && !viewOnlyAsked && z.has("layout") && !!client && can(client, "edit_design") && !!z.project && s.from !== "layout";
+  const mayEdit = !!client && can(client, "edit_design");
+  const canStart = main && !viewOnlyAsked && z.has("layout") && mayEdit && !!z.project && s.from !== "layout";
   const start = useCallback((from: "board" | "schematic" | "blank", technology?: string) => {
     if (!client) return;
     client.call("layout.start", { from, ...(technology ? { technology } : {}) }).then((r) => toast(r.text.split("\n").slice(0, 2).join(" ")), (e: Error) => toast(e.message));
@@ -528,7 +536,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   const [statusSlot, setStatusSlot] = useState<HTMLSpanElement | null>(null);
   // The window's bar says so (e3): "Layout (view only)".
   // On the title's words, not the row object (new each render: setting the title each render looped, items.spec).
-  const rowTitle = row ? (viewOnly && board ? "Layout (view only)" : "Layout") : undefined;
+  const rowTitle = row ? ((fixed || keptViewOnly) && board ? "Layout (view only)" : "Layout") : undefined;
   useEffect(() => {
     if (rowTitle) onTitle?.(rowTitle);
   }, [rowTitle, onTitle]);
@@ -543,31 +551,9 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
       <FabSection client={z.src.client} {...(designId ? { designId } : {})} sample={s.title === GF180_SAMPLE_TITLE} />
     </CheckSection>
   ) : null;
-  return (
-    <div className="board-panel" ref={root} data-mode={mode} data-highlight={s.highlight.join(" ")} data-view-only={viewOnly ? "" : undefined}
-      onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()}
-      onDrop={(e) => {
-        // Board files dropped on a layout window open in it (e5: the row's Open… went).
-        if (!e.dataTransfer.files.length) return;
-        e.preventDefault();
-        e.stopPropagation();
-        void open([...e.dataTransfer.files]);
-      }}>
-      {/* The white row (d11, M1 §1): the cell pill, 2D / 3D, Top side / Bottom side, Find, then the rest. */}
-      <PhoneRows order={1} about={row?.about}>
-      <div className={`toolbar${row ? " win-bar win-row layout-row" : ""}`} {...(row?.attrs ?? {})} {...(row?.onActivate ? { onPointerDownCapture: row.onActivate } : {})}>
-        {row?.lead}
-        <div className="seg" role="group" aria-label="View">
-          <button className={mode === "2d" ? "on" : ""} aria-pressed={mode === "2d"} onClick={() => setMode("2d")} disabled={!board}>2D</button>
-          <button className={mode === "3d" ? "on" : ""} aria-pressed={mode === "3d"} onClick={() => setMode("3d")} disabled={!board}>3D</button>
-        </div>
-        <button onClick={() => setSide(side === "top" ? "bottom" : "top")} disabled={!board} aria-label="Flip board" title="Look at the other side">
-          {side === "top" ? "Top side" : "Bottom side"}
-        </button>
-        {row?.find}
-        {/* Checks of this cell's layout (batch 34 w1, Q0029); its Outputs ▾ went, the fab files are listed in Export… (batch 35 n1, D0516). */}
-        {board && (main || own) && s.designId && <ViewBarChips kind="layout" cell={s.designId} />}
-        {/* Without the layout add-on (core only) there is no layout editor: the board viewer's own layer list stays. */}
+  // What the computer's row and the phone's menu both have.
+  // Without the layout add-on (core only) there is no layout editor: the board viewer's own layer list stays.
+  const pickLayers = <>
         {!z.has("layout") && mode === "2d" && (
           <span className="layers-wrap">
             <button onClick={() => setLayersOpen(!layersOpen)} disabled={!board} aria-expanded={layersOpen}>Layers</button>
@@ -589,22 +575,58 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
           </span>
         )}
         {editing && <button type="button" className={`chip${layersShown ? " on" : ""}`} aria-pressed={layersShown} onClick={() => setLayersShown(!layersShown)} title="Show or hide the side panel (layers): off gives the board the whole width">Layers</button>}
-        {board && (
-          <button type="button" className={`chip${viewOnly ? " on" : ""}`} aria-pressed={viewOnly} disabled={fixed} onClick={toggleViewOnly}
-            title={fixed ? "A board file with no cell layout behind it: there is nothing here to edit (start the cell's own layout from it to edit)" : viewOnly ? "View only: the editing tools are off in this window. Click to edit again" : "Take the editing tools off in this window (a guard against slips; other windows and the agent can still edit)"}>View only</button>
-        )}
-        {mode === "3d" && s.step && (
+      </>;
+  const checksChip = board && (main || own) && s.designId && <ViewBarChips kind="layout" cell={s.designId} />;
+  const stepToggle = mode === "3d" && s.step && (
           <label className="step-toggle" title={stepInfo?.match ? `${stepInfo.match.matched.size} of ${board?.footprints.length} parts matched (${[...stepInfo.match.matched.values()].filter((p) => p.match === "name").length} by name)` : s.step.name}>
             <input type="checkbox" checked={useStep} onChange={(e) => setUseStep(e.target.checked)} /> STEP
             {stepInfo?.loading ? " (reading…)" : stepInfo?.match ? ` (${stepInfo.match.matched.size}/${board?.footprints.length} matched)` : ""}
           </label>
+        );
+  const plainFind = !row && <button onClick={openFind} disabled={!board || !z.project} title="Find a part, pin or net and show it on the schematic and this layout (Ctrl+F)">Find</button>;
+  const mayExport = !!board && s.designId === designId && !!z.project;
+  return (
+    <div className="board-panel" ref={root} data-mode={mode} data-highlight={s.highlight.join(" ")} data-view-only={viewOnly ? "" : undefined}
+      onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()}
+      onDrop={(e) => {
+        // Board files dropped on a layout window open in it (e5: the row's Open… went).
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void open([...e.dataTransfer.files]);
+      }}>
+      {/* The white row (d11, M1 §1): the cell pill, 2D / 3D, Top side / Bottom side, Find, then the rest. */}
+      {phone ? (
+        <PhoneMenu board={!!board} about={row?.about} attrs={row?.attrs} onActivate={row?.onActivate} cell={row?.lead} find={row ? row.find : plainFind}
+          hand={fixed || (s.from === "layout" && !(z.has("layout") && mayEdit)) ? "never" : s.from === "layout" ? (viewOnly ? "view" : "edit") : undefined}
+          setEdit={(on) => (prefs ? prefs.setEdits(on) : (setOwnEdits(on), setOwnViewOnly(false)))}
+          mode={mode} setMode={setMode} side={side} setSide={setSide} layers={pickLayers} checks={editing && checksChip} editor={editing} fit={() => view.current?.fit()}
+          more={stepToggle} onExport={mayExport ? () => setExporting(true) : undefined} />
+      ) : (
+      <div className={`toolbar${row ? " win-bar win-row layout-row" : ""}`} {...(row?.attrs ?? {})} {...(row?.onActivate ? { onPointerDownCapture: row.onActivate } : {})}>
+        {row?.lead}
+        <div className="seg" role="group" aria-label="View">
+          <button className={mode === "2d" ? "on" : ""} aria-pressed={mode === "2d"} onClick={() => setMode("2d")} disabled={!board}>2D</button>
+          <button className={mode === "3d" ? "on" : ""} aria-pressed={mode === "3d"} onClick={() => setMode("3d")} disabled={!board}>3D</button>
+        </div>
+        <button onClick={() => setSide(side === "top" ? "bottom" : "top")} disabled={!board} aria-label="Flip board" title="Look at the other side">
+          {side === "top" ? "Top side" : "Bottom side"}
+        </button>
+        {row?.find}
+        {/* Checks of this cell's layout (batch 34 w1, Q0029); its Outputs ▾ went, the fab files are listed in Export… (batch 35 n1, D0516). */}
+        {checksChip}
+        {pickLayers}
+        {board && (
+          <button type="button" className={`chip${viewOnly ? " on" : ""}`} aria-pressed={viewOnly} disabled={fixed} onClick={toggleViewOnly}
+            title={fixed ? "A board file with no cell layout behind it: there is nothing here to edit (start the cell's own layout from it to edit)" : viewOnly ? "View only: the editing tools are off in this window. Click to edit again" : "Take the editing tools off in this window (a guard against slips; other windows and the agent can still edit)"}>View only</button>
         )}
+        {stepToggle}
         {/* d11: Find is the white row's field, Fit is in the bottom toolbar (d16), a new layout window is the top bar's Layout button (L7). A board view with no row (a fab view) keeps its Find. */}
-        {!row && <button onClick={openFind} disabled={!board || !z.project} title="Find a part, pin or net and show it on the schematic and this layout (Ctrl+F)">Find</button>}
-        {board && s.designId === designId && z.project && <button type="button" className="chip" onClick={() => setExporting(true)} title="Export the cell: fab files to make it, or files for another tool (or ask the chat)">Export…</button>}
-        <input ref={file} type="file" accept=".kicad_pcb,.json,.step,.stp,.gbr,.ger,.gtl,.gbl,.gto,.gbo,.gts,.gbs,.gtp,.gbp,.gm1,.gko,.g1,.g2,.g3,.g4,.drl,.xln,.exc,.ipc,.356,.d356,.csv,.pos,.txt" multiple hidden onChange={(e) => e.target.files && void open([...e.target.files])} aria-label="Board file" />
+        {plainFind}
+        {mayExport && <button type="button" className="chip" onClick={() => setExporting(true)} title="Export the cell: fab files to make it, or files for another tool (or ask the chat)">Export…</button>}
       </div>
-      </PhoneRows>
+      )}
+      <input ref={file} type="file" accept=".kicad_pcb,.json,.step,.stp,.gbr,.ger,.gtl,.gbl,.gto,.gbo,.gts,.gbs,.gtp,.gbp,.gm1,.gko,.g1,.g2,.g3,.g4,.drl,.xln,.exc,.ipc,.356,.d356,.csv,.pos,.txt" multiple hidden onChange={(e) => e.target.files && void open([...e.target.files])} aria-label="Board file" />
       <div className="board-main" ref={boardMain}>
         {!board ? (
           <div className="panel-empty">
@@ -616,7 +638,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
           </div>
         ) : editing ? (
           <Suspense fallback={<div className="panel-empty">Loading the layout editor…</div>}>
-            <LayoutEditor board={fixedLayout ? shown! : board} side={side} hidden={hidden} setHidden={setHidden} highlight={s.highlight} background={BG_2D} viewRef={view} onHover={(h) => setHover(h as Hit | { net: string } | undefined)} {...(checksShown && checkPane ? { checks: checkPane } : {})} statusSlot={statusSlot} viewOnly={viewOnly} {...(fixedLayout ? { fixed: fixedLayout, onPick: pick } : {})} sidePanel={layersShown} closeSidePanel={() => setLayersShown(false)} onMenu={onMenu} />
+            <LayoutEditor board={fixedLayout ? shown! : board} side={side} hidden={hidden} setHidden={setHidden} highlight={s.highlight} background={BG_2D} viewRef={view} onHover={(h) => setHover(h as Hit | { net: string } | undefined)} {...(checksShown && checkPane ? { checks: checkPane } : {})} statusSlot={statusSlot} viewOnly={viewOnly} mayDecide={phone} {...(fixedLayout ? { fixed: fixedLayout, onPick: pick } : {})} sidePanel={layersShown} closeSidePanel={() => setLayersShown(false)} onMenu={onMenu} />
           </Suspense>
         ) : mode === "2d" ? (
           <>
@@ -690,11 +712,11 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
         </div>
       )}
       {/* Viewing (not editing): the bottom toolbar's Fit (d16, D0470); the layout editor's key strip has its own. */}
-      {!editing && board && (
-        <PhoneRows order={2}><div className="key-strip" role="toolbar" aria-label="Keys for Layout">
+      {!phone && !editing && board && (
+        <div className="key-strip" role="toolbar" aria-label="Keys for Layout">
           <span className="key-strip-ctx">Layout:</span>
           <button type="button" className="chip key-strip-k" onClick={() => view.current?.fit()} title={`Zoom to fit (${fitKeys.map(showCombo).join(" or ")}, or double-click the board)`}>Fit</button>
-        </div></PhoneRows>
+        </div>
       )}
       {exporting && <ExportForm section="make" view="layout" onClose={() => setExporting(false)} />}
       {menu && <AskMenu x={menu.x} y={menu.y} title={menu.title} ask={menu.ask} items={menu.items} onClose={() => setMenu(undefined)} />}

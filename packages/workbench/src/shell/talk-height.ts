@@ -1,5 +1,5 @@
 /**
- * How much of the talk over the drawing is seen on a phone (Qixi Q0126; Ben, 2026-12-30): the button "Hide talk" stands on the line where the talk begins,
+ * How much of the talk over the drawing is seen on a phone (Qixi Q0126; Ben, 2026-12-30): the button "Hide chat" stands on the line where the talk begins,
  * and is dragged up or down. Kept on this device: a part of the page's height, so it stands on a turned page and another phone too.
  */
 import { type KeyboardEvent, type PointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";

@@ -13,6 +13,7 @@
  */
 import { type InkPoint, type Stroke, strokeOutline } from "@zhinu/core";
 import { useEffect, useRef } from "react";
+import { phoneLayout } from "../shell/narrow.ts";
 import { distanceToStroke, drawStroke, thin } from "./draw.ts";
 
 type Pt = { x: number; y: number };
@@ -63,6 +64,8 @@ const SHAPE_TOOLS = new Set<InkTool>(["line", "arrow", "rect", "ellipse"]);
 /** Step discs and text, in screen px (stored in space units at the zoom they were made). */
 export const STEP_PX = 22, TEXT_PX = 16;
 
+/** A press that stays within this many px is a tap, not a stroke, on a list that takes taps. */
+const TAP_PX = 8;
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
 
 /** A finger on a phone's chat line or a card there while a pen is drawing is the hand that holds it; Draw's own row still takes fingers. */
@@ -75,7 +78,7 @@ export function InkSurface(props: InkSurfaceProps) {
   live.current = props;
   /** The props, with the tool, colour and width as chosen by now. */
   const now = (): InkSurfaceProps => ({ ...live.current, ...live.current.chosen?.() });
-  const current = useRef<{ id: number; points: InkPoint[]; erasing: boolean; erased: Set<string>; started?: number; shape?: "line" | "arrow" | "rect" | "ellipse"; moving?: { id: string; from: Pt; by: Pt } } | undefined>(undefined);
+  const current = useRef<{ id: number; points: InkPoint[]; erasing: boolean; erased: Set<string>; started?: number; shape?: "line" | "arrow" | "rect" | "ellipse"; moving?: { id: string; from: Pt; by: Pt }; /** Began on a list that takes taps. */ press?: PointerEvent } | undefined>(undefined);
   const touches = useRef(new Map<number, PointerEvent>());
   /** Pointers handed to the view underneath (pan/zoom), by id. */
   const forwarded = useRef(new Set<number>());
@@ -167,6 +170,12 @@ export function InkSurface(props: InkSurfaceProps) {
     const el = canvas.current!;
     const doc = el.ownerDocument;
     const win = (doc.defaultView ?? window) as typeof window;
+    // On a phone two fingers move the view, not the page: zoomed a little by the same fingers, the page stood shifted to one side with its
+    // tools cut off (Qixi Q0575). One that is zoomed already can still be zoomed back.
+    const vv = win.visualViewport;
+    const hold = () => void (el.style.touchAction = phoneLayout() && (vv?.scale ?? 1) <= 1.01 ? "none" : "pinch-zoom");
+    hold();
+    vv?.addEventListener("resize", hold);
     /** The element under the surface at this point (the view itself). */
     const below = (x: number, y: number): Element | null => {
       el.style.pointerEvents = "none";
@@ -254,6 +263,8 @@ export function InkSurface(props: InkSurfaceProps) {
       // The button that ends drawing works with every tool; a stroke never starts on it.
       const under = below(e.clientX, e.clientY);
       if (under?.closest("[data-ink-through]")) return handOver(e);
+      // Lists that open things (the Workspace, Files, a window with nothing open) take a tap while drawing too, and a drag draws (Qixi Q0575).
+      const list = !!under?.closest("[data-ink-taps]");
       const p = now(), tool = p.tool;
       // The pen's eraser end (button 5) erases whatever tool is chosen.
       const erasing = tool === "eraser" || (e.pointerType === "pen" && (e.button === 5 || (e.buttons & 32) !== 0));
@@ -284,6 +295,7 @@ export function InkSurface(props: InkSurfaceProps) {
         return;
       }
       if (!erasing && (tool === "step" || tool === "text")) {
+        if (list) return handOver(e);
         e.preventDefault();
         e.stopPropagation();
         const at = p.toSpace(e.clientX, e.clientY);
@@ -295,7 +307,7 @@ export function InkSurface(props: InkSurfaceProps) {
       e.stopPropagation();
       el.setPointerCapture(e.pointerId);
       const shape = !erasing && SHAPE_TOOLS.has(tool) ? (tool as "line" | "arrow" | "rect" | "ellipse") : undefined;
-      current.current = { id: e.pointerId, points: [point(e)], erasing, erased: new Set(), started: performance.now(), ...(shape ? { shape } : {}) };
+      current.current = { id: e.pointerId, points: [point(e)], erasing, erased: new Set(), started: performance.now(), ...(shape ? { shape } : {}), ...(list ? { press: e } : {}) };
       if (erasing) erase(current.current, e);
       redraw();
     };
@@ -332,7 +344,13 @@ export function InkSurface(props: InkSurfaceProps) {
       if (!c || c.id !== e.pointerId) return;
       current.current = undefined;
       const p = now();
-      if (c.moving) {
+      const far = c.press && (Math.hypot(e.clientX - c.press.clientX, e.clientY - c.press.clientY) > TAP_PX || c.points.some((q) => Math.hypot(q.x - c.points[0]!.x, q.y - c.points[0]!.y) * p.pxPerUnit > TAP_PX));
+      if (c.press && !far && !c.erased.size && e.type === "pointerup") {
+        // The browser's click comes next, and is passed on (see `click`).
+        tapAt(c.press, TAP_PX);
+        forward(c.press);
+        forward(e);
+      } else if (c.moving) {
         const { id, by } = c.moving;
         if (e.type !== "pointercancel" && Math.hypot(by.x, by.y) * p.pxPerUnit > 2) p.onMove?.(id, by.x, by.y);
       } else if (c.erasing) {
@@ -396,6 +414,7 @@ export function InkSurface(props: InkSurfaceProps) {
       doc.addEventListener("touchstart", palmTouch, { capture: true, passive: false });
     }
     return () => {
+      vv?.removeEventListener("resize", hold);
       el.removeEventListener("click", click);
       el.removeEventListener("dblclick", dbl);
       el.removeEventListener("wheel", wheel);

@@ -134,7 +134,7 @@ export function ChatChats({ chats, rooms, version, onOpened, onNew, onClose, onC
       <input ref={search} className="chat-chats-search" type="search" placeholder={shared ? "Search rooms" : "Search chats"} aria-label={shared ? "Search rooms" : "Search chats"} value={query} onChange={(e) => setQuery(e.target.value)} />
       {withRooms && (
         <div className="chat-chats-filters">
-          <button type="button" className={`chip${shared ? " on" : ""}`} aria-pressed={shared} title="Rooms that others read too" onClick={() => { rooms.setSide("shared"); if (rooms.room === undefined && rooms.list?.rooms.some((r) => r.id === GENERAL_ROOM)) rooms.open(GENERAL_ROOM); }}>Shared</button>
+          <button type="button" className={`chip${shared ? " on" : ""}`} aria-pressed={shared} title="Rooms that others read too" onClick={() => { rooms.setSide("shared"); if (rooms.room === undefined && rooms.list?.rooms.some((r) => r.id === GENERAL_ROOM)) rooms.open(GENERAL_ROOM); }}>Shared{!shared && rooms.list?.rooms.some((r) => r.fresh > 0 && r.id !== rooms.room) && <span className="room-new" role="img" aria-label="something new" />}</button>
           <button type="button" className={`chip${shared ? "" : " on"}`} aria-pressed={!shared} title="Your own chats: nobody else sees them" onClick={() => { rooms.setSide("me"); rooms.open(undefined); }}>Only me</button>
         </div>
       )}

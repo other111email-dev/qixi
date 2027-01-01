@@ -31,7 +31,7 @@ export interface PhoneSide extends Places {
   cut: number;
   /** Where the drawing tools go: a place in the row at the bottom (UniversalInk.tsx puts them there). */
   ink: HTMLElement | null;
-  /** Beside "Hide talk": where Draw's "Add to chat" goes (Q0126). */
+  /** Beside "Hide chat": where Draw's "Add to chat" goes (Q0126). */
   inkTalk: HTMLElement | null;
   /** To be put back once its cell is there (PhoneFoot.tsx). */
   back?: PhoneBack | undefined;

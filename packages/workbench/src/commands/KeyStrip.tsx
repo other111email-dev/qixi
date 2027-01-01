@@ -9,7 +9,7 @@ import { useDrawing } from "../ink/draw-mode.ts";
 import { PhoneRows } from "../shell/PhoneRows.tsx";
 import { type CommandDef, openHotkeyIndex, setKeyStripHidden, stripFor, useCommandsVersion, useKeyStripHidden } from "./registry.ts";
 
-export function KeyStrip({ situation: own, label: ownLabel, held }: { situation: string; /** A tool is in hand, or something picked. */ held?: boolean; /** What the strip is about ("Path", "Parts selected"), shown first. */ label?: string }) {
+export function KeyStrip({ situation: own, label: ownLabel, held, tool, elsewhere }: { situation: string; /** The tool in hand, said on a phone's Tools button. */ tool?: string | undefined; /** Commands that the window's own phone menu has already, with the list of them all: not shown twice there. */ elsewhere?: string[]; /** A tool is in hand, or something picked. */ held?: boolean; /** What the strip is about ("Path", "Parts selected"), shown first. */ label?: string }) {
   useCommandsVersion();
   const hidden = useKeyStripHidden(), phone = usePhoneLayout();
   // While drawing, the draw tool's keys (batch 18 item 11, Zhinü D0384); the app's come back after Done.
@@ -18,7 +18,7 @@ export function KeyStrip({ situation: own, label: ownLabel, held }: { situation:
   const label = drawing ? "Drawing" : ownLabel;
   // On a phone it is in the menu behind the window's tools, not in the way of anything; Draw has its own button (Q0126).
   if (hidden && !phone) return null;
-  const list = stripFor(situation).filter((c) => !phone || !(c.draws || c.notOnPhone));
+  const list = stripFor(situation).filter((c) => !phone || !(c.draws || c.notOnPhone || elsewhere?.includes(c.id)));
   const key = (c: CommandDef) => {
     const off = c.disabled?.();
     return (
@@ -29,19 +29,19 @@ export function KeyStrip({ situation: own, label: ownLabel, held }: { situation:
     );
   };
   return (
-    <PhoneRows order={2} held={held}>
-    <div className="key-strip" role="toolbar" aria-label={`Keys${label ? ` for ${label}` : ""}`}>
+    <PhoneRows order={2} held={held} tool={tool}>
+    {(!phone || !elsewhere || list.length > 0) && <div className="key-strip" role="toolbar" aria-label={`Keys${label ? ` for ${label}` : ""}`}>
       {label && <span className="key-strip-ctx">{label}:</span>}
       {list.map(key)}
       {/* The one way to every key and command (D0373): the hotkey index, `?`. */}
-      <button type="button" className="chip key-strip-k" title="Every key and command, by its words (Shift+?)" onClick={() => openHotkeyIndex()}>
+      {!(phone && elsewhere) && <button type="button" className="chip key-strip-k" title="Every key and command, by its words (Shift+?)" onClick={() => openHotkeyIndex()}>
         {/* Shift+? spelt out (batch 18 item 8; Ben, 2026-11-28: "labelling button with Shift+? might be more clear"). */}
         Keys and commands <kbd>Shift+?</kbd>
-      </button>
+      </button>}
       {!phone && <button type="button" className="mini key-strip-hide" title="Hide the key strip (Shift+? brings it back)" aria-label="Hide the key strip" onClick={() => setKeyStripHidden(true)}>
         Hide ✕
       </button>}
-    </div>
+    </div>}
     </PhoneRows>
   );
 }

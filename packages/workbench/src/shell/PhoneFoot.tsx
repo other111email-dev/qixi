@@ -157,9 +157,8 @@ export function PhoneFoot(p: ShellBarProps) {
 
   // Something new while the talk is hidden: said on the button that shows it.
   const news = useTalkNews(foot, bar.rooms?.room ?? bar.chat, side.tucked && !side.chat);
-  // Here, or in another room: one dot, on the talk's button, not on ☰ as well (Ben, 2026-12-31).
+  // Here, or in another room: one dot, on the chat's button, not on ☰ as well (Ben, 2026-12-31). The lists of chats say which room.
   const waiting = !!bar.news || news;
-  const elsewhere = bar.news ? bar.rooms?.list?.rooms.find((r) => r.fresh > 0 && r.id !== bar.rooms?.room) : undefined;
   // Tasks is a list, not a talk with a line to write in: it is seen in the Chat window, and left with it.
   const tasks = bar.rooms?.room === TASKS_ROOM;
   useEffect(() => void (tasks && !side.chat && phoneSide.set({ chat: true, menu: undefined })), [tasks]);
@@ -211,9 +210,7 @@ export function PhoneFoot(p: ShellBarProps) {
         {side.menu === "windows" && <div className="phone-sheet" role="group" aria-label="Windows"><WindowsMenu bar={p} close={close} news={news} /></div>}
         <div ref={sheet} className="phone-sheet" role="group" aria-label={`Tools: ${shown?.title ?? ""}`} hidden={side.menu !== "tools"} />
         <div className="phone-talk" data-drags={line.drags || undefined}>
-          <button type="button" className="chip" aria-pressed={!side.tucked} title={side.tucked ? undefined : "Drag it up or down: more or less of the talk"} {...line.on}>{side.tucked ? "Show talk" : "Hide talk"}{news && <span className="room-new" role="img" aria-label="something new" />}</button>
-          {/* Only while there is something new in another room: says where, and goes there. */}
-          {elsewhere && <button type="button" className="chip phone-elsewhere" onClick={() => (bar.rooms!.open(elsewhere.id), phoneSide.set({ tucked: false }))}>New in {elsewhere.id === GENERAL_ROOM ? "General" : elsewhere.title}<span className="room-new" role="img" aria-label="something new" /></button>}
+          <button type="button" className="chip" aria-pressed={!side.tucked} title={side.tucked ? undefined : "Drag it up or down: more or less of the chat"} {...line.on}>{side.tucked ? "Show chat" : "Hide chat"}{waiting && <span className="room-new" role="img" aria-label="something new" />}</button>
           <span className="ink-talk" ref={inkTalkPlace} />
         </div>
         <div className="phone-tools" role="toolbar" aria-label="Tools">
@@ -321,6 +318,11 @@ function useKeyboardRoom() {
     if (!v) return;
     const set = () => {
       // Less than a keyboard is the browser's own bar coming or going, which the page follows itself.
+      // The page has nothing beside it: moved sideways (a browser brings a field into view that way), it goes back (Q0575).
+      if (v.scale <= 1.01 && (window.scrollX || document.body.scrollLeft)) {
+        window.scrollTo(0, window.scrollY);
+        document.body.scrollLeft = 0;
+      }
       const under = v.scale > 1.01 ? 0 : Math.round(window.innerHeight - v.height - v.offsetTop);
       document.documentElement.style.setProperty("--phone-keys", `${under > 100 ? under : 0}px`);
       // The tools give way only to a keyboard that is there: a tablet may have its own, and Android's back key puts the one on the screen away with the box still focused.
@@ -340,7 +342,8 @@ function useKeyboardRoom() {
     v.addEventListener("resize", again);
     v.addEventListener("scroll", set);
     window.addEventListener("resize", again);
-    return () => (cancelAnimationFrame(soon), clearTimeout(late), v.removeEventListener("resize", again), v.removeEventListener("scroll", set), window.removeEventListener("resize", again), document.documentElement.removeAttribute("data-phone-keys"), void document.documentElement.style.removeProperty("--phone-keys"));
+    document.addEventListener("scroll", set, { passive: true });
+    return () => (cancelAnimationFrame(soon), clearTimeout(late), v.removeEventListener("resize", again), v.removeEventListener("scroll", set), window.removeEventListener("resize", again), document.removeEventListener("scroll", set), document.documentElement.removeAttribute("data-phone-keys"), void document.documentElement.style.removeProperty("--phone-keys"));
   }, []);
 }
 
