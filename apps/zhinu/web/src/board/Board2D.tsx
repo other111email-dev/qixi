@@ -18,7 +18,7 @@ import { boardBounds, hitTest, type Hit } from "./geometry.ts";
 export interface PointerTool {
   cursor?: string;
   /** Board mm. True: the tool takes this pointer. */
-  down(p: Point, e: { shiftKey: boolean; ctrlKey: boolean; metaKey?: boolean; altKey: boolean; detail: number; pointerType?: string }): boolean;
+  down(p: Point, e: { shiftKey: boolean; ctrlKey: boolean; metaKey?: boolean; altKey: boolean; detail: number; timeStamp: number; pointerType?: string }): boolean;
   move?(p: Point, e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean }): void;
   up?(p: Point, e: { shiftKey: boolean; ctrlKey: boolean; altKey: boolean }): void;
   /** No button held. */

@@ -139,6 +139,14 @@ async function commit(ctx: ToolContext, end = false, tapped = false): Promise<vo
   if (end) setRs({ active: undefined });
 }
 type Active = NonNullable<RouteState["active"]>;
+/** A finger's double tap: its taps place what they go to, and the route ends there. What is shown by then, on from the last piece, nobody tapped for. */
+async function endTapped(): Promise<void> {
+  const a = rs.active;
+  if (!a) return;
+  if (a.taps?.length) return andThen(a, "end");
+  await a.placing;
+  setRs({ active: undefined });
+}
 async function place(ctx: ToolContext, a: Active, tapped: boolean): Promise<void> {
   // What is shown now: another plan may come while this is being placed.
   const shown = a.plan, pts = shown?.points ?? [];
@@ -209,7 +217,8 @@ async function via(ctx: ToolContext, dir: 1 | -1, now?: Then[]) {
 }
 
 /** The finger's last tap (mm), and whether it was at another place than the one before: the browser calls two quick ones near each other a double tap. */
-let lastTap: { x: number; y: number } | undefined, apart = false;
+let lastTap: { x: number; y: number; at: number; /** It drew, and didn't begin the route. */ drew: boolean } | undefined, apart = false;
+const TWICE_MS = 500;
 
 registerLayoutTool({
   id: "path", title: "Path (route a track)", short: "Path", key: "path", words: ["track", "wire", "route", "trace", "route by hand", "line", "connect"], strip: ["layout.idle"], label: "Path",
@@ -251,8 +260,10 @@ registerLayoutTool({
     down(p, e) {
       const layer = ctx.active()?.id;
       if (!layer) return (ctx.toast("Pick a layer first (click it in the layer list)"), true);
-      const finger = e.pointerType === "touch" ? { x: p.x, y: p.y } : undefined;
+      const finger = e.pointerType === "touch" ? { x: p.x, y: p.y, at: e.timeStamp, drew: !!rs.active } : undefined;
       apart = !!finger && !!lastTap && Math.hypot(finger.x - lastTap.x, finger.y - lastTap.y) > 14 * ctx.mmPerPx();
+      // Quickly again on the same spot: the route ends there. It is no tap of its own, which would draw on to a place that is as good as reached.
+      const twice = !!finger && !!lastTap?.drew && !apart && finger.at - lastTap.at < TWICE_MS;
       lastTap = finger;
       if (rs.active) {
         // With a mouse what is placed is what was seen; a finger shows nothing before it taps, so the plan to there comes first.
@@ -260,6 +271,7 @@ registerLayoutTool({
         // Again where there was no way: what is seen is placed.
         const o = rs.active.offered;
         delete rs.active.offered;
+        if (twice) return (void (o ? commit(ctx, true) : endTapped()), true);
         if (o && Math.hypot(o.x - p.x * 1e6, o.y - p.y * 1e6) < 24 * ctx.mmPerPx() * 1e6) return (void commit(ctx), true);
         (rs.active.taps ??= []).push((rs.active.want = { x: Math.round(p.x * 1e6), y: Math.round(p.y * 1e6) }));
         if (!rs.active.placing) plan(ctx);
@@ -277,7 +289,7 @@ registerLayoutTool({
       ctx.redraw();
       return true;
     },
-    dblclick: () => (apart ? undefined : rs.active ? void commit(ctx, true) : finishPlain(ctx)),
+    dblclick: () => (apart ? undefined : !rs.active ? finishPlain(ctx) : void (lastTap ? endTapped() : commit(ctx, true))),
   }),
   draw(g, v, ctx) {
     const a = rs.active;
