@@ -282,7 +282,7 @@ Cited in code as Q0001. 171 records.
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 491 records.
+Cited in code as D0001 (or Zhinü D0001). 492 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -775,6 +775,7 @@ Cited in code as D0001 (or Zhinü D0001). 491 records.
 - **D0555** A phone's schematic menu says each thing once; Undo | Redo is one button in halves — proposed
 - **D0556** A library part can carry its maker's pads, and the design keeps them — proposed
 - **D0557** A placed library part's order number follows its value and package — proposed
+- **D0585** Swapping a placed part keeps its value, takes every unit and leaves wires straight — proposed
 
 ### Niulang (mechanical CAD)
 

@@ -3275,6 +3275,7 @@ export class Session {
     for (const a of this.away.values()) clearTimeout(a.timer);
     for (const od of this.opened.values()) clearTimeout(od.reread);
     this.forgetRemoved(); // removed in the terminal a moment ago: what is in the files now may be from this server's memory
+    this.bigPlots.closeAll();
     this.python.stop();
     this.code.close();
     this.offJobs();
@@ -5476,7 +5477,11 @@ export class Session {
       return { text: readFileSync(full, "utf8") };
     },
     // Big plots (D0464): a file too big to send whole is summarised on the server and read by range.
-    "plot.big.open": async ({ fileId, title }, client) => this.bigPlots.open(this.plotFilePath(fileId, client.actor), client.id, title),
+    "plot.big.open": async ({ fileId, title }, client) => {
+      const r = await this.bigPlots.open(this.plotFilePath(fileId, client.actor), client.id, title);
+      if (!this.clients.has(client.id)) this.bigPlots.closeOwner(client.id); // gone while the file's head was read
+      return r;
+    },
     "plot.big.info": ({ id }) => this.bigPlots.info(id),
     "plot.big.view": ({ id, x0, x1, columns, traces }) => this.bigPlots.view(id, x0, x1, columns, traces),
     "plot.big.close": ({ id }) => (this.bigPlots.close(id), null),
