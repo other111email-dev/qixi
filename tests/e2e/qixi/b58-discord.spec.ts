@@ -115,28 +115,32 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   await shot(page, "3-room");
 
   // Who may call one's agent, and one's own account there (Q0380): in Your account, while the room is linked.
-  const agent = page.getByRole("region", { name: "Your agent" }), there = agent.getByRole("radiogroup", { name: "People on Discord" });
+  const agent = page.getByRole("region", { name: "Your agents" }), there = agent.getByRole("radiogroup", { name: "Who may call your agents on Discord" }), linked = page.getByRole("region", { name: "Linked accounts" });
   await accountButton(page).click();
   await page.getByRole("menuitem", { name: "Your account…" }).click();
   await expect(there.getByRole("radio", { name: "Nobody" })).toBeChecked();
   await there.getByRole("radio", { name: "Ask me first" }).click();
   await expect(there.getByRole("radio", { name: "Ask me first" })).toBeChecked();
-  await agent.getByRole("combobox", { name: "Add somebody" }).selectOption({ label: "Kai on Discord" });
-  await expect(agent.getByRole("button", { name: "Take Kai on Discord off the list" })).toBeVisible();
-  await agent.getByRole("button", { name: "Link your account" }).click();
-  const mine = await agent.getByTestId("discord-me").innerText();
+  // One account there by itself (Q0572): it may, everybody else asks first.
+  await there.getByRole("radio", { name: "Fine grained" }).click();
+  const rules = agent.getByRole("group", { name: "Rules for Discord" });
+  await rules.getByRole("combobox", { name: "Add a rule" }).selectOption("Kai");
+  await rules.getByRole("group", { name: "Rule for Kai" }).getByRole("combobox", { name: "May call" }).selectOption("Yes");
+  await expect(rules.getByRole("group", { name: "Rule for everyone else" }).getByRole("combobox")).toHaveValue("ask");
+  await linked.getByRole("button", { name: "Link Discord" }).click();
+  const mine = await linked.getByTestId("discord-me").innerText();
   expect(mine).toMatch(/^\/qixi-me link [A-Z2-9]{4}-[A-Z2-9]{4}$/);
-  await agent.scrollIntoViewIfNeeded();
+  await linked.scrollIntoViewIfNeeded();
   await shot(page, "3a-your-agent");
   const own = d.user("my_name_there");
   expect(await d.type(channel, own, "link", { me: true, code: mine.split(" ").at(-1)! })).toMatch(/^Almost done/);
-  await expect(agent.getByRole("alert")).toContainText("my_name_there typed your code on Discord. Is that you?", { timeout: 15_000 });
-  await agent.scrollIntoViewIfNeeded();
+  await expect(linked.getByRole("alert")).toContainText("my_name_there typed your code on Discord. Is that you?", { timeout: 15_000 });
+  await linked.scrollIntoViewIfNeeded();
   await shot(page, "3a2-is-that-you");
-  await agent.getByRole("button", { name: "Yes, that's me" }).click();
-  await expect(agent.getByRole("group", { name: "You on Discord" })).toContainText("my_name_there", { timeout: 15_000 });
-  await there.getByRole("radio", { name: "Everybody" }).click();
-  await expect(agent.getByRole("note")).toContainText("work without asking you");
+  await linked.getByRole("button", { name: "Yes, that's me" }).click();
+  await expect(linked.getByRole("group", { name: "Discord" })).toContainText("my_name_there", { timeout: 15_000 });
+  await there.getByRole("radio", { name: "All" }).click();
+  await expect(agent).toContainText("Everybody who can write in a linked channel.");
   d.write(channel, own, "@my agent is it the RS version?");
   // The agent is in Discord's own @ list now (Q0460), and a mention of it reads as its name here.
   // It waits ten seconds first: somebody may only be trying the buttons.

@@ -182,14 +182,14 @@ test("Zhinü: alone nothing of it; then two people and an agent write in General
   await expect(george.getByTestId("room")).toContainText("No, only checked.");
   const [, watchToken, watchUrl] = /Bearer (\S+)" "(\S+)"/.exec(await run("rooms_watch"))!;
   const held = fetch(watchUrl!, { headers: { authorization: `Bearer ${watchToken}` } }).then((r) => r.text());
-  await expect(george.getByRole("button", { name: /^When my agent is called: .* listening/ })).toBeVisible();
+  await expect(george.getByRole("button", { name: /^May call my agents: .* listening/ })).toBeVisible();
   await shot(george, "2b-listening");
   await say(george, "And the value of R1?");
   await expect(george.getByTestId("room")).toContainText("And the value of R1?");
-  await expect(george.getByRole("button", { name: /^When my agent is called: .* listening/ })).toBeVisible();
+  await expect(george.getByRole("button", { name: /^May call my agents: .* listening/ })).toBeVisible();
   await say(george, "@my agent and the value of R1?");
   expect(await held).toContain("Qixi: CALLED");
-  await expect(george.getByRole("button", { name: /^When my agent is called: .* listening/ })).toHaveCount(0);
+  await expect(george.getByRole("button", { name: /^May call my agents: .* listening/ })).toHaveCount(0);
 
   // A page someone sends is never shown.
   await room.locator('input[type="file"]').setInputFiles({ name: "page.html", mimeType: "text/html", buffer: Buffer.from("<script>window.hit=1</script><h1>Hi</h1>") });

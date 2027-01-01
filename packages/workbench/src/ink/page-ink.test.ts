@@ -117,6 +117,37 @@ describe("ink the page keeps", () => {
     expect(change.mock.calls.slice(2).map(([c]) => c.add.map((i) => i.strokes[0]!.id))).toEqual([["b"]]);
     expect(page.all()).toEqual([]);
   });
+  it("another cell is opened while Try again looks: the stroke isn't saved into that one, and stays as it was", async () => {
+    const cell = memoryInk();
+    let open = "a", no = true, look: () => void = () => undefined;
+    const change = vi.fn(async (c: { erase: string[]; add: NewInk[] }) => {
+      if (no) throw lost();
+      return Promise.all(c.add.map((i) => cell.add(i, { keep: true })));
+    });
+    const saved = vi.fn((id: string) => new Promise<Set<string> | undefined>((r) => void (look = () => r(id === open ? new Set() : undefined))));
+    const page = pageInk(), base = { ...cell, marks: cell.marks, change, saved, openCell: () => open }, s = withPageInk(base, page, at("a"));
+    await s.add(ink("s"), { keep: true }).catch(() => undefined);
+    no = false;
+    const was = page.all(), press = s.saveAgain!();
+    open = "b";
+    look();
+    await press;
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(page.all()).toBe(was);
+    // The look was answered for the other cell, and this one is open again by then: nothing is known, so nothing is sent.
+    const again = s.saveAgain!();
+    look();
+    open = "a";
+    await again;
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(s.refused!()).toMatchObject({ count: 1, maybe: true });
+    // Back in its cell for good: now it is saved there.
+    const last = s.saveAgain!();
+    look();
+    await last;
+    expect(ids(cell.marks())).toEqual(["s"]);
+    expect(page.all()).toEqual([]);
+  });
   it("who may only look takes away their own; others' ink can't be, and isn't", async () => {
     const cell = memoryInk("ben"), other = await cell.add(ink("o"), { keep: true });
     const erase = vi.fn(async () => { throw new Error("You may look here."); });

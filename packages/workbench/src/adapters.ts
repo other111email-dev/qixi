@@ -70,8 +70,10 @@ export interface InkStore {
   erasable?(id: string): boolean;
   /** A stroke as an undo step remembers it, before it goes: one that only this page has says so itself, so it comes back only here (Qixi Q0575). */
   asDrawn?(stroke: Stroke): Stroke;
-  /** The ids of the strokes that are saved, asked now, not as this page last heard. */
-  saved?(): Promise<ReadonlySet<string>>;
+  /** The ids of the strokes that are saved in this cell, asked now, not as this page last heard; undefined: another cell answered. */
+  saved?(cell: string): Promise<ReadonlySet<string> | undefined>;
+  /** The cell a change would go to now: another as soon as it is asked for, before this store is replaced. */
+  openCell?(): string | undefined;
   /** Strokes shown though their saving was refused, and why (`maybe`: the answer was lost, so some may be saved); tried again, or let go. */
   refused?(): { count: number; why: string; maybe?: true } | undefined;
   saveAgain?(): Promise<void>;

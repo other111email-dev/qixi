@@ -13,6 +13,8 @@ export interface Doer extends Whom {
   agent?: true;
   program?: string;
   programId?: string;
+  /** Done in a browser that its person hadn't confirmed (Q0572). Says nothing of who it is: two are compared without it. */
+  unsure?: true;
 }
 interface Base {
   task: string;

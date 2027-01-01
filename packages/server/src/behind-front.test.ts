@@ -103,3 +103,20 @@ it("a program in the sandbox is kept from the server's own settings too, not onl
   expect([model, shared].map(mayNotRead)).toEqual([undefined, undefined]);
   expect([join(mine, "ai.json"), join(others, "ai.json")].map(mayNotRead)).toEqual([expect.stringMatching(/settings/), expect.stringMatching(/settings/)]);
 });
+
+it("a knowledge base's process knows which browsers nobody has confirmed, and the programs whose keys were made in one (Q0572)", () => {
+  const store = new AccessStore(mkdtempSync(join(tmpdir(), "qixi-behind-")));
+  store.several = true;
+  const [first, other] = [0, 1].map(() => store.byToken(store.redeem(store.invite({ person: "Mei", level: "editor", by: "t" }).code, "t")!.token)!.device) as [string, string];
+  const keys = [first, other].map((d) => store.addProgram("Mei", "Codex", d).id), gate = new GateBehindFront({ server, key: "k", prefix: "/k/private123" });
+  const tell = () => gate.setPeople(peopleHere(store, [{ id: store.personId("Mei")!, level: "editor" }], { was: () => false })), now = () => [first, other, ...keys].map((d) => gate.store.unconfirmed(d));
+  try {
+    tell();
+    expect([now(), [first, other, ...keys].map((d) => store.unconfirmed(d)), gate.store.mayAnswer(other)]).toEqual([[false, true, false, true], [false, true, false, true], false]);
+    store.answerNewDevice(first, other, true);
+    tell();
+    expect([now(), gate.store.mayAnswer(other)]).toEqual([[false, false, false, false], true]);
+  } finally {
+    gate.close();
+  }
+});

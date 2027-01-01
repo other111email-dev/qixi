@@ -1343,10 +1343,22 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 /* What a message from Discord answers: another's words. */
 .room-quote { border-left: 3px solid var(--border); padding-left: 8px; font-size: 13px; overflow-wrap: anywhere; }
 /* Who may call my agent (Q0380): what, then the choices beside it or under it. */
-.account-door { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; border-top: 1px solid var(--border); padding: 9px 0 3px; } .account-door > span:first-child { flex: 0 0 150px; }
+.account-door { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; border-top: 1px solid var(--border); padding: 9px 0 3px; } .account-door > span:first-child { flex: 1 1 200px; }
 .account-door-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 240px; min-width: 0; } .account-door-chips .muted { font-size: 13px; }
 .account-door-code { display: flex; flex-direction: column; gap: 6px; flex: 1 1 240px; min-width: 0; } .account-door-code .account-door-chips { flex: none; } .account-door-code code { overflow-wrap: anywhere; user-select: all; }
 :root[data-phone] .account-door select { min-height: 40px; }
+/* Rules about one's agents (Q0572), like a firewall's: a line each. */
+.access-rules { container-type: inline-size; display: flex; flex-direction: column; gap: 6px; padding: 2px 0 6px 12px; border-left: 2px solid var(--border); font-size: 13px; }
+.access-rule { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1fr) 40px; gap: 6px 8px; align-items: center; } .access-rules.two .access-rule { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 40px; }
+.access-rule > [aria-label="Add a rule"] { grid-column: 1 / -2; justify-self: start; }
+/* Little room, as on a phone: whom it is about, which agent and the answer under each other, so that no name is cut, with an iPhone's larger letters too. */
+@container (max-width: 460px) {
+  .access-rules:not(.two) > .access-rule { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 40px; }
+  .access-rules:not(.two) > .access-rule:not(.access-rest) > :nth-child(-n + 3):not([aria-label="Add a rule"]) { grid-column: 1 / -2; } .access-rules:not(.two) > .access-rule > :nth-child(4):not(.access-pays) { grid-area: 1 / 3; }
+  .access-rules:not(.two) > :is(.access-head, .access-rest) > :nth-child(2), .access-rules:not(.two) > .access-head { display: none; }
+  .access-rules:not(.two) > .access-rule:not(.access-head) ~ .access-rule { border-top: 1px solid var(--border); padding-top: 6px; } .access-rules:not(.two) > .access-rest > :first-child:first-child:not(select) { grid-column: 1; }
+}
+.access-rule > * { min-width: 0; } .access-rule > .access-pays { grid-column: 1 / -1; } .access-rule > span { overflow-wrap: anywhere; }
 .account-earlier summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 4px 0; } :root[data-phone] .account-earlier summary { min-height: 40px; }
 /* How much of a limit is used: a bar and the number. */
 .use-bar { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; white-space: nowrap; }

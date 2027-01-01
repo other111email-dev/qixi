@@ -6,7 +6,7 @@
 import { clockTime } from "../../settings/clock.ts";
 import { CameraCapture, type CameraVideo } from "../../media/CameraCapture.tsx";
 import { useWebcam } from "../../media/camera.ts";
-import { GENERAL_ROOM, REPORT_LIMITS, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, type RoomPersonAi, roomPicture, type RoomSummary, type SessionClient, type WhenCalled } from "@zhinu/core";
+import { GENERAL_ROOM, REPORT_LIMITS, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, type RoomPersonAi, roomPicture, type RoomSummary, type SessionClient, type MayCall } from "@zhinu/core";
 import { type CSSProperties, Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStaysAtEnd } from "../stays-at-end.ts";
 import type { ChatRoomsHost } from "../../adapters.ts";
@@ -14,6 +14,7 @@ import { plainError } from "../../plain-error.ts";
 import { RoomLost, useErrorShown } from "../../shell/LostLine.tsx";
 import { useMenu } from "../use-menu.ts";
 import { DayLine, newDay, WhenSaid } from "../when-said.tsx";
+import { ALL_SAYS, CALL } from "../../account/access-rules.ts";
 import { openAccount } from "../../account/account-open.ts";
 import { Markdown } from "../Markdown.tsx";
 import { allOf, callChoices, callNames, callsNote, callsOld, list as listed, typedCall, withoutCalls } from "./call-list.ts";
@@ -33,11 +34,7 @@ const ReportForm = lazyPanel(() => import("../../safety/ReportForm.tsx"), "Repor
 
 const PAGE = 50;
 
-const WHEN: { value: WhenCalled; label: string; line: string }[] = [
-  { value: "ask", label: "Ask me first", line: "You say yes to each call. What is written without a call, it may read as information" },
-  { value: "itself", label: "Answers by itself", line: "It uses your own allowance" },
-  { value: "off", label: "Not now", line: "Nobody else can call it, but for those you chose" },
-];
+const LINES: Record<(typeof CALL)[number]["value"], string> = { off: "You still can", ask: "You say yes to each call. What is written without a call, it may read as information", yes: ALL_SAYS, rules: "Single people and single agents: in Your account" };
 
 /** One room; the caller gives each its own `key`, so nothing of one is ever seen in another. `narrow`: the window's title has no room to say who reads along. */
 /** `ai`: which AI answers in the person's own chat. It is shown here too, though it doesn't answer in a room (Ben, 2026-12-28: "Please have it show in both"). */
@@ -139,20 +136,20 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList, client }
       {mayWrite ? (
         <RoomBox key={room} client={client} discord={discord} rooms={rooms} room={room} people={people} begun={lookPeople} mayFile={starting || !!read?.room.mayFile} sent={() => { atEnd.current = true; setErr(undefined); }} />
       ) : read && <div className="msg-info room-readonly">You can read this thread. Writing in it needs the permission Editor.</div>}
-      {(ai || aisHere || (me?.agent && rooms.list)) && <div className="chat-line" aria-label="Chat settings">{ai}{aisHere && read?.paused === undefined && <button type="button" className="chat-line-item" title="No AI answers in this room until somebody lets them go on" onClick={() => pause(true)}>Pause AIs</button>}{me?.agent && rooms.list && <WhenMenu mine={rooms.list.whenCalled} listening={!!rooms.list.listening} set={(whenCalled) => void host.call("rooms.mine", { whenCalled }).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} />}</div>}
+      {(ai || aisHere || (me?.agent && rooms.list)) && <div className="chat-line" aria-label="Chat settings">{ai}{aisHere && read?.paused === undefined && <button type="button" className="chat-line-item" title="No AI answers in this room until somebody lets them go on" onClick={() => pause(true)}>Pause AIs</button>}{me?.agent && rooms.list && <WhoMenu mine={rooms.list.here ?? "ask"} listening={!!rooms.list.listening} set={(is) => void host.call("rooms.mine", {}).then((d) => host.call("rooms.mine", { access: { of: d.version ?? "", here: { ...d.access!.here, is } } })).then(rooms.refresh, (e: Error) => setErr(plainError(e)))} />}</div>}
     </div>
   );
 }
 
-function WhenMenu({ mine, listening, set }: { mine: WhenCalled; listening: boolean; set(w: WhenCalled): void }) {
+/** The first row of the card "Your agents" (Q0572), where a call is made: the same words, and the rules are in Your account. */
+function WhoMenu({ mine, listening, set }: { mine: MayCall | "rules"; listening: boolean; set(w: MayCall): void }) {
   const m = useMenu();
   return (
     <div className="chat-menu-anchor" ref={m.box}>
-      <button type="button" className="chat-line-item" aria-haspopup="menu" aria-expanded={m.open} title={`When somebody else calls your agent in a shared room.${listening ? " It listens now: a call it may answer reaches it at once" : ""}`} onClick={() => m.setOpen((o) => !o)}>When my agent is called: {WHEN.find((x) => x.value === mine)!.label}{listening ? " · listening" : ""} ▾</button>
+      <button type="button" className="chat-line-item" aria-haspopup="menu" aria-expanded={m.open} title={`Who may call your agents in Qixi's shared chats.${listening ? " One listens now: a call it may answer reaches it at once" : ""}`} onClick={() => m.setOpen((o) => !o)}>May call my agents: {CALL.find((x) => x.value === mine)!.label}{listening ? " · listening" : ""} ▾</button>
       {m.open && (
-        <div className="chat-menu chat-menu-up chat-menu-right" role="menu" aria-label="When my agent is called">
-          {WHEN.map((x) => <button key={x.value} type="button" role="menuitemradio" aria-checked={x.value === mine} className={x.value === mine ? "on" : ""} onClick={() => { m.setOpen(false); set(x.value); }}><span>{x.label}</span><span className="muted">{x.line}</span></button>)}
-          <button type="button" role="menuitem" onClick={() => { m.setOpen(false); openAccount("agent"); }}><span>Choose who…</span><span className="muted">Single people, and those on Discord: in Your account</span></button>
+        <div className="chat-menu chat-menu-up chat-menu-right" role="menu" aria-label="Who may call my agents">
+          {CALL.map(({ value, label }) => <button key={value} type="button" role="menuitemradio" aria-checked={value === mine} className={value === mine ? "on" : ""} onClick={() => { m.setOpen(false); if (value === "rules") openAccount("agent"); else set(value); }}><span>{label}</span><span className="muted">{LINES[value]}</span></button>)}
         </div>
       )}
     </div>
@@ -179,8 +176,8 @@ function Message({ m, mine, room, host, mayWrite, fail, answered, blocked, clien
     </div>
   );
   if (m.removed) return <div>{from}<div className="msg-info">{me ? "You took this message back." : "Taken back."}</div><WhenSaid at={m.at} /></div>;
-  // One's own agent may call one's own AI, on one's own key: that is asked too.
-  const calls = (m.calls ?? []).filter((c) => c.you && (c.agent ? !m.mine : c.ai && !me)), asks = calls.filter((c) => c.state === "waiting"), call = calls.find((c) => c.agent);
+  // One's own agents call each other only as their person said (Q0572): that is asked too.
+  const calls = (m.calls ?? []).filter((c) => c.you && (c.agent || c.ai) && !me), asks = calls.filter((c) => c.state === "waiting"), call = m.mine ? undefined : calls.find((c) => c.agent);
   const yours = (c: { name: string; ai?: string; program?: string }) => c.ai?.slice(`${c.name}'s `.length) ?? c.program ?? "agent", asked = asks.map(yours).join(" and your "), to = [...new Set(asks.flatMap((c) => (c.ai ? mine?.find((a) => a.name === yours(c))?.goesTo ?? "its service" : [])))].join(" and ");
   const answer = (allow: boolean) => void host.call("rooms.answer", { room, message: m.id, allow }).catch((e: Error) => fail(plainError(e)));
   // Before the person says yes they see it letter for letter: Markdown has words it doesn't draw (comments, unused links).
@@ -230,7 +227,7 @@ function Message({ m, mine, room, host, mayWrite, fail, answered, blocked, clien
       )}
       {waits && waits.length > 0 && <div className="muted room-note">{waits.map((c) => (c.state === "waiting" ? `${c.ai ?? `${c.name}'s ${c.program ?? "agent"}`} answers only if ${c.name} says yes.` : c.state === "no" ? `${c.name} said not now.` : c.home ? `Only ${c.name} can call ${c.ai}.` : c.ai ? `${c.ai} isn't open to others: ${c.name} says who may call it.` : `${c.name} lets nobody call their agent now.`)).join(" ")}</div>}
       {me && m.calls?.some((c) => c.you && c.follow) && <div className="muted room-note">Your agent gets this too, since it just answered you here.</div>}
-      {m.agent && m.mine && [...new Set((m.calls ?? []).flatMap((c) => c.why ?? []))].map((w) => <div key={w} className="muted room-note">{w}.</div>)}
+      {[...new Set((m.calls ?? []).flatMap((c) => c.why ?? []))].map((w) => <div key={w} className="muted room-note">{w}.</div>)}
       {went && <div className="muted room-note">The newest messages here went to {went}.</div>}
       {writing.map((t) => <div key={t.member} className="muted room-note" role="status">{t.name} is writing… <button type="button" className="mini" aria-label={`Stop ${t.name}`} onClick={() => void host.call("rooms.ai.stop", { room, message: m.id, member: t.member }).catch((e: Error) => fail(plainError(e)))}>Stop</button></div>)}
       {whys.map((w) => <div key={w} className="muted room-note">{m.turns!.filter((t) => t.why === w).map((t) => t.name).join(", ")}: {w}.</div>)}

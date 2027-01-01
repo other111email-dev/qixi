@@ -7,6 +7,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExtern
 import { followAi } from "../chat/follow-ai.ts";
 import { useOwnStatus } from "../chat/own-status.ts";
 import { useOwnPrograms, usePrograms } from "../chat/programs.ts";
+import { LinkedAccounts } from "./LinkedAccounts.tsx";
 import { YourAgent } from "./YourAgent.tsx";
 import { KbWindow, WHAT_THE_ADMIN_SEES } from "../kbs/KbWindow.tsx";
 import { askKbs, kbIdHere, kbPage, type KbWindowAsk, lookAtKbs, useKbs, whoSees } from "../kbs/kbs.ts";
@@ -111,6 +112,7 @@ export function AccountPage({ client, person, toast, openSettings }: AccountProp
       </div>
       <Failed why={error} />
       {signedIn && <SigningIn client={client} me={me} load={load} />}
+      <LinkedAccounts client={client} />
       <YourAis client={client} openSettings={openSettings} />
       <YourAgent client={client} />
       <SafetyParts client={client} />

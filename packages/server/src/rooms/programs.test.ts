@@ -112,7 +112,7 @@ it("the list says of each whether it runs; others see those that were here, and 
   expect((await write("ben", "@my Codex hello")).calls?.[0]?.program).toBeUndefined();
 });
 
-it("two of one name are told apart, one without a key has a name while it was here, and a program calls none of its own person's", async () => {
+it("two of one name are told apart, one without a key has a name while it was here, and a program's call of its own person's other one waits for the yes", async () => {
   keys["k3"] = "Codex";
   expect((await write("ben", "@my Codex 2 and @my Codex")).calls!.map((c) => c.program)).toEqual(["Codex 2", "Codex"]);
   expect([await news("ben:k3"), await news("ben:k2")].map((x) => x.length)).toEqual([1, 1]);
@@ -120,7 +120,7 @@ it("two of one name are told apart, one without a key has a name while it was he
   on = [{ ...who("ben:=Gemini CLI")!, called: Date.now() }];
   expect((await write("ben", "@my Gemini CLI hello")).calls).toMatchObject([{ program: "Gemini CLI", state: "yes" }]);
   expect(await news("ben:=Gemini CLI")).toHaveLength(1);
-  expect((await write("ben:k1", "@my Codex your turn")).calls).toBeUndefined();
+  expect((await write("ben:k1", "@my Codex your turn")).calls).toMatchObject([{ program: "Codex", state: "waiting" }]);
   expect((await write("mei", "@Ben's Codex")).calls).toMatchObject([{ program: "Codex", state: "waiting" }]);
 });
 

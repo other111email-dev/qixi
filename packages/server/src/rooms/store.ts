@@ -23,7 +23,7 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { type Actor, ROOM_LIMITS, type RoomAbout, type RoomCallState, type RoomFile } from "@zhinu/core";
+import { type Actor, type AgentAccess, oldAccess, ROOM_LIMITS, samePerson, type RoomAbout, type RoomCallState, type RoomFile } from "@zhinu/core";
 
 export const ROOMS_SCHEMA_VERSION = 1;
 /**
@@ -53,6 +53,8 @@ export interface KeptCall extends Whom {
   /** Who said yes or no, and when; none: by the person's setting. */
   by?: string;
   at?: string;
+  /** Of an AI's call of its own person's program that isn't made, or one that waited until a rule said No (Q0572): why, for that person. */
+  why?: string;
   /** Only in messages from before 2026-12-30: not named in the words, its own person wrote again soon after its answer (Q0124). */
   follow?: true;
 }
@@ -72,7 +74,7 @@ export interface KeptMessage {
   files?: RoomFile[];
   helpers?: string[];
   calls?: KeptCall[];
-  /** From a browser that nobody had said is this person's; also of a program that such a message may have called (Q0570). */
+  /** From a browser that nobody had said is this person's, or by a program whose key was made in one (Q0572). Never because of somebody else's. */
   fresh?: true;
   /** Of a program that calls another one of its person's: who else had called it before that, by name (Q0570). */
   asked?: string[];
@@ -297,17 +299,21 @@ export class Room {
     for (const m of gone) for (const f of m.files ?? []) rmSync(join(this.dir, "files", f.id), { force: true });
   }
 
-  /** `id`: the message's; false: the call is that already. `ai`: of the AI with this id, else of their agent, each of their programs that it calls. */
-  decide(id: string, call: Whom & { ai?: string; state: RoomCallState; by: string; at: string }): boolean {
-    if (!this.messages().find((x) => x.id === id)?.calls?.some((x) => meant(x, call) && x.state !== call.state)) return false;
+  /** Just those calls of the message `id` that `which` takes get this answer, and no other one of the same person's. False: none does. */
+  decide(id: string, which: (c: KeptCall) => boolean, to: { state: RoomCallState; by: string; at: string; why?: string }): boolean {
+    const hit = (m: KeptMessage | undefined) => (m?.calls ?? []).filter((c) => c.state !== to.state && which(c));
+    if (!hit(this.messages().find((x) => x.id === id)).length) return false;
     this.change((all) => {
-      const m = all.find((x) => x.id === id);
-      if (!m) return;
-      decide(m, call);
+      const m = all.find((x) => x.id === id), now = hit(m);
+      if (!m || !now.length) return;
+      // A line about a person's agent is for all of theirs that the message calls, in an older Qixi too: where not all are meant, the message itself is written anew.
+      const lines = new Map<string, object>(), some = now.some((c) => !c.ai && m.calls!.some((x) => x.agent && sameWhom(x, c) && !now.includes(x)));
+      for (const c of now) lines.set(`${whomKey(c)} ${c.ai?.id ?? ""}`, { set: id, call: { name: c.name, ...(c.person !== undefined ? { person: c.person } : {}), ...(c.ai ? { ai: c.ai.id } : {}), ...to } });
+      for (const c of now) Object.assign(c, to);
       this.sizes.delete(m);
       // Answers are lines of their own; many of them are put into their messages.
-      if (statSync(this.file).size > this.bytes().words + SPARE) this.rewrite(all);
-      else this.append({ set: id, call });
+      if (some || statSync(this.file).size > this.bytes().words + SPARE) this.rewrite(all);
+      else for (const l of lines.values()) this.append(l);
     });
     return true;
   }
@@ -405,8 +411,8 @@ export const author = (m: KeptMessage): Whom => m.discord?.is ?? m.ai?.of ?? wri
 export const writer = (m: KeptMessage): Whom => ({ name: m.by, ...(m.person !== undefined ? { person: m.person } : {}) });
 
 const meant = (c: KeptCall, call: (Whom & { ai?: string }) | undefined): boolean => (call?.ai === undefined ? !!c.agent && sameWhom(c, call) : c.ai?.id === call.ai);
-function decide(m: KeptMessage | undefined, call: (Whom & { ai?: string; state: RoomCallState; by: string; at: string }) | undefined): void {
-  if (call) for (const c of m?.calls ?? []) if (meant(c, call)) Object.assign(c, { state: call.state, by: call.by, at: call.at });
+function decide(m: KeptMessage | undefined, call: (Whom & { ai?: string; state: RoomCallState; by: string; at: string; why?: string }) | undefined): void {
+  if (call) for (const c of m?.calls ?? []) if (meant(c, call)) Object.assign(c, { state: call.state, by: call.by, at: call.at, ...(call.why !== undefined ? { why: call.why } : {}) });
 }
 
 function react(m: KeptMessage | undefined, who: Whom | undefined, emoji: string | undefined, at = ""): void {
@@ -417,8 +423,7 @@ function react(m: KeptMessage | undefined, who: Whom | undefined, emoji: string 
 }
 
 const fold = (s: string) => s.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
-/** By id where there is one: a new person under a removed one's name is somebody else. */
-export const sameWhom = (a: Whom | undefined, b: Whom | undefined): boolean => !!a && !!b && a.person === b.person && (a.person !== undefined || fold(a.name) === fold(b.name));
+export const sameWhom: (a: Whom | undefined, b: Whom | undefined) => boolean = samePerson;
 export const whomKey = (w: Whom): string => w.person ?? `name:${fold(w.name)}`;
 
 /** The rooms of one place: General's folder, or a knowledge base's threads. */
@@ -498,6 +503,12 @@ export interface PersonState {
   chatAis?: true;
   /** Q0570, optional: their own agents may call each other. An older Qixi leaves it as it is and lets none. */
   agentsCall?: true;
+  /** Q0572, optional: all of the above as rules (`accessOf` reads those until this is there). With it they are only what comes nearest, for an older Qixi. */
+  access?: AgentAccess;
+  /** Beside `access`: the five as they were written with it. Others there now mean that the person chose again in an older Qixi, which counts. */
+  accessWith?: string;
+  /** Beside `access`: the rows that the person has set since. Until then nobody is shown the names of their AIs with a key by that row, unless `chatAis` had opened them. */
+  accessSaid?: ("here" | "discord")[];
   /** Q0570, optional: something was written in a room from a browser that nobody has said is theirs, and nothing since from one that is. */
   fromNew?: true;
   /** By room: the time of the last message read. */
@@ -507,6 +518,23 @@ export interface PersonState {
   told?: string[];
   /** By room, "agent <room>" for their agent's: their oldest messages go or are about to; `true` once they know. */
   makesRoom?: Record<string, boolean>;
+}
+/** The rules, and beside them what an older Qixi reads, which lets in nobody more. */
+export function setAccess(p: PersonState, access: AgentAccess): void {
+  for (const k of BEFORE) delete p[k];
+  Object.assign(p, oldAccess(access), { access });
+  // It would show the names of their AIs with a key, in both places.
+  const said = (k: "here" | "discord") => !!p.accessSaid?.includes(k);
+  if (!said("here") || (access.discord.is !== "off" && !said("discord"))) delete p.chatAis;
+  p.accessWith = before(p);
+}
+const BEFORE = ["whenCalled", "fromDiscord", "allow", "chatAis", "agentsCall"] as const;
+const before = (p: PersonState): string => JSON.stringify(BEFORE.map((k) => p[k] ?? null));
+/** An older Qixi was put back for a while and its person set something there: the rules, which it couldn't show, don't open again what was closed. */
+function newest(p: PersonState): PersonState {
+  if (!p.access || p.accessWith === before(p)) return p;
+  const { access: _a, accessWith: _w, accessSaid: _s, ...rest } = p;
+  return rest;
 }
 export class PeopleState {
   private readonly file: string;
@@ -523,7 +551,7 @@ export class PeopleState {
     if (existsSync(this.file)) {
       const raw = JSON.parse(readFileSync(this.file, "utf8")) as { schemaVersion?: number; people?: Record<string, PersonState> };
       if (raw.schemaVersion !== ROOMS_SCHEMA_VERSION) throw new Error("The rooms' settings were written by another version of Qixi: update Qixi");
-      for (const [k, p] of Object.entries(raw.people ?? {})) m.set(k, { ...p, read: p.read ?? {}, agentRead: p.agentRead ?? {} });
+      for (const [k, p] of Object.entries(raw.people ?? {})) m.set(k, { ...newest(p), read: p.read ?? {}, agentRead: p.agentRead ?? {} });
     }
     return (this.people = m);
   }
@@ -532,9 +560,16 @@ export class PeopleState {
   }
   /** Their account is deleted (Q0400): what they read, what they set for their agent, and their account at Discord. */
   forget(w: Whom): void {
-    if (this.all().has(whomKey(w))) alone(dirname(this.file), () => {
+    const names = (p: PersonState) => !!p.access && [p.access.here, p.access.discord].some((r) => r.rules.some((x) => "who" in x.who && sameWhom(x.who.who, w)));
+    if (this.all().has(whomKey(w)) || [...this.all().values()].some(names)) alone(dirname(this.file), () => {
       const people = this.all();
       people.delete(whomKey(w));
+      for (const [k, p] of people) if (names(p)) {
+        const next = structuredClone(p), a = next.access!;
+        for (const r of [a.here, a.discord]) r.rules = r.rules.filter((x) => !("who" in x.who && sameWhom(x.who.who, w)));
+        setAccess(next, a);
+        people.set(k, next);
+      }
       write(this.file, `${JSON.stringify({ schemaVersion: ROOMS_SCHEMA_VERSION, people: Object.fromEntries(people) }, null, 1)}\n`);
       this.stamp = stampOf(this.file);
     });

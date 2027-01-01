@@ -170,7 +170,9 @@ export function withPageInk(store: InkStore, page: PageInk, o: { cell: string; o
     saveAgain: () => page.once(async () => {
       if (!failed().length) return;
       // Where the answer may have been lost, what is there is asked first: again would make a second one.
-      const there = failed().some((m) => m.why === MAYBE_DONE) ? await store.saved?.() : undefined;
+      const look = store.saved && failed().some((m) => m.why === MAYBE_DONE), there = look ? await store.saved!(o.cell) : undefined;
+      // Another cell was opened meanwhile: the stroke isn't for that one, so it stays as it was.
+      if ((look && !there) || (store.openCell && store.openCell() !== o.cell)) return;
       const done = there ? failed().filter((m) => landed(m, (id) => there.has(id))).map((m) => m.id) : [];
       if (done.length) page.change(done, []);
       const f = failed();

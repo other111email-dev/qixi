@@ -164,6 +164,7 @@ import type { Limits } from "./access/limits.ts";
 import { backupHandlers } from "./backups/download.ts";
 import { forgetPerson, forgottenIn, keepForgotten } from "./access/forget.ts";
 import { accessHandlers, accessMe } from "./access/handlers.ts";
+import { checkNewBrowser, notConfirmed, startsClaudeCode } from "./access/new-browser.ts";
 import { changesOpenCell, CHAT_WRITES, checkEditorParams, EVENT_ACCESS, type GuardContext, GUARDS, LONG_WORK, METHOD_ACCESS, sharedKbPath } from "./access/methods.ts";
 import { checkKeeper, keeperMay, NOT_WHILE_PAUSED, PAUSED } from "./access/keeper.ts";
 import { type Named, personKey, rightsOf, samePerson } from "./access/store.ts";
@@ -1194,7 +1195,7 @@ export class Session {
       },
       isNew: (id) => {
         const c = this.clients.get(id);
-        return c?.access?.via === "device" && !!c.access.device && !c.access.device.startsWith("app-") && !!this.gate?.signIn && !this.gate.store.mayAnswer(c.access.device);
+        return !!c && this.isNew(c);
       },
       onlyLooks: (id) => !!(this.clients.get(id) && this.standing(this.clients.get(id)!)?.looks),
       people: () => {
@@ -1346,7 +1347,7 @@ export class Session {
       is: (a, by) => (a.kind === "agent") === !!by.agent && samePerson(personBehind(a) ?? "", by.name),
     });
     return (this.tasks = new Tasks({
-      settings: h.settings, kb: h.kb, who: h.who, people: h.people, connected: h.connected, programs: (w) => this.sharedRooms().programNames(w), wake: () => this.sharedRooms().watches.look(), ...cells,
+      settings: h.settings, kb: h.kb, who: h.who, isNew: (id) => !!h.isNew?.(id), people: h.people, connected: h.connected, programs: (w) => this.sharedRooms().programNames(w), wake: () => this.sharedRooms().watches.look(), ...cells,
       tell: (counts, changed) => {
         for (const c of this.clients.values()) if (c.actor?.kind === "human") this.send(c, { event: "tasks", data: { counts, cells: changed } });
       },
@@ -2284,6 +2285,11 @@ export class Session {
   }
 
   /** Every call, whoever makes it (a message, an agent's or add-on's tool): refused unless this person may (Q0058). */
+  /** Its person hasn't said yet that this browser is theirs (Q0117), nor the one in which this program's key was made. */
+  private isNew(c: Client): boolean {
+    const a = c.access;
+    return !!this.gate?.signIn && !!a?.device && (a.via === "device" || a.via === "key") && !a.device.startsWith("app-") && this.gate.store.unconfirmed(a.device);
+  }
   private checkAccess(client: Client, method: string, params: unknown): void {
     const now = this.standing(client);
     if (!now) {
@@ -2292,6 +2298,10 @@ export class Session {
     }
     this.atWork(client);
     this.placeKnown(client);
+    if (this.isNew(client)) {
+      const w = { name: now.person ?? "", person: this.gate!.store.personId(now.person ?? "") };
+      checkNewBrowser(method, (params ?? {}) as Record<string, unknown>, { ownAgents: agentGoesTo(w, true).id, ownCard: (id) => this.chat.cardOfOwn(id, client.id) }, client.access?.via === "key");
+    }
     if (this.gate?.signIn) this.notOthersChats(client, now.person ?? "", method, (params ?? {}) as Record<string, unknown>);
     if (client.nowhere !== undefined && (this.accessFor(method, params) !== "viewer" || actsAsViewer(method))) throw new Error(client.nowhere);
     if (now.level === "owner") return;
@@ -3877,9 +3887,14 @@ export class Session {
   /** Whose AI works for a call: the one its person's chat uses (its chat's own agent: the one that agent is, which a message may have called), and none when that has none. Nobody's window: this computer's own. */
   private aiOf(c: Client): ChatRoute {
     const w = this.chatWindowOf(c);
-    if (w.actor?.kind !== "human") return this.chat.computer();
+    if (w.actor?.kind !== "human") return this.mayStart(c, this.chat.computer());
     const route = (c.ofChat !== undefined ? this.chat.aiOfAgent(c.ofChat) : undefined) ?? this.chat.routeOf(w.id);
     if (!route) throw new Error(this.chat.whyNone(w.id));
+    return this.mayStart(c, route);
+  }
+  /** Claude Code on the server's computer is started by no browser that isn't confirmed, nor by a program whose key was made in one (Q0572, access/new-browser.ts). */
+  private mayStart(c: Client, route: ChatRoute): ChatRoute {
+    if (!route.access && startsClaudeCode(route.config) && this.isNew(c)) throw new Error(notConfirmed(c.access?.via === "key"));
     return route;
   }
 
@@ -7180,7 +7195,8 @@ export class Session {
       translate: async (words, lang) => {
         // A model's work on the owner's account (Q0058): the answer comes in its own language for the others.
         if (!this.ownersCall()) throw new Error("translating uses the server admin's AI model, so only they can ask for it");
-        const c = this.context.getStore(), asks = c && "actor" in c && c.actor ? personOf(c.actor) : "answers", look = this.chat.verifier(asks);
+        const c = this.context.getStore(), asks = c && "actor" in c && c.actor ? personOf(c.actor) : "answers", ai = this.chat.computer();
+        const look = this.chat.verifier(asks, undefined, c && "access" in c ? this.mayStart(c, ai) : ai);
         return { words: parseTranslation(await this.chat.secondLook(look, translatePrompt(words, lang), TRANSLATE_SYSTEM)), model: look.actor.model };
       },
       changed: () => this.design && this.toDesign(this.design.id, "answers", { designId: this.design.id }),

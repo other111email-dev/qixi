@@ -1,6 +1,11 @@
 /** What waits in the chat's boxes over a reload of the page (Zhinü D0534, Q0126): there again once, for the same person, never sent twice. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+// Read and translated once before the tests: a page of theirs then only runs them anew.
+vi.stubGlobal("window", { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) });
+await Promise.all([import("./chat-store.ts"), import("./box-text.ts"), import("./rooms/room-box.ts")]);
+vi.unstubAllGlobals();
+
 const tab = new Map<string, string>();
 let names = new Set<string>(), disk: Map<string, unknown>, full = false, broken = false;
 /** The least of a browser's database that chat-kept.ts asks for; each answer comes a moment later. */
@@ -71,7 +76,8 @@ afterEach(() => {
   vi.doUnmock("../reconnect.ts");
 });
 
-it("words, a message that wasn't sent, a room's words and the room come back, once, and only for the same person, app and knowledge base", async () => {
+/** Ben leaves the page with something in each place. */
+async function left() {
   const a = await page("/k/one/");
   a.store.kept.bringBack("ben", "zhinu");
   a.box.set("Test");
@@ -83,15 +89,20 @@ it("words, a message that wasn't sent, a room's words and the room come back, on
   a.store.goTo({ room: { id: "general" }, side: "shared" });
   expect(keep()).toBe(true);
   leave();
-
-  for (const [who, app, path] of [["mei", "zhinu", "/k/one/"], ["ben", "niulang", "/k/one/"], ["ben", "zhinu", "/k/two/"]] as const) {
-    const b = await page(path);
-    b.store.kept.bringBack(who, app);
-    expect([b.box.get(), b.store.items, b.rooms.get("general").text, b.store.place.room], `${who} ${app} ${path}`).toEqual(["", [], "", undefined]);
-    expect(keep()).toBe(true);
-    leave();
-  }
-
+}
+it.each([["mei", "zhinu", "/k/one/"], ["ben", "niulang", "/k/one/"], ["ben", "zhinu", "/k/two/"]] as const)("nothing of it comes back for %s in %s at %s, and it is there for the right one afterwards", async (who, app, path) => {
+  await left();
+  const b = await page(path);
+  b.store.kept.bringBack(who, app);
+  expect([b.box.get(), b.store.items, b.rooms.get("general").text, b.store.place.room]).toEqual(["", [], "", undefined]);
+  expect(keep()).toBe(true);
+  leave();
+  const c = await page("/k/one/");
+  c.store.kept.bringBack("ben", "zhinu");
+  expect([c.box.get(), c.rooms.get("general").text]).toEqual(["Test", "for all"]);
+});
+it("words, a message that wasn't sent, a room's words and the room come back, once", async () => {
+  await left();
   const c = await page("/k/one/");
   // Not connected yet, and gone again: what was kept stays kept.
   expect(keep()).toBe(true);

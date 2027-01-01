@@ -525,6 +525,15 @@ export class AccessStore {
   mayAnswer(device: string): boolean {
     return this.read().devices.find((d) => d.id === device && this.alive(d))?.mark !== "new";
   }
+  /** This browser is new, or what made this key is, over however many steps: nobody has said that it is its person's. */
+  unconfirmed(device: string): boolean {
+    const { devices } = this.read(), had = new Set<string>();
+    for (let d = devices.find((x) => x.id === device); d && !had.has(d.id); d = d.program ? devices.find((x) => x.id === d!.via) : undefined) {
+      if (!d.program) return this.alive(d) && d.mark === "new";
+      had.add(d.id);
+    }
+    return false;
+  }
   private strangers(f: File, device: string): File["devices"] {
     const me = f.devices.find((d) => d.id === device && this.inUse(d) && !d.program);
     return me ? f.devices.filter((d) => d !== me && d.mark && !d.program && this.alive(d) && same(d.person, me.person) && !me.knows?.includes(d.id)) : [];

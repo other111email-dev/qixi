@@ -1,112 +1,77 @@
 /**
- * "Your agent" in Your account (Qixi Q0380, Q0220): who else may call it in the shared rooms and from Discord, whether they may call the
- * person's AIs that answer from the server too, whether the person's own agents may call each other (Q0570), and which account on Discord is the person's own. Each says it for their own agent; the server asks this at every call.
+ * "Your agents" in Your account (Qixi Q0572): who may call them in Qixi's shared chats and on Discord, and where they may use tools. A simple
+ * answer for everybody, or rules (AccessRules.tsx). Each says it for their own; the server asks it at every call.
  */
-import { clockTime } from "../settings/clock.ts";
+import { type AccessChange, type MayCall, ROOM_LIMITS, type ShownCallRow, type ToolPlace, type ToolRow } from "@zhinu/core";
 import { MEMBER_LIMITS } from "@zhinu/rooms-core";
-import { type AgentDoor, type DoorPerson, ROOM_LIMITS, type WhenCalled } from "@zhinu/core";
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { SettingsClient } from "../settings/sections.tsx";
-import { plainError } from "../plain-error.ts";
+import { ALL_SAYS, anyYes, atHomeNames, CALL, fineCalls, fineTools, matesCall, opens } from "./access-rules.ts";
+import { CallRules, ToolRules } from "./AccessRules.tsx";
+import { useDoor } from "./door.ts";
 
-const LOOK_MS = 3000;
-const WHEN: { value: WhenCalled; label: string }[] = [{ value: "off", label: "Nobody" }, { value: "ask", label: "Ask me first" }, { value: "itself", label: "Everybody" }];
-const shown = (p: DoorPerson) => (p.discord ? `${p.name} on Discord` : p.name), key = (p: DoorPerson) => p.discord ?? `name ${p.name}`;
+const TOOL: { value: ToolRow["is"]; label: string }[] = [{ value: "no", label: "No" }, { value: "yes", label: "Yes" }, { value: "rules", label: "Fine grained" }];
+const TOOLS: { place: ToolPlace; label: string }[] = [
+  { place: "me", label: "Your agents may use tools in Only me" }, { place: "here", label: "Your agents may use tools in Qixi's shared chats" }, { place: "discord", label: "Your agents may use tools on Discord (recommended: No)" },
+];
 
-function Who({ label, value, set, busy }: { label: string; value: WhenCalled; set(w: WhenCalled): void; busy: boolean }) {
+function Line<T extends string>({ label, value, all, set, busy, says, children }: { label: string; value: T; all: { value: T; label: string }[]; set(v: T): void; busy: boolean; /** What hovering an answer says. */ says?: Partial<Record<T, string>>; children?: ReactNode }) {
   return (
-    <div className="account-door" role="radiogroup" aria-label={label}>
-      <span>{label}</span>
-      <span className="account-door-chips">{WHEN.map((x) => <button key={x.value} type="button" role="radio" aria-checked={x.value === value} disabled={busy} className={x.value === value ? "chip on" : "chip"} onClick={() => x.value !== value && set(x.value)}>{x.label}</button>)}</span>
-    </div>
+    <>
+      <div className="account-door" role="radiogroup" aria-label={label}>
+        <span>{label}</span>
+        <span className="account-door-chips">{all.map((x) => <button key={x.value} type="button" role="radio" aria-checked={x.value === value} title={says?.[x.value]} disabled={busy} className={x.value === value ? "chip on" : "chip"} onClick={() => x.value !== value && set(x.value)}>{x.label}</button>)}</span>
+      </div>
+      {children}
+    </>
   );
 }
 
 export function YourAgent({ client }: { client: SettingsClient }) {
-  const [door, setDoor] = useState<AgentDoor>(), [code, setCode] = useState<{ code: string; until: string }>(), [busy, setBusy] = useState(false), [said, setSaid] = useState("");
-  const does = (run: () => Promise<unknown>) => {
-    setBusy(true);
-    void run().then(() => setSaid(""), (e: Error) => setSaid(plainError(e))).finally(() => setBusy(false));
+  const { door, setDoor, busy, does, said } = useDoor(client), a = door?.access;
+  /** Rules that would let somebody do more, looked at before they are in force; no longer once the settings are others. */
+  const [draft, setDraft] = useState<{ of: string | undefined; place: "here" | "discord"; row: ShownCallRow }>();
+  if (!door || !a) return null;
+  const change = (access: Omit<AccessChange, "of">) => (setDraft(undefined), does(async () => setDoor(await client.call("rooms.mine", { access: { ...access, of: door.version ?? "" } }))));
+  const call = (place: "here" | "discord", is: MayCall | "rules") => {
+    const row = is === "rules" ? fineCalls(a[place]) : { ...a[place], is };
+    if (is === "rules" && opens(a[place], row, place === "discord")) setDraft({ of: door.version, place, row });
+    else change({ [place]: row });
   };
-  // Where the shared rooms are off, or closed to this person, there is nothing to say here.
-  const look = useCallback(() => client.call("rooms.mine", {}).then(setDoor, () => undefined), [client]);
-  useEffect(() => {
-    void look();
-    window.addEventListener("focus", look);
-    return () => window.removeEventListener("focus", look);
-  }, [look]);
-  // The code is typed on Discord: the page sees here that it was.
-  const asks = door?.discord?.asks, waits = !!code && !asks;
-  useEffect(() => {
-    if (!waits) return void setCode(undefined);
-    const t = setInterval(() => (Date.now() > Date.parse(code!.until) ? setCode(undefined) : document.visibilityState === "visible" && void look()), LOOK_MS);
-    return () => clearInterval(t);
-  }, [waits, code, look]);
-  if (!door) return null;
-  const change = (p: { whenCalled?: WhenCalled; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson; chatAis?: boolean; agentsCall?: boolean }) => does(async () => setDoor(await client.call("rooms.mine", p)));
-  const there = door.discord, typed = code && `/qixi-me link ${code.code}`;
+  const first = (place: "here" | "discord") => draft?.place === place && draft.of === door.version && (
+    <div role="group" aria-label="Not in force yet">
+      <p><b>Not in force yet.</b> These rules let more call your agents than now. Look at them first.</p>
+      <CallRules door={door} row={draft.row} there={place === "discord"} busy={busy} set={(row) => setDraft({ ...draft, row })} />
+      <p className="account-door-chips"><button type="button" className="mini primary" disabled={busy} onClick={() => change({ [place]: draft.row })}>Use these rules</button><button type="button" className="mini" disabled={busy} onClick={() => setDraft(undefined)}>Cancel</button></p>
+    </div>
+  );
+  const home = atHomeNames(door), there = !!door.discord;
+  const rows = [a.here, ...(there ? [a.discord] : []), ...(draft ? [draft.row] : [])], keys = rows.some(anyYes) || (door.agents?.some((x) => x.is === "key") && rows.some((r) => r.is !== "off"));
   return (
-    <section className="account-part" aria-label="Your agent" data-part="agent" tabIndex={-1}>
-      <h4>Your agent</h4>
-      <p className="muted">Who else may call it in shared rooms{there ? " and on Discord" : ""}. You call it with “@my agent”.</p>
-      <Who label="People here" value={door.whenCalled} busy={busy} set={(whenCalled) => change({ whenCalled })} />
-      {there && <Who label="People on Discord" value={door.fromDiscord} busy={busy} set={(fromDiscord) => change({ fromDiscord })} />}
-      {(door.whenCalled === "itself" || door.fromDiscord === "itself" || (there && door.fromDiscord !== "off")) && (
-        <p className="muted" role="note">
-          {(door.whenCalled === "itself" || door.fromDiscord === "itself") && "“Everybody” has it work without asking you, with your rights here and on your plan. "}
-          {door.fromDiscord === "itself" && "On Discord that is anybody who can write in a linked channel. "}
-          {there && door.fromDiscord !== "off" && "Linked Discord servers show its name with yours."}
-        </p>
-      )}
-      <div className="account-door" role="group" aria-label="These always may">
-        <span>Always</span>
-        <span className="account-door-chips">
-          {door.allow.map((p) => <button key={key(p)} type="button" className="chip on" disabled={busy} aria-label={`Take ${shown(p)} off the list`} title="Take off the list" onClick={() => change({ disallow: p })}>{shown(p)} ×</button>)}
-          {door.others.length > 0 ? (
-            <select aria-label="Add somebody" value="" disabled={busy} onChange={(e) => { const p = door.others.find((x) => key(x) === e.target.value); if (p) change({ allow: p }); }}>
-              <option value="">Add somebody…</option>
-              {door.others.map((p) => <option key={key(p)} value={key(p)}>{shown(p)}</option>)}
-            </select>
-          ) : !door.allow.length && <span className="muted">Nobody else is here yet</span>}
-        </span>
-      </div>
-      {(door.ais?.length || door.chatAis) && (
-        <>
-          <div className="account-door" role="radiogroup" aria-label="What they may call">
-            <span>They may call</span>
-            <span className="account-door-chips">{[{ on: false, label: "Only my coding agent" }, { on: true, label: "My chat AIs too" }].map((x) => <button key={x.label} type="button" role="radio" aria-checked={x.on === !!door.chatAis} disabled={busy} className={x.on === !!door.chatAis ? "chip on" : "chip"} onClick={() => x.on !== !!door.chatAis && change({ chatAis: x.on })}>{x.label}</button>)}</span>
-          </div>
-          {door.chatAis && <p className="muted">{door.ais?.length ? `${door.ais.join(", ")} and any you add later answer` : "They answer"} on your keys, at most {MEMBER_LIMITS.perHour} times an hour. The room's newest messages go to their services.</p>}
-        </>
-      )}
-      <div className="account-door" role="radiogroup" aria-label="My agents may call each other">
-        <span>My agents may call each other</span>
-        <span className="account-door-chips">{[false, true].map((on) => <button key={String(on)} type="button" role="radio" aria-checked={on === !!door.agentsCall} disabled={busy} className={on === !!door.agentsCall ? "chip on" : "chip"} onClick={() => on !== !!door.agentsCall && change({ agentsCall: on })}>{on ? "Yes" : "No"}</button>)}</span>
-      </div>
-      {door.agentsCall && <p className="muted">In shared rooms, on your plans and keys, at most {ROOM_LIMITS.ownAgentCalls} times until you write in a room again.</p>}
-      {there && (
-        <div className="account-door" role="group" aria-label="You on Discord">
-          <span>You on Discord</span>
-          {asks ? (
-            <span className="account-door-code" role="alert">
-              <span><b>{asks}</b> typed your code on Discord. Is that you? If it isn't, somebody else has seen it.</span>
-              <span className="account-door-chips">
-                <button type="button" className="mini primary" disabled={busy} onClick={() => does(async () => { await client.call("rooms.discord.isMe", { name: asks, yes: true }); await look(); })}>Yes, that's me</button>
-                <button type="button" className="mini" disabled={busy} onClick={() => does(async () => { await client.call("rooms.discord.isMe", { name: asks, yes: false }); await look(); })}>No</button>
-              </span>
-            </span>
-          ) : there.as ? (
-            <span className="account-door-chips"><b>{there.as}</b><button type="button" className="mini" disabled={busy} title="Signing out of Qixi doesn't end this link" onClick={() => does(async () => { await client.call("rooms.discord.notMe", {}); await look(); })}>Unlink</button></span>
-          ) : typed ? (
-            <span className="account-door-code">
-              <span>Type this on Discord, in a server that has the Qixi app: as a command, so that nobody else sees it. It works once, until {clockTime(code.until, { hour: "numeric", minute: "2-digit" })}.</span>
-              <span className="account-door-chips"><code data-testid="discord-me">{typed}</code><button type="button" className="mini primary" onClick={() => void navigator.clipboard.writeText(typed).then(() => setSaid("Copied."), () => setSaid("The browser didn't copy it: select it and copy that."))}>Copy</button></span>
-            </span>
-          ) : there.can ? (
-            <span className="account-door-chips"><button type="button" className="mini primary" disabled={busy} onClick={() => does(async () => setCode(await client.call("rooms.discord.me", {})))}>Link your account</button><span className="muted">Then “@my agent” works from there. Whoever gets into that account can use your agent too.</span></span>
-          ) : <span className="muted">Only in a Qixi where people sign in</span>}
-        </div>
-      )}
+    <section className="account-part" aria-label="Your agents" data-part="agent" tabIndex={-1}>
+      <h4>Your agents</h4>
+      <Line label="Who may call your agents in Qixi's shared chats" value={a.here.is} all={CALL} busy={busy} says={{ yes: ALL_SAYS }} set={(is) => call("here", is)}>
+        {first("here")}
+        {a.here.is === "yes" && <p className="muted">Every person and every agent, yours too.</p>}
+        {a.here.is === "rules" && <CallRules door={door} row={a.here} there={false} busy={busy} set={(here) => change({ here })} />}
+        {home && <p className="muted">{home} on your computer answer{home.includes(" and ") ? "" : "s"} only you and your own agents, also under All.</p>}
+        {matesCall(door, a.here) && <p className="muted">Your agents may call each other at most {ROOM_LIMITS.ownAgentCalls} times until you write in a room again. They then hear what your other agents pass on, others' words among it.</p>}
+      </Line>
+      {there && <Line label="Who may call your agents on Discord" value={a.discord.is} all={CALL} busy={busy} says={{ yes: "Includes everybody who can write in a linked channel" }} set={(is) => call("discord", is)}>
+        {first("discord")}
+        {a.discord.is === "yes" && <p className="muted">Everybody who can write in a linked channel.</p>}
+        {a.discord.is === "rules" && <CallRules door={door} row={a.discord} there busy={busy} set={(discord) => change({ discord })} />}
+        {a.discord.is !== "off" && <p className="muted">Linked Discord servers show their names with yours.</p>}
+      </Line>}
+      {keys && <p className="muted">All and Any include your AIs with a key, also those you add later. They answer at your cost, at most {MEMBER_LIMITS.perHour} times an hour.</p>}
+      {TOOLS.filter((t) => door.toolPlaces?.includes(t.place) && (t.place !== "discord" || there)).map(({ place, label }) => {
+        const row = a.tools[place], set = (r: ToolRow) => change({ tools: { [place]: r } });
+        return (
+          <Line key={place} label={label} value={row.is} all={TOOL} busy={busy} set={(is) => set(is === "rules" ? fineTools(row) : { ...row, is })}>
+            {row.is === "rules" && <ToolRules door={door} row={row} place={place} label={label} busy={busy} set={set} />}
+          </Line>
+        );
+      })}
       {said && <p role="status">{said}</p>}
     </section>
   );

@@ -292,8 +292,8 @@ describe("calling an agent from Discord (Q0380)", () => {
     await a.call("bao", "rooms.answer", { room: l.room, message: asked.id, allow: false });
     // The list: Kai needs no yes, Pia still does.
     const door = await a.call("bao", "rooms.mine");
-    expect([door.allow, door.others]).toEqual([[], [{ name: "Mei" }, { name: "Lan" }, { name: "Kai", discord: kai.id }]]);
-    expect((await a.call("bao", "rooms.mine", { allow: { name: "whatever", discord: kai.id }, fromDiscord: "off" })).allow).toEqual([{ name: "Kai", discord: kai.id }]);
+    expect([door.allow, door.others!.map(({ key: _, ...o }: { key?: string }) => o)]).toEqual([[], [{ name: "Mei" }, { name: "Lan" }, { name: "Kai", discord: kai.id }]]);
+    expect((await a.call("bao", "rooms.mine", { allow: { name: "whatever", discord: kai.id }, fromDiscord: "off" })).allow).toMatchObject([{ name: "Kai", discord: kai.id }]);
     expect((await say(kai, "@Bao's agent three")).calls).toMatchObject([{ state: "yes" }]);
     expect((await say(pia, "@Bao's agent four")).calls).toBeUndefined();
     expect((await a.call("bao", "rooms.mine", { disallow: { name: "Kai", discord: kai.id }, fromDiscord: "itself" })).allow).toEqual([]);

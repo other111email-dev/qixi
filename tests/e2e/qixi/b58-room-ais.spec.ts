@@ -102,7 +102,8 @@ test("a person's AIs answer to their name in a room at once, others' only once t
   await expect(room.getByRole("button", { name: "Stop Ben's Claude" })).toHaveCount(0);
   await shot(ben, "room-ais-answered");
 
-  // Somebody else, on a phone: not offered, and told why nobody answers.
+  // Somebody else, on a phone, under Nobody: not offered, and told why nobody answers.
+  await api.call("rooms.mine", { whenCalled: "off" });
   await goTo(mei, "Chat");
   await pick(mei, "Which chat", /General/);
   await her.fill("@Ben");
@@ -117,14 +118,13 @@ test("a person's AIs answer to their name in a room at once, others' only once t
   await ben.getByRole("button", { name: "Settings", exact: true }).click();
   await ben.getByRole("tab", { name: "Your account" }).click();
   await ben.getByRole("button", { name: "Open your account" }).click();
-  const agent = ben.getByRole("region", { name: "Your agent" }), what = agent.getByRole("radiogroup", { name: "What they may call" });
-  await expect(what.getByRole("radio", { name: "Only my coding agent" })).toBeChecked();
-  await expect(what.getByRole("radio", { name: "Only my coding agent" })).toBeChecked();
+  const agent = ben.getByRole("region", { name: "Your agents" }), what = agent.getByRole("radiogroup", { name: "Who may call your agents in Qixi's shared chats" });
+  await expect(what.getByRole("radio", { name: "Nobody" })).toBeChecked();
   await agent.scrollIntoViewIfNeeded();
   await shot(ben, "room-ais-account-shut");
-  await what.getByRole("radio", { name: "My chat AIs too" }).click();
-  await expect(what.getByRole("radio", { name: "My chat AIs too" })).toBeChecked();
-  await expect(agent).toContainText("on your keys, at most 20 times an hour");
+  await what.getByRole("radio", { name: "Ask me first" }).click();
+  await expect(what.getByRole("radio", { name: "Ask me first" })).toBeChecked();
+  await expect(agent).toContainText("answer at your cost, at most 20 times an hour");
   await shot(ben, "room-ais-account");
   stub.say = () => "Yes, it is stuck.";
   await her.fill("@Ben");

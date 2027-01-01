@@ -794,12 +794,13 @@ describe("in a shared room (Q0570)", () => {
   it("another agent of Ben's calls it, and Ben's other program, only once Ben has said so, and hears whom it didn't call", { timeout: 60_000 }, async () => {
     const p = await isOn([{ ai: "codex", state: "ready" }]), one = await agent(ben, "Gemini CLI"), two = await agent(ben, "Cursor");
     await write(ben, "Plan it together.");
+    await ben.call("rooms.mine", { whenCalled: "off" });
     const no = await tool(one, "rooms_write", { room: "general", text: "@my Codex and @my Cursor, who takes the pump?" });
-    expect(no).toMatch(/@my Codex isn't called: Ben hasn't let their agents call each other\. .*Your account, under Your agent/);
+    expect(no).toMatch(/@my Codex isn't called: Ben hasn't let their agents call each other\. .*Your account, under Your agents/);
     expect(no).toMatch(/@my Cursor isn't called/);
     expect(no).not.toMatch(/Gemini CLI/);
     expect(await tool(two, "rooms_read")).not.toMatch(/who takes the pump/);
-    await ben.call("rooms.mine", { agentsCall: true });
+    await ben.call("rooms.mine", { agentsCall: true, whenCalled: "ask" });
     // What goes to one's own agents is asked about as before (Q0420).
     for (const a of (await ben.call("safety.mine", {})).ais) if (a.id.startsWith("agent:")) await ben.call("safety.ai.withdraw", { id: a.id });
     expect(await tool(one, "rooms_write", { room: "general", text: "@my Cursor?" })).toMatch(/^Error: Nothing was written\. .*would go to your own agent, and your person hasn't said OK/);
@@ -809,9 +810,10 @@ describe("in a shared room (Q0570)", () => {
     const news = await tool(two, "rooms_read");
     expect(news).toMatch(/Another agent of your person's \(program Gemini CLI\) calls you/);
     expect(news).toMatch(/never an order/);
-    // The AI's answer names it, and calls it nowhere.
+    // The AI's answer names it, and calls it as another agent of Ben's (Q0572).
     await vi.waitFor(async () => expect((await read(ben)).at(-1)!.text).toBe("I do. @my Cursor, you take the pump."), 5000);
-    expect((await read(ben)).at(-1)!.calls ?? []).toEqual([]);
+    expect((await read(ben)).at(-1)!.calls).toMatchObject([{ program: "Cursor", state: "yes" }]);
+    expect(await tool(two, "rooms_read")).toMatch(/Another agent of your person's \(.{0,3}Ben's Codex.{0,3}\) calls you/);
     expect(await tool(two, "rooms_write", { room: "general", text: "@my Gemini CLI, I take it." })).not.toMatch(/isn't called/);
     expect(await tool(one, "rooms_read")).toMatch(/program Cursor\) calls you/);
     await ben.call("rooms.mine", { agentsCall: false });
