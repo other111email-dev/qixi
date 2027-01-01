@@ -848,51 +848,73 @@ describe("in a shared room (Q0570)", () => {
     await vi.waitFor(async () => expect((await its()).antigravity).toBe("on"), 5000);
   });
 
-  it.skipIf(process.platform === "win32")("the real program takes a new line: its own entry is replaced, with three computers too, and what was turned off in Qixi stays off though it never heard of it (Q0571)", { timeout: 60_000 }, async () => {
-    const links = [await pair(ben, "One"), await pair(ben, "Two"), await pair(ben, "Three")], idOf = (l: PairReply) => store.byComputer(l.link)?.device;
-    const its = links[1]!, others = [idOf(links[0]!), idOf(links[2]!)], was = idOf(its)!;
+  /** The real program in a home of its own, with an Antigravity that leaves a mark when it is started. `its`: what 0.5.0 had kept, without a word of "off". */
+  function home(its?: PairReply) {
+    const at = mkdtempSync(join(tmpdir(), "zhinu-computer-home-")), own = join(at, ".config/qixi-connect"), bin = join(at, ".local/bin"), file = join(own, "link.json");
+    for (const d of [own, bin]) mkdirSync(d, { recursive: true });
+    if (its) writeFileSync(file, JSON.stringify({ qixi: base, link: its.link, key: its.key, mcp: its.mcp, person: "Ben", level: "edit" }), { mode: 0o600 });
+    writeFileSync(join(own, "yes.json"), JSON.stringify({ [base]: ["antigravity"] }));
+    writeFileSync(join(bin, "agy"), `#!/bin/sh\ntouch ${join(at, "began")}\n`, { mode: 0o755 });
+    return {
+      link: () => JSON.parse(readFileSync(file, "utf8")) as PairReply, file, began: () => existsSync(join(at, "began")),
+      pair: async (line: string) => {
+        const p = spawn(process.execPath, [join(ROOT, "apps/connect/src/main.ts"), "pair", line], { env: { HOME: at, PATH: "/nowhere" }, stdio: ["pipe", "pipe", "pipe"] });
+        let out = "";
+        for (const s of [p.stdout, p.stderr]) s.on("data", (d) => (out += d));
+        p.stdin.end("yes\n");
+        return { code: await new Promise((ok) => p.on("close", ok)), out };
+      },
+    };
+  }
+  const idOf = (l: PairReply) => store.byComputer(l.link)?.device, computers = () => store.programs("Ben").filter((p) => p.computer).length;
+
+  it.skipIf(process.platform === "win32")("the real program takes a new line, also when the answer to it is lost: with three computers its own entry goes on, and what was turned off stays off (Q0571)", { timeout: 60_000 }, async () => {
+    const links = [await pair(ben, "One"), await pair(ben, "Two"), await pair(ben, "Three")], its = links[1]!, others = () => [idOf(links[0]!), idOf(links[2]!)], were = others(), was = idOf(its)!;
     await ben.call("ai.program.antigravity", { id: was, on: false });
-    // As 0.5.0 left it: no word of "off" in its file, and the old option, which is a yes, in the unit.
-    const home = mkdtempSync(join(tmpdir(), "zhinu-computer-home-")), own = join(home, ".config/qixi-connect"), bin = join(home, ".local/bin"), began = join(home, "began"), unit = join(home, ".config/systemd/user");
-    for (const d of [own, bin, unit]) mkdirSync(d, { recursive: true });
-    writeFileSync(join(own, "link.json"), JSON.stringify({ qixi: base, link: its.link, key: its.key, mcp: its.mcp, person: "Ben", level: "edit" }), { mode: 0o600 });
-    writeFileSync(join(unit, "qixi-connect.service"), 'ExecStart="node" "main" "run" "--antigravity-although-not-proven"\n');
-    writeFileSync(join(bin, "agy"), `#!/bin/sh\ntouch ${began}\n`, { mode: 0o755 });
-    const typedLine = await line(ben);
-    const go = (args: string[], input: string) => new Promise<{ code: number | null; out: string }>((ok) => {
-      const p = spawn(process.execPath, [join(ROOT, "apps/connect/src/main.ts"), ...args], { env: { HOME: home, PATH: "/nowhere" }, stdio: ["pipe", "pipe", "pipe"] });
-      let out = "";
-      for (const s of [p.stdout, p.stderr]) s.on("data", (d) => (out += d));
-      p.on("close", (code) => ok({ code, out }));
-      p.stdin.end(input);
-    });
-    const r = await go(["pair", typedLine], "yes\n");
-    expect(r).toMatchObject({ code: 0, out: expect.stringMatching(/Connected\.[^]*Antigravity is turned off in Qixi/) });
-    const now = JSON.parse(readFileSync(join(own, "link.json"), "utf8")) as PairReply, id = store.byComputer(now.link)!.device;
-    expect([now.off, store.offOn(id), store.byComputer(its.link)]).toEqual([["antigravity"], ["antigravity"], undefined]);
-    expect(JSON.parse(readFileSync(join(own, "yes.json"), "utf8"))).toEqual({ [base]: ["antigravity"] });
-    expect([idOf(links[0]!), idOf(links[2]!)]).toEqual(others);
-    expect(store.programs("Ben").filter((p) => p.computer)).toHaveLength(3);
-    expect(existsSync(began)).toBe(false);
+    const c = home(its), before = readFileSync(c.file, "utf8"), still = () => [computers(), others(), store.offOn(idOf(its)!)], good = [3, were, ["antigravity"]];
+    // Qixi does it, and the answer never arrives.
+    const replies = Gate.prototype as unknown as { json(res: { destroy(): void }, status: number, body: object): void }, json = replies.json;
+    let lost = 0;
+    const drops = vi.spyOn(replies, "json").mockImplementation(function (this: unknown, res, status, body) { return "mcp" in body && ++lost ? res.destroy() : json.call(this as never, res, status, body); });
+    const out = (await c.pair(await line(ben))).out;
+    drops.mockRestore();
+    expect([lost, out]).toEqual([1, expect.stringContaining("can't be reached")]);
+    expect(idOf(its)).not.toBe(was); // it was done there
+    expect([readFileSync(c.file, "utf8"), ...still()]).toEqual([before, ...good]);
+    expect(store.byToken(its.key)?.device).toBe(idOf(its));
+    // The next one works, and so does the connection all the while.
+    expect(await c.pair(await line(ben))).toMatchObject({ code: 0, out: expect.stringMatching(/Connected\.[^]*Antigravity is turned off in Qixi/) });
+    expect([c.link().link, c.link().key, c.link().off, ...still()]).toEqual([its.link, its.key, ["antigravity"], ...good]);
+    expect(c.began()).toBe(false);
   });
 
-  it("a new line replaces only an entry of the same person's; the limit and the code stay as they were (Q0571)", async () => {
-    const meis = await pair(mei, "Mei's"), one = await pair(ben, "One"), id = (l: PairReply) => store.byComputer(l.link)?.device;
+  it.skipIf(process.platform === "win32")("disconnected in Qixi and then a new line: the yes on the computer alone doesn't turn Antigravity on again (Q0571)", { timeout: 60_000 }, async () => {
+    const its = await pair(ben, "One");
+    await ben.call("ai.program.antigravity", { id: idOf(its)!, on: false });
+    const c = home();
+    await ben.call("ai.program.end", { id: idOf(its)! });
+    expect(await c.pair(await line(ben))).toMatchObject({ code: 0, out: expect.stringContaining("Antigravity is turned off in Qixi") });
+    expect([c.link().off, store.offOn(idOf(c.link())!), c.began()]).toEqual([["antigravity"], ["antigravity"], false]);
+  });
+
+  it("a new line goes on with an entry of the same person's only; the limit and the code stay as they were (Q0571)", async () => {
+    const meis = await pair(mei, "Mei's"), one = await pair(ben, "One");
     const again = async (code: string, replaces?: string) => post("/computer/pair", { v: 1, code, name: "x", ...(replaces !== undefined ? { replaces } : {}) }), code = async () => readPairingLine(await line(ben))!.code;
-    const was = id(meis);
-    // Another person's, one that is gone and one that is none: nothing is replaced, and what can be off is off.
+    const was = idOf(meis);
+    // Another person's, one that is gone and one that is none: a new one is made, and what can be off is off.
     const two = await again(await code(), meis.link);
-    expect([two.status, two.body["off"], id(meis)]).toEqual([200, ["antigravity"], was]);
+    expect([two.status, two.body["off"], two.body["goesOn"], idOf(meis)]).toEqual([200, ["antigravity"], undefined, was]);
     await again(await code(), `qixi-computer-${"a".repeat(43)}`);
     for (const replaces of [undefined, meis.link, "x"]) expect((await again(await code(), replaces)).body.says).toMatch(/3 computers connected already/);
-    expect(id(meis)).toBe(was);
-    // Without a good code the old credential replaces nothing. One that was on stays on.
+    expect(idOf(meis)).toBe(was);
+    // Without a good code nothing changes. What was on stays on; no secret is said again.
+    const id = idOf(one);
     expect((await again("used-used-used", one.link)).status).toBe(404);
-    expect(id(one)).toBeDefined();
+    expect(idOf(one)).toBe(id);
     const c = await code(), next = await again(c, one.link);
-    expect([next.status, next.body["off"], id(one)]).toEqual([200, undefined, undefined]);
-    expect((await again(c, (next.body as unknown as PairReply).link)).status).toBe(404);
-    expect(id(next.body as unknown as PairReply)).toBeDefined();
+    expect([next.status, next.body["goesOn"], next.body["off"], next.body["link"], next.body["key"], computers()]).toEqual([200, true, undefined, undefined, undefined, 3]);
+    expect((await again(c, one.link)).status).toBe(404);
+    expect(idOf(one)).toBeDefined();
   });
 
   it("with an older program there the room says what to do, and the computer isn't asked", { timeout: 60_000 }, async () => {

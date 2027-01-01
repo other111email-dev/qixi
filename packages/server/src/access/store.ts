@@ -1145,33 +1145,40 @@ export class AccessStore {
   }
   /** Uses it: once. Undefined: wrong, used, replaced, too late, or its browser or person is gone. Without room for the key it is refused, and stays unused. */
   useSetupCode(code: string, name: string): { id: string; key: string; person: string; level: AccessLevel } | undefined {
-    return this.takeCode(code, name, "My coding agent");
+    const r = this.takeCode(code, name, "My coding agent");
+    return r && { ...r, key: r.key! };
   }
   /**
    * The same for Qixi Connect (Q0270): with the credential that only fetches its person's jobs. `may`: whether this Qixi offers it to them.
-   * `replaces`: the credential that this computer had (Q0571). Who has it may end that entry anyway; it goes in the same step, so that an update
-   * needs no room of its own, and what was off there is off here.
+   * `replaces`: the credential that this computer has (Q0571). Of the same person's, that entry goes on, for the new code: its secrets stay, so
+   * `link` and `key` are undefined. So an answer that gets lost leaves the computer connected, and an update needs no room of its own.
+   * `off`: what the computer wants to be off.
    */
-  pairComputer(code: string, name: string, may: (person: string) => boolean, replaces?: string): { id: string; key: string; link: string; person: string; level: AccessLevel; off: ConnectAi[] } | undefined {
+  pairComputer(code: string, name: string, may: (person: string) => boolean, { replaces, off = [] }: { replaces?: string | undefined; off?: readonly ConnectAi[] } = {}): { id: string; key?: string; link?: string; person: string; level: AccessLevel; off: ConnectAi[] } | undefined {
     const link = `qixi-computer-${secret()}`;
-    let off: readonly string[] = [], replaced = false;
+    let now: readonly string[] = off, renewed = false;
     const r = this.takeCode(code, name, "My computer", (f, id, person) => {
+      if (renewed) return;
       const theirs = (f.computers ?? []).filter((c) => f.devices.some((d) => d.id === c.id && same(d.person, person) && this.alive(d)));
       if (theirs.length >= CONNECT_LIMITS.computers) throw new AccessRefusal(`You have ${CONNECT_LIMITS.computers} computers connected already: end one first`);
-      f.computers = [...(f.computers ?? []), { id, hash: hash(link), ...(off.length ? { off: [...off] } : {}) }];
-    }, (f, person) => {
-      if (!may(person)) throw new AccessRefusal("This Qixi doesn't offer that to you");
-      if (replaces === undefined) return;
-      const old = CONNECT_LINK.test(replaces) ? f.computers?.find((c) => c.hash === hash(replaces)) : undefined;
-      replaced = !!old && f.devices.some((d) => d.id === old.id && same(d.person, person));
+      f.computers = [...(f.computers ?? []), { id, hash: hash(link), ...(now.length ? { off: [...now] } : {}) }];
+    }, (f, c, label) => {
+      if (!may(c.person)) throw new AccessRefusal("This Qixi doesn't offer that to you");
+      if (replaces === undefined) return false;
+      const its = CONNECT_LINK.test(replaces) ? f.computers?.find((x) => x.hash === hash(replaces)) : undefined;
+      const d = its && f.devices.find((x) => x.id === its.id && this.alive(x) && same(x.person, c.person));
       // One that is gone, or another person's: whether it was off isn't known here, so it is.
-      off = replaced ? old!.off ?? [] : CONNECT_SWITCHED;
-      if (!replaced) return;
-      f.devices = f.devices.filter((d) => d.id !== old!.id);
-      f.computers = f.computers!.filter((c) => c !== old);
+      if (!its || !d) return (now = CONNECT_SWITCHED), false;
+      now = [...new Set([...(its.off ?? []), ...off])];
+      const at = new Date(this.now()).toISOString();
+      // The code's id, by which its person's page sees that it was used.
+      its.id = c.id;
+      if (now.length) its.off = [...now];
+      Object.assign(d, { id: c.id, label, at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString(), ...(this.several ? { via: c.via } : {}) });
+      return (renewed = true);
     });
-    if (r && replaced) this.onChange();
-    return r && { ...r, link, off: CONNECT_SWITCHED.filter((a) => off.includes(a)) };
+    if (r && renewed) this.onChange();
+    return r && { id: r.id, person: r.person, level: r.level, ...(renewed ? {} : { key: r.key!, link }), off: CONNECT_SWITCHED.filter((a) => now.includes(a)) };
   }
   /** Whose computer this credential is; its entry's id is the program's. Good for nothing that asks `byToken`. */
   byComputer(link: string): SignedIn | undefined {
@@ -1208,7 +1215,7 @@ export class AccessStore {
     const f = this.read(), c = this.codeIn(f, code, true);
     return c && { person: c.person, level: this.levelOf(f, c.person)! };
   }
-  private takeCode(code: string, name: string, otherwise: string, computer?: (f: File, id: string, person: string) => void, first?: (f: File, person: string) => void): { id: string; key: string; person: string; level: AccessLevel } | undefined {
+  private takeCode(code: string, name: string, otherwise: string, computer?: (f: File, id: string, person: string) => void, /** True: an entry that is there goes on for this code, and no new one is made. */ first?: (f: File, c: { id: string; person: string; via: string }, label: string) => boolean): { id: string; key?: string; person: string; level: AccessLevel } | undefined {
     const find = (f: File) => this.codeIn(f, code, !!computer);
     if (!find(this.read())) return undefined; // nothing is written for a guess
     let label = otherwise;
@@ -1220,11 +1227,10 @@ export class AccessStore {
     return this.write((f) => {
       const c = find(f);
       if (!c) return undefined;
-      first?.(f, c.person);
-      const { id, key } = this.putProgram(f, c.person, label, c.via, c.id);
+      const { id, key } = first?.(f, c, label) ? { id: c.id } : this.putProgram(f, c.person, label, c.via, c.id);
       computer?.(f, id, c.person);
       f.codes = f.codes!.filter((x) => x !== c);
-      return { id, key, person: c.person, level: this.levelOf(f, c.person)! };
+      return { id, ...(key === undefined ? {} : { key }), person: c.person, level: this.levelOf(f, c.person)! };
     });
   }
 

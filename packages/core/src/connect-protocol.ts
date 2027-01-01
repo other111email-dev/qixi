@@ -108,10 +108,12 @@ export interface PairRequest {
   /** What the person knows this computer by, for their list. */
   name: string;
   /**
-   * The `link` of this computer's connection to this Qixi until now (Q0571): this one takes its place, and what was off there stays off. Only
-   * one of the same person's is replaced. Of one that Qixi doesn't find nothing is known, so all that can be off is off.
+   * The `link` that this computer has for this Qixi (Q0571). Of the same person's it goes on, with its `key` and what was off, and the reply says
+   * `goesOn`. Of one that Qixi doesn't find nothing is known: this is a new one, and all that can be off is off.
    */
   replaces?: string;
+  /** To be off from the start: what a yes is kept for on the computer though its connection is gone, and with it what its person had set. */
+  off?: ConnectAi[];
 }
 export interface PairReply {
   v: number;
@@ -127,6 +129,8 @@ export interface PairReply {
   more?: ConnectAi[];
   off?: ConnectAi[];
 }
+/** The connection that `PairRequest.replaces` names goes on: the computer keeps its `link` and `key`. */
+export type PairGoesOn = Omit<PairReply, "link" | "key"> & { goesOn: true };
 
 export interface NextRequest {
   v: number;

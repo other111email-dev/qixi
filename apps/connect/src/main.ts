@@ -6,7 +6,7 @@ import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { CONNECT_AIS, readPairingLine } from "../../../packages/core/src/connect-protocol.ts";
+import { CONNECT_AIS, CONNECT_SWITCHED, readPairingLine } from "../../../packages/core/src/connect-protocol.ts";
 import { findProgram, type Agent, type Host, type Look } from "./agent.ts";
 import { agy, RUNS as AGY_RUNS } from "./agy.ts";
 import { connect, endLink, needsYes, pair, Refused, TURNED_OFF, whose, type Status } from "./client.ts";
@@ -213,9 +213,11 @@ async function doPair(from?: string): Promise<boolean> {
   if (!(await yes(`Connect to ${at}${who ? ` as ${who.person}` : ""}?`))) return say("Nothing was connected."), false;
   try {
     if (await running()) return say(RUNS), false; // Started while the question stood there.
-    const old = loadLink(dir), l = await pair(qixi, p.code, hostname().slice(0, 60) || "My computer", old && sameServer(old.qixi, qixi) ? old.link : undefined);
+    const old = loadLink(dir), its = old && sameServer(old.qixi, qixi) ? old : undefined;
+    // A yes from an earlier connection that is gone, and with it whether it was turned off in Qixi: then it is off until its person turns it on there.
+    const l = await pair(qixi, p.code, hostname().slice(0, 60) || "My computer", { link: its, off: its ? [] : CONNECT_SWITCHED.filter((a) => saidYes(dir, qixi, a)) });
     saveLink(dir, l);
-    if (old) await endLink(old).catch(() => {});
+    if (old && old.link !== l.link) await endLink(old).catch(() => {});
     if (who && who.person === l.person) say(`Connected.${l.level === "look" ? " You may only look there, so your AI may too." : ""}`);
     else say(`\nConnected as ${l.person}${l.level === "look" ? ", who may only look there" : ""}. If that isn't you, run "qixi-connect remove" now.`);
     await askClaude();

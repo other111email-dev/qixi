@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import {
   CONNECT_AIS, CONNECT_LATER, CONNECT_LIMITS, CONNECT_LINK, CONNECT_PATHS, CONNECT_PROGRAM, CONNECT_VERSION,
-  type ConnectAi, type ConnectJob, type ConnectRefusal, type ConnectSaid, type NextReply, type NextRequest, type PairReply, type PairRequest, type TellReply, type WhoReply, type WhoRequest,
+  type ConnectAi, type ConnectJob, type ConnectRefusal, type ConnectSaid, type NextReply, type NextRequest, type PairGoesOn, type PairReply, type PairRequest, type TellReply, type WhoReply, type WhoRequest,
 } from "../../../packages/core/src/connect-protocol.ts";
 import type { Agent, Host, Look } from "./agent.ts";
 import { shown } from "./shown.ts";
@@ -61,11 +61,11 @@ export async function whose(qixi: string, code: string): Promise<{ person: strin
     throw e;
   }
 }
-export async function pair(qixi: string, code: string, name: string, replaces?: string): Promise<Link> {
-  const p = (await post(qixi + CONNECT_PATHS.pair, undefined, { v: CONNECT_VERSION, code, name, ...(replaces !== undefined && { replaces }) } satisfies PairRequest, new AbortController().signal, 30_000)) as PairReply;
-  if (!CONNECT_LINK.test(p.link) || typeof p.key !== "string" || !/^[\w.~+/=-]{16,500}$/.test(p.key) || !sameQixi(qixi, p.mcp)) throw new Error("That Qixi answered something this program doesn't understand.");
+export async function pair(qixi: string, code: string, name: string, had: { link?: Link | undefined; off?: ConnectAi[] } = {}): Promise<Link> {
+  const p = (await post(qixi + CONNECT_PATHS.pair, undefined, { v: CONNECT_VERSION, code, name, ...(had.link && { replaces: had.link.link }), ...(had.off?.length && { off: had.off }) } satisfies PairRequest, new AbortController().signal, 30_000)) as PairReply | PairGoesOn, { link, key } = "goesOn" in p && p.goesOn === true && had.link ? had.link : (p as PairReply);
+  if (!CONNECT_LINK.test(link) || typeof key !== "string" || !/^[\w.~+/=-]{16,500}$/.test(key) || !sameQixi(qixi, p.mcp)) throw new Error("That Qixi answered something this program doesn't understand.");
   const more = laterOnes(p.more), off = offOnes(p.off);
-  return { qixi, link: p.link, key: p.key, mcp: p.mcp, person: shown(p.person).slice(0, 100), level: p.level === "look" ? "look" : "edit", ...(more.length && { more }), ...(off.length && { off }) };
+  return { qixi, link, key, mcp: p.mcp, person: shown(p.person).slice(0, 100), level: p.level === "look" ? "look" : "edit", ...(more.length && { more }), ...(off.length && { off }) };
 }
 export const endLink = (l: Link) => post(l.qixi + CONNECT_PATHS.end, l.link, { v: CONNECT_VERSION }, new AbortController().signal, 15_000);
 
