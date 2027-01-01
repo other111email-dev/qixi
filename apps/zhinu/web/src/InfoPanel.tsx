@@ -171,7 +171,12 @@ function dotted(items: ReactNode[]): ReactNode[] {
 function FieldInput({ name, value, onSave, focusKey, recheck }: { name: string; value: string; onSave(v: string): void; focusKey?: number; /** Enter saves it unchanged too: an order number that was looked up and is right (D0557). */ recheck?: boolean }) {
   const [v, setV] = useState(value);
   const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => setV(value), [value]);
+  // What is being typed stays when the answer to the edit before (or someone else's) arrives; `sent`: saved, not heard back yet.
+  const typing = useRef(false), sent = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    sent.current = undefined;
+    if (!typing.current) setV(value);
+  }, [value]);
   useEffect(() => {
     if (focusKey) {
       ref.current?.focus();
@@ -180,9 +185,13 @@ function FieldInput({ name, value, onSave, focusKey, recheck }: { name: string; 
   }, [focusKey]);
   // Escape's own blur comes before the old value is drawn again: without this it saved what was typed.
   const dropped = useRef(false);
+  const changed = v !== value || (sent.current !== undefined && sent.current !== v);
   const save = () => {
+    typing.current = false;
     if (dropped.current) return void (dropped.current = false);
-    if (v !== value) onSave(v);
+    if (!changed) return;
+    sent.current = v;
+    onSave(v);
   };
   return (
     <input
@@ -190,11 +199,14 @@ function FieldInput({ name, value, onSave, focusKey, recheck }: { name: string; 
       className="field-input"
       value={v}
       aria-label={name}
-      onChange={(e) => setV(e.target.value)}
+      onChange={(e) => {
+        typing.current = true;
+        setV(e.target.value);
+      }}
       onBlur={save}
       onKeyDown={(e) => {
         if (e.key === "Enter") {
-          if (recheck && v === value) onSave(v);
+          if (recheck && !changed) onSave(v);
           (e.target as HTMLInputElement).blur();
         }
         if (e.key === "Escape") {
@@ -368,7 +380,7 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
                 <dt>{k}</dt>
                 <dd>
                   {onEditField && k !== "Library" ? (
-                    <FieldInput name={k} value={v} onSave={(nv) => onEditField(k, nv)} {...(recheck?.fields.includes(k) ? { recheck: true } : {})} {...(k === "Value" && editValueKey ? { focusKey: editValueKey } : {})} />
+                    <FieldInput key={info.ids[0]} name={k} value={v} onSave={(nv) => onEditField(k, nv)} {...(recheck?.fields.includes(k) ? { recheck: true } : {})} {...(k === "Value" && editValueKey ? { focusKey: editValueKey } : {})} />
                   ) : (
                     v || "—"
                   )}

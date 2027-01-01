@@ -166,3 +166,36 @@ test("another value typed into a library part: its order number goes with it, in
   await expect.poll(lcsc).toBe("C1");
   c.close();
 });
+
+test("a value typed while the answer to the one before is still on its way isn't lost", async ({ page }) => {
+  // What the server sends this page arrives 800 ms late (in order), as on a slow line.
+  await page.routeWebSocket(/\/rpc/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((m) => void setTimeout(() => ws.send(m), 800));
+    ws.onMessage((m) => server.send(m));
+  });
+  const c = await connectSession(RPC, ben, WebSocket as never);
+  await c.call("cell.create", { name: "typed-fast-e2e" });
+  const placed = await c.call("libraries.place", { library: "generic", cell: "R", parameters: { value: "330" }, package: "0603", at: { x: 76.2, y: 76.2 } });
+  const saved = async () => Object.values((await c.call("state.get", {}))!.project.sheets).flatMap((s) => s.symbols).find((x) => x.uuid === placed.uuid)!.fields["Value"];
+  await page.goto("/");
+  await expect(page.locator('.app[data-design$="typed-fast-e2e"]')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
+  const info = await card(page, placed.reference!), value = info.getByLabel("Value", { exact: true });
+  if (!(await value.isVisible())) await info.getByRole("button", { name: /^Fields/ }).click();
+  await value.fill("1k");
+  await value.press("Enter");
+  await expect.poll(saved).toBe("1k");
+  // The page hasn't heard of the 1k yet: it arrives while this is being typed.
+  await value.fill("2k2");
+  await expect(info.getByText("1k", { exact: true })).toBeVisible();
+  await expect(value).toHaveValue("2k2");
+  await value.press("Enter");
+  await expect.poll(saved).toBe("2k2");
+  // Back to what the page still has as saved: that is a change too.
+  await value.fill("1k");
+  await value.press("Enter");
+  await expect.poll(saved).toBe("1k");
+  await expect(value).toHaveValue("1k");
+  c.close();
+});
