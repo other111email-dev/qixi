@@ -157,7 +157,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await expect(who).toBeVisible();
   const chats = p.getByRole("complementary", { name: "Chats" }), ofChats = p.locator(".phone-chat-head").getByRole("button", { name: "Chats" });
   await ofChats.tap();
-  await chats.getByRole("button", { name: "Shared" }).tap();
+  await chats.getByRole("button", { name: /^Shared/ }).tap();
   await expect(chats.getByRole("button", { name: "New thread" })).toBeVisible();
   await chats.getByRole("button", { name: /^General/ }).tap();
   await expect(p.getByTestId("room")).toBeVisible();

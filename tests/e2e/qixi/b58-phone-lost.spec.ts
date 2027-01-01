@@ -15,6 +15,7 @@ import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 import { goTo, pick, sheet, who, yourAis } from "../phone-menus.ts";
 import { ask, EMPTY, holds } from "../ask.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 9, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, link = "";
@@ -439,9 +440,9 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
     await p.setViewportSize({ width: 390, height: 780 });
     await expect(async () => {
       await zoom(1);
-      const at = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-foot .chat-box")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
+      const wide = await pageWidth(p), at = await p.evaluate(() => ({ keys: document.documentElement.style.getPropertyValue("--phone-keys"), under: innerHeight - document.querySelector(".phone-foot .chat-box")!.getBoundingClientRect().bottom, page: `${innerWidth}x${innerHeight} at ${visualViewport!.scale}` }));
       expect(at.page, "the page is as wide as the phone").toBe("390x780 at 1");
-      expect(at.wide, "nothing is wider than the phone").toBeLessThanOrEqual(390); // not innerWidth, which grows with it
+      expect(wide, "nothing is wider than the phone").toBeLessThanOrEqual(390); // not innerWidth, which grows with it
       expect(at.keys, "no keyboard is there").toBe("0px");
       expect(at.under).toBeLessThan(12);
     }).toPass({ timeout: 3000 });
@@ -452,15 +453,15 @@ test("whatever stands over the box in the Chat window, a finger at Send hits Sen
     await free("own chat, turned upright", true, [[390, 780]]);
   }
   // What that looks for is seen: something 500 px wide.
-  const wide = await p.evaluate(async () => {
+  const out = await p.evaluateHandle(() => {
     const e = document.body.appendChild(document.createElement("div"));
     e.style.cssText = "position: absolute; top: 0; left: 0; width: 500px; height: 10px";
-    await new Promise((ok) => setTimeout(ok, 300));
-    const w = document.documentElement.scrollWidth;
-    e.remove();
-    return w;
+    return e;
   });
-  expect(wide).toBeGreaterThan(390);
+  await p.waitForTimeout(300);
+  expect(await pageWidth(p)).toBeGreaterThanOrEqual(500);
+  expect(await p.evaluate(() => document.documentElement.scrollWidth), "the page itself is held").toBe(390);
+  await out.evaluate((e) => e.remove());
   // Zoomed in by two fingers and moved to a button: no keyboard is taken to be there, and a finger hits what it is on (it is noted, not done).
   const TOUCH = ["touchstart", "touchend", "pointerdown", "pointerup", "mousedown", "mouseup", "click"];
   for (const scale of [1.17, 3]) for (const [name, q] of Object.entries({ Send: ".chat-send", "the box": ".chat-input textarea", "the menu": ".phone-windows", Draw: ".phone-tools .draw-toggle", "take out": ".chat-attach button.close" })) {

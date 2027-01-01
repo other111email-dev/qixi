@@ -99,7 +99,7 @@ test("a page made narrow and wide again keeps the queue, the thread, its words a
   await expect(queued).toHaveCount(2);
 
   await page.locator(".chat-chats-button").first().click();
-  await chat(page).getByRole("button", { name: "Shared", exact: true }).click();
+  await chat(page).getByRole("button", { name: /^Shared/ }).click();
   await chat(page).getByRole("button", { name: /Knob arm/ }).first().click();
   await expect(room(page)).toContainText("Which screw?");
   await room(page).getByRole("textbox", { name: "Message" }).fill("M3, for the thread");

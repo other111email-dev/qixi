@@ -8,6 +8,7 @@ import { type CDPSession, expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type Project, type SessionClient } from "@zhinu/core";
 import { readServerPort, socketWith } from "../../../packages/mcp/src/find-qixi.ts";
 import { PAGES_BUILT, serverBehindProxy, type ServerBehindProxy } from "./behind-proxy.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 2;
 const SHOTS = process.env.QIXI_SHOTS ?? "shots/batch-43-s4";
@@ -125,7 +126,7 @@ test.beforeEach(async () => {
 
 test("sign in, and open a cell", async () => {
   // Nothing wider than the phone: the page itself never scrolls sideways.
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await pageWidth(page)).toBeLessThanOrEqual(390);
   await both("3-cell");
   // The tools stay inside the phone too.
   await toolsMenu();

@@ -470,7 +470,8 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   const editing = z.has("layout") && mode === "2d" && (s.from === "layout" || !!fixedLayout);
   if (editing) hadEditor.current = true;
   const mayEdit = !!client && can(client, "edit_design");
-  const canStart = main && !viewOnlyAsked && z.has("layout") && mayEdit && !!z.project && s.from !== "layout";
+  // On a phone nothing in the window of a board file takes View only back, and the file can't be changed anyway.
+  const canStart = main && !(viewOnlyAsked && !(phone && fixed)) && z.has("layout") && mayEdit && !!z.project && s.from !== "layout";
   const start = useCallback((from: "board" | "schematic" | "blank", technology?: string) => {
     if (!client) return;
     client.call("layout.start", { from, ...(technology ? { technology } : {}) }).then((r) => toast(r.text.split("\n").slice(0, 2).join(" ")), (e: Error) => toast(e.message));
@@ -598,7 +599,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
       {/* The white row (d11, M1 §1): the cell pill, 2D / 3D, Top side / Bottom side, Find, then the rest. */}
       {phone ? (
         <PhoneMenu board={!!board} about={row?.about} attrs={row?.attrs} onActivate={row?.onActivate} cell={row?.lead} find={row ? row.find : plainFind}
-          hand={fixed || (s.from === "layout" && !(z.has("layout") && mayEdit)) ? "never" : s.from === "layout" ? (viewOnly ? "view" : "edit") : undefined}
+          hand={fixed || (s.from === "layout" && !(z.has("layout") && mayEdit)) ? "never" : s.from === "layout" ? (viewOnly ? "view" : "edit") : keptViewOnly ? "view" : undefined}
           setEdit={(on) => (prefs ? prefs.setEdits(on) : (setOwnEdits(on), setOwnViewOnly(false)))}
           mode={mode} setMode={setMode} side={side} setSide={setSide} layers={pickLayers} checks={editing && checksChip} editor={editing} fit={() => view.current?.fit()}
           more={stepToggle} onExport={mayExport ? () => setExporting(true) : undefined} />

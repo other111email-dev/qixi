@@ -10,6 +10,7 @@ import { type Browser, expect, type Locator, type Page, test } from "@playwright
 import { type Actor, connectSession } from "@zhinu/core";
 import { byCell } from "../cell-id.ts";
 import { computerLayout, goTo, pick, yourAis } from "../phone-menus.ts";
+import { pageWidth } from "../page-width.ts";
 
 test.use({ actionTimeout: 15_000 });
 const SHOTS = process.env.ZHINU_SHOTS;
@@ -40,13 +41,13 @@ const menu = async (p: Page, which: "Windows" | "Tools") => {
 };
 /** Nothing is wider than the page, and every button in sight at the bottom is whole on it and high enough for a finger. */
 async function fits(p: Page) {
+  const wide = await pageWidth(p) - p.viewportSize()!.width;
   const r = await p.evaluate(() => ({
-    wide: document.documentElement.scrollWidth - window.innerWidth,
     sideways: [...document.querySelectorAll(".phone-tools, .phone-sheet, .phone-foot, .ink-tools, .ink-more")].filter((e) => (e as HTMLElement).offsetParent !== null && e.scrollWidth > e.clientWidth + 1).map((e) => e.className),
     bad: [...document.querySelectorAll<HTMLElement>(".phone-tools button, .phone-foot .chat-box button")].filter((b) => b.offsetWidth).map((b) => ({ words: b.textContent || b.getAttribute("aria-label"), r: b.getBoundingClientRect() }))
       .filter(({ r }) => r.left < 0 || r.right > window.innerWidth || r.bottom > window.innerHeight || r.height < 39.5).map((b) => b.words),
   }));
-  expect(r).toEqual({ wide: 0, sideways: [], bad: [] });
+  expect({ wide, ...r }).toEqual({ wide: 0, sideways: [], bad: [] });
 }
 /** One box to write in, whatever is open. */
 const oneBox = (p: Page) => expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveCount(1);
@@ -622,10 +623,17 @@ test("1280x800 with a mouse: the bar, the titles and the windows as they were; a
 
 test("windows changed on a phone, and on a tablet with the computer's layout, leave the computer's arrangement alone", async ({ browser }) => {
   test.setTimeout(180_000);
-  const titles = (p: Page) => p.locator(".dv-groupview .dv-tab").allTextContents().then((l) => l.map((t) => t.trim()).sort());
+  // The windows, by name alone: who reads the chat is said beside its name ("only you") as soon as somebody else has come to this server, as in a test before.
+  const titles = (p: Page) => p.locator(".dv-groupview .dv-tab").evaluateAll((l) => l.map((t) => {
+    const c = t.cloneNode(true) as HTMLElement;
+    c.querySelector(".chat-tab-where")?.remove();
+    return c.textContent!.trim();
+  }).sort());
   const computer = await open(browser, "zhinu", [1280, 800], { touch: false, memory: true });
   await expect(computer.locator(".chat")).toBeVisible();
-  await computer.locator(".bar-left").getByRole("button", { name: "Files" }).click();
+  // Away, also where a run before left the arrangement without it.
+  const files = computer.locator(".bar-left").getByRole("button", { name: "Files" });
+  if (await files.getAttribute("aria-pressed") === "true") await files.click();
   await expect.poll(() => titles(computer)).toEqual(["Schematic", "☰Chat"]);
   await computer.waitForTimeout(3000); // the arrangement is kept a moment after the last change
   await computer.context().close();

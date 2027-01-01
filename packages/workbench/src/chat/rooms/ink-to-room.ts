@@ -45,8 +45,13 @@ export const drawToChat = (store: ChatStore, own: Pick<ChatHost, "attachInk">, f
   attachInk(list) {
     const room = store.place.room?.id;
     if (room !== undefined && room !== TASKS_ROOM) {
-      front();
-      return roomInk.give(room, inkForRoom(list));
+      // Words made for a model say nothing in a room: what has no picture (its windows have moved since) is handed back.
+      const left = list.filter((a) => !a.image), go = list.filter((a) => a.image);
+      if (go.length) {
+        front();
+        if (!roomInk.give(room, inkForRoom(go))) return false;
+      }
+      return left.length ? left : true;
     }
     // Tasks has no box to wait in.
     if (room) store.goTo({ room: undefined, side: "me" });

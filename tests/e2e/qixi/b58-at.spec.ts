@@ -13,6 +13,7 @@ import { EMPTY } from "../ask.ts";
 import { endServer } from "../end-server.ts";
 import { goTo, says, yourAis } from "../phone-menus.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 9, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, mei = "";
@@ -174,7 +175,7 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["412x91
       await expect(box).toHaveValue(EMPTY);
 
       // Nothing is cut off, and all of it is there after a reload.
-      expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      expect(await pageWidth(p) - p.viewportSize()!.width).toBeLessThanOrEqual(0);
       await p.reload();
       await expect(talk.locator(".msg-note", { hasText: `in the drawer, ${words}` })).toHaveCount(1, { timeout: 60_000 });
       await expect(talk.locator(".msg-user", { hasText: `and you, ${words}?` }).locator(".room-at").first()).toHaveText("@Haiku 5.5 ");
@@ -274,7 +275,7 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["360x78
     await expect(talk.locator(".msg-user", { hasText: `ask @${agent} too` })).toHaveCount(1);
     await expect(talk).toContainText(`${agent} answered.`);
     await shot(p, `own-${name}-4-loaded`);
-    expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await pageWidth(p) - p.viewportSize()!.width).toBeLessThanOrEqual(0);
     for (const c of [me, codex]) c.close();
     await p.context().close();
   });

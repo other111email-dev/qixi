@@ -124,11 +124,15 @@ test("the layer list: slim at first, as wide as a finger makes it, closed at the
   await expect(name).toHaveText(all);
   expect(await shows()).toBeGreaterThan(few);
   s = await box();
-  await drag({ x: s.x + 20, y: s.y + 200 }, { x: 355, y: s.y + 205 });
-  await expect(side).toHaveCount(0);
-  await page.getByRole("button", { name: /^Tools/ }).first().tap();
-  await page.getByRole("button", { name: "Layers", exact: true }).tap();
-  await expect(side).toBeVisible();
+  // Quick, as a finger swipes, and a few times: the browser took such a swipe for a scroll, and the next tap, on Tools, pressed nothing.
+  for (const steps of [10, 4, 20, 10]) {
+    const a = { x: s.x + 20, y: s.y + 200 };
+    await Promise.all([touch("touchStart", [a]), ...Array.from({ length: steps }, (_, i) => touch("touchMove", [{ x: a.x + ((355 - a.x) * (i + 1)) / steps, y: a.y + (5 * (i + 1)) / steps }])), touch("touchEnd", [])]);
+    await expect(side).toHaveCount(0);
+    await page.getByRole("button", { name: /^Tools/ }).first().tap();
+    await page.getByRole("button", { name: "Layers", exact: true }).tap({ timeout: 10_000 });
+    await expect(side).toBeVisible();
+  }
   expect((await box()).width).toBe(166);
   await page.reload();
   await openLayout();

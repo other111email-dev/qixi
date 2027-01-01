@@ -32,3 +32,16 @@ test("the open room, else the own chat; one that isn't shown yet gets it later; 
   to.attachInk!([ink]);
   expect([own.length, store.place.room]).toEqual([2, undefined]);
 });
+test("a drawing with no picture doesn't go to a room, and is handed back; the others go", () => {
+  const store = createChatStore(), got: RoomInk[] = [], { image: _, ...bare } = { ...ink, title: "Ink across 2 places", overlays: ["across-1"] };
+  let fronts = 0;
+  const to = drawToChat(store, { attachInk: () => undefined }, () => void fronts++);
+  expect(to.attachInk!([bare])).toBeUndefined(); // the own chat reads words
+  store.goTo({ room: { id: "r8" }, side: "shared" });
+  const off = roomInk.taker("r8", (i) => (got.push(i), true));
+  expect(to.attachInk!([bare])).toEqual([bare]);
+  expect([got.length, fronts]).toEqual([0, 0]);
+  expect(to.attachInk!([ink, bare])).toEqual([bare]);
+  expect(got.map((g) => [g.files.length, g.words])).toEqual([[1, "Drawn on Schematic"]]);
+  off();
+});

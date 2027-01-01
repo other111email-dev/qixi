@@ -7,6 +7,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { goTo, pick } from "../phone-menus.ts";
 import { type PhoneQixi, phoneQixi, shot as both } from "./phone-qixi.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 40;
 const PHONE = { viewport: { width: 390, height: 780 } };
@@ -238,7 +239,7 @@ const addExamples = async (p = owner) => {
   await api.call("prefs.set", { prefs: { workspace: { cells: ["my/blink", "my/box-with-pins"] } } });
   api.close();
 };
-const where = (p: Page) => p.evaluate(() => ({ x: scrollX, left: visualViewport!.offsetLeft, scale: visualViewport!.scale, wide: document.documentElement.scrollWidth, page: innerWidth }));
+const where = async (p: Page) => ({ wide: await pageWidth(p), ...(await p.evaluate(() => ({ x: scrollX, left: visualViewport!.offsetLeft, scale: visualViewport!.scale, page: innerWidth }))) });
 /** What sticks out of the page at either side though nothing cuts it off there. */
 const outside = (p: Page) => p.evaluate(() => [...document.querySelectorAll<HTMLElement>(".phone-tools *, .phone-foot .chat-input *, .phone-talk *, .ink-note, .bar *")].filter((e) => {
   const r = e.getBoundingClientRect();
@@ -363,6 +364,7 @@ test("a phone, a 3D window: its own words on ink and Add to chat don't cover eac
   for (let i = 0; i < 4; i++) await api.call("rooms.write", { room: "general", text: `A longer message, number ${i}, so the talk has something to show over the window.` });
   api.close();
   await p.goto(`${q.base}/?design=my%2Fbox-with-pins`);
+  await expect(p.getByRole("button", { name: /^Windows: 3D/ })).toBeVisible({ timeout: 60_000 }); // it goes there by itself
   await goTo(p, "Chat");
   await pick(p, "Which chat", "General");
   await goTo(p, "3D");
@@ -375,6 +377,112 @@ test("a phone, a 3D window: its own words on ink and Add to chat don't cover eac
   await expect(p.getByRole("button", { name: "Add to chat" })).toBeVisible();
   await shot(p, "three-d");
   expect(await free(p, ".ink-to-chat, .nl-ink-read .chip")).toBe(true);
+  await p.context().close();
+});
+
+// ---- What a second reader found (2026-12-31) -------------------------------------------------------------------------
+
+/** The strokes a cell has, for everyone. */
+const inkOf = async (id: string) => {
+  const api = await q.session(owner);
+  await api.call("cell.open", { id });
+  const { project } = (await api.call("state.get", {}))!;
+  api.close();
+  return Object.values(project.overlays).flatMap((o) => o.ink?.strokes ?? []);
+};
+
+test("drawn with no cell, cleared with a cell open, and undone: still only this person's", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const p = await q.phone(browser, PHONE);
+  await q.signIn(p, await q.invite(owner, "Una", "editor"));
+  await addExamples(p);
+  await again(p);
+  await goTo(p, "Chat");
+  await pick(p, "Which chat", "General");
+  await drawOn(p);
+  await stroke(p, { x: 120, y: 330 });
+  await seen(p);
+  await draw(p).click();
+  const had = (await inkOf("my/blink")).length;
+  await goTo(p, "Workspace and files");
+  await p.locator(".phone-files").getByRole("treeitem", { name: /^Blink(,|$)/ }).first().tap();
+  await expect(p).toHaveURL(/blink/);
+  await goTo(p, "Chat");
+  await pick(p, "Which chat", "General");
+  await seen(p);
+  await drawOn(p);
+  await tools(p).locator(".ink-more-button").click();
+  await p.getByRole("button", { name: /^Clear/ }).filter({ visible: true }).click();
+  await expect.poll(() => red(p)).toBe(0);
+  if (await p.locator(".ink-more").isVisible()) await tools(p).locator(".ink-more-button").click();
+  await tools(p).getByRole("button", { name: "Undo ink" }).click();
+  await seen(p);
+  expect(await inkOf("my/blink")).toHaveLength(had);
+  await p.context().close();
+});
+
+test("saved, but the answer was lost: nothing says it isn't saved, and there is one of it", async ({ browser }) => {
+  test.setTimeout(120_000);
+  await addExamples();
+  const p = await (await browser.newContext({ viewport: { width: 1360, height: 850 } })).newPage(), asked = new Set<number>();
+  await p.routeWebSocket(/\/rpc/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      const j = JSON.parse(String(m)) as { id: number; method?: string };
+      if (j.method === "dispatch" && String(m).includes("overlay.add")) asked.add(j.id);
+      server.send(m);
+    });
+    server.onMessage((m) => {
+      const j = JSON.parse(String(m)) as { id?: number };
+      ws.send(j.id !== undefined && asked.has(j.id) ? JSON.stringify({ id: j.id, error: { message: "Connection closed" } }) : m);
+    });
+  });
+  await p.goto(await q.invite(owner, "Lou", "editor"));
+  await p.getByRole("button", { name: /^Sign in/ }).click();
+  await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  const had = (await inkOf("my/blink")).length;
+  await p.goto(`${q.base}/?design=my%2Fblink`);
+  await expect(p.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 });
+  await drawOn(p);
+  const sheet = (await p.locator(".schematic canvas.viewer").first().boundingBox())!;
+  await stroke(p, { x: sheet.x + sheet.width / 2, y: sheet.y + sheet.height - 160 }, false);
+  await expect.poll(async () => (await inkOf("my/blink")).length).toBe(had + 1);
+  await p.waitForTimeout(700);
+  await expect(p.locator(".ink-note")).toHaveCount(0);
+  expect(asked.size).toBe(1);
+  await p.context().close();
+});
+
+test("who may only look clears their own drawing where others' ink shows: theirs goes, the others' stays", async ({ browser }) => {
+  test.setTimeout(120_000);
+  await addExamples();
+  const api = await q.session(owner);
+  await api.call("cell.open", { id: "my/blink" });
+  const { project } = (await api.call("state.get", {}))!, r1 = Object.values(project.sheets).flatMap((x) => Object.values(x.symbols)).find((x) => x.fields["Reference"] === "R1")!.at;
+  await api.call("dispatch", { commands: [
+    ...Object.values(project.overlays).filter((o) => o.ink).map((o) => ({ type: "overlay.remove", args: { uuid: o.uuid } })),
+    { type: "overlay.add", args: { kind: "ink", anchor: { type: "region", a: { x: r1.x - 10, y: r1.y - 30 }, b: { x: r1.x + 10, y: r1.y - 20 }, path: "/" }, lifetime: "persisted", group: "ink", ink: { space: { type: "sheet", path: "/" }, strokes: [{ id: "others", points: [{ x: r1.x - 10, y: r1.y - 30 }, { x: r1.x + 10, y: r1.y - 20 }], width: 1, color: "blue", tool: "pen" }] } } },
+  ] as never, why: "ink" });
+  const p = await (await browser.newContext({ viewport: { width: 1360, height: 850 } })).newPage();
+  await p.goto(await q.invite(owner, "Vic", "viewer"));
+  await p.getByRole("button", { name: /^Sign in/ }).click();
+  await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await p.goto(`${q.base}/?design=my%2Fblink`);
+  await expect(p.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 });
+  await drawOn(p);
+  const none = await red(p), sheet = (await p.locator(".schematic canvas.viewer").first().boundingBox())!;
+  await stroke(p, { x: sheet.x + sheet.width / 2, y: sheet.y + sheet.height - 160 }, false);
+  await expect.poll(() => red(p)).toBeGreaterThan(none + 50);
+  await tools(p).getByRole("button", { name: /^Clear/ }).click();
+  await p.waitForTimeout(700);
+  await shot(p, "viewer-cleared");
+  expect(await red(p)).toBe(none);
+  await expect(toast(p)).toContainText("Others' drawings stay");
+  await tools(p).getByRole("button", { name: "Undo ink" }).click();
+  await expect.poll(() => red(p)).toBeGreaterThan(none + 50);
+  expect((await inkOf("my/blink")).map((s) => s.id)).toEqual(["others"]);
+  await api.call("dispatch", { commands: [{ type: "overlay.clear", args: { group: "ink" } }] as never, why: "ink" });
+  api.close();
   await p.context().close();
 });
 

@@ -12,6 +12,7 @@ import { saysOk } from "../../../packages/server/src/safety/says-ok.fixture.ts";
 import { endServer } from "../end-server.ts";
 import { addAi, goTo, pick, yourAis } from "../phone-menus.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 33, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, link = "", live = true;
@@ -37,7 +38,7 @@ test.afterAll(async () => {
 });
 
 const shot = async (p: Page, name: string) => {
-  const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  const wide = await pageWidth(p) - p.viewportSize()!.width;
   expect(wide, `${name}: nothing is wider than the page`).toBeLessThanOrEqual(0);
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name}.png` });
 };

@@ -12,6 +12,7 @@ import { accountButton } from "../account-menu.ts";
 import { endServer } from "../end-server.ts";
 import { goTo } from "../phone-menus.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1, BASE = `http://localhost:${PORT}`;
 const SHOTS = process.env.ZHINU_SHOTS;
@@ -73,7 +74,7 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
 
   // Somebody alone: with Discord there the shared rooms are.
   await menu(page).click();
-  await chat(page).getByRole("button", { name: "Shared", exact: true }).click();
+  await chat(page).getByRole("button", { name: /^Shared/ }).click();
   await expect(page.getByTestId("room")).toBeVisible();
   await openList(page);
   await page.getByRole("button", { name: "More for General" }).click();
@@ -178,7 +179,7 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   await expect(page.getByTestId("discord-code")).toBeVisible();
   await fits(page, "discord-link");
   await shot(page, "6-phone-code");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await pageWidth(page)).toBeLessThanOrEqual(390);
 
   // The server's owner sees how it stands.
   await page.setViewportSize({ width: 1280, height: 820 });

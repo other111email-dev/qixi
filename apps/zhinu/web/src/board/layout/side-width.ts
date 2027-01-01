@@ -42,6 +42,15 @@ export function useSideWidth(on: boolean, close: () => void) {
     return () => ro.disconnect();
   }, [on, el]);
 
+  // While the finger sets the width, its moves are no scroll to the browser either: after a quick one it saw the page still gliding,
+  // and the next tap (on Tools, say) only stopped that and pressed nothing. React's own touch listeners can't refuse a move.
+  useLayoutEffect(() => {
+    if (!on || !el) return;
+    const mine = (e: TouchEvent) => void (from.current?.drags && e.cancelable && e.preventDefault());
+    el.addEventListener("touchmove", mine, { passive: false });
+    return () => el.removeEventListener("touchmove", mine);
+  }, [on, el]);
+
   const end = (e: ReactPointerEvent<HTMLElement>, keep: boolean) => {
     const f = from.current, a = aside.current;
     if (f?.id !== e.pointerId) return;

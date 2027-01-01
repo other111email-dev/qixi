@@ -28,7 +28,7 @@ export function UniversalInk() {
   const who = z.src.me?.id ?? "human", looks = !!client && (client.hello.access?.level === "viewer" || !can(client, "annotate"));
   const onlyHere = !!client && (looks || noCellInk(z.src)), cell = z.src.designId;
   const page = useMemo(() => pageInk(tabPageInk(who)), [who]);
-  const store = useMemo(() => withViewInk(withPageInk(zhinuInkStore({ client, project: z.project, netlist: z.netlist, marks }), page, { cell, onlyHere, who }), view), [client, z.project, z.netlist, marks, view, page, cell, onlyHere, who]);
+  const store = useMemo(() => withViewInk(withPageInk(zhinuInkStore({ client, project: z.project, netlist: z.netlist, marks }), page, { cell, onlyHere, who }), view, looks ? who : undefined), [client, z.project, z.netlist, marks, view, page, cell, onlyHere, who, looks]);
   // Strokes drawn across windows, each kept once in the knowledge base's chat/ink/ (Qixi Q0030); with no knowledge base, one piece per place.
   const across = useMemo(() => (client ? sessionAcrossStore((m, p) => client.call(m, p as never) as never, (fn) => client.on("kbInk", fn), () => z.src.me?.id) : undefined), [client]);
   useEffect(() => { void across?.load(); }, [across]);

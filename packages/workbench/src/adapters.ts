@@ -66,8 +66,14 @@ export interface InkStore {
   change?(c: { erase: string[]; add: NewInk[] }): Promise<string[]>;
   /** Kept by this page alone, so a view that draws its own ink doesn't know it (Qixi Q0575). */
   onPage?(id: string): boolean;
-  /** Strokes shown though their saving was refused, and why; tried again, or let go. */
-  refused?(): { count: number; why: string } | undefined;
+  /** False: this person can't take this mark away (others' ink, for who may only look). */
+  erasable?(id: string): boolean;
+  /** A stroke as an undo step remembers it, before it goes: one that only this page has says so itself, so it comes back only here (Qixi Q0575). */
+  asDrawn?(stroke: Stroke): Stroke;
+  /** The ids of the strokes that are saved, asked now, not as this page last heard. */
+  saved?(): Promise<ReadonlySet<string>>;
+  /** Strokes shown though their saving was refused, and why (`maybe`: the answer was lost, so some may be saved); tried again, or let go. */
+  refused?(): { count: number; why: string; maybe?: true } | undefined;
   saveAgain?(): Promise<void>;
   discard?(): void;
   /** How many strokes are on their way to where they are kept; `marks` may show them already (Qixi Q0107). What is sent to a chat waits for them. */
@@ -194,7 +200,7 @@ export interface ChatHost {
   now?(ask?: string, have?: string): Promise<{ arrived?: boolean; goesOnMs?: number }>;
   slashCommands: SlashCommand[];
   /** Ink the person sends to chat ("what's this?"): pictures cropped round it and its words, one per place. False: not taken, and why was said. */
-  attachInk?(list: ChatAttachment[]): boolean | void;
+  attachInk?(list: ChatAttachment[]): boolean | ChatAttachment[] | void;
   /** Past chats (Zhinü D0315): with it, the chat has a ☰ list to reopen, rename and delete them. */
   chats?: ChatChatsHost;
   /** Claude Code in the chat (Qixi Q0015): its permission cards and its mode (`chat.permission`, `chat.agent`). */

@@ -105,7 +105,7 @@ test("Ben lets his agents call each other: one program calls another and the Cod
   await sessionOf(mei);
   await ben.locator(".chat-chats-button").first().click();
   const chats = ben.getByRole("complementary", { name: "Chats" });
-  await chats.getByRole("button", { name: "Shared", exact: true }).click();
+  await chats.getByRole("button", { name: /^Shared/ }).click();
   await chats.getByRole("button", { name: /^General/ }).click();
 
   // Ben calls the Codex on his computer himself: the box says where the words go, and it is given words alone.

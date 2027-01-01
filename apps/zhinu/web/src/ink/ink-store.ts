@@ -45,6 +45,10 @@ export function zhinuInkStore(o: {
     add: (ink) => change({ erase: [], add: [ink] }).then((ids) => ids[0]!),
     erase: (ids) => change({ erase: ids, add: [] }).then(() => undefined),
     change,
+    async saved() {
+      const s = await client?.call("state.get", { shareLibSymbols: true });
+      return new Set(Object.values(s?.project.overlays ?? {}).flatMap((v) => v.ink?.strokes.map((k) => k.id) ?? []));
+    },
     shown: (m): Stroke[] => (m.space.type === "sheet" && project ? followStrokes(project, m.strokes) : m.strokes),
     editText: (m, stroke, text) => {
       const was = stroke.by?.kind === "agent" ? ` (written by ${stroke.by.model ?? "an agent"})` : "";

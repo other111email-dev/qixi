@@ -75,7 +75,7 @@ test("a person's AIs answer to their name in a room at once, others' only once t
   await sessionOf(mei);
   await ben.locator(".chat-chats-button").first().click();
   const chats = ben.getByRole("complementary", { name: "Chats" });
-  await chats.getByRole("button", { name: "Shared", exact: true }).click();
+  await chats.getByRole("button", { name: /^Shared/ }).click();
   await chats.getByRole("button", { name: /^General/ }).click();
 
   // @ offers one's own, and the box says who will answer and where the words go.

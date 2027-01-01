@@ -75,7 +75,7 @@ test("a name that was typed and saved holds no page back; a half-written one doe
   const list = async () => {
     await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
     if (!(await chats.isVisible())) await page.locator(".chat-chats-button").first().click();
-    await chats.getByRole("button", { name: "Shared" }).click();
+    await chats.getByRole("button", { name: /^Shared/ }).click();
   };
   const rename = async (from: string) => {
     await list();

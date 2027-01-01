@@ -73,6 +73,11 @@ const all = (): string[] => {
   const l = JSON.parse(sessionStorage.getItem(ALL) ?? "[]") as unknown;
   return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string" && x.startsWith(HERE)) : [];
 };
+/** `name` (it begins as `HERE` does) is kept in this tab from now: signing out takes it away. */
+export function keptInTab(name: string): void {
+  if (!all().includes(name)) sessionStorage.setItem(ALL, JSON.stringify([...all(), name]));
+}
+export const isSignedOut = (): boolean => gone;
 function forgetHere(): void {
   gone = true;
   try {
@@ -326,7 +331,7 @@ export function keepChat(store: ChatStore): ChatKept {
       name = at;
       extra = more;
       try {
-        if (!all().includes(at)) sessionStorage.setItem(ALL, JSON.stringify([...all(), at]));
+        keptInTab(at);
       } catch { /* full, or a private window: it keeps nothing then */ }
       const had = read(at);
       if (had.asked) store.asked = had.asked;
