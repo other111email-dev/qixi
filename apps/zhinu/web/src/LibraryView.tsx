@@ -51,7 +51,11 @@ import { openSymbolEditor } from "./symbol-editor/open.ts";
 import { NPortEditor, nportParameters, nportPreview, type NPortValue, rowsOfPorts } from "./NPortEditor.tsx";
 import { useZhinu } from "./context.tsx";
 import { GenericStyleChips, useGenericStyle } from "./GenericStyleChips.tsx";
-import { FootprintBox, PlacedPartViews, placedPart, placedPartByRef, SymbolDrawing } from "./PartViews.tsx";
+import { KIND_NAME } from "./kind-names.ts";
+import { FootprintBox, PlacedPartViews, placedPart, placedPartByRef } from "./PartViews.tsx";
+import { SymbolDrawing } from "./SymbolDrawing.tsx";
+import { useSharedVersion } from "./shared-versions.ts";
+import { SharedVersion } from "./SharedVersion.tsx";
 import { FootprintView } from "./FootprintView.tsx";
 import { CellFacts, CellInputs, footprintCaption, GetSharedParts, LibraryFrame, MaskFacts, maskedPlaceNote, ModelNotReported, phoneLayout, useCellOutput, useMasks, usePoint, useSharedLibrary } from "@qixi/workbench";
 import { showOnSchematic } from "./show.ts";
@@ -60,13 +64,6 @@ import { openDatasheet, openTab } from "./workbench/tabs.ts";
 
 export { type LibraryRequest, openLibrary } from "./library-open.ts";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
-
-const KIND_NAME: Record<PartKind, string> = {
-  resistor: "Resistors", potentiometer: "Potentiometers", capacitor: "Capacitors", inductor: "Inductors", diode: "Diodes", led: "LEDs", zener: "Zener diodes",
-  "bjt-npn": "NPN transistors", "bjt-pnp": "PNP transistors", "mosfet-n": "N-MOSFETs", "mosfet-p": "P-MOSFETs",
-  opamp: "Op amps", comparator: "Comparators", crystal: "Crystals", switch: "Switches", fuse: "Fuses", connector: "Connectors", source: "Sources", battery: "Batteries",
-  power: "Power symbols", nport: "N-port blocks", ic: "ICs", module: "Modules", other: "Other",
-};
 
 export { categoryOfPart, libraryActions } from "./library-actions.tsx";
 import { categoryOfPart } from "./library-actions.tsx";
@@ -395,6 +392,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const generic = library === GENERIC_LIBRARY;
   const bound = cell ? boundParts(z.project, library, cell.name) : [];
   const unbound = here && !here.binding ? here : undefined;
+  const version = useSharedVersion(client, z.project, library, cell?.name);
   const now = bindTo ? placedPartByRef(z.project, bindTo) : undefined;
   /** The part whose link opened this cell uses another footprint than the cell's package (D0301). */
   const own = here?.binding && cell && here.binding.library === library && here.binding.cell === cell.name ? here.fields["Footprint"]?.trim() : undefined;
@@ -475,6 +473,9 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const shownView: ViewId = cell && mechanicalOnly(cell) && (view === "footprint" || view === "symbol") ? "model3d" : cell && view === "footprint" && !VIEWS[1]!.has(cell) ? "symbol" : view;
   const viewOf = VIEWS.find((v) => v.id === shownView)!;
   const gen = out?.footprint.source === "generated" ? out.footprint : undefined;
+  // As placing has it: the row's own number and JLC class, the cell's only where no row has one.
+  const bought = out?.row?.identity, rowHas = (k: "lcsc" | "jlc") => !!cell?.table?.rows.some((r) => r.identity?.[k]);
+  const lcsc = bought?.lcsc ?? (rowHas("lcsc") ? undefined : cell?.sourcing?.lcsc), jlc = bought?.jlc ?? (rowHas("jlc") ? undefined : cell?.sourcing?.jlc);
   const symbolPane: ReactNode = !cell ? null : (
     <figure className="libview-box" aria-label="Symbol preview">
       <SymbolDrawing symbol={npShown?.symbol ?? shownSymbol ?? cell.symbol} dark={dark} className="libview-symbol" label={`Symbol ${(npShown?.symbol ?? shownSymbol ?? cell.symbol).libId}`} />
@@ -514,7 +515,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
     <dl className="libview-dl">
       {cell.sourcing.manufacturer && <div><dt>Manufacturer</dt><dd>{cell.sourcing.manufacturer}</dd></div>}
       {cell.sourcing.mpn && <div><dt>MPN</dt><dd>{cell.sourcing.mpn}</dd></div>}
-      {cell.sourcing.lcsc && <div><dt>LCSC</dt><dd>{cell.sourcing.lcsc}{cell.sourcing.jlc ? ` (JLC ${cell.sourcing.jlc})` : ""}</dd></div>}
+      {lcsc && <div><dt>LCSC</dt><dd>{lcsc}{jlc ? ` (JLC ${jlc})` : ""}</dd></div>}
       {(cell.sourcing.alternates ?? []).length > 0 && <div><dt>Alternates</dt><dd>{cell.sourcing.alternates!.map((a) => `${a.manufacturer} ${a.mpn}`).join(", ")}</dd></div>}
     </dl>
   ) : <div className="muted libview-empty">No sourcing: a generic part has no manufacturer until it is bound to a real one.</div>;
@@ -555,6 +556,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
                 </button>
                 {/* The chosen library's place in the stack (D0239): its policy, order, out of the stack; or in. */}
                 {chosen && e && <div className="libview-stack"><StackTools client={client} stack={stack} index={n} /></div>}
+                {chosen && l.leftOut && <div className="muted small" role="note">{Object.entries(l.leftOut).slice(0, 5).map(([n, why]) => <div key={n}>{n} is left out: {why}.</div>)}{Object.keys(l.leftOut).length > 5 && <div>And {Object.keys(l.leftOut).length - 5} more.</div>}</div>}
                 {chosen && !e && !l.error && <div className="libview-stack"><button className="mini" onClick={() => addToStack(l.name)} title="Put this library in the cell's stack (prefer, before the generic library when that is last)" aria-label={`Add ${l.name} to the stack`}>＋ Add to stack</button></div>}
                 </div>
               );
@@ -694,6 +696,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
               {bound.length > 0 && (
                 <div className="libview-used">In this cell: {bound.map((b, i) => <span key={b.uuid}>{i ? ", " : ""}<button className="link" onClick={() => showOnSchematic({ type: "symbol", id: b.uuid })}>{b.ref}</button></span>)}</div>
               )}
+              {version && client && !dry && <SharedVersion v={version} client={client} dark={dark} toast={toast} />}
               {dry && (
                 <div className="libview-dry" role="status" aria-label="Bind proposal">
                   <b>{dry.reference} → {dry.library}:{dry.cell}</b>

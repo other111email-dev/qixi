@@ -84,6 +84,13 @@
 .layout-layer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .layout-layer-key { font: 10.5px ui-monospace, monospace; text-align: right; }
 .layout-hint { font-size: 11px; margin: 4px 8px; }
+/* On a phone the list has the width a finger gives it; slim (D0553): two small buttons, the colour and as much of the name as fits. */
+.layout-side-grip { position: relative; z-index: 4; flex: none; width: 16px; margin-left: -16px; touch-action: none; }
+.layout-side-grip::after { content: ""; position: absolute; right: 3px; top: 50%; width: 4px; height: 36px; margin-top: -18px; border-radius: 2px; background: var(--muted); opacity: 0.6; }
+.layout-side.slim .layout-layer { grid-template-columns: 34px 34px 10px 1fr; gap: 3px; padding: 1px 3px; }
+.layout-side.slim .layout-layer .chip { padding: 0; min-height: 26px; }
+.layout-side.slim .layout-swatch { width: 10px; }
+.layout-side.slim .layout-layer-name { text-overflow: clip; }
 .layout-kv { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 2px; }
 .layout-kv input { width: 64px; }
 .layout-locked { margin-left: 6px; font-size: 10.5px; padding: 0 6px; cursor: default; }

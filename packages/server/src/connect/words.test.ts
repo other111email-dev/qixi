@@ -2,7 +2,7 @@
 import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
-import { type ConnectJob, CONNECT_LIMITS, type ConnectSaid } from "@zhinu/core";
+import { type ConnectAi, type ConnectJob, CONNECT_LIMITS, type ConnectSaid } from "@zhinu/core";
 import { afterEach, expect, it, vi } from "vitest";
 import { ConnectHost } from "./host.ts";
 
@@ -17,6 +17,8 @@ class Res extends EventEmitter {
 const hosts: ConnectHost[] = [];
 afterEach(() => { for (const h of hosts.splice(0)) h.close(); });
 let now = 1e6;
+/** What is turned off in Your account, and whether there are rooms. */
+let off: ConnectAi[] = [], rooms = true;
 /** A computer of Ben's: "L", or another one. */
 class Computer {
   readonly h: ConnectHost;
@@ -49,7 +51,7 @@ class Computer {
   tell = (job: string, n: number, said: ConnectSaid[]) => this.send("/computer/tell", { job, n, said });
   async take(i: number) { const { id } = this.got[i]!; this.jobs.push(id); expect((await this.tell(id, 1, [{ type: "taken" }])).status).toBe(200); return id; }
 }
-const host = () => { now = 1e6; const h = new ConnectHost({ person: () => "Ben", offered: () => true, has: () => true, changed: () => {}, claude: () => true, now: () => now }); hosts.push(h); return h; };
+const host = () => { now = 1e6; const h = new ConnectHost({ person: () => "Ben", offered: () => true, has: () => true, changed: () => {}, claude: () => true, now: () => now, off: () => off, hands: () => true, rooms: () => rooms }); off = [], rooms = true; hosts.push(h); return h; };
 const ask = (h: ConnectHost, ai: "codex" | "antigravity" = "codex", text = "rules\n\n{}") => { const c = new AbortController(); return { c, over: h.words("Ben", ai, text, c.signal).then((x) => x, (e: Error) => e.message) }; };
 const own = (h: ConnectHost, chat: string) => h.model("Ben", "codex", chat, `chat:${chat}`).send("hello", { signal: new AbortController().signal, emit: () => {} } as never).then(() => "done", (e: Error) => e.message);
 const calm = () => new Promise((ok) => setTimeout(ok, 5));
@@ -77,7 +79,7 @@ it("the question says that it is for words alone, names no conversation, and wha
 it("an older program is never asked for a room, also when it takes the newer one's place meanwhile; its person's own chat goes on", async () => {
   const h = host(), old = new Computer(h, "0.4.0");
   await old.next();
-  const needs = /^Qixi Connect on Ben's computer has to be updated before Codex can answer in rooms: Ben copies a new line/;
+  const needs = /^Qixi Connect on Ben's computer has to be updated before Codex can answer in rooms: Ben presses Update Connect/;
   expect(h.notInRoom("Ben", "codex")).toMatch(needs);
   expect(await ask(h).over).toMatch(needs);
   expect(h.why("Ben", "codex")).toBeUndefined();
@@ -190,4 +192,72 @@ it("Claude Code isn't among them", async () => {
   await c.next();
   expect(h.notInRoom("Ben", "claude")).toBe("Claude Code on Ben's computer answers only Ben's own chat");
   await expect(h.words("Ben", "claude", "x", new AbortController().signal)).rejects.toThrow("answers only Ben's own chat");
+});
+
+it("what the page says of a computer, and what refuses the call in a room, are one and the same (Q0571)", async () => {
+  const h = host(), old = new Computer(h, "0.3.0"), mine = () => h.mine("Ben")!.computers![0]!;
+  await old.next();
+  expect([mine().notInRooms, h.outdated("Ben", "codex")]).toEqual([["codex", "antigravity"], "old"]);
+  const why = (await ask(h).over) as string;
+  expect([h.outdated("Ben", "codex", why), h.outdated("Ben", "codex", "Codex took too long")]).toEqual(["old", undefined]);
+  rooms = false;
+  expect(mine().notInRooms).toBeUndefined();
+  rooms = true;
+  old.program = "0.6.0";
+  await old.next();
+  expect([mine().notInRooms, mine().newer, h.outdated("Ben", "codex"), h.outdated("Ben", "codex", why)]).toEqual([undefined, undefined, undefined, "updated"]);
+});
+
+it("turned off in Your account: what goes on with it ends, the program hears it, and nobody is offered it (Q0571)", async () => {
+  const h = host(), c = new Computer(h, "0.6.0");
+  await c.next();
+  expect(h.mine("Ben")!.computers![0]!.antigravity).toBe("on");
+  const a = ask(h, "antigravity"), b = ask(h, "codex");
+  await calm();
+  await c.next();
+  const [x] = c.got.filter((j) => j.ai === "antigravity");
+  c.jobs.push(x!.id);
+  await c.tell(x!.id, 1, [{ type: "taken" }]);
+  off = ["antigravity"];
+  const held = c.next();
+  h.look();
+  expect(await a.over).toMatch(/Antigravity is turned off for Ben's computer/);
+  expect(JSON.parse((await held).body)).toMatchObject({ off: ["antigravity"] }); // The request that waited is answered with it.
+  expect([h.mine("Ben")!.computers![0]!.antigravity, h.mine("Ben")!.ais.map((x) => x.ai)]).toEqual(["off", ["codex"]]);
+  expect(h.notInRoom("Ben", "antigravity")).toMatch(/turned off/);
+  expect(h.why("Ben", "antigravity")).toMatch(/turned off for your computer/);
+  off = [];
+  h.look();
+  expect(h.mine("Ben")!.computers![0]!.antigravity).toBe("on"); // Until the program says how it is.
+  b.c.abort();
+  await b.over;
+});
+
+it("without the yes on the computer on is no more than a wish (Q0571)", async () => {
+  const h = host(), c = new Computer(h, "0.6.0");
+  c.ais = [{ ai: "codex", state: "ready" }];
+  const { send } = c;
+  c.send = (path, body) => send.call(c, path, path.endsWith("next") ? { ...body, asks: ["antigravity"] } : body);
+  await c.next();
+  expect(h.mine("Ben")!.computers![0]!.antigravity).toBe("asks");
+  expect([h.why("Ben", "antigravity"), h.notInRoom("Ben", "antigravity")]).toEqual([expect.stringMatching(/^Antigravity waits for your yes on that computer.*allow antigravity$/), expect.stringMatching(/^Antigravity waits for Ben's yes on their computer.*allow antigravity$/)]);
+  expect(h.mine("Ben")!.computers![0]!.newer).toBeUndefined();
+});
+
+it("a program from before the switch is called too old also where this Qixi has no newer one to hand out (Q0571)", async () => {
+  const h = new ConnectHost({ person: () => "Ben", offered: () => true, has: () => true, changed: () => {}, now: () => now, hands: () => false }), c = new Computer(h, "0.5.0");
+  hosts.push(h);
+  c.ais = [{ ai: "codex", state: "ready" }];
+  await c.next();
+  const [it] = h.mine("Ben")!.computers!;
+  expect([it!.before, it!.newer]).toEqual([true, undefined]);
+});
+
+it("each AI that waits for a yes is named as itself (Q0571)", async () => {
+  const h = host(), c = new Computer(h, "0.6.0"), { send } = c;
+  c.ais = [{ ai: "codex", state: "ready" }];
+  c.send = (path, body) => send.call(c, path, path.endsWith("next") ? { ...body, asks: ["claude"] } : body);
+  await c.next();
+  expect(h.why("Ben", "claude")).toMatch(/^Claude Code waits for your yes on that computer.*allow claude$/);
+  expect(h.why("Ben", "antigravity")).not.toMatch(/waits|Claude/);
 });

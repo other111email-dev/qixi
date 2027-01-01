@@ -859,7 +859,7 @@ export function Chat(p: ChatProps) {
     <div className={`chat-frame${side ? " with-side" : ""}`} ref={frame}>
     {side && chatList}
     {rooms && room === TASKS_ROOM && <TaskPane rooms={rooms} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} />}
-    {rooms && room !== undefined && room !== TASKS_ROOM && <RoomPane key={room} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} ai={p.model && <><ModelButton model={{ ...p.model, open: aiHere, onClick: chooseHere }} />{p.model.answers && <span className="muted">answers in Only me</span>}</>} aiList={aiHere && <AiPlace el={aiEl} />} />}
+    {rooms && room !== undefined && room !== TASKS_ROOM && <RoomPane key={room} client={p.ai?.client} rooms={rooms} room={room} narrow={frameW > 0 && frameW < 420} head={chats && !inBar ? menuButton : undefined} over={!side && chatList} ai={p.model && <><ModelButton model={{ ...p.model, open: aiHere, onClick: chooseHere }} />{p.model.answers && <span className="muted">answers in Only me</span>}</>} aiList={aiHere && <AiPlace el={aiEl} />} />}
     {aiEl && createPortal(<ChatClaudeCodeCtx.Provider value={claudeCode}>{closeAi}{p.aboveList}</ChatClaudeCodeCtx.Provider>, aiEl)}
     <div
       className="chat"
@@ -909,7 +909,7 @@ export function Chat(p: ChatProps) {
       </div>
 
       {pending.length > 0 && (
-        <div className="chat-attach" aria-label="Attached to your next message">
+        <div className="chat-attach" data-ink-taps aria-label="Attached to your next message">
           {pending.map((a, i) => (
             <figure key={i} title={isInkAttachment(a) ? shownInkText(a.text) : a.text}>
               {a.image ? <img src={`data:${a.image.mediaType};base64,${a.image.data}`} alt={a.title ?? "Attached view"} /> : null}

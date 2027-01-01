@@ -169,7 +169,7 @@ function ExplorerPanel({ containerApi }: Pick<IDockviewPanelProps, "containerApi
         .then(() => (!f.folder && designs() ? boardViewer.reveal() : bytes().then(async (data) => {
           const name = path.split("/").pop()!;
           // The KiCad board reader loads with the first board file opened (batch 41 p2).
-          const { board } = (await import("@zhinu/kicad-io")).importBoardFiles([{ name, data }]);
+          const { board } = (await import("@zhinu/kicad-io/board-files")).importBoardFiles([{ name, data }]);
           if (!board) throw new Error(`${name} isn't a board`);
           viewerFor(`board-${Date.now().toString(36)}`).openBoard(board, { from: "file", title: name });
         })))
@@ -276,7 +276,7 @@ interface CellParams {
   pathAt?: number;
   cell?: string;
   viewerId?: string;
-  /** View only in this window (batch 28 e3, D0488): kept with the window's layout across reloads. */
+  /** View only in this window (batch 28 e3, D0488): kept with the window's layout across reloads. False: Edit was chosen in a phone's layout, which begins in View (D0554). */
   viewOnly?: boolean;
   /** The layout window's side panel (Layers) hidden (batch 28 e5, D0489). Not chosen yet: shown on a computer, away on a phone. */
   layersHidden?: boolean;
@@ -291,6 +291,9 @@ function useWindowPrefs(p: IDockviewPanelProps<CellParams>): BoardWindowPrefs {
   return useMemo(() => ({
     viewOnly: !!params.viewOnly,
     setViewOnly: (on: boolean) => api.updateParameters({ ...params, viewOnly: on || undefined } as CellParams),
+    edits: params.viewOnly === false,
+    // View, which a phone begins with, isn't kept as "view only": that is a guard the chat's AI is told of.
+    setEdits: (on: boolean) => api.updateParameters({ ...params, viewOnly: on ? false : undefined } as CellParams),
     layers: params.layersHidden === undefined ? !phone : !params.layersHidden,
     setLayers: (on: boolean) => api.updateParameters({ ...params, layersHidden: on ? (phone ? false : undefined) : true } as CellParams),
     ...(params.side ? { side: params.side } : {}),

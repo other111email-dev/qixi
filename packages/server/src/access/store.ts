@@ -16,7 +16,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, CONNECT_LIMITS, CONNECT_LINK, type KbsMine, LEAVE_DAYS, type OwnDevice, PERMISSION, SERVICE_NAME, APP_SHELL } from "@zhinu/core";
+import { type AccessAccount, type AccessAnyone, type AccessAsk, type AccessDevice, type AccessInvite, type AccessLevel, type AccessPerson, AccessRefusal, CONNECT_LIMITS, CONNECT_LINK, CONNECT_SWITCHED, type ConnectAi, type KbsMine, LEAVE_DAYS, type OwnDevice, PERMISSION, SERVICE_NAME, APP_SHELL } from "@zhinu/core";
 import { z } from "zod";
 import { type Account, type Accounts, readAccounts, type ServiceAccount, writeAccounts, writeSecret } from "./accounts.ts";
 import { keepPicture, readPicture } from "./pictures.ts";
@@ -68,7 +68,7 @@ const File = z.object({
   /** Setup codes for a person's own agent (Q0127), one for each person. `via`: the browser that made it; the code ends with it. */
   codes: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), at: z.string(), expires: z.string(), via: z.string(), /** For Qixi Connect (Q0270): good at /computer/pair and not at /connect. */ computer: z.literal(true).optional() })).optional(),
   /** Computers whose AI answers in their person's chat (Q0270): the second secret of a program's entry in `devices`, by its id; it ends with that one. Apart from it, so a Qixi from before drops it and never takes it for a key. */
-  computers: z.array(z.object({ id: z.string(), hash: z.string() })).optional(),
+  computers: z.array(z.object({ id: z.string(), hash: z.string(), /** Of its AIs, those that their person turned off in Your account (Q0571). */ off: z.array(z.string()).optional() })).optional(),
   devices: z.array(z.object({ id: z.string(), hash: z.string(), person: z.string(), label: z.string(), at: z.string(), expires: z.string(), lastSeen: z.string(), program: z.boolean().optional(), called: z.string().optional(), /** With several knowledge bases (Q0117, `newDevices`). "new": signed in while another could answer for the person, and nobody has said that it is theirs. "may": it may answer. Neither: from before there were several. */ mark: z.enum(["new", "may"]).optional(), /** Which others are this person's too, as said here or in one of those. */ knows: z.array(z.string()).optional(), /** It may answer only because these were idle when it came (Q0290): until one of them knows it, it ends nothing of theirs, and an account it adds proves nothing. */ past: z.array(z.string()).optional(), /** Since when it could answer for the person: as old as what showed that it is theirs. None: since it came. */ since: z.string().optional(), /** Somebody else signed in there since: its cookie is gone, so it is idle. */ left: z.literal(true).optional(), /** The browser that made this key, or the link it came in by. */ via: z.string().optional() })),
 });
 export type File = z.infer<typeof File>;
@@ -524,6 +524,15 @@ export class AccessStore {
   /** It isn't new itself. */
   mayAnswer(device: string): boolean {
     return this.read().devices.find((d) => d.id === device && this.alive(d))?.mark !== "new";
+  }
+  /** This browser is new, or what made this key is, over however many steps: nobody has said that it is its person's. */
+  unconfirmed(device: string): boolean {
+    const { devices } = this.read(), had = new Set<string>();
+    for (let d = devices.find((x) => x.id === device); d && !had.has(d.id); d = d.program ? devices.find((x) => x.id === d!.via) : undefined) {
+      if (!d.program) return this.alive(d) && d.mark === "new";
+      had.add(d.id);
+    }
+    return false;
   }
   private strangers(f: File, device: string): File["devices"] {
     const me = f.devices.find((d) => d.id === device && this.inUse(d) && !d.program);
@@ -1118,11 +1127,11 @@ export class AccessStore {
     return this.write((f) => this.putProgram(f, person, label, via));
   }
   /** Whether one more program of this person's has room; their name as it is on the list. */
-  private roomForProgram(f: File, person: string): string {
+  private roomForProgram(f: File, person: string, /** The line may be for an update, which needs none: looked at when it is used. */ later = false): string {
     const p = f.people.find((x) => same(x.name, person));
     if (!p) throw new AccessRefusal("You're signed out of this Qixi. Ask the server admin for a new link");
     this.roomFor(f, p.name);
-    if (f.devices.filter((d) => this.alive(d) && d.program && same(d.person, person)).length >= MAX_PROGRAMS) throw new AccessRefusal(`You have ${MAX_PROGRAMS} programs connected already: end one first`);
+    if (!later && f.devices.filter((d) => this.alive(d) && d.program && same(d.person, person)).length >= MAX_PROGRAMS) throw new AccessRefusal(`You have ${MAX_PROGRAMS} programs connected already: end one first`);
     return p.name;
   }
   private putProgram(f: File, person: string, label: string, via: string | undefined, id: string = randomUUID()): { id: string; key: string; at: string } {
@@ -1138,25 +1147,47 @@ export class AccessStore {
   setupCode(person: string, via: string, computer = false): { id: string; code: string; expires: string } {
     const code = setupCode(), at = this.now();
     return this.write((f) => {
-      const c = { id: randomUUID(), hash: hash(code), person: this.roomForProgram(f, person), at: new Date(at).toISOString(), expires: new Date(at + SETUP_CODE_MINUTES * 60_000).toISOString(), via, ...(computer ? { computer: true as const } : {}) };
+      const c = { id: randomUUID(), hash: hash(code), person: this.roomForProgram(f, person, computer && !!f.computers?.some((x) => f.devices.some((d) => d.id === x.id && same(d.person, person)))), at: new Date(at).toISOString(), expires: new Date(at + SETUP_CODE_MINUTES * 60_000).toISOString(), via, ...(computer ? { computer: true as const } : {}) };
       f.codes = [...(f.codes ?? []).filter((x) => !same(x.person, person)), c];
       return { id: c.id, code, expires: c.expires };
     });
   }
   /** Uses it: once. Undefined: wrong, used, replaced, too late, or its browser or person is gone. Without room for the key it is refused, and stays unused. */
   useSetupCode(code: string, name: string): { id: string; key: string; person: string; level: AccessLevel } | undefined {
-    return this.takeCode(code, name, "My coding agent");
+    const r = this.takeCode(code, name, "My coding agent");
+    return r && { ...r, key: r.key! };
   }
-  /** The same for Qixi Connect (Q0270): with the credential that only fetches its person's jobs. `may`: whether this Qixi offers it to them. */
-  pairComputer(code: string, name: string, may: (person: string) => boolean): { id: string; key: string; link: string; person: string; level: AccessLevel } | undefined {
+  /**
+   * The same for Qixi Connect (Q0270): with the credential that only fetches its person's jobs. `may`: whether this Qixi offers it to them.
+   * `replaces`: the credential that this computer has (Q0571). Of the same person's, that entry goes on, for the new code: its secrets stay, so
+   * `link` and `key` are undefined. So an answer that gets lost leaves the computer connected, and an update needs no room of its own.
+   * `off`: what the computer wants to be off.
+   */
+  pairComputer(code: string, name: string, may: (person: string) => boolean, { replaces, off = [] }: { replaces?: string | undefined; off?: readonly ConnectAi[] } = {}): { id: string; key?: string; link?: string; person: string; level: AccessLevel; off: ConnectAi[] } | undefined {
     const link = `qixi-computer-${secret()}`;
+    let now: readonly string[] = off, renewed = false;
     const r = this.takeCode(code, name, "My computer", (f, id, person) => {
-      if (!may(person)) throw new AccessRefusal("This Qixi doesn't offer that to you");
+      if (renewed) return;
       const theirs = (f.computers ?? []).filter((c) => f.devices.some((d) => d.id === c.id && same(d.person, person) && this.alive(d)));
       if (theirs.length >= CONNECT_LIMITS.computers) throw new AccessRefusal(`You have ${CONNECT_LIMITS.computers} computers connected already: end one first`);
-      f.computers = [...(f.computers ?? []), { id, hash: hash(link) }];
+      f.computers = [...(f.computers ?? []), { id, hash: hash(link), ...(now.length ? { off: [...now] } : {}) }];
+    }, (f, c, label) => {
+      if (!may(c.person)) throw new AccessRefusal("This Qixi doesn't offer that to you");
+      if (replaces === undefined) return false;
+      const its = CONNECT_LINK.test(replaces) ? f.computers?.find((x) => x.hash === hash(replaces)) : undefined;
+      const d = its && f.devices.find((x) => x.id === its.id && this.alive(x) && same(x.person, c.person));
+      // One that is gone, or another person's: whether it was off isn't known here, so it is.
+      if (!its || !d) return (now = CONNECT_SWITCHED), false;
+      now = [...new Set([...(its.off ?? []), ...off])];
+      const at = new Date(this.now()).toISOString();
+      // The code's id, by which its person's page sees that it was used.
+      its.id = c.id;
+      if (now.length) its.off = [...now];
+      Object.assign(d, { id: c.id, label, at, lastSeen: at, expires: new Date(this.now() + DEVICE_DAYS * 86400_000).toISOString(), ...(this.several ? { via: c.via } : {}) });
+      return (renewed = true);
     });
-    return r && { ...r, link };
+    if (r && renewed) this.onChange();
+    return r && { id: r.id, person: r.person, level: r.level, ...(renewed ? {} : { key: r.key!, link }), off: CONNECT_SWITCHED.filter((a) => now.includes(a)) };
   }
   /** Whose computer this credential is; its entry's id is the program's. Good for nothing that asks `byToken`. */
   byComputer(link: string): SignedIn | undefined {
@@ -1166,6 +1197,22 @@ export class AccessStore {
   }
   isComputer(id: string): boolean {
     return !!this.read().computers?.some((c) => c.id === id);
+  }
+  /** What its person turned off on that computer (Q0571). */
+  offOn(id: string): ConnectAi[] {
+    const off = this.read().computers?.find((c) => c.id === id)?.off;
+    return CONNECT_SWITCHED.filter((a) => off?.includes(a));
+  }
+  turnOn(id: string, ai: ConnectAi, on: boolean): void {
+    if (this.offOn(id).includes(ai) !== on) return;
+    this.write((f) => {
+      const c = f.computers?.find((x) => x.id === id), off = (c?.off ?? []).filter((a) => a !== ai);
+      if (!c) return;
+      if (!on) off.push(ai);
+      if (off.length) c.off = off;
+      else delete c.off;
+    });
+    this.onChange();
   }
   /** A code that is good now. */
   private codeIn(f: File, code: string, computer: boolean) {
@@ -1177,7 +1224,7 @@ export class AccessStore {
     const f = this.read(), c = this.codeIn(f, code, true);
     return c && { person: c.person, level: this.levelOf(f, c.person)! };
   }
-  private takeCode(code: string, name: string, otherwise: string, computer?: (f: File, id: string, person: string) => void): { id: string; key: string; person: string; level: AccessLevel } | undefined {
+  private takeCode(code: string, name: string, otherwise: string, computer?: (f: File, id: string, person: string) => void, /** True: an entry that is there goes on for this code, and no new one is made. */ first?: (f: File, c: { id: string; person: string; via: string }, label: string) => boolean): { id: string; key?: string; person: string; level: AccessLevel } | undefined {
     const find = (f: File) => this.codeIn(f, code, !!computer);
     if (!find(this.read())) return undefined; // nothing is written for a guess
     let label = otherwise;
@@ -1189,10 +1236,10 @@ export class AccessStore {
     return this.write((f) => {
       const c = find(f);
       if (!c) return undefined;
-      const { id, key } = this.putProgram(f, c.person, label, c.via, c.id);
+      const { id, key } = first?.(f, c, label) ? { id: c.id } : this.putProgram(f, c.person, label, c.via, c.id);
       computer?.(f, id, c.person);
       f.codes = f.codes!.filter((x) => x !== c);
-      return { id, key, person: c.person, level: this.levelOf(f, c.person)! };
+      return { id, ...(key === undefined ? {} : { key }), person: c.person, level: this.levelOf(f, c.person)! };
     });
   }
 

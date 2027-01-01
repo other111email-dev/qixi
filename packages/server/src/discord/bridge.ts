@@ -60,7 +60,7 @@ export const COMMANDS = [{
   // For everybody who writes there: whose account it is (Q0380). A command of its own, since a permission holds for a whole one.
   name: "qixi-me", type: 1, description: "Your own account in Qixi", contexts: [0], integration_types: [0],
   options: [
-    { type: 1, name: "link", description: "Tell Qixi that this Discord account is yours", options: [{ type: 3, name: "code", description: "From Qixi: Your account, Your agent", required: true }] },
+    { type: 1, name: "link", description: "Tell Qixi that this Discord account is yours", options: [{ type: 3, name: "code", description: "From Qixi: Your account, Linked accounts", required: true }] },
     { type: 1, name: "status", description: "Who you are in Qixi" },
     { type: 1, name: "unlink", description: "This Discord account isn't you in Qixi any more" },
   ],
@@ -748,18 +748,18 @@ export class DiscordBridge {
       const typed = String(sub.options?.find((x) => x.name === "code")?.value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, ""), code = this.mine.find((c) => c.code === typed);
       if (!code || code.until <= Date.now()) {
         this.wrong.push({ user: who.id, at: Date.now(), me: true });
-        return "That code doesn't work: it is used, older than 15 minutes, mistyped, or somebody could read it in a channel. Make a new one in Qixi: Your account, Your agent.";
+        return "That code doesn't work: it is used, older than 15 minutes, mistyped, or somebody could read it in a channel. Make a new one in Qixi: Your account, Linked accounts.";
       }
       const side = this.sides.get(code.kb);
       if (!side) return "Nobody has that knowledge base open in Qixi just now. Open it there, then type the same again.";
       this.mine = this.mine.filter((c) => c !== code);
       const shown = nameOf(who, i.member), is = await side.me({ maker: code.maker, user: who.id, name: shown === who.username ? shown : `${shown.slice(0, 40)} (${who.username})` });
-      return is ? `Almost done: now say in Qixi that this is you (Your account, Your agent). Then write “@my agent” and what you want, in a channel that is linked with it.` : "That code doesn't work any more: who made it isn't in that Qixi now.";
+      return is ? `Almost done: now say in Qixi that this is you (Your account, Linked accounts). Then write “@my agent” and what you want, in a channel that is linked with it.` : "That code doesn't work any more: who made it isn't in that Qixi now.";
     }
     if (sub?.name !== "status" && sub?.name !== "unlink") return "Qixi doesn't know that.";
     // Only the knowledge base of this channel is asked: no other one has to learn of this account.
     const l = i.channel && this.of(i.channel.id), side = l && this.sides.get(l.kb), end = sub.name === "unlink";
-    if (!l) return "Type this in a channel that is linked with Qixi. In Qixi it is in Your account, Your agent.";
+    if (!l) return "Type this in a channel that is linked with Qixi. In Qixi it is in Your account, Your agents.";
     if (!side) return "Nobody has that knowledge base open in Qixi just now. Open it there, then type the same again.";
     const is = await side.whoIs({ user: who.id, ...(end ? { end } : {}) });
     if (!is) return "Here Qixi doesn't know this account as anybody's.";

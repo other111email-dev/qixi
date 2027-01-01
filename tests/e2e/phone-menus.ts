@@ -53,3 +53,29 @@ export async function computerLayout(p: Page) {
   await p.getByRole("tab", { name: /^Display/ }).click();
   await p.getByRole("button", { name: "Computer layout" }).click();
 }
+
+/** The menu's buttons and Find, line by line; an even menu (D0554, D0555) fails where one is cut off, covered or out of the menu. */
+export async function lines(page: Page): Promise<string[]> {
+  const r = await page.getByRole("group", { name: /^Tools: / }).evaluate((m) => {
+    const s = m.getBoundingClientRect(), bad: string[] = [];
+    const all = [...m.querySelectorAll<HTMLElement>("button, .win-find-field, .phone-says")].filter((e) => e.getClientRects().length && !(e.parentElement!.closest(".win-find-field")));
+    const items = all.map((e) => ({ e, r: e.getBoundingClientRect(), name: e.matches(".win-find-field") ? "Find" : e.matches(".win-cell") ? "Cell" : e.textContent!.trim() }));
+    for (const a of items) {
+      if (a.r.left < s.left || a.r.right > s.right || a.r.left < 0 || a.r.right > innerWidth) bad.push(`${a.name} is out of the menu`);
+      if (!a.e.matches(".win-cell, .win-find-field") && a.e.scrollWidth > a.e.clientWidth) bad.push(`${a.name} is cut off`);
+      if (a.e.closest(".undo-redo") && (a.r.height < 43.5 || a.r.width < 43.5)) bad.push(`${a.name} is ${a.r.width} × ${a.r.height} px`);
+      if (a.e.matches("button") && a.r.height < 39.5) bad.push(`${a.name} is ${a.r.height} px high`);
+      const g = a.e.closest(".chip-group")?.getBoundingClientRect();
+      if (g && (a.r.left < g.left - 1 || a.r.right > g.right + 1)) bad.push(`${a.name} is cut off by its pill`);
+      for (const b of items) if (a !== b && a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1) bad.push(`${a.name} is on ${b.name}`);
+    }
+    const rows = new Map<number, typeof items>();
+    for (const i of items) { const y = [...rows.keys()].find((k) => Math.abs(k - (i.r.top + i.r.height / 2)) < 8) ?? i.r.top + i.r.height / 2; rows.set(y, [...(rows.get(y) ?? []), i]); }
+    const sorted = [...rows].sort((a, b) => a[0] - b[0]).map(([, l]) => l.sort((a, b) => a.r.left - b.r.left));
+    // Each line goes from edge to edge.
+    for (const l of sorted) if (l[0]!.r.left - s.left > 12 || s.right - l.at(-1)!.r.right > 12) bad.push(`${l.map((i) => i.name)} doesn't fill its line`);
+    return { bad, lines: sorted.map((l) => l.map((i) => i.name).join(" | ")) };
+  });
+  expect(r.bad).toEqual([]);
+  return r.lines;
+}

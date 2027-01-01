@@ -955,6 +955,12 @@ export class ChatHost {
     throw new Error("That request was already answered or taken back");
   }
 
+  /** A card that the AI of this window's own chat asks, one that can do no more than the window: not Claude Code, nor a program. */
+  cardOfOwn(id: string, window: string): boolean {
+    const h = this.held.get(id);
+    return !!h?.own && h.window === window && this.conversations.get(window)?.route.config.provider !== "claude-code";
+  }
+
   /** One window's chat agent (Qixi Q0015): the mode and the cards waiting; `mode` changes it for this chat. */
   agentState(clientId: string, person: string, mode?: ClaudeCodeMode): ChatAgentState {
     const c = this.conversations.get(clientId);

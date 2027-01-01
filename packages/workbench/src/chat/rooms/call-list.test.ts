@@ -1,6 +1,6 @@
-import type { RoomPerson } from "@zhinu/core";
+import type { RoomPerson, RoomPersonAi } from "@zhinu/core";
 import { expect, it } from "vitest";
-import { allOf, callChoices, callNames, callsNote, typedCall, withoutCalls } from "./call-list.ts";
+import { allOf, callChoices, callNames, callsNote, callsOld, typedCall, withoutCalls } from "./call-list.ts";
 
 it("a name is being typed after an @ that starts a word", () => {
   expect(typedCall("hello @geo")).toBe("geo");
@@ -70,4 +70,12 @@ it("@everyone calls no agent, and @all agents says how many and whose before it 
   expect(allOf("> @all agents", six)).toEqual({});
   expect(withoutCalls("@all agents @everyone the car", six).trim()).toBe("the car");
   expect(callNames({ by: "Ben", everyone: true })).toEqual(["everyone"]);
+});
+
+it("one that an old Qixi Connect keeps from rooms is said before sending, and in the list (Q0571)", () => {
+  const old: RoomPersonAi[] = [{ name: "Codex", main: true, not: "long words", update: true }, { name: "Antigravity", not: "long words", update: true }, { name: "Gemini", goesTo: "Google" }], here: RoomPerson[] = [{ name: "Ben", you: true, here: true, ais: old }, { name: "Mei", here: true, ais: [{ name: "Codex", goesTo: "OpenAI" }] }];
+  expect(["@my Codex?", "@Ben's Antigravity and @my Codex", "@my agent?", "@all agents?", "@my Gemini?", "@Mei's Codex?", "hello"].map((t) => callsOld(t, here))).toEqual([["Codex"], ["Codex", "Antigravity"], ["Codex"], ["Codex", "Antigravity"], [], [], []]);
+  expect([callsNote("@my Codex?", here), callsNote("@my Codex and @my Gemini", here)]).toEqual([undefined, expect.stringMatching(/^Your Gemini will answer/)]);
+  expect(callChoices(here, "my codex").map((c) => c.note)[0] ?? callChoices(here, "codex")[0]!.note).toContain("update Connect");
+  expect(callsOld("@my Codex?", [{ ...here[0]!, ais: [{ name: "Codex", goesTo: "OpenAI" }] }])).toEqual([]);
 });

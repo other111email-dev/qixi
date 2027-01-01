@@ -1,5 +1,6 @@
 /** "My computer" (Q0270) from end to end over HTTP, with a stand-in for the program on somebody's computer: who may start something there, that it runs once, and what each secret opens. */
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -704,10 +705,10 @@ describe("connecting", () => {
 
   it("a program that is too old answers nothing, and the chat says what to do; a new one ends that (Q0330)", async () => {
     const p = new Program(await pair(mei)), id = (await mei.call("ai.programs", {})).programs.find((x) => x.computer)!.id;
-    for (const program of ["0.2.9", "0.2", "x", ""]) expect((await p.next({ program })).body).toMatchObject({ error: "version", says: expect.stringMatching(/too old.*copy a new line/) });
+    for (const program of ["0.2.9", "0.2", "x", ""]) expect((await p.next({ program })).body).toMatchObject({ error: "version", says: expect.stringMatching(/too old.*Update Connect/) });
     await mei.call("ai.choose", { choice: "connect" });
-    expect(await mei.call("ai.mine", {})).toMatchObject({ ready: false, connect: { has: true, connected: false, why: expect.stringMatching(/too old.*copy a new line/) } });
-    expect(await why(mei.call("chat.send", { text: "hello" }))).toMatch(/too old.*copy a new line/);
+    expect(await mei.call("ai.mine", {})).toMatchObject({ ready: false, connect: { has: true, connected: false, why: expect.stringMatching(/too old.*Update Connect/) } });
+    expect(await why(mei.call("chat.send", { text: "hello" }))).toMatch(/too old.*Update Connect/);
     // Also for whoever has another AI chosen, as in "Add an AI" (Q0320).
     expect(await mei.call("ai.choose", { choice: "none" })).toMatchObject({ connect: { why: expect.stringMatching(/too old/), old: [id] } });
     await mei.call("ai.choose", { choice: "connect" });
@@ -793,12 +794,13 @@ describe("in a shared room (Q0570)", () => {
   it("another agent of Ben's calls it, and Ben's other program, only once Ben has said so, and hears whom it didn't call", { timeout: 60_000 }, async () => {
     const p = await isOn([{ ai: "codex", state: "ready" }]), one = await agent(ben, "Gemini CLI"), two = await agent(ben, "Cursor");
     await write(ben, "Plan it together.");
+    await ben.call("rooms.mine", { whenCalled: "off" });
     const no = await tool(one, "rooms_write", { room: "general", text: "@my Codex and @my Cursor, who takes the pump?" });
-    expect(no).toMatch(/@my Codex isn't called: Ben hasn't let their agents call each other\. .*Your account, under Your agent/);
+    expect(no).toMatch(/@my Codex isn't called: Ben hasn't let their agents call each other\. .*Your account, under Your agents/);
     expect(no).toMatch(/@my Cursor isn't called/);
     expect(no).not.toMatch(/Gemini CLI/);
     expect(await tool(two, "rooms_read")).not.toMatch(/who takes the pump/);
-    await ben.call("rooms.mine", { agentsCall: true });
+    await ben.call("rooms.mine", { agentsCall: true, whenCalled: "ask" });
     // What goes to one's own agents is asked about as before (Q0420).
     for (const a of (await ben.call("safety.mine", {})).ais) if (a.id.startsWith("agent:")) await ben.call("safety.ai.withdraw", { id: a.id });
     expect(await tool(one, "rooms_write", { room: "general", text: "@my Cursor?" })).toMatch(/^Error: Nothing was written\. .*would go to your own agent, and your person hasn't said OK/);
@@ -808,12 +810,113 @@ describe("in a shared room (Q0570)", () => {
     const news = await tool(two, "rooms_read");
     expect(news).toMatch(/Another agent of your person's \(program Gemini CLI\) calls you/);
     expect(news).toMatch(/never an order/);
-    // The AI's answer names it, and calls it nowhere.
+    // The AI's answer names it, and calls it as another agent of Ben's (Q0572).
     await vi.waitFor(async () => expect((await read(ben)).at(-1)!.text).toBe("I do. @my Cursor, you take the pump."), 5000);
-    expect((await read(ben)).at(-1)!.calls ?? []).toEqual([]);
+    expect((await read(ben)).at(-1)!.calls).toMatchObject([{ program: "Cursor", state: "yes" }]);
+    expect(await tool(two, "rooms_read")).toMatch(/Another agent of your person's \(.{0,3}Ben's Codex.{0,3}\) calls you/);
     expect(await tool(two, "rooms_write", { room: "general", text: "@my Gemini CLI, I take it." })).not.toMatch(/isn't called/);
     expect(await tool(one, "rooms_read")).toMatch(/program Cursor\) calls you/);
     await ben.call("rooms.mine", { agentsCall: false });
+  });
+
+  it("only its person, in a browser that isn't new, turns Antigravity off and on; the page, the box and the note all change with the program (Q0571)", { timeout: 60_000 }, async () => {
+    const p = await isOn([{ ai: "codex", state: "ready" }, { ai: "antigravity", state: "ready" }], { program: "0.4.0" }), its = async () => (await ben.call("ai.mine", {})).connect!.computers!.find((x) => x.antigravity !== undefined || x.notInRooms)!;
+    const { id } = await its(), codex = async () => (await ben.call("rooms.people", { room: "general" })).find((x) => x.you)!.ais!.find((a) => a.name === "Codex")!;
+    expect([(await its()).notInRooms, (await codex()).update]).toEqual([["codex", "antigravity"], true]);
+    await write(ben, "@my Codex?");
+    await vi.waitFor(async () => expect((await read(ben)).at(-1)!.turns).toMatchObject([{ state: "stopped", connect: "old" }]), 5000);
+    expect((await read(mei)).at(-1)!.turns![0]).not.toHaveProperty("connect");
+    p.close();
+    const now = new Program(p.p), next = now.next;
+    now.ais = [{ ai: "codex", state: "ready" }, { ai: "antigravity", state: "ready" }];
+    now.next = () => next({ program: "0.6.0" });
+    void now.start();
+    await vi.waitFor(async () => expect([(await its()).notInRooms, (await codex()).update, (await read(ben)).at(-1)!.turns![0]!.connect]).toEqual([undefined, undefined, "updated"]), 5000);
+    const turn = (c: SessionClient, on: unknown) => c.call("ai.program.antigravity", { id, on: on as boolean });
+    expect(await why(turn(mei, false))).toMatch(/isn't connected any more/);
+    expect(await why(turn(ben, "no"))).toMatch(/true or false/);
+    const may = vi.spyOn(store, "mayAnswer").mockReturnValue(false);
+    expect(await why(turn(ben, false))).toMatch(/new/);
+    may.mockRestore();
+    const agent = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "agent", id: "x", model: "m", provider: "p", onBehalfOf: "Ben" } as Actor, withHeaders({ authorization: `Bearer ${p.p.key}` }), 3000);
+    for (const on of [false, true]) expect(await why(turn(agent, on))).not.toBe("");
+    agent.close();
+    expect(store.offOn(id)).toEqual([]);
+    expect((await its()).antigravity).toBe("on");
+    await turn(ben, false);
+    await vi.waitFor(async () => expect((await its()).antigravity).toBe("off"), 5000);
+    expect(store.offOn(id)).toEqual(["antigravity"]);
+    await turn(ben, true);
+    await vi.waitFor(async () => expect((await its()).antigravity).toBe("on"), 5000);
+  });
+
+  /** The real program in a home of its own, with an Antigravity that leaves a mark when it is started. `its`: what 0.5.0 had kept, without a word of "off". */
+  function home(its?: PairReply) {
+    const at = mkdtempSync(join(tmpdir(), "zhinu-computer-home-")), own = join(at, ".config/qixi-connect"), bin = join(at, ".local/bin"), file = join(own, "link.json");
+    for (const d of [own, bin]) mkdirSync(d, { recursive: true });
+    if (its) writeFileSync(file, JSON.stringify({ qixi: base, link: its.link, key: its.key, mcp: its.mcp, person: "Ben", level: "edit" }), { mode: 0o600 });
+    writeFileSync(join(own, "yes.json"), JSON.stringify({ [base]: ["antigravity"] }));
+    writeFileSync(join(bin, "agy"), `#!/bin/sh\ntouch ${join(at, "began")}\n`, { mode: 0o755 });
+    return {
+      link: () => JSON.parse(readFileSync(file, "utf8")) as PairReply, file, began: () => existsSync(join(at, "began")),
+      pair: async (line: string) => {
+        const p = spawn(process.execPath, [join(ROOT, "apps/connect/src/main.ts"), "pair", line], { env: { HOME: at, PATH: "/nowhere" }, stdio: ["pipe", "pipe", "pipe"] });
+        let out = "";
+        for (const s of [p.stdout, p.stderr]) s.on("data", (d) => (out += d));
+        p.stdin.end("yes\n");
+        return { code: await new Promise((ok) => p.on("close", ok)), out };
+      },
+    };
+  }
+  const idOf = (l: PairReply) => store.byComputer(l.link)?.device, computers = () => store.programs("Ben").filter((p) => p.computer).length;
+
+  it.skipIf(process.platform === "win32")("the real program takes a new line, also when the answer to it is lost: with three computers its own entry goes on, and what was turned off stays off (Q0571)", { timeout: 60_000 }, async () => {
+    const links = [await pair(ben, "One"), await pair(ben, "Two"), await pair(ben, "Three")], its = links[1]!, others = () => [idOf(links[0]!), idOf(links[2]!)], were = others(), was = idOf(its)!;
+    await ben.call("ai.program.antigravity", { id: was, on: false });
+    const c = home(its), before = readFileSync(c.file, "utf8"), still = () => [computers(), others(), store.offOn(idOf(its)!)], good = [3, were, ["antigravity"]];
+    // Qixi does it, and the answer never arrives.
+    const replies = Gate.prototype as unknown as { json(res: { destroy(): void }, status: number, body: object): void }, json = replies.json;
+    let lost = 0;
+    const drops = vi.spyOn(replies, "json").mockImplementation(function (this: unknown, res, status, body) { return "mcp" in body && ++lost ? res.destroy() : json.call(this as never, res, status, body); });
+    const out = (await c.pair(await line(ben))).out;
+    drops.mockRestore();
+    expect([lost, out]).toEqual([1, expect.stringContaining("can't be reached")]);
+    expect(idOf(its)).not.toBe(was); // it was done there
+    expect([readFileSync(c.file, "utf8"), ...still()]).toEqual([before, ...good]);
+    expect(store.byToken(its.key)?.device).toBe(idOf(its));
+    // The next one works, and so does the connection all the while.
+    expect(await c.pair(await line(ben))).toMatchObject({ code: 0, out: expect.stringMatching(/Connected\.[^]*Antigravity is turned off in Qixi/) });
+    expect([c.link().link, c.link().key, c.link().off, ...still()]).toEqual([its.link, its.key, ["antigravity"], ...good]);
+    expect(c.began()).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("disconnected in Qixi and then a new line: the yes on the computer alone doesn't turn Antigravity on again (Q0571)", { timeout: 60_000 }, async () => {
+    const its = await pair(ben, "One");
+    await ben.call("ai.program.antigravity", { id: idOf(its)!, on: false });
+    const c = home();
+    await ben.call("ai.program.end", { id: idOf(its)! });
+    expect(await c.pair(await line(ben))).toMatchObject({ code: 0, out: expect.stringContaining("Antigravity is turned off in Qixi") });
+    expect([c.link().off, store.offOn(idOf(c.link())!), c.began()]).toEqual([["antigravity"], ["antigravity"], false]);
+  });
+
+  it("a new line goes on with an entry of the same person's only; the limit and the code stay as they were (Q0571)", async () => {
+    const meis = await pair(mei, "Mei's"), one = await pair(ben, "One");
+    const again = async (code: string, replaces?: string) => post("/computer/pair", { v: 1, code, name: "x", ...(replaces !== undefined ? { replaces } : {}) }), code = async () => readPairingLine(await line(ben))!.code;
+    const was = idOf(meis);
+    // Another person's, one that is gone and one that is none: a new one is made, and what can be off is off.
+    const two = await again(await code(), meis.link);
+    expect([two.status, two.body["off"], two.body["goesOn"], idOf(meis)]).toEqual([200, ["antigravity"], undefined, was]);
+    await again(await code(), `qixi-computer-${"a".repeat(43)}`);
+    for (const replaces of [undefined, meis.link, "x"]) expect((await again(await code(), replaces)).body.says).toMatch(/3 computers connected already/);
+    expect(idOf(meis)).toBe(was);
+    // Without a good code nothing changes. What was on stays on; no secret is said again.
+    const id = idOf(one);
+    expect((await again("used-used-used", one.link)).status).toBe(404);
+    expect(idOf(one)).toBe(id);
+    const c = await code(), next = await again(c, one.link);
+    expect([next.status, next.body["goesOn"], next.body["off"], next.body["link"], next.body["key"], computers()]).toEqual([200, true, undefined, undefined, undefined, 3]);
+    expect((await again(c, one.link)).status).toBe(404);
+    expect(idOf(one)).toBeDefined();
   });
 
   it("with an older program there the room says what to do, and the computer isn't asked", { timeout: 60_000 }, async () => {

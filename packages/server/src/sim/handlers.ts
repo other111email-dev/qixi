@@ -35,6 +35,7 @@ import { findDatasheet } from "../datasheet.ts";
 import { asked } from "../access/limits.ts";
 import { withJobSlot } from "./slots.ts";
 import { defaultSymbolDir } from "../library.ts";
+import { modelsFor } from "../shared-library/versions.ts";
 import { FIRMWARE_TIMEOUT_MS, finishFirmware, firmwareDeckOptions, firmwareReads, readHex, refuseTooMany, speedLine, startFirmware } from "./firmware.ts";
 import { shiftTime, stopWith, STRETCH, type Stretch, stretchCircuit } from "./stretch.ts";
 import { firmwareHandlers, partFirmware } from "./firmware-handlers.ts";
@@ -296,7 +297,7 @@ export function simHandlers(host: SimHost): Handlers {
     const key = `${cfg.name ?? ""}\n${cfg.table ?? ""}`;
     if (!projectIn && !fresh && !without.length && !dcSources && !fill && !standIns && cache?.state === live && cache.key === key) return cache.netlist;
     // The generic library's logic entries (D0510) live in code, beside the knowledge base's own; a bench's slot fill's (Q0045).
-    const all = [...loadModels(host.workspace?.()), ...genericModelEntries(), ...(fill?.models ?? [])].filter((m) => !without.includes(m.doc.id));
+    const all = [...modelsFor(host.workspace?.(), projectIn ?? live), ...genericModelEntries(), ...(fill?.models ?? [])].filter((m) => !without.includes(m.doc.id));
     let project = projectIn ?? live;
     let entries = entriesIn, say = said;
     if (cfg.table !== undefined) {
@@ -724,7 +725,7 @@ export function simHandlers(host: SimHost): Handlers {
     "sim.status": async ({ fresh }) => ({ ...(await findNgspice(!!fresh)), ...(process.platform === "linux" ? { box: await boxState() } : {}), openvaf: await findOpenvaf(!!fresh), xspice: await findXspice(!!fresh) }),
     "sim.netlist": ({ write, row }) => {
       // A config of the cell (Qixi Q0007, Q0021): the simulation leaves its unfitted parts out and takes each part's model by its rule.
-      const r = row ? projectForRow(host.workspace?.(), host.designFolder?.() ?? undefined, host.engine().state, row, { dropUnfitted: true, models: loadModels(host.workspace?.()) }) : undefined;
+      const r = row ? projectForRow(host.workspace?.(), host.designFolder?.() ?? undefined, host.engine().state, row, { dropUnfitted: true, models: modelsFor(host.workspace?.(), host.engine().state) }) : undefined;
       const n = r ? netlistOf(true, [], r.project, entriesOf(r.uses), undefined, undefined, undefined, undefined, r.by?.modelWarnings) : netlistOf();
       let file: string | undefined;
       if (write) {
@@ -956,7 +957,7 @@ export function simHandlers(host: SimHost): Handlers {
     "sim.part": async ({ symbol }) => {
       const firmware = partFirmware(host.engine().state, symbol, host.designFolder?.() ?? undefined);
       const verilog = await partVerilog(host.engine().state, symbol, host.designFolder?.() ?? undefined, host.configDir?.(), () => findNgspice());
-      return { ...partInfo(host.engine().state, symbol, netlistOf(!!verilog?.file), netlistModels(loadModels(ws()))), ...(firmware ? { firmware } : {}), ...(verilog ? { verilog } : {}) };
+      return { ...partInfo(host.engine().state, symbol, netlistOf(!!verilog?.file), netlistModels(modelsFor(ws(), host.engine().state))), ...(firmware ? { firmware } : {}), ...(verilog ? { verilog } : {}) };
     },
 
     // The model library (D0122).

@@ -9,6 +9,9 @@ import { checkLibrary, frontMatter, type LibraryEntry } from "./rules.mjs";
 import { SharedLibraryError, unpackLibrary } from "./unpack.ts";
 
 export interface IncomingPart {
+  /** Its version (Q0573), and what its README says of each. */
+  version: number;
+  versions: { version: number; note?: string; mistake?: string }[];
   /** Path inside the part's folder → sha256 (fileHash). */
   files: Record<string, string>;
   description: string;
@@ -36,13 +39,13 @@ const partOf = (path: string) => path.split("/")[0]!;
 const utf8 = (e: LibraryEntry) => new TextDecoder().decode(e.read());
 
 /** Qixi's own reader on one part, so a part it can't read never makes the whole library unreadable. */
-function readPart(readme: LibraryEntry, files: LibraryEntry[]): { description: string } | { why: string } {
+function readPart(readme: LibraryEntry, files: LibraryEntry[]): Pick<IncomingPart, "description" | "version" | "versions"> | { why: string } {
   try {
     // Checked by the rules' own small YAML reader, used by Qixi's full one: both must have read the same.
     for (const f of [readme, ...files.filter((x) => x.path.endsWith("/README.md"))]) if (JSON.stringify(frontMatter(utf8(f)).fm) !== JSON.stringify(parseFrontMatter(utf8(f)).fm)) return { why: `${f.path}: its front matter can be read in two ways` };
     const lib = loadLibrary({ "README.md": utf8(readme), ...Object.fromEntries(files.filter((f) => !f.path.endsWith(".step")).map((f) => [f.path, utf8(f)])) });
     const [cell, ...more] = Object.values(lib.cells);
-    return cell && !more.length ? { description: cell.description } : { why: "Qixi doesn't read it as a library part" };
+    return cell && !more.length ? { description: cell.description, version: cell.revision, versions: cell.revisions.map((r) => ({ version: r.revision, ...(r.note ? { note: plain(r.note) } : {}), ...(r.mistake ? { mistake: plain(r.mistake) } : {}) })) } : { why: Object.values(lib.leftOut ?? {})[0] ?? "Qixi doesn't read it as a library part" };
   } catch (e) {
     return { why: `Qixi can't read it: ${(e as Error).message}` };
   }
@@ -70,6 +73,7 @@ export function digestLibrary(gz: Uint8Array): Incoming {
           continue;
         }
         parts[name] = {
+          version: read.version, versions: read.versions,
           files: Object.fromEntries(own.map((e) => [e.path.slice(name.length + 1), fileHash(e.read())])),
           description: plain(read.description.trim().split("\n")[0]!), // its first line; the rest is on the part's page
           notes: notes.filter((n) => n.path === name).map((n) => plain(n.message)),

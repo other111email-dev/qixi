@@ -7,6 +7,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExtern
 import { followAi } from "../chat/follow-ai.ts";
 import { useOwnStatus } from "../chat/own-status.ts";
 import { useOwnPrograms, usePrograms } from "../chat/programs.ts";
+import { LinkedAccounts } from "./LinkedAccounts.tsx";
 import { YourAgent } from "./YourAgent.tsx";
 import { KbWindow, WHAT_THE_ADMIN_SEES } from "../kbs/KbWindow.tsx";
 import { askKbs, kbIdHere, kbPage, type KbWindowAsk, lookAtKbs, useKbs, whoSees } from "../kbs/kbs.ts";
@@ -19,6 +20,7 @@ import { comeBack, earlierOnes, newLink, signOutOthers, staysLinked, waysIn } fr
 import { settingsSection } from "../settings/model.ts";
 import type { SettingsClient } from "../settings/sections.tsx";
 import { signOut } from "../settings/sign-out.ts";
+import { ConnectHere } from "../add-ai/ConnectHere.tsx";
 import { type AddAiAsk, openAddAi } from "../add-ai/open.ts";
 import { isOpenAi } from "../add-ai/ways.ts";
 import { KEYS_PAGE, Out } from "../chat/Gemini.tsx";
@@ -110,6 +112,7 @@ export function AccountPage({ client, person, toast, openSettings }: AccountProp
       </div>
       <Failed why={error} />
       {signedIn && <SigningIn client={client} me={me} load={load} />}
+      <LinkedAccounts client={client} />
       <YourAis client={client} openSettings={openSettings} />
       <YourAgent client={client} />
       <SafetyParts client={client} />
@@ -262,7 +265,7 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
       </>}
       {rows.length > 0 && <ul>
         {rows.map((r) => (
-          <Row key={r.key} name={<b>{r.name}</b>} about={r.about} state={r.state} is={r.is} under={under(r)}>
+          <Row key={r.key} name={<b>{r.name}</b>} about={r.about} state={r.state} is={r.is} under={<>{r.computer && <ConnectHere client={client} id={r.key} at={r.computer} done={setPrograms} />}{under(r)}</>}>
             {r.can?.does === "settings" ? <button type="button" className="mini" aria-label={`Settings of ${r.name}`} onClick={() => (settingsSection.ask("chat"), openSettings())}>Settings…</button>
               : r.can && <button type="button" className="mini" aria-expanded={open === r.key} aria-label={`${r.can.does === "manage" ? "Manage" : "Disconnect"} ${r.name}`} onClick={() => setOpen(open === r.key ? undefined : r.key)}>{r.can.does === "manage" ? "Manage…" : "Disconnect"}</button>}
           </Row>

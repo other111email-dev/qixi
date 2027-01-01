@@ -8,7 +8,7 @@ import type { Footprint } from "@zhinu/core";
 import { Suspense } from "react";
 import { lazyChunk } from "@qixi/workbench";
 import { useZhinu } from "./context.tsx";
-import { FootprintPreview } from "./FootprintChooser.tsx";
+import { FootprintPreview } from "./FootprintPreview.tsx";
 
 // three.js and the STEP reader load only when someone asks for 3D.
 const Footprint3D = lazyChunk(() => import("./Footprint3D.tsx"), "Footprint3D");

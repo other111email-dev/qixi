@@ -11,7 +11,7 @@
  * All through the session's command API, so MCP agents get the same tools (D0004).
  */
 import {
-  FILL_COLOURS, findFreeSpot, parseMembers, cellPackages, GENERIC_LIBRARY, parsePinTable, pinRoot, symbolFromPinTable, genericVariant, libSymbolBox, type LibraryCell, type LibSymbol, nportFromParameters, NPORT_CELL, PartKind,
+  FILL_COLOURS, findFreeSpot, parseMembers, cellPackages, GENERIC_LIBRARY, parsePinTable, pinRoot, symbolFromPinTable, genericVariant, libSymbolBox, type LibraryCell, type LibSymbol, nportFromParameters, NPORT_CELL, type PadsUsed, PartKind,
   type PartMatch, type PartQuery, PIN_TYPES, type Point, type PortSpec, portsText, type Project, type StackEntry,
 } from "@zhinu/core";
 import { z } from "zod";
@@ -68,8 +68,9 @@ const Place = {
   reference: z.string().optional().describe("Designator; default the next free one"),
   sheet: z.string().optional(),
   block: z.string().optional().describe("Sketch block id (expand_sketch): tags the part and places it in the block's box"),
+  pads: z.enum(["maker", "kicad"]).optional().describe("Whose footprint: the maker's pads from its datasheet where the part has them (default), or KiCad's"),
 };
-type PlaceArgs = { at?: Point | undefined; rotation: 0 | 90 | 180 | 270; reference?: string | undefined; sheet?: string | undefined; block?: string | undefined };
+type PlaceArgs = { at?: Point | undefined; rotation: 0 | 90 | 180 | 270; reference?: string | undefined; sheet?: string | undefined; block?: string | undefined; pads?: "maker" | "kicad" | undefined };
 
 /** Where a symbol goes: `at`, else inside its sketch block's box, else free space beside the circuit (as place_part). */
 async function spotFor(ctx: ToolContext, project: Project, symbol: LibSymbol, a: PlaceArgs): Promise<{ file: string; at: Point; wires: { type: string; args: Record<string, unknown> }[]; note: string }> {
@@ -111,6 +112,10 @@ interface PlaceRequest extends PlaceArgs {
   why: string;
 }
 
+/** Whose pads a part got, for one that has its maker's (D0556). */
+export const padsText = (p: PadsUsed | undefined): string =>
+  !p ? "" : p.by === "maker" ? ` Footprint: the maker's pads (datasheet page ${p.page})${p.notes?.length ? `; ${p.notes.join("; ")}` : ""}.` : ` Footprint: KiCad's (${p.page ? "asked for; the cell has the maker's too" : `the cell's maker's pads aren't complete: ${p.why}`}).`;
+
 /** Place a library cell through the session (libraries.place): its symbol, fields and binding, with `why` on the binding. */
 async function placeCellTool(ctx: ToolContext, asked: PlaceRequest): Promise<{ ref: string; text: string; proposed: boolean }> {
   const project = await design(ctx);
@@ -123,7 +128,7 @@ async function placeCellTool(ctx: ToolContext, asked: PlaceRequest): Promise<{ r
     sheet: file, library: r.library, cell: r.cell, at, rotation: r.rotation, why: r.why,
     // The stub wires (D0359) in the same command: one undo step with the part.
     ...(wires.length ? { wires: wires.map((w) => w.args as { a: Point; b: Point }) } : {}),
-    ...(r.package ? { package: r.package } : {}), ...(Object.keys(r.parameters).length ? { parameters: r.parameters } : {}), ...(r.pins !== undefined ? { pins: r.pins } : {}), ...(r.reference ? { reference: r.reference } : {}),
+    ...(r.package ? { package: r.package } : {}), ...(Object.keys(r.parameters).length ? { parameters: r.parameters } : {}), ...(r.pins !== undefined ? { pins: r.pins } : {}), ...(r.reference ? { reference: r.reference } : {}), ...(r.pads ? { footprint: r.pads } : {}),
   });
   if (r.block && placed.uuid) await ctx.call("dispatch", { commands: [{ type: "symbol.setField", args: { uuid: placed.uuid, name: BLOCK_FIELD, value: r.block } }] as never, why: `part of sketch block ${r.block}` });
   const p2 = await design(ctx);
@@ -131,7 +136,7 @@ async function placeCellTool(ctx: ToolContext, asked: PlaceRequest): Promise<{ r
   if (!placed.uuid || !ref) return { ref: "", proposed: true, text: `Proposed ${r.library}:${r.cell} at ${fmtPt(at)} (your edits are proposals the person reviews; it's on the sheet once kept).${unsaid ?? ""}` };
   // Off-board (Qixi Q0023, b6): kept off the layout; the board-side mate is its own part with its own BOM line.
   const off = placed.offBoard ? ` Off-board (Exclude from board: not on the layout or the pick-and-place, still on the BOM)${placed.offBoard.plugsInto ? `; it plugs into ${placed.offBoard.plugsInto}` : ""}${placed.offBoard.mate ? `: place the board-side mate ${placed.offBoard.mate.library}:${placed.offBoard.mate.cell} (place_library_part) and wire its pins to ${ref}'s nets` : placed.offBoard.plugsInto ? ": place the board-side connector it mates with" : ""}.` : "";
-  return { ref, proposed: false, text: `${ref} (${r.library}:${r.cell}${r.parameters["value"] && cell.kind !== "nport" ? ` ${r.parameters["value"]}` : ""}${placed.fallback ? ", from a fallback library" : ""}) at ${fmtPt(at)}.${unsaid ?? ""}${placed.uuid ? note : ""}${off} Pins: ${pinsText(p2, ref)}` };
+  return { ref, proposed: false, text: `${ref} (${r.library}:${r.cell}${r.parameters["value"] && cell.kind !== "nport" ? ` ${r.parameters["value"]}` : ""}${placed.fallback ? ", from a fallback library" : ""}) at ${fmtPt(at)}.${unsaid ?? ""}${placed.uuid ? note : ""}${off}${padsText(placed.pads)} Pins: ${pinsText(p2, ref)}` };
 }
 
 const choicesText = (m: PartMatch) => Object.entries(m.choices ?? {}).map(([name, c]) => ` · ${choiceText(name, c)}`).join("");
@@ -311,7 +316,7 @@ AUTHOR_TOOLS.push(tool(
     if (r.saved && r.parts.length) {
       if (a.update_parts) {
         const u = await ctx.call("libraries.updateParts", { library: a.library, cell: a.cell, ...(a.why ? { why: a.why } : {}) });
-        lines.push(`Updated ${u.updated.map((x) => `${x.reference}${x.removed.length ? ` (pins gone: ${x.removed.join(", ")})` : ""}`).join(", ")}.`);
+        lines.push(`Updated ${u.updated.map((x) => `${x.reference}${x.removed.length ? ` (pins gone: ${x.removed.join(", ")})` : ""}`).join(", ")}.${u.notes?.length ? ` ${u.notes.join(" ")}` : ""}`);
       } else lines.push(`Bound to it in this cell: ${r.parts.map((x) => x.reference).join(", ")} (update_parts updates them).`);
     }
     return lines.join("\n");
@@ -358,7 +363,7 @@ export const LIBRARY_TOOLS: ToolDef[] = [
       why: z.string().optional(),
     },
     async (a, ctx) => {
-      const place: PlaceArgs = { at: a.at, rotation: a.rotation, reference: a.reference, sheet: a.sheet, block: a.block };
+      const place: PlaceArgs = { at: a.at, rotation: a.rotation, reference: a.reference, sheet: a.sheet, block: a.block, pads: a.pads };
       if (a.library || a.cell) {
         if (!a.library || !a.cell) throw new Error("Give both library and cell, or neither (and a query)");
         const q = queryOf(a);

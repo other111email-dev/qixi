@@ -15,12 +15,14 @@ import { runKicadCli } from "./kicad-cli.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  BLOCK_CELL, blocksOf, type Cell, cellNets, flatCell, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, ensureLayoutIds, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
+  BLOCK_CELL, footprintLibId, blocksOf, type Cell, cellNets, flatCell, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, ensureLayoutIds, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
   type LayoutCommand, type LayoutProvenance, LAYOUT_JSONL, LAYOUT_SCHEMA_VERSION, layoutFromBoard, migrateLayout, outlineBox, type PlaceOp, resolveRules, type RuleSet, ratsnest, ratsnestLength, TECHNOLOGIES, timeIdBase, topCell, validateLayout,
 } from "@zhinu/board";
-import { type Actor, type CellLayoutPart, type LayoutEditResult, type LayoutHistoryEntry, type LayoutProposal, type LayoutProposalPart, type LayoutState, type Methods, type NetlistResult, type Project, sketchParts, boardSketches, boardSketchMm } from "@zhinu/core";
-import { type BoardFile, druWithTechnology, importBoardFiles, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
+import { type Actor, type CellLayoutPart, type LayoutEditResult, type LayoutHistoryEntry, type LayoutProposal, type LayoutProposalPart, type LayoutState, type Methods, type NetlistResult, type Project, isPartFootprint, sketchParts, boardSketches, boardSketchMm } from "@zhinu/core";
+import { druWithTechnology, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
+import { type BoardFile, importBoardFiles } from "@zhinu/kicad-io/board-files";
 import { exportsDirOf, layoutDirOf } from "./cell-views.ts";
+import { type PartFootprintFinder, writePartFootprints } from "./part-footprints.ts";
 import { appendLayoutHistory, defaultCellSource, readLayoutHistory, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView, writePourStates } from "./layout-store.ts";
 import { blockNets, blockOps, cellLayoutParts, cellLayoutsText, cellParts, type OtherCells, sameNets, goneWhy, NO_PART } from "./layout-blocks.ts";
 import { pourProblems, poursRead, poursText, pourStates } from "./pour-state.ts";
@@ -68,6 +70,8 @@ export interface LayoutEditHost {
   boardFiles(): BoardFile[] | undefined;
   /** `.kicad_mod` text of a KiCad library footprint ("Lib:Name"). */
   footprint(libId: string): string | undefined;
+  /** A library part's own footprint (D0556), for the KiCad export. */
+  partFootprint?: PartFootprintFinder;
   /** Whether this agent may edit directly (its person's agentEdits = "direct"); people always may. */
   direct(actor: Actor): boolean;
   /** The design's board changed: `board` when it now is (or stops being) Zhinü's own board. */
@@ -1182,6 +1186,8 @@ export class LayoutEditor {
     const { text, warnings } = writeKicadPcb(s.db, { title: name });
     const file = join(out, name);
     writeFileSync(file, text);
+    // Library parts' own footprints go beside the board, so KiCad finds them by their library (D0556).
+    writePartFootprints(out, [...new Set(s.db.cells.flatMap((c) => footprintLibId(c) ?? []).filter(isPartFootprint))], (id) => this.host.partFootprint?.(id));
     // KiCad fills zones itself, but what it opens has the copper as it stands here.
     const { bad, unsure, changed, placed } = pourProblems(s.db, pourStates(s.db, this.host.designId()!));
     if (bad.length || unsure.length || changed.length) warnings.push([...bad, ...unsure, ...changed, "The file has the pours as they are: fill the zones in KiCad (B there), or refill them here and export again."].join(" "));

@@ -18,6 +18,7 @@ import { personKey, rightsOf, type Named } from "../access/store.ts";
 import { type ChatRoute, NO_AI } from "../chat.ts";
 import { PartKeyStore, type SecretBox } from "../parts/keys.ts";
 import { allowedAddresses, cleanBaseUrl, guardedFetch, homeHost, plainFetch } from "./address.ts";
+import { NEW_BROWSER as NEW_COMPUTER, startsClaudeCode } from "../access/new-browser.ts";
 import { NEW_BROWSER } from "../connect/offer.ts";
 import { computerGoesTo, connectGoesTo, goesTo } from "./goes-to.ts";
 import { AiRefusal, type AiTarget, anthropicUrl, callingFetch, type Checked, inTurn, keyText, NOT_NOW, type Offered, offered } from "./calls.ts";
@@ -285,6 +286,10 @@ export class AiHost {
   // ---- An AI in a shared room (Q0220) ----
 
   private asId = (p: AiPerson): string => `${AS}${JSON.stringify([p.person ?? null, p.name])}`;
+  /** Whether an old Qixi Connect of this person's keeps `ai` from answering in rooms, or kept it when it said `why` (Q0571). */
+  outdated(p: AiPerson, ai: string, why?: string): "old" | "updated" | undefined {
+    return isConnect(ai) ? this.o.connect?.outdated(this.window(this.asId(p))?.person ?? p.name, wantedOf(ai)!, why) : undefined;
+  }
   /** `ai` for this person now, as a room needs it (`not`: why it can't answer there); undefined: they don't have it. */
   aiOf(p: AiPerson, ai: string): RoomAiFacts | undefined {
     const w = this.window(this.asId(p)), no = (not: string): RoomAiFacts => ({ model: "", lent: false, goesTo: "", not });
@@ -432,11 +437,13 @@ export class AiHost {
    * The model a window's chat goes to, or undefined. `chat`: what `window` finds that chat's window by when it calls the model; it may be in
    * another one by then (Q0250). `as`: the one that a message calls (Q0220, Q0450), instead of the one its person chose.
    */
+  /** Claude Code runs with the rights of the server's computer, which a browser that isn't confirmed doesn't start (Q0572), as it doesn't Connect's. */
+  private newForClaudeCode = (w: { newBrowser?: boolean | undefined }): boolean => !!w.newBrowser && startsClaudeCode(this.o.computer().config);
   route(window: string, chat = window, as?: AiChoice): ChatRoute | undefined {
     const w = this.window(window);
     if (!w) return undefined;
     const choice = as ?? this.choiceOf(w);
-    if (choice === "computer") return w.level === "owner" ? this.o.computer() : undefined;
+    if (choice === "computer") return w.level === "owner" && !this.newForClaudeCode(w) ? this.o.computer() : undefined;
     if (choice.startsWith("server:")) {
       const m = this.model(choice.slice(7));
       if (!m || !this.may(w, m.id)) return undefined;
@@ -479,6 +486,7 @@ export class AiHost {
     // Its name only to whoever was let use it: an id can be made up.
     if (c.startsWith("server:")) return `Server AI: ${(as === undefined || this.may(w, c.slice(7)) ? m?.name : undefined) ?? (as === undefined || this.data.choices[personKey(w.person)]?.choice === as ? this.data.choices[personKey(w.person)]?.name : undefined) ?? "the one you called"} isn't open to you now. Your chat is kept: call another AI with @, or pick another in Your account`;
     if (c === "computer" && w.level !== "owner") return "That AI is for the server admin only";
+    if (c === "computer" && this.newForClaudeCode(w)) return NEW_COMPUTER;
     if (isConnect(c)) return (w.browser && this.o.connect?.why(w.person, wantedOf(c))) || NEW_BROWSER;
     if (c === "program") return "Your chat is set to your own coding agent, and it works in its own window. Call it here with @ and its name, or another AI";
     if (c === "none") return NO_AI;

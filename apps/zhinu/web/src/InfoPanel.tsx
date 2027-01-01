@@ -21,6 +21,7 @@ import { FootprintChooser } from "./FootprintChooser.tsx";
 import { openKnowledgePage, wikiPageOfInfo } from "./knowledge-link.ts";
 import { categoryOfPart, libraryActions } from "./library-actions.tsx";
 import { openLibrary } from "./library-open.ts";
+import { useSharedVersion } from "./shared-versions.ts";
 import { runInChat } from "./chat-queue.ts";
 import { useZhinu } from "./context.tsx";
 import { SystemInspector } from "./SystemInspector.tsx";
@@ -67,6 +68,8 @@ interface Props {
   onShowSource?(where: "kicad" | "zhinu"): void;
   /** Editing allowed: fields become editable (Library and Reference stay read-only). */
   onEditField?(name: string, value: string): void;
+  /** Its order numbers that were given for another value (D0557), and the sentence that says so. */
+  recheck?: { fields: readonly string[]; text: string };
   /** Changes when the person asks to edit the value (V): focus it. */
   editValueKey?: number;
   /** Out-of-date facts it has or inherits (D0086): counted on the status line, listed short on click (D0229). */
@@ -165,7 +168,7 @@ function dotted(items: ReactNode[]): ReactNode[] {
 }
 
 /** A field value that can be edited; saved on Enter or when leaving the box. */
-function FieldInput({ name, value, onSave, focusKey }: { name: string; value: string; onSave(v: string): void; focusKey?: number }) {
+function FieldInput({ name, value, onSave, focusKey, recheck }: { name: string; value: string; onSave(v: string): void; focusKey?: number; /** Enter saves it unchanged too: an order number that was looked up and is right (D0557). */ recheck?: boolean }) {
   const [v, setV] = useState(value);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => setV(value), [value]);
@@ -190,7 +193,10 @@ function FieldInput({ name, value, onSave, focusKey }: { name: string; value: st
       onChange={(e) => setV(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {
-        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        if (e.key === "Enter") {
+          if (recheck && v === value) onSave(v);
+          (e.target as HTMLInputElement).blur();
+        }
         if (e.key === "Escape") {
           dropped.current = true;
           setV(value);
@@ -201,7 +207,7 @@ function FieldInput({ name, value, onSave, focusKey }: { name: string; value: st
   );
 }
 
-export function InfoPanel({ info, project, cell, open, onToggle, onClose, settings, onSettings, onShowSource, onEditField, editValueKey, staleFacts = [], ask: askRef, askSubject, children, label }: Props) {
+export function InfoPanel({ info, project, cell, open, onToggle, onClose, settings, onSettings, onShowSource, onEditField, recheck, editValueKey, staleFacts = [], ask: askRef, askSubject, children, label }: Props) {
   const [config, setConfig] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [systemOpen, setSystemOpen] = useState(false);
@@ -212,6 +218,8 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
   const z = useZhinu();
   const partId = info.kind === "symbol" ? info.ids[0] : undefined;
   const isPart = info.kind === "symbol" && !info.title.startsWith("#");
+  const from = partId ? librariesOf(project).bindings[partId] : undefined;
+  const version = useSharedVersion(z.src.client, project, from?.library, from?.cell);
   // Footprint (D0176): the pad ↔ pin check of this part, and the chooser.
   const [fpOpen, setFpOpen] = useState(false);
   const [fpRow, setFpRow] = useState<FootprintCheck>();
@@ -268,6 +276,7 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
   const binding = partId ? librariesOf(project).bindings[partId] : undefined;
   // A part never placed from a library gets its way to bind from the library link (no status: imported designs would show it on every part).
   if (isPart && client && binding?.library === GENERIC_LIBRARY) status.push(<button key="bind" className="link" onClick={() => openLibraryPart(project, partId, info.title, info.fields, true)} title="Choose a real part for it in the library view: its footprint, MPN and LCSC number come from there; place and wires stay (D0214)">Generic part: bind to a real one</button>);
+  if (version && version.uses < version.newest) status.push(<button key="version" className={`link${version.mistake ? " fp-warn" : ""}`} onClick={() => openLibraryPart(project, partId, info.title, info.fields)} title={`This cell uses version ${version.uses}; see what version ${version.newest} changes`}>{version.mistake ? "Known mistake" : "Newer version"}</button>);
   if (staleCount) status.push(<button key="stale" className="link" aria-expanded={staleOpen} onClick={() => setStaleOpen((o) => !o)} title="Facts it has or inherits whose basis changed: what changed, and Still right / Retire for each (D0229)">{staleCount} out of date</button>);
 
   // What belongs to the part rather than to this R1: its library part, footprint, datasheet, model.
@@ -352,13 +361,14 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
 
       {open.has("fields") && info.fields.length > 0 && (
         <section>
+          {recheck && <div className="fp-warn">{recheck.text}</div>}
           <dl>
             {fields.map(([k, v]) => (
               <div key={k}>
                 <dt>{k}</dt>
                 <dd>
                   {onEditField && k !== "Library" ? (
-                    <FieldInput name={k} value={v} onSave={(nv) => onEditField(k, nv)} {...(k === "Value" && editValueKey ? { focusKey: editValueKey } : {})} />
+                    <FieldInput name={k} value={v} onSave={(nv) => onEditField(k, nv)} {...(recheck?.fields.includes(k) ? { recheck: true } : {})} {...(k === "Value" && editValueKey ? { focusKey: editValueKey } : {})} />
                   ) : (
                     v || "—"
                   )}

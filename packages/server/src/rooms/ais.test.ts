@@ -197,9 +197,9 @@ it("a no after the yes counts: closed or blocked meanwhile, the answer isn't wri
   };
   const a = await begun("@Ben's Gemini, one");
   expect(await a.now()).toEqual(["writing: "]);
-  await call("ben", "rooms.mine", { chatAis: false });
+  await call("ben", "rooms.mine", { whenCalled: "off" });
   expect(await a.now()).toEqual(["stopped: Ben hasn't let Mei call it"]);
-  await call("ben", "rooms.mine", { chatAis: true });
+  await call("ben", "rooms.mine", { whenCalled: "ask" });
   const b = await begun("@Ben's Gemini, two");
   blocked = (w, by) => w === "Ben" && by.person === "p-mei";
   b.end("Too late.");

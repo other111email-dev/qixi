@@ -10,7 +10,7 @@ import { CHAT_PANEL, chatBar } from "../chat/chat-bar.ts";
 import { askInChat } from "../chat/queue.ts";
 import { phoneLayout } from "../shell/narrow.ts";
 import { phoneSide } from "../shell/phone-side.ts";
-import { type AddAiAsk, addAiAway, chatStarts, openWelcome, useAddAiAsked } from "./open.ts";
+import { type AddAiAsk, addAiAway, chatStarts, openWelcome, useAddAiAsked, useWelcomeWaits } from "./open.ts";
 
 const AddAi = lazyPanel(() => import("./AddAi.tsx"), "AddAi", null);
 
@@ -38,7 +38,8 @@ export function AddAiHost({ client, showChat, showSettings, example }: { client:
     void isNew(client).then((yes) => live && yes && (back ? setAsk((a) => a && { ...a, at: { ...a.at, welcome: true } }) : openWelcome()), () => undefined);
     return () => void (live = false);
   }, [client]);
-  if (!ask) return null;
+  const waits = useWelcomeWaits();
+  if (!ask || (waits && ask.at.welcome)) return null;
   const close = () => {
     addAiAway.done();
     setAsk(undefined);

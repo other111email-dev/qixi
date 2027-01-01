@@ -105,7 +105,7 @@ test("Ben lets his agents call each other: one program calls another and the Cod
   await sessionOf(mei);
   await ben.locator(".chat-chats-button").first().click();
   const chats = ben.getByRole("complementary", { name: "Chats" });
-  await chats.getByRole("button", { name: "Shared", exact: true }).click();
+  await chats.getByRole("button", { name: /^Shared/ }).click();
   await chats.getByRole("button", { name: /^General/ }).click();
 
   // Ben calls the Codex on his computer himself: the box says where the words go, and it is given words alone.
@@ -123,22 +123,23 @@ test("Ben lets his agents call each other: one program calls another and the Cod
   expect(jobs[0]!.conversation).toBeUndefined();
   await shot(ben, "agents-talk-codex");
 
-  // Off, as it is at first: the program hears why, and so does whoever reads.
+  // Under Nobody the program hears why, and so does whoever reads. (Under Ask me first, as it is at first, it waits: b59-agents-card.)
+  await api.call("rooms.mine", { access: { of: (await api.call("rooms.mine", {})).version!, here: { is: "off", rules: [], rest: "off" } } });
   expect(await one("rooms_write", { room: "general", text: "@my Gemini CLI and @my Codex, let us divide the board." })).toMatch(/@my Gemini CLI isn't called: Ben hasn't let their agents call each other/);
-  await expect(room).toContainText("your agents may not call each other. You can let them in Your account, under Your agent.");
+  await expect(room).toContainText("your agents may not call each other. You can let them in Your account, under Your agents.");
   expect(jobs).toHaveLength(1);
   await shot(ben, "agents-talk-off");
 
   await ben.getByRole("button", { name: "Settings", exact: true }).click();
   await ben.getByRole("tab", { name: "Your account" }).click();
   await ben.getByRole("button", { name: "Open your account" }).click();
-  const row = ben.getByRole("region", { name: "Your agent" }).getByRole("radiogroup", { name: "My agents may call each other" });
-  await expect(row.getByRole("radio", { name: "No" })).toBeChecked();
+  const row = ben.getByRole("region", { name: "Your agents" }).getByRole("radiogroup", { name: "Who may call your agents in Qixi's shared chats" });
+  await expect(row.getByRole("radio", { name: "Nobody" })).toBeChecked();
   await row.scrollIntoViewIfNeeded();
   await shot(ben, "agents-talk-account-no");
-  await row.getByRole("radio", { name: "Yes" }).click();
-  await expect(row.getByRole("radio", { name: "Yes" })).toBeChecked();
-  await expect(ben.getByRole("region", { name: "Your agent" })).toContainText("at most 12 times until you write in a room again");
+  await row.getByRole("radio", { name: "All" }).click();
+  await expect(row.getByRole("radio", { name: "All" })).toBeChecked();
+  await expect(ben.getByRole("region", { name: "Your agents" })).toContainText("at most 12 times until you write in a room again");
   await shot(ben, "agents-talk-account-yes");
   // Ben's OK to his own agents, as his page asks for it when he calls one himself.
   const own = await api.call("rooms.write", { room: "general", text: "@my Gemini CLI, plan it with the others." });
@@ -166,12 +167,12 @@ test("Ben lets his agents call each other: one program calls another and the Cod
   await expect(hers.locator(".room-msg", { hasText: "Codex and you?" })).toBeVisible();
   expect(jobs).toHaveLength(2);
   await shot(mei, "agents-talk-phone-room");
-  // Her own setting is hers, and off; the row fits a phone.
+  // Her own setting is hers, and asks first; the row fits a phone.
   await yourAis(mei);
-  const theirs = mei.getByRole("region", { name: "Your agent" }).getByRole("radiogroup", { name: "My agents may call each other" });
-  await expect(theirs.getByRole("radio", { name: "No" })).toBeChecked();
-  await theirs.getByRole("radio", { name: "Yes" }).tap();
-  await expect(theirs.getByRole("radio", { name: "Yes" })).toBeChecked();
+  const theirs = mei.getByRole("region", { name: "Your agents" }).getByRole("radiogroup", { name: "Who may call your agents in Qixi's shared chats" });
+  await expect(theirs.getByRole("radio", { name: "Ask me first" })).toBeChecked();
+  await theirs.getByRole("radio", { name: "All" }).tap();
+  await expect(theirs.getByRole("radio", { name: "All" })).toBeChecked();
   expect(await theirs.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
   await theirs.scrollIntoViewIfNeeded();
   await shot(mei, "agents-talk-phone-account");

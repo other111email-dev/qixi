@@ -94,7 +94,8 @@ test.describe("on a phone", () => {
     await expect(page.locator(".layout-editor")).toBeVisible({ timeout: 60_000 });
     await page.getByRole("button", { name: /^Tools:/ }).tap();
     // The menu is there, with the strip's own tools.
-    await expect(page.getByRole("button", { name: /^Path/ }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Edit", exact: true }).tap();
+    await expect(page.getByRole("button", { name: "Route", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: NAMES })).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath("phone-tools.png") });
   });

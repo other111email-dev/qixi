@@ -24,6 +24,7 @@ import { parseValue } from "./debug-sim.ts";
 import { configTree } from "./config-bom.ts";
 import { computeNetlist, sheetInstances } from "./connectivity.ts";
 import { strNumCmp } from "./erc.ts";
+import { partDoubt } from "./order-doubt.ts";
 import type { Project } from "./model.ts";
 import { KIND_LABEL, kindOf } from "./part-kind.ts";
 import { MANUFACTURER_FIELDS } from "./parts.ts";
@@ -416,6 +417,9 @@ function* drawnParts(c: BomCell, config: string | undefined, cellOf: BomCells, n
     if (kept) tell(`${ref} in ${config}: ${kept}. Counted by its value, without that number.`);
     // A number the config itself has, for another part than the one there now.
     else if (is?.say && mpn && is.numbers.some((x) => x.state === "out" && x.by !== undefined)) tell(`${ref} in ${config}: ${is.say}.`);
+    // The drawing's number was given for another value, and nobody has checked it since (D0557).
+    const doubt = units.map((u) => partDoubt(p, u.s, ref)).find(Boolean);
+    if (doubt) tell(`${config === undefined ? "" : `In ${config}: `}${doubt.text}`);
     // The node's notes have these once for all such parts (applyRow).
     if (fitted && is?.agents) check.push(`${ref} in ${config}: its number was ${is.agents.join(" and ")}, and no person has checked it yet.`);
     if (fitted && is?.unmarked) check.push(`${ref} in ${config}: the config doesn't say which part its number was given for.`);

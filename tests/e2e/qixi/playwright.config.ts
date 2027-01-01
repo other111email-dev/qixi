@@ -18,6 +18,7 @@ export default defineConfig({
   timeout: 90_000,
   fullyParallel: false,
   workers: 1,
+  globalSetup: "./connect-file.ts",
   globalTeardown: "../run-tmp.ts",
   use: { baseURL: `http://localhost:${PORT}`, viewport: { width: 1360, height: 820 }, browserName: "chromium" },
   // QIXI_E2E_OWN=1: for specs that start a Qixi of their own only (b46-reconnect, b58-phone-…); the shared one takes 1 GB of a run's 3.

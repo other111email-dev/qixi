@@ -16,25 +16,27 @@
  * - `@Ben's Gemini` calls an AI of Ben's that answers from this server, with words alone (Q0220): nobody adds it to a room. Who may is asked
  *   here (`aiDoor`): its person, and others only once that person said so. @zhinu/rooms-core has whose turn it is and the limits; `aisIn` gives
  *   it these rooms. Its words are somebody's of their own ("ai:<id>"), never those of its person's coding agent.
- * - A person's own agents call each other only once that person said so (`agentsCall`, Q0570), and at most MOST.ownAgentCalls times until they write
+ * - Who may call whose agents is each person's to say, as rules (`may`, Q0572; agent-access.ts in core). What stands above them is here.
+ * - A person's own agents call each other only as that person said (Q0570), and at most MOST.ownAgentCalls times until they write
  *   again. Their AIs on their own computer (Qixi Connect) answer them at their own page and those agents, and nobody else by any setting.
  * - Nothing here starts a program, and nothing written becomes a path, a command or HTML.
  */
+import { NEW_BROWSER, notConfirmed } from "../access/new-browser.ts";
 import { agentGoesTo } from "../ai/goes-to.ts";
 import { agentCall, agentsNamed, type AiAsk, aiNames, ALL_AGENTS, allAgents, EVERYONE, saysAll, needsAgentOk, needsAiOk, needsRules } from "@zhinu/core";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
-  type AccessLevel, type Actor, GENERAL_ROOM, PERSON_COLOURS, ROOM_LIMITS as MOST, ROOM_REACTIONS, type RoomAbout, type RoomFile, roomFileKind, roomFileSize, roomPicture, type RoomCallState, type RoomMessage, type RoomReaction, type RoomPerson,
-  type RoomPersonAi, type RoomsMethods, type RoomsNews, type RoomSummary, type WhenCalled,
+  type AccessCaller, type AccessChange, accessOf, type AccessLevel, type AccessWhom, type Actor, type AgentAccess, type CallRow, type DoorAgent, type DoorPerson, GENERAL_ROOM, type MayCall, mayCall, opensMore, plain, type ShownCallRow, stricter, type ToolPlace, type ToolRow, PERSON_COLOURS, ROOM_LIMITS as MOST, ROOM_REACTIONS, type RoomAbout, type RoomFile, roomFileKind, roomFileSize, roomPicture, type RoomCallState, type RoomMessage, type RoomReaction, type RoomPerson,
+  type RoomPersonAi, type RoomsMethods, type RoomsNews, type RoomSummary, type RoomTurn, type WhenCalled,
 } from "@zhinu/core";
-import { type Ais, type Caller as AiCaller, MEMBER_LIMITS, type Member, Members, ownWords, type Said, Told, type Turn, type Who } from "@zhinu/rooms-core";
+import { type Ais, type Caller as AiCaller, MEMBER_LIMITS, type Member, Members, ownWords, type Said, Told, type Turn, type Who, type Whose } from "@zhinu/rooms-core";
 import type { RoomAiFacts } from "../ai/host.ts";
 import { agentKey, type BridgeSide, type CalledThere, type RoomsSide, type ShownLink } from "../discord/side.ts";
 import { MembersStore } from "./members-store.ts";
 import { KEYLESS } from "./program-name.ts";
 import { type WakingCall, Watches, type WatchGone, type WatchWho } from "./watch.ts";
-import { author, discordPerson, type KeptMessage, PeopleState, type Room, RoomFolder, RoomFull, sameWhom, THREADS_DIR, type Whom, whomKey, writer } from "./store.ts";
+import { author, discordPerson, type KeptMessage, PeopleState, type Room, RoomFolder, RoomFull, sameWhom, setAccess, THREADS_DIR, type Whom, whomKey, writer } from "./store.ts";
 
 /** Who a connection is, as the session says it now. */
 export interface RoomsWho extends Whom {
@@ -56,7 +58,7 @@ export interface RoomsHost {
   who(connection: string): RoomsWho | undefined;
   /** Somebody who only looks at the shared knowledge base (Q0142): for them there are no rooms, and nobody in them. */
   onlyLooks?(connection: string): boolean;
-  /** This browser is new (Q0117): somebody else may have signed in as them, so from there nobody new is let to their agent. */
+  /** This browser is new (Q0117), or the program's key was made in one that is: somebody else may have signed in as them, so from there nobody new is let to their agent. */
   isNew?(connection: string): boolean;
   /** Everybody who may connect here; undefined: nobody signs in. */
   people(): (Whom & { level: AccessLevel })[] | undefined;
@@ -88,6 +90,8 @@ export interface RoomsHost {
      */
     named(w: Whom, connection?: string): { main?: string; ais: { id: string; name: string }[] };
     of(w: Whom, ai: string): RoomAiFacts | undefined;
+    /** An old Qixi Connect keeps it from answering in rooms; or kept it when it said `why`, and was updated since. */
+    outdated?(w: Whom, ai: string, why?: string): "old" | "updated" | undefined;
     ask(w: Whom, ai: string, q: { system: string; text: string; tokens: number; signal: AbortSignal }): Promise<{ text: string; model: string; cut?: boolean }>;
   };
   /** Tell everybody who hears events that something in a room changed; never what. */
@@ -110,7 +114,6 @@ export type RoomsHandlers = { [M in keyof RoomsMethods]: (p: RoomsMethods[M]["pa
 
 const NO_ROOM = "There is no such room";
 const ASKS_MS = 15 * 60_000;
-const NEW_BROWSER = "This browser is new: first say in an earlier one of yours, in Your account, that it is you";
 /** An agent counts as running for this long after it last asked for something: one that only stays connected may be asleep. */
 const RUNNING_MS = 120_000;
 /** Agents of one person that may wait at once. */
@@ -150,10 +153,16 @@ const PROGRAM = "program:";
 type Named = { who: Whom; agent?: true; program?: { id: string; name: string }; ai?: { id: string; name: string }; as: string };
 /** Whether a call of `w`'s agent is one of this very program, when an agent looks. */
 const meant = (c: { agent?: true; program?: { id: string } }, w: RoomsWho): boolean => !!c.agent && (w.program === undefined || !c.program || c.program.id === w.programId);
+/** One and the same call of a message. */
+const same = (x: Calls[number], y: Calls[number]): boolean => sameWhom(x, y) && !!x.agent === !!y.agent && x.program?.id === y.program?.id && x.ai?.id === y.ai?.id;
 /** Written by this very agent, and not by another one of its person's. */
 const itself = (m: KeptMessage, w: RoomsWho): boolean => m.program !== undefined && w.program !== undefined && sameWhom(writer(m), w) && (m.programId !== undefined && w.programId !== undefined ? m.programId === w.programId : m.program === w.program);
 /** In `KeptMessage.asked`, for those beyond the first five. */
 const OTHERS = "others";
+/** There too: what ends so came from outside. */
+const ON_DISCORD = " on Discord";
+/** Where every tool call of a person's AI is checked against their rules (Q0572, section 3): nowhere yet, so the page shows no row for it. AIs answer in rooms in words. */
+const TOOL_PLACES: readonly ToolPlace[] = [];
 /** When this person last wrote themselves, here in a browser that is known to be theirs, or from their account on Discord. */
 const lastWrote = (all: readonly KeptMessage[], p: Whom): string => all.reduce((t, m) => (m.program === undefined && !m.fresh && m.at > t && sameWhom(author(m), p) ? m.at : t), "");
 /** It costs whoever runs this server: lent by an admin, or the one in Qixi's own file. */
@@ -164,6 +173,13 @@ const atHome = (ai: string): boolean => ai.startsWith("connect:");
 const told = (m: RoomMessage, w: RoomsWho): string => (m.calls?.some((c) => c.agent && c.you && c.program !== undefined) ? `${m.id} ${w.programId ?? ""}` : m.id);
 /** One of a person's AIs in the rooms. Its id is made from whose it is, and doesn't say it. */
 const memberOf = (who: Whom, ai: { id: string; name: string }): Member => ({ id: createHash("sha256").update(JSON.stringify([whomKey(who), ai.id])).digest("hex").slice(0, 16), name: `${who.name}'s ${ai.name}`, ai: ai.id, by: whoOf(who) });
+/** Who somebody is, for the page of `w`, who sets rules about them: their lasting id, without saying it. */
+const keyFor = (w: Whom, x: Whom): string => createHash("sha256").update(JSON.stringify(["rule", whomKey(w), whomKey(x)])).digest("hex").slice(0, 16);
+/** Other rules, another version. */
+const versionOf = (a: AgentAccess): string => createHash("sha256").update(JSON.stringify(a)).digest("hex").slice(0, 16);
+const OLD_RULES = "These settings were changed somewhere else meanwhile, so nothing was changed here. They are shown now as they are: look, and choose again";
+const stateOf = (x: MayCall): RoomCallState => (x === "ask" ? "waiting" : x);
+const least = <T extends MayCall>(l: readonly T[]) => stricter(...l);
 type Calls = NonNullable<KeptMessage["calls"]>;
 const memberOfCall = (c: Calls[number]): Member => ({ id: c.ai!.id, name: c.ai!.name, ai: c.ai!.ai, by: whoOf(c) });
 
@@ -216,16 +232,33 @@ export class Rooms {
   private heard: ((room: string, m: Said) => void)[] = [];
   /** `me`: as this AI may have it, called by `from`; nothing up to `after` (`publicAfter`). */
   // A program's name is a key's name, and an AI's answer may go to Discord: only one that the message itself has is told (Q0460, Q0510).
-  private said = (m: KeptMessage, me?: Member, from?: Who, after?: string): Said => ({
+  private said = (m: KeptMessage, me?: Member, from?: Who, after?: string, all: readonly KeptMessage[] = []): Said => ({
     id: m.id, at: m.discord?.at ?? m.at, text: m.text, by: m.ai ? { id: m.person!.slice(AI.length), name: m.by, kind: "member" } : { ...whoOf(author(m)), kind: m.program === undefined && !m.note ? "person" : "agent" },
     ...(m.files?.length ? { files: m.files.map((f) => f.name) } : {}), ...(m.removed ? { removed: true as const } : {}), ...(m.ai ? { to: m.ai.to } : {}),
     ...(m.calls?.some((c) => c.state !== "off") ? { calls: [...new Set(m.calls.filter((c) => c.state !== "off").map((c) => c.ai?.name ?? (c.agent ? `${c.name}'s ${c.program && m.text.includes(c.program.name) ? c.program.name : "agent"}` : c.name)))] } : {}),
     ...(me && ((after !== undefined && m.at <= after) || this.keptFrom(m, me, from)) ? { hidden: true as const } : {}),
+    ...(me ? { whose: this.whose(m, whomOf(me.by), all) } : {}),
   });
+  /**
+   * Whose words these are to an agent of this person's (Q0572, section 4): of what is kept with the message, never of its text. What an own
+   * agent wrote to somebody else's call is no more than that call was; where that can't be seen, it is as somebody else's. So is what the person
+   * themself wrote in a browser that wasn't known to be theirs; from Discord it is from outside, whoever linked that account.
+   */
+  private whose(m: KeptMessage, p: Whom, all: readonly KeptMessage[], n = 0): Whose {
+    if (m.discord) return "outside";
+    if (m.ai) {
+      const to = m.ai.to, called = n < 20 ? all.find((x) => x.id === to) : undefined, by = called ? this.whose(called, p, all, n + 1) : "here";
+      return by === "outside" ? by : sameWhom(m.ai.of, p) && !m.asked?.length && (by === "person" || by === "mate") ? "mate" : "here";
+    }
+    if (!sameWhom(author(m), p)) return "here";
+    if (m.program !== undefined && m.asked?.some((x) => x.endsWith(ON_DISCORD))) return "outside";
+    if (m.fresh) return m.program === undefined ? "unsure" : "here";
+    return m.program === undefined ? "person" : m.asked?.length ? "here" : "mate";
+  }
   /** Not for this AI: Qixi's own words, those of somebody whom its person or its caller blocked, and a call to an agent of its person's that they haven't said yes to. */
   private keptFrom(m: KeptMessage, me: Member, from: Who | undefined): boolean {
     const p = whomOf(me.by);
-    return !!m.note || this.shut(p, m) || (!!from && !from.id.startsWith(THERE) && this.shut(whomOf(from), m)) || this.unread(m, p);
+    return !!m.note || this.shut(p, m) || (!!from && !from.id.startsWith(THERE) && this.shut(whomOf(from), m)) || this.unread(m, p, me.id);
   }
   /**
    * An answer to a call from Discord is for whoever asked there, stranger or linked account, and stands in the channel. So it is made from
@@ -270,7 +303,7 @@ export class Rooms {
         title: (id) => this.at(id)?.meta.title ?? "",
         read: (id, most, me, from, root) => {
           const r = this.at(id), after = r && me && this.publicAfter(r, root);
-          return r?.messages().slice(-most).map((m) => this.said(m, me, from, after));
+          return r?.messages().slice(-most).map((m, _i, all) => this.said(m, me, from, after, all));
         },
         mayWrite: (id, p) => {
           // Somebody on Discord writes here as long as the room is linked.
@@ -305,8 +338,11 @@ export class Rooms {
     const closed = atHome(m.ai) ? this.notHome(p, call) : undefined;
     if (closed !== undefined) return { not: closed };
     // What an AI wrote calls this one as an agent of its person's does.
-    const state = this.aiDoor(p, m.ai, w, by.kind === "agent" || (atHome(m.ai) && call.root !== call.message), there), to = this.host.ais?.of(p, m.ai)?.to;
-    if (state === "off") return atHome(m.ai) && w && sameWhom(p, w) ? { not: `${p.name} hasn't let their agents call each other` } : "no";
+    const own = !!w && sameWhom(p, w), first = this.aiDoor(p, m.ai, w, by.kind === "agent" || (atHome(m.ai) && call.root !== call.message), there), to = this.host.ais?.of(p, m.ai)?.to;
+    // An AI's answer is an agent of its person's too: a rule about those holds for it. One's own AIs go on as the person's own call, as ever, unless the person said No.
+    const wrote = this.at(call.room)?.messages().find((x) => x.id === call.message)?.ai?.of, asAgent = w && wrote && sameWhom(wrote, w) ? this.aiDoor(p, m.ai, w, true) : undefined;
+    const state = asAgent === undefined || asAgent === first ? first : !own ? (first === "off" || asAgent === "off" ? "off" : "waiting") : asAgent === "off" && this.people().get(p).access ? "off" : first;
+    if (state === "off") return own && (atHome(m.ai) || first !== "off") ? { not: `${p.name} hasn't let their agents call each other` } : "no";
     // Asked before their own message was sent; an AI that another AI calls may be somewhere else (Q0420).
     if (w && to && !this.host.agreed(w, to)) return { not: `${by.name} hasn't said OK yet to what they write going to ${to.name}. They do when they call it themselves` };
     return state === "waiting" ? "ask" : "yes";
@@ -315,7 +351,7 @@ export class Rooms {
    * Why an AI on this person's own computer doesn't answer such a call, whatever is set: every step to it has to be this person's own, from the
    * message that began it, written here and not on Discord, in a browser that is known to be theirs. Where a step can't be found any more, it doesn't either.
    */
-  private notHome(p: Whom, call: { room: string; message: string; root: string }): string | undefined {
+  private notHome(p: Whom, call: { room: string; message: string; root: string }, direct = call.root === call.message): string | undefined {
     const all = this.at(call.room)?.messages() ?? [], only = `Only ${p.name} and their own agents can call it, here in Qixi`;
     let x = all.find((m) => m.id === call.message);
     for (let n = 0; x?.ai && n < 20; n++) {
@@ -325,8 +361,8 @@ export class Rooms {
     }
     if (!x || x.ai || x.id !== call.root || x.discord || !sameWhom(writer(x), p)) return only;
     // Whom a program speaks for, or an AI, can't be followed (a call taken back, words without an @): so nothing but the person's own call, until they wrote from a browser of theirs.
-    const byPerson = x.program === undefined && call.root === call.message;
-    return x.fresh || (!byPerson && this.people().get(p).fromNew) ? `Somebody wrote here as ${p.name} from a browser that isn't confirmed, so agents can't call it now. ${p.name} writes once in a room from a browser that is confirmed, or confirms that one in Your account and writes there` : undefined;
+    const byPerson = x.program === undefined && direct;
+    return x.fresh || (!byPerson && this.people().get(p).fromNew) ? `Somebody wrote here as ${p.name} from a browser that isn't confirmed, or a program with a key made there, so agents can't call it now. ${p.name} writes once in a room from a browser that is confirmed, or confirms that one in Your account and writes there` : undefined;
   }
   /** Something was written from this window, by the person or an AI in it: whether the browser is known to be theirs is kept, also over a restart. */
   private wroteFrom(w: RoomsWho, connection: string): void {
@@ -336,38 +372,44 @@ export class Rooms {
   /** A call among one person's own agents (Q0570), those that AIs write too: how often there may be one is `ownAgentCalls`. */
   private amongOwn(m: Member, call: { room: string; message: string }): { row?: true; not?: string } | undefined {
     const p = whomOf(m.by), x = this.at(call.room)?.messages().find((y) => y.id === call.message);
-    if (!x || !this.people().get(p).agentsCall) return undefined;
+    if (!x || !this.among(p)) return undefined;
     // A program's were counted before its message was written. With its person's AI at home it may talk on past the few answers in a row.
     if (!x.ai) return x.program !== undefined && !x.discord && sameWhom(writer(x), p) && atHome(m.ai) ? { row: true } : undefined;
     if (!sameWhom(x.ai.of, p)) return undefined;
     return this.ownCalls(p) >= MOST.ownAgentCalls ? { not: `${p.name}'s agents have called each other ${MOST.ownAgentCalls} times since ${p.name} last wrote in a room, the most they may` } : {};
   }
+  /** Whether any of a person's agents may be called by another of theirs, AIs on a key apart. `freely`: without a yes each time. */
+  private among(p: Whom, freely = false): boolean {
+    return [...this.programsOf(p).map((a) => a.id), ...this.aisOf(p).ais.map((a) => a.id).filter(atHome)].some((id) => { const x = this.may(p, p, true, id); return x === "yes" || (!freely && x === "ask"); });
+  }
   /** How often this person's agents have called each other since the person last wrote: what programs wrote, and what their AIs did. */
   private ownCalls(p: Whom): number {
     const all = this.all().flatMap((r) => r.messages()), own = lastWrote(all, p), id = whoOf(p).id, by = new Map(all.map((m) => [m.id, m]));
     const written = all.reduce((n, m) => n + (m.program !== undefined && !m.ai && m.at > own && sameWhom(writer(m), p) ? (m.calls ?? []).filter((c) => sameWhom(c, p) && (!!c.agent || (!!c.ai && c.state !== "off"))).length : 0), 0);
-    return written + (this.kept?.get().turns ?? []).filter((t) => {
+    const answered = all.reduce((n, m) => n + (m.ai && m.at > own && sameWhom(m.ai.of, p) ? (m.calls ?? []).filter((c) => c.state !== "off").length : 0), 0);
+    return written + answered + (this.kept?.get().turns ?? []).filter((t) => {
       const m = t.tries > 0 && t.by.id === id ? by.get(t.message) : undefined;
       return !!m?.ai && sameWhom(m.ai.of, p) && m.at > own;
     }).length;
   }
   /**
-   * Who else called this program, that it may be speaking for when it now calls another of its person's: since its person last wrote, or since it
-   * wrote itself, whichever is longer ago. It can't be known for which call a program writes, so this names all; `fresh`: one came from a new browser.
+   * Who else ever called this program, as far as the rooms still have it: it may be speaking for them whenever it writes. It can't be known for
+   * which call a program writes, nor when it has done with one: what it wrote since, or its person, doesn't say so. So they stay. Also over an AI
+   * of its person's whose answer called it.
    */
-  private askedBy(w: RoomsWho): { asked: string[]; fresh: boolean } {
-    const all = this.all().flatMap((r) => r.messages()), own = lastWrote(all, w), before = all.reduce((t, m) => (itself(m, w) && !m.ai && m.at > t ? m.at : t), ""), since = own < before ? own : before;
+  private askedBy(w: RoomsWho): string[] {
     const asked = new Set<string>();
-    let fresh = false, more = false;
-    for (const m of all) {
-      const c = m.ai || itself(m, w) ? undefined : m.calls?.find((x) => x.agent && x.state === "yes" && sameWhom(x, w) && meant(x, w));
-      if (!c || (c.at && c.at > m.at ? c.at : m.at) < since) continue;
-      if (m.fresh) fresh = true;
-      if (m.discord && !m.discord.is) asked.add("somebody on Discord");
-      else if (!sameWhom(author(m), w)) asked.add(`${m.discord?.is?.name ?? m.by}${m.program !== undefined ? "'s agent" : ""}`);
+    let more = false;
+    for (const m of this.all().flatMap((r) => r.messages())) {
+      if (itself(m, w) || !m.calls?.some((x) => x.agent && x.state === "yes" && sameWhom(x, w) && meant(x, w))) continue;
+      // From there it is from outside, whoever linked that account.
+      if (m.discord) asked.add(m.discord.is ? `${m.discord.is.name}${ON_DISCORD}` : `somebody${ON_DISCORD}`);
+      else if (!sameWhom(author(m), w)) asked.add(m.ai ? m.by : `${m.by}${m.program !== undefined ? "'s agent" : ""}`);
       for (const x of m.asked ?? []) if (x === OTHERS) more = true; else asked.add(x);
     }
-    return { asked: [...[...asked].slice(0, 5), ...(more || asked.size > 5 ? [OTHERS] : [])], fresh };
+    // That one came from outside is never among those left out.
+    const out = [...asked].sort((a, b) => Number(b.endsWith(ON_DISCORD)) - Number(a.endsWith(ON_DISCORD)));
+    return [...out.slice(0, 5), ...(more || asked.size > 5 ? [OTHERS] : [])];
   }
   /**
    * What a person's own setting says when these words call one of their AIs that answer from here. An AI answers its person, and on their key:
@@ -376,24 +418,43 @@ export class Rooms {
   private aiDoor(p: Whom, ai: string, w: Whom | undefined, program: boolean, there?: string): RoomCallState {
     const own = !!w && sameWhom(p, w);
     // On their computer and their plan: for nobody else, whatever is set.
-    if (atHome(ai)) return own && there === undefined && (!program || this.people().get(p).agentsCall) ? "yes" : "off";
+    if (atHome(ai) && (!own || there !== undefined)) return "off";
     if (own && !program) return "yes";
-    if (own && !byServer(ai) && this.people().get(p).agentsCall) return "yes";
-    if (!this.people().get(p).chatAis) return "off";
-    // What an admin lent to people here isn't for somebody who is nobody here, nor for a program.
-    if (ai.startsWith("server:") && (!w || program)) return "off";
-    if (own) return this.asState(this.people().get(p).whenCalled ?? "ask");
-    return this.door(p, w, there);
+    // One that costs whoever runs this server isn't for a program; and what an admin lent to people here isn't for somebody who is nobody here.
+    if (byServer(ai) && (program || (ai.startsWith("server:") && !w))) return "off";
+    return stateOf(this.may(p, w, program, ai, there));
   }
-  /** An AI's answer: words only. It calls nobody's coding agent, whatever stands in it, and takes no person's place in the room. */
+  /**
+   * The programs of its own person's that an AI's answer names (Q0572): called as by another agent of theirs, and only where every step back to the
+   * first message is that person's own. Nobody else's program is ever called so, nor whichever "@my agent" is. With who had called before, for the called one to hear.
+   */
+  private callsInAnswer(a: { member: Member; to: string }, room: string, text: string): { calls: Calls; asked?: string[] } {
+    const p = whomOf(a.member.by), seen = new Map<string, { program: { id: string; name: string }; as: string }>();
+    for (const x of this.named(ownWords(text), [p], p)) if (x.program && !seen.has(x.program.id)) seen.set(x.program.id, { program: x.program, as: x.as });
+    const turn = seen.size ? this.kept?.get().turns.find((t) => t.room === room && t.message === a.to && t.member === a.member.id) : undefined;
+    if (!turn || this.notHome(p, { room, message: a.to, root: turn.root }, false) !== undefined) return { calls: [] };
+    let left = MOST.ownAgentCalls - this.ownCalls(p);
+    const calls = [...seen.values()].slice(0, MOST.calls).map(({ program, as }): Calls[number] => {
+      const state = this.door(p, p, true, undefined, program.id), over = state !== "off" && left-- <= 0;
+      return {
+        name: p.name, ...(p.person !== undefined ? { person: p.person } : {}), agent: true, program, as: [as], state: over ? "off" : state,
+        ...(over ? { why: `${program.name} wasn't called: ${p.name}'s agents have called each other ${MOST.ownAgentCalls} times since ${p.name} last wrote in a room, the most they may` } : state === "off" ? { why: this.offWhy(program.name, program.id, p) } : {}),
+      };
+    });
+    const asked = this.at(room)?.messages().find((m) => m.id === turn.root)?.asked;
+    return { calls, ...(asked?.length ? { asked } : {}) };
+  }
+  /** An AI's answer. It calls nobody else's coding agent, whatever stands in it, and takes no person's place in the room. */
   private answer(id: string, a: { member: Member; model: string; text: string; to: string }): Said {
     const { room: r, general, folder } = this.find(id), who: Whom = { name: a.member.name, person: `${AI}${a.member.id}` };
     if (!general && folder.bytes(who, true).words > MOST.agentBytes) throw new Told(`Its words in the threads here have reached ${roomFileSize(MOST.agentBytes)}, the most there may be`);
     const text = a.text.normalize("NFC").replace(/\r\n?/g, "\n").replace(ODD, "").trim().slice(0, MOST.text);
     if (!text) throw new Told("It gave no answer");
     r.withAi();
+    // Counted in the same step as it is written down.
+    const { calls, asked } = this.callsInAnswer(a, id, text);
     const m: KeptMessage = {
-      id: randomUUID(), at: r.nextAt(), by: who.name, person: who.person!, program: a.model.slice(0, 200), ai: { of: whomOf(a.member.by), to: a.to },
+      id: randomUUID(), at: r.nextAt(), by: who.name, person: who.person!, ...(calls.length ? { calls } : {}), ...(asked ? { asked } : {}), program: a.model.slice(0, 200), ai: { of: whomOf(a.member.by), to: a.to },
       actor: { kind: "agent", id: `room-ai-${a.member.id}`, model: a.model.slice(0, 200) || "model not reported", provider: `an AI in a shared room, ${a.member.ai.replace(/^server:.*/, "of this server")}`, onBehalfOf: a.member.by.name }, text,
     };
     try {
@@ -403,6 +464,7 @@ export class Rooms {
     }
     this.changed(r.meta.id);
     this.toDiscord(r.meta.id);
+    this.tellCalled(r, m, who.name, whomOf(a.member.by));
     return this.said(m);
   }
   /** What the AIs need to hear never undoes what a person did: a fault there is said in the log, and none answers. */
@@ -533,8 +595,9 @@ export class Rooms {
     const out = new Set<string>();
     if (w.program === undefined || !this.mayBeLinked(room)) return out;
     const all = room.messages(), since = room.linkedAt();
-    const called = () => all.some((m) => m.discord && m.calls?.some((c) => c.agent && c.state === "yes" && (since === undefined || m.at > since || (c.at ?? "") > since) && sameWhom(c, w) && (meant(c, w) || this.people().get(w).agentsCall)));
-    if (this.door(w, undefined) === "off" && !this.people().get(w).allow?.some((x) => x.person?.startsWith(THERE)) && !called()) return out;
+    const called = () => all.some((m) => m.discord && m.calls?.some((c) => c.agent && c.state === "yes" && (since === undefined || m.at > since || (c.at ?? "") > since) && sameWhom(c, w) && (meant(c, w) || this.among(w, true))));
+    const row = this.access(w).discord, shut = row.is === "rules" ? row.rest === "off" && row.rules.every((x) => x.may === "off") : row.is === "off";
+    if (shut && !called()) return out;
     // What another channel said before this link isn't this one's either.
     for (const m of all) if (since === undefined ? !m.discord : m.at <= since) out.add(m.id);
     return out;
@@ -555,8 +618,14 @@ export class Rooms {
     return out;
   }
 
-  /** Somebody else calls an agent of this person's in it, and the person hasn't said yes. */
-  private unread(m: KeptMessage, w: Whom): boolean {
+  /** Whether the person's rules let this call be asked about now. */
+  private stillAsked(m: KeptMessage, c: Calls[number]): boolean {
+    const by = author(m), there = m.discord && !m.discord.is ? m.person!.slice(THERE.length) : undefined, w = there === undefined ? by : undefined, program = m.program !== undefined;
+    return (c.ai ? this.aiDoor(c, c.ai.ai, w, program, there) : this.door(c, w, program, there, c.program?.id)) !== "off";
+  }
+  /** Somebody else calls an agent of this person's in it, and the person hasn't said yes. Whoever is called in it by a yes of its own reads it, whatever the others may. */
+  private unread(m: KeptMessage, w: Whom & { program?: string; programId?: string }, ai?: string): boolean {
+    if (m.calls?.some((c) => c.state === "yes" && sameWhom(c, w) && (ai !== undefined ? c.ai?.id === ai : w.program !== undefined && meant(c, { ...w, level: "viewer" })))) return false;
     return !sameWhom(writer(m), w) && !!m.calls?.some((c) => sameWhom(c, w) && (c.agent ? c.state !== "yes" : !!c.ai && (c.state === "waiting" || c.state === "no")));
   }
 
@@ -575,19 +644,24 @@ export class Rooms {
     const faces = this.reactions(m, w), shut = this.shut(w, m), hide = kept.has(m.id) || (shut && w.program !== undefined), people = this.host.people(), of = m.ai?.of ?? writer(m), its = hide ? [] : turns.filter((t) => t.message === m.id);
     return {
       id: m.id, at: m.discord?.at ?? m.at, by: m.by, ...(m.discord ? { discord: true as const, ...(m.discord.edited ? { edited: true as const } : {}), ...(m.discord.quote && !hide ? { quote: w.program === undefined ? m.discord.quote : "(an answer to another message there)" } : {}), ...(m.note ? { note: true as const } : {}), ...(m.discord.is ? { is: { name: m.discord.is.name, ...(sameWhom(m.discord.is, w) ? { you: true as const } : {}) } } : {}) } : {}), colour: colours.get(whomKey(writer(m))) ?? 1, text: hide ? "" : m.text,
-      ...(m.ai ? { ai: { model: m.program ?? "", of: m.ai.of.name, ...(sameWhom(m.ai.of, w) ? { yours: true as const } : {}) } } : m.program !== undefined ? { agent: { program: m.program, ...(w.program !== undefined && !itself(m, w) && sameWhom(writer(m), w) ? { other: true as const, ...(m.asked && !hide ? { asked: m.asked } : {}) } : {}) } } : {}), ...(sameWhom(writer(m), w) ? { mine: true as const } : {}),
+      ...(m.fresh && w.program !== undefined ? { unconfirmed: true as const } : {}),
+      ...(m.ai ? { ai: { model: m.program ?? "", of: m.ai.of.name, ...(sameWhom(m.ai.of, w) ? { yours: true as const, ...(m.asked && !hide && w.program !== undefined ? { asked: m.asked } : {}) } : {}) } } : m.program !== undefined ? { agent: { program: m.program, ...(w.program !== undefined && !itself(m, w) && sameWhom(writer(m), w) ? { other: true as const, ...(m.asked && !hide ? { asked: m.asked } : {}) } : {}) } } : {}), ...(sameWhom(writer(m), w) ? { mine: true as const } : {}),
       ...(people && !m.discord && !people.some((p) => sameWhom(p, of)) ? { left: true as const } : {}),
       ...(m.files?.length && !hide ? { files: m.files } : {}), ...(m.helpers?.length && !hide ? { helpers: m.helpers } : {}),
-      ...(m.calls?.length ? { calls: m.calls.map((c) => ({ name: c.name, ...(c.agent ? { agent: true as const } : {}), ...(c.ai ? { ai: c.ai.name, ...(atHome(c.ai.ai) ? { home: true as const } : {}), ...(c.state === "off" && w.program === undefined && m.program !== undefined && sameWhom(c, w) && sameWhom(writer(m), w) ? { why: this.offWhy(c.ai.name, c.ai.ai, w) } : {}) } : {}), ...(c.as && !hide ? { as: c.as } : {}), ...(c.program && !hide ? { program: c.program.name } : {}), ...(!sameWhom(c, w) ? {} : !c.agent || meant(c, w) ? { you: true as const } : { other: true as const }), ...(c.state ? { state: c.state } : {}), ...(c.follow ? { follow: true as const } : {}) })) } : {}),
+      ...(m.calls?.length ? { calls: m.calls.map((c) => ({ name: c.name, ...(c.agent ? { agent: true as const } : {}), ...(c.ai ? { ai: c.ai.name, ...(atHome(c.ai.ai) ? { home: true as const } : {}), ...(c.state === "off" && w.program === undefined && !m.ai && m.program !== undefined && sameWhom(c, w) && sameWhom(writer(m), w) ? { why: this.offWhy(c.ai.name, c.ai.ai, w) } : {}) } : {}), ...(c.as && !hide ? { as: c.as } : {}), ...(c.program && !hide ? { program: c.program.name } : {}), ...(c.why && w.program === undefined && sameWhom(c, w) ? { why: c.why } : {}), ...(!sameWhom(c, w) ? {} : !c.agent || meant(c, w) ? { you: true as const } : { other: true as const }), ...(c.state ? { state: c.state } : {}), ...(c.follow ? { follow: true as const } : {}) })) } : {}),
       ...(m.everyone ? { everyone: true as const } : {}), ...(faces.length ? { reactions: faces } : {}),
-      ...(its.length ? { turns: its.map((t) => ({ member: t.member, name: t.name, state: t.state, ...(t.goesTo ? { goesTo: t.goesTo } : {}), ...(t.why ? { why: t.why } : {}) })) } : {}),
+      ...(its.length ? { turns: its.map((t) => ({ ...this.outdated(t, w), member: t.member, name: t.name, state: t.state, ...(t.goesTo ? { goesTo: t.goesTo } : {}), ...(t.why ? { why: t.why } : {}) })) } : {}),
       ...(m.removed ? { removed: true as const } : w.program === undefined && (sameWhom(of, w) || w.level === "owner") ? { mayRemove: true as const } : {}), ...(shut ? { blocked: true as const } : {}), ...(hide ? { withheld: true as const } : {}), ...(old.has(m.id) ? { older: true as const } : {}),
     };
+  }
+  private outdated(t: Turn, w: RoomsWho): Pick<RoomTurn, "connect"> {
+    const connect = t.why !== undefined && atHome(t.ai) && w.program === undefined && sameWhom(whomOf(t.by), w) ? this.host.ais?.outdated?.(w, t.ai, t.why) : undefined;
+    return connect ? { connect } : {};
   }
   /** Why a program of this person's didn't reach that AI of theirs, for that person. */
   private offWhy(name: string, ai: string, w: Whom): string {
     if (byServer(ai)) return `${name} wasn't called: it is an AI of this server, which your agents can't call`;
-    return this.people().get(w).agentsCall ? `${name} wasn't called: your agents couldn't call each other yet` : `${name} wasn't called: your agents may not call each other. You can let them in Your account, under Your agent`;
+    return this.may(w, w, true, ai) !== "off" ? `${name} wasn't called: your agents couldn't call each other yet` : `${name} wasn't called: your agents may not call each other. You can let them in Your account, under Your agents`;
   }
   /** For a person: without those whom they blocked. */
   private reactions(m: KeptMessage, w: RoomsWho): RoomReaction[] {
@@ -679,27 +753,33 @@ export class Rooms {
   }
   /** Those of `p` that this reader may call; of their own, those that can't answer here too. */
   private shownAis(p: Whom, w: RoomsWho, coding: boolean, connection: string, wrote: ReadonlySet<string | undefined>): { ais?: RoomPersonAi[] } {
-    const among = sameWhom(p, w) && !!this.people().get(w).agentsCall;
+    const program = w.program !== undefined, mate = sameWhom(p, w) && program;
     const own = sameWhom(p, w) && w.program === undefined, all = this.aisOf(p, own ? connection : undefined);
     const ais = all.ais.flatMap((a): RoomPersonAi[] => {
-      const main = (all.main ?? CODING) === a.id ? { main: true as const } : {};
+      // From a browser that isn't confirmed nobody starts what has its person's rights.
+      const main = (all.main ?? CODING) === a.id ? { main: true as const } : {}, closed = own && this.host.isNew?.(connection) ? { not: NEW_BROWSER } : {};
       if (a.id.startsWith(PROGRAM)) {
         // Others see those that were here, as the tag of what they wrote has it; its person all of them.
-        const run = this.runs(p, undefined, a.id);
-        return !coding || (w.program !== undefined && sameWhom(p, w) && (!among || a.id === w.programId)) || (!own && !a.id.startsWith(KEYLESS) && !this.wereHere.has(a.id) && !wrote.has(a.id)) ? [] : [{ name: a.name, runs: run.now, ...(own && !this.wereHere.has(a.id) && !wrote.has(a.id) && !a.id.startsWith(KEYLESS) ? { unused: true as const } : {}), ...(this.door(p, w) === "waiting" ? { asks: true as const } : {}) }];
+        const run = this.runs(p, undefined, a.id), state = this.door(p, w, program, undefined, a.id);
+        return !coding || (mate && a.id === w.programId) || state === "off" || (!own && !a.id.startsWith(KEYLESS) && !this.wereHere.has(a.id) && !wrote.has(a.id)) ? [] : [{ name: a.name, runs: run.now, ...closed, ...(own && !this.wereHere.has(a.id) && !wrote.has(a.id) && !a.id.startsWith(KEYLESS) ? { unused: true as const } : {}), ...(state === "waiting" ? { asks: true as const } : {}) }];
       }
-      if (a.id === CODING) return coding && !(sameWhom(p, w) && w.program !== undefined) ? [{ name: a.name, ...main, ...(this.door(p, w) === "waiting" ? { asks: true as const } : {}) }] : [];
+      if (a.id === CODING) {
+        const state = this.door(p, w, program);
+        return coding && !mate && state !== "off" ? [{ name: a.name, ...main, ...closed, ...(state === "waiting" ? { asks: true as const } : {}) }] : [];
+      }
       const x = this.host.ais!.of(p, a.id), state = this.aiDoor(p, a.id, w, w.program !== undefined);
-      if (!x || state === "off" || (x.not !== undefined && !own) || (x.lent && !own && !this.host.ais!.of(w, a.id))) return [];
+      // That somebody has it is theirs to say: no update shows others its name.
+      if (!x || state === "off" || (!sameWhom(p, w) && !byServer(a.id) && !this.saidOpen(p, "here")) || (x.not !== undefined && !own) || (x.lent && !own && !this.host.ais!.of(w, a.id))) return [];
       // As in their own chat: somebody else may have signed in as them there.
       const fresh = own && atHome(a.id) && this.host.isNew?.(connection) ? NEW_BROWSER : undefined, not = fresh ?? x.not;
-      return [{ name: a.name, ...main, ...(not !== undefined ? { not } : { goesTo: x.goesTo }), ...(state === "waiting" ? { asks: true as const } : {}) }];
+      return [{ name: a.name, ...main, ...(not !== undefined ? { not, ...(not === x.not && this.host.ais!.outdated?.(p, a.id) === "old" ? { update: true as const } : {}) } : { goesTo: x.goesTo }), ...(state === "waiting" ? { asks: true as const } : {}) }];
     });
     return ais.length ? { ais } : {};
   }
   /** One of those who can be called here, as the box and `@all agents` have them. */
   private personHere(room: Room, p: Whom, w: RoomsWho, connection: string, on = this.host.connected(), wrote: ReadonlySet<string | undefined> = new Set(room.messages().map((m) => m.programId))): RoomPerson {
-    const mine = on.filter((x) => sameWhom(x, p)), agent = this.runs(p, on), shut = this.door(p, w) === "off";
+    const mine = on.filter((x) => sameWhom(x, p)), agent = this.runs(p, on);
+    const shut = !(sameWhom(p, w) && w.program !== undefined) && [undefined, ...this.programsOf(p).map((a) => a.id)].every((id) => this.door(p, w, w.program !== undefined, undefined, id) === "off");
     const known = agent.program ?? room.messages().findLast((m) => sameWhom(writer(m), p) && m.program !== undefined)?.program;
     return {
       name: p.name, ...(sameWhom(p, w) ? { you: true as const } : {}), here: mine.some((x) => x.program === undefined),
@@ -810,20 +890,33 @@ export class Rooms {
   private openThere(p: Whom): { key: string; name: string; person: string; ai?: string }[] {
     const all = this.aisOf(p), main = all.main ?? CODING;
     return all.ais.filter((a) => {
-      if (a.id === CODING || a.id.startsWith(PROGRAM)) return (a.id === main || a.id === CODING) && this.door(p, undefined) !== "off";
+      if (a.id === CODING || a.id.startsWith(PROGRAM)) return (a.id === main || a.id === CODING) && this.door(p, undefined, false, undefined, a.id === CODING ? undefined : a.id) !== "off";
+      // Its name stands on Discord then: not before its person opened these AIs to somebody, which no update does.
       const now = this.host.ais?.of(p, a.id);
-      return !!now && now.not === undefined && this.aiDoor(p, a.id, undefined, false) !== "off";
+      return !!now && now.not === undefined && this.saidOpen(p, "discord") && this.aiDoor(p, a.id, undefined, false) !== "off";
     }).map((a) => (a.id === main ? { key: agentKey(whomKey(p)), name: agentCall(p).slice(1), person: p.name } : { key: agentKey(whomKey(p), a.id), name: agentCall(p, a).slice(1), person: p.name, ai: a.name }));
   }
   /** What a person's own setting says when these words call their agent. `w`: whose words, of the people here; `there`: their account on Discord. */
-  private door(p: Whom, w: Whom | undefined, there?: string): RoomCallState {
-    // As if nobody might: that they are blocked isn't said (Q0420).
-    if (!(w && sameWhom(p, w)) && this.host.blocked(p, { person: w?.person, discord: there })) return "off";
-    const has = this.people().get(p), on = (x: Whom | undefined) => !!x && !!has.allow?.some((y) => sameWhom(x, y));
-    if ((w && sameWhom(p, w)) || on(w) || (there !== undefined && on({ name: "", person: discordPerson(there) }))) return "yes";
-    return this.asState(w ? has.whenCalled ?? "ask" : has.fromDiscord ?? "off");
+  /** `program`: an agent of theirs calls. `one`: the program that is called; none: whichever of `p`'s looks first, so what holds for all of them. */
+  private door(p: Whom, w: Whom | undefined, program: boolean, there?: string, one?: string): RoomCallState {
+    return stateOf(least((one !== undefined ? [one] : [CODING, ...this.programsOf(p).map((a) => a.id)]).map((id) => this.may(p, w, program, id, there))));
   }
-  private asState = (x: WhenCalled): RoomCallState => (x === "itself" ? "yes" : x === "off" ? "off" : "waiting");
+  private access = (p: Whom): AgentAccess => accessOf(this.people().get(p));
+  /** This person said themselves who may call their AIs with a key there, in the settings of before or with the card. */
+  private saidOpen(p: Whom, row: "here" | "discord"): boolean {
+    const s = this.people().get(p);
+    return s.access ? !!s.accessSaid?.includes(row) : !!s.chatAis;
+  }
+  /** The one place that asks a person's rules (Q0572), and what goes before them: the person themself, and whom they blocked. */
+  private may(p: Whom, w: Whom | undefined, program: boolean, id: string, there?: string): MayCall {
+    const own = !!w && sameWhom(p, w);
+    if (own && !program) return "yes";
+    // As if nobody might: that they are blocked isn't said (Q0420).
+    if (!own && this.host.blocked(p, { person: w?.person, discord: there })) return "off";
+    // Whoever linked their account on Discord is that person, here as there.
+    const c: AccessCaller = { who: w ?? (there === undefined ? undefined : { name: "", person: discordPerson(there) }), agents: program, own };
+    return mayCall(w ? this.access(p).here : this.access(p).discord, c, id);
+  }
   /** Without `w`: by somebody on Discord who is nobody here. They call agents alone, and only those that are open to them; else their words stay words. */
   private callsIn(text: string, room: Room, w: RoomsWho | undefined, there?: string, connection?: string, keys: readonly string[] = [], said: readonly string[] = [], not: string[] = []): Calls {
     const out: Calls = [], people = this.callable(room, w), program = w?.program !== undefined;
@@ -837,7 +930,7 @@ export class Rooms {
     for (const { who: p, agent, program: one, ai, as } of [...this.named(text, people, w, connection), ...roles, ...every]) {
       const base = { name: p.name, ...(p.person !== undefined ? { person: p.person } : {}) }, m = ai && memberOf(p, ai);
       if (m && !typed.has(m.id)) continue;
-      const state = m ? this.aiDoor(p, m.ai, w, program, there) : agent ? this.door(p, w, there) : undefined;
+      const state = m ? this.aiDoor(p, m.ai, w, program, there) : agent ? this.door(p, w, program, there, one?.id) : undefined;
       if (!w && (state === undefined || state === "off")) continue;
       const had = out.find((c) => (m ? c.ai?.id === m.id : !c.ai && sameWhom(c, p) && !!c.agent === !!agent && c.program?.id === one?.id));
       if (had) {
@@ -862,9 +955,8 @@ export class Rooms {
   /** Why this agent doesn't call that one of its own person's, for it to say so; undefined: it does. `id`: none, whichever "agent" is. */
   private notAmong(w: RoomsWho, as: string, id: string | undefined): string | undefined {
     if (id !== undefined && id === w.programId) return `${as} is you`;
-    const s = this.people().get(w);
-    if (id !== undefined && byServer(id) && !(id === "computer" && s.chatAis)) return `${as} is an AI of this server, which only a person can call`;
-    if (!s.agentsCall && !(s.chatAis && id !== undefined && !id.startsWith(PROGRAM) && !atHome(id))) return `${as} isn't called: ${w.name} hasn't let their agents call each other. They can, in Your account, under Your agent`;
+    if (id !== undefined && byServer(id)) return `${as} is an AI of this server, which only a person can call`;
+    if (id === undefined ? !this.among(w) : this.may(w, w, true, id) === "off") return `${as} isn't called: ${w.name} hasn't let their agents call each other. They can, in Your account, under Your agents`;
     return id === undefined ? `${as} calls nobody, since you are one of ${w.name}'s agents yourself: call another one by its name` : undefined;
   }
   /**
@@ -873,7 +965,7 @@ export class Rooms {
    */
   private brake(w: RoomsWho, calls: NonNullable<KeptMessage["calls"]>): void {
     if (w.program === undefined) return;
-    const among = !!this.people().get(w).agentsCall, own_ = (c: Calls[number], p: Whom) => sameWhom(c, p) && (!!c.agent || (among && !!c.ai && c.state !== "off"));
+    const among = this.among(w), own_ = (c: Calls[number], p: Whom) => sameWhom(c, p) && (!!c.agent || (among && !!c.ai && c.state !== "off"));
     const mates = calls.filter((c) => own_(c, w)).length, to = calls.filter((c) => c.agent && !sameWhom(c, w)), ais = calls.filter((c) => c.ai && c.state !== "off" && !own_(c, w));
     if (!(to.length + ais.length + mates)) return;
     const all = this.all().flatMap((r) => r.messages()), wrote = (p: Whom) => lastWrote(all, p);
@@ -898,7 +990,7 @@ export class Rooms {
     if (w.program !== undefined && more.length) this.people().set(w, (p) => void (p.told = [...had, ...more].slice(-TOLD)));
   }
   private newsFor(w: RoomsWho): RoomsNews {
-    const out: RoomsNews = { calls: [], waiting: [], rooms: [] };
+    const out: RoomsNews = { calls: [], waiting: [], rooms: [] }, mate = this.door(w, w, true, undefined, w.programId);
     for (const r of this.all()) {
       const all = r.messages(), sum = this.summary(r, w), title = sum.title;
       let colours: Map<string, number> | undefined, kept: ReadonlySet<string> | undefined, old: ReadonlySet<string> | undefined;
@@ -907,10 +999,10 @@ export class Rooms {
       for (const m of all) {
         const its = (m.calls ?? []).filter((x) => sameWhom(x, w) && meant(x, w)), c = its.find((x) => x.program) ?? its[0];
         if (!c || c.follow || m.removed || this.shut(w, m)) continue;
-        // By another agent of theirs: only while they let it, and never its own words.
-        if (c.agent && m.program !== undefined && sameWhom(writer(m), w) && (itself(m, w) || !this.people().get(w).agentsCall)) continue;
+        // By another agent of theirs: only while they let it, or said yes to this very call, and never its own words.
+        if (c.agent && m.program !== undefined && sameWhom(author(m), w) && (itself(m, w) || mate === "off" || (mate === "waiting" && c.state === "yes" && c.by === undefined))) continue;
         if (c.state === "yes" && lastOwn(c) < (c.at && c.at > m.at ? c.at : m.at)) out.calls.push({ room: r.meta.id, title, message: this.shown(r, m, w, (colours ??= this.colours(r)), [], (kept ??= this.withheld(r, w)), (old ??= this.older(r, w))) });
-        else if (c.state === "waiting") out.waiting.push({ room: r.meta.id, title, by: m.program !== undefined ? `${m.by}'s agent` : m.discord && !m.discord.is ? `${m.by} on Discord` : m.discord?.is?.name ?? m.by, at: m.at });
+        else if (c.state === "waiting") out.waiting.push({ room: r.meta.id, title, by: m.ai ? m.by : m.program !== undefined ? `${m.by}'s agent` : m.discord && !m.discord.is ? `${m.by} on Discord` : m.discord?.is?.name ?? m.by, at: m.at });
       }
       if (sum.fresh) out.rooms.push({ id: r.meta.id, title, fresh: sum.fresh });
     }
@@ -958,22 +1050,58 @@ export class Rooms {
     return x && x.until > Date.now() ? x : undefined;
   }
   private doorOf(w: RoomsWho): RoomsMethods["rooms.mine"]["result"] {
-    const p = this.people().get(w), show = (x: Whom) => ({ name: x.name, ...(x.person?.startsWith(discordPerson("")) ? { discord: x.person.slice(discordPerson("").length) } : {}) });
-    const base = { whenCalled: p.whenCalled ?? ("ask" satisfies WhenCalled), fromDiscord: p.fromDiscord ?? ("off" satisfies WhenCalled) };
+    const p = this.people().get(w), show = (x: Whom): DoorPerson => ({ name: x.name, key: keyFor(w, x), ...(x.person?.startsWith(discordPerson("")) ? { discord: x.person.slice(discordPerson("").length) } : {}) });
+    const base = { whenCalled: p.whenCalled ?? ("ask" satisfies WhenCalled), fromDiscord: p.fromDiscord ?? ("off" satisfies WhenCalled) }, access = this.access(w);
     // Whom its person lets in is for the person to know.
     if (w.program !== undefined) return { ...base, allow: [], others: [] };
-    const allow = p.allow ?? [], others: Whom[] = [], add = (x: Whom) => void (sameWhom(x, w) || [...allow, ...others].some((y) => sameWhom(x, y)) || others.push(x));
-    for (const x of this.host.people() ?? []) add(x);
-    // The newest name of each; one who is somebody here is on the list by that.
-    for (const r of this.all()) for (const m of [...r.messages()].reverse()) if (m.discord && !m.note && !m.discord.is && others.length < 200) add({ name: m.by, person: m.person! });
+    const allow = p.allow ?? [], others = this.others(w).filter((x) => p.access || !allow.some((y) => sameWhom(x, y)));
     const ais = this.aisOf(w).ais.filter((a) => a.id !== CODING && !atHome(a.id) && this.host.ais?.of(w, a.id)?.not === undefined && this.host.ais?.of(w, a.id)).map((a) => a.name);
-    return { ...base, ...(p.chatAis ? { chatAis: true as const } : {}), ...(p.agentsCall ? { agentsCall: true as const } : {}), ...(ais.length ? { ais } : {}), allow: allow.map(show), others: others.map(show), ...(this.host.discord?.().on || p.discord ? { discord: { can: !!this.host.people(), ...(p.discord ? { as: p.discord.name } : {}), ...(this.asking(w) ? { asks: this.asking(w)!.name } : {}) } } : {}) };
+    const agents = this.agentsOf(w), isHere = (x: Whom) => !this.host.people() || !!x.person?.startsWith(THERE) || this.host.people()!.some((y) => sameWhom(x, y));
+    const row = (r: CallRow): ShownCallRow => ({ ...r, rules: r.rules.map((x) => ({ ...x, who: "who" in x.who ? { kind: x.who.kind, who: show(x.who.who) } : x.who, ...(("who" in x.who && !isHere(x.who.who)) || (typeof x.which === "object" && !agents.some((a) => a.id === (x.which as { one: string }).one)) ? { gone: true as const } : {}) })) });
+    return { ...base, access: { here: row(access.here), discord: row(access.discord), tools: access.tools }, version: versionOf(access), agents, ...(TOOL_PLACES.length ? { toolPlaces: [...TOOL_PLACES] } : {}), ...(p.chatAis ? { chatAis: true as const } : {}), ...(p.agentsCall ? { agentsCall: true as const } : {}), ...(ais.length ? { ais } : {}), allow: allow.map(show), others: others.map(show), ...(this.host.discord?.().on || p.discord ? { discord: { can: !!this.host.people(), ...(p.discord ? { as: p.discord.name } : {}), ...(this.asking(w) ? { asks: this.asking(w)!.name } : {}) } } : {}) };
   }
-  /** One of `others`, or of the list, as it is kept: never a name that somebody made up. */
-  private pick(x: unknown, from: readonly Whom[]): Whom {
-    const { name, discord } = (x ?? {}) as { name?: unknown; discord?: unknown }, got = from.find((y) => (discord !== undefined ? y.person === discordPerson(String(discord)) : y.name === name && !y.person?.startsWith(discordPerson(""))));
-    if (!got) throw new Error("There is nobody of that name to choose here");
-    return got;
+  /** Their agents that a rule can name. */
+  private agentsOf(w: Whom): DoorAgent[] {
+    return this.aisOf(w).ais.filter((a) => a.id !== CODING).map(({ id, name }) => ({ id, name, is: id.startsWith(PROGRAM) ? "program" : atHome(id) ? "connect" : byServer(id) ? "server" : "key" }));
+  }
+  /** Rules as the page sends them: every person is one that could be picked, or stood there already, and nothing else of it is taken. */
+  private accessFrom(w: RoomsWho, x: AccessChange): AgentAccess {
+    // Nobody is to believe in a No that nothing holds.
+    if (x.tools !== undefined && Object.keys(x.tools).some((p) => !TOOL_PLACES.includes(p as ToolPlace))) throw new Error("This Qixi can't hold agents to that yet, so it isn't kept");
+    const bad = (): never => { throw new Error("Qixi can't read these rules: load the page again"); }, was = this.access(w), list = (v: unknown) => (!Array.isArray(v) ? bad() : v.length > MOST.allowed ? (() => { throw new Error(`There are ${v.length} rules, and ${MOST.allowed} is the most there may be`); })() : v as Record<string, unknown>[]);
+    const may = (v: unknown): MayCall => (["off", "ask", "yes"].includes(v as string) ? (v as MayCall) : bad()), yes = (v: unknown): boolean => (typeof v === "boolean" ? v : bad());
+    const one = (v: unknown): { one: string } => (typeof v === "string" && /^[\w:.-]{1,200}$/.test(v) ? { one: v } : bad());
+    const row = (r: ShownCallRow, there: boolean): CallRow => {
+      const had = (there ? was.discord : was.here).rules.flatMap((y) => ("who" in y.who ? [y.who.who] : [])), from = [...had, ...this.others(w)].filter((y) => !!y.person?.startsWith(THERE) === there);
+      const who = (v: { kind?: unknown; who?: unknown } | undefined): CallRow["rules"][number]["who"] => {
+        const kinds = there ? ["person", "people"] : ["person", "personsAgents", "myAgents", "people", "agents"], kind = v?.kind as "person";
+        if (!kinds.includes(kind)) bad();
+        if (kind !== "person" && (kind as string) !== "personsAgents") return { kind } as { kind: "people" };
+        const p = this.pick(v!.who, from, w);
+        return { kind, who: { name: p.name, ...(p.person !== undefined ? { person: p.person } : {}) } satisfies AccessWhom };
+      };
+      return plain({ is: (r?.is as unknown) === "rules" ? "rules" : may(r?.is), rest: may(r?.rest), rules: list(r?.rules).map((y) => ({ who: who(y["who"] as never), which: y["which"] === "any" || y["which"] === "keys" ? y["which"] : one((y["which"] as { one?: unknown } | undefined)?.one), may: may(y["may"]) })) });
+    };
+    const tool = (t: ToolRow): ToolRow => ({ is: ["no", "yes", "rules"].includes(t?.is) ? t.is : bad(), rest: yes(t?.rest), rules: list(t?.rules).map((y) => ({ ...one(y["one"]), may: yes(y["may"]) })) });
+    const tools = { ...was.tools };
+    for (const k of ["me", "here", "discord"] as const satisfies ToolPlace[]) if (x.tools?.[k] !== undefined) tools[k] = tool(x.tools[k]);
+    return { here: x.here === undefined ? was.here : row(x.here, false), discord: x.discord === undefined ? was.discord : row(x.discord, true), tools };
+  }
+  /** Whom a rule can name: people here, and who wrote from Discord, with the newest name of each. */
+  private others(w: Whom): Whom[] {
+    const out: Whom[] = [], add = (x: Whom) => void (sameWhom(x, w) || out.some((y) => sameWhom(x, y)) || out.push(x));
+    for (const x of this.host.people() ?? []) add(x);
+    // One who is somebody here is on the list by that.
+    for (const r of this.all()) for (const m of [...r.messages()].reverse()) if (m.discord && !m.note && !m.discord.is && out.length < 200) add({ name: m.by, person: m.person! });
+    return out;
+  }
+  /** One of `others`, or of the list, as it is kept: never a name that somebody made up. By their key; by name alone only where that is one person's. */
+  private pick(x: unknown, from: readonly Whom[], w: Whom): Whom {
+    const { name, discord, key } = (x ?? {}) as { name?: unknown; discord?: unknown; key?: unknown };
+    const got = from.filter((y) => (key !== undefined ? keyFor(w, y) === key : discord !== undefined ? y.person === discordPerson(String(discord)) : y.name === name && !y.person?.startsWith(discordPerson("")))).filter((y, i, all) => all.findIndex((z) => sameWhom(y, z)) === i);
+    if (!got.length) throw new Error("There is nobody of that name to choose here");
+    if (got.length > 1) throw new Error("Two had that name here, one after the other: load the page again and choose once more");
+    return got[0]!;
   }
   /** Something was written or taken back here: Discord hears of it if the room is linked. Never what came from there. */
   private toDiscord(id: string): void {
@@ -1156,7 +1284,7 @@ export class Rooms {
             }
             if (is && calls.length) this.mayNow(is);
             // Those on somebody's list don't share what strangers may do together.
-            else if (calls.length && !this.mayCallFromThere(x.user, calls.some((c) => this.people().get(c).allow?.some((y) => y.person === discordPerson(x.user))))) calls = [];
+            else if (calls.length && !this.mayCallFromThere(x.user, calls.some((c) => this.access(c).discord.rules.some((y) => "who" in y.who && y.may === "yes" && y.who.who.person === discordPerson(x.user))))) calls = [];
           } catch {
             calls = []; // too many at once: it stays what it says, and calls nobody
           }
@@ -1194,7 +1322,7 @@ export class Rooms {
         if (!m || m.removed) return;
         const here = m.discord!.files ?? [], now = [words(text), ...(files ?? []).filter((f) => !here.includes(f.id)).map(only)].filter(Boolean).join("\n");
         // A yes was to the words as they were then. Taken back first: should the rest fail, nothing new stands under it.
-        if (now !== m.text || (files && files.length !== here.length)) for (const c of m.calls ?? []) if (c.agent && c.state === "yes" && c.by !== undefined) r.decide(m.id, { name: c.name, ...(c.person !== undefined ? { person: c.person } : {}), state: "waiting", by: "Qixi", at: new Date().toISOString() });
+        if (now !== m.text || (files && files.length !== here.length)) r.decide(m.id, (c) => !!c.agent && c.state === "yes" && c.by !== undefined, { state: "waiting", by: "Qixi", at: new Date().toISOString() });
         r.reword(m.id, now, edited, files?.map((f) => f.id));
         if (now !== m.text) this.withAis((a) => a.taken(id, m.id, "The message was changed meanwhile. Call it again"), undefined);
         this.changed(id);
@@ -1246,7 +1374,7 @@ export class Rooms {
         if (this.host.onlyLooks?.(c.id)) return { rooms: [], quiet: true, mayStart: false, whenCalled: "ask" };
         const w = this.who(c), rooms = this.all(), people = this.host.people();
         return {
-          rooms: rooms.map((r) => this.summary(r, w)), mayStart: w.level !== "viewer" && !!this.threadFolder(), whenCalled: this.people().get(w).whenCalled ?? "ask",
+          rooms: rooms.map((r) => this.summary(r, w)), mayStart: w.level !== "viewer" && !!this.threadFolder(), whenCalled: this.people().get(w).whenCalled ?? "ask", here: this.access(w).here.is,
           ...(this.watches.open().some((x) => sameWhom(x, w)) ? { listening: true as const } : {}),
           quiet: (people?.length ?? 1) <= 1 && !this.host.discord?.().on && rooms.every((r) => r.meta.id === GENERAL_ROOM && !r.messages().length),
         };
@@ -1279,17 +1407,20 @@ export class Rooms {
         // Nothing is written before the OK: the page asks and sends the same words again.
         if (no.length && w.program !== undefined) throw (this.host.wants?.(w, no), needsAgentOk(no));
         if (no.length) throw needsAiOk(no[0]!);
+        // It would start on that computer with its person's rights, at the word of whoever sits here.
+        if (this.host.isNew?.(c.id) && calls.some((x) => x.agent && sameWhom(x, w))) throw new Error(notConfirmed(w.program !== undefined));
         this.brake(w, calls);
         // General drops one's oldest words; many threads would each keep a share.
         const bytes = w.program === undefined ? MOST.personBytes : MOST.agentBytes;
         if (!general && folder.bytes(w, w.program !== undefined).words > bytes) throw new Error(`${w.program === undefined ? "Your" : "An agent's"} words in the threads here have reached ${roomFileSize(bytes)}, the most there may be: ${w.program === undefined ? "take back messages or delete threads that nobody needs" : "its person can delete threads that nobody needs"}`);
         if (!words && !(Array.isArray(files) && files.length)) throw new Error("There is nothing to send");
         this.mayNow(w);
-        const asked = calls.some((x) => sameWhom(x, w)) && w.program !== undefined ? this.askedBy(w) : undefined, fresh = !!this.host.isNew?.(c.id) || !!asked?.fresh;
+        // Whether it calls anybody or not: others read whose words these may be.
+        const asked = w.program !== undefined ? this.askedBy(w) : [], fresh = !!this.host.isNew?.(c.id);
         const f = this.takeFiles(files, w, folder);
         const m: KeptMessage = {
           id: randomUUID(), at: r.nextAt(), by: w.name, ...(w.person !== undefined ? { person: w.person } : {}), ...(w.program !== undefined ? { program: w.program } : {}), ...(w.programId !== undefined ? { programId: w.programId } : {}), actor: c.actor, text: words,
-          ...(f.files.length ? { files: f.files } : {}), ...(did.length ? { helpers: did } : {}), ...(calls.length ? { calls } : {}), ...(everyone ? { everyone: true as const } : {}), ...(fresh ? { fresh: true as const } : {}), ...(asked?.asked.length ? { asked: asked.asked } : {}),
+          ...(f.files.length ? { files: f.files } : {}), ...(did.length ? { helpers: did } : {}), ...(calls.length ? { calls } : {}), ...(everyone ? { everyone: true as const } : {}), ...(fresh ? { fresh: true as const } : {}), ...(asked.length ? { asked } : {}),
         };
         if (calls.some((c) => c.ai)) r.withAi();
         if (this.host.isNew?.(c.id)) this.wroteFrom(w, c.id);
@@ -1455,22 +1586,54 @@ export class Rooms {
       },
       "rooms.answer": ({ room, message, allow }, c) => {
         const w = this.who(c), { room: r } = this.find(room), m = r.messages().find((x) => x.id === message), state = allow === true ? "yes" as const : "no" as const;
-        if (allow === true && this.host.isNew?.(c.id)) throw new Error(NEW_BROWSER);
+        if (allow === true && this.host.isNew?.(c.id)) throw new Error(notConfirmed(w.program !== undefined));
         if (w.program !== undefined) throw new Error("Whether an agent answers is for its person to say, in Qixi's Chat window");
         const theirs = (m?.calls ?? []).filter((x) => (x.agent || (x.ai && x.state !== "off")) && sameWhom(x, w));
         if (!m || m.removed || !theirs.length) throw new Error("There is no such call");
-        // One answer for all of theirs that it calls. What an AI has begun is ended with its Stop.
-        const now = theirs.filter((x) => (x.agent ? x.state !== state : x.state === "waiting" || (x.state === "no" && state === "yes")));
+        // One answer for all of theirs that it asks about, and for no other: what a rule refused ("off") was never asked, so a yes doesn't open it, nor does a no
+        // make it one that a yes could. What an AI has begun is ended with its Stop.
+        const asks = theirs.filter((x) => x.state === "waiting" || (x.state === "no" && state === "yes") || (!!x.agent && x.state === "yes" && state === "no"));
+        // A rule made since the question stands over a yes to it.
+        const now = state === "no" ? asks : asks.filter((x) => this.stillAsked(m, x));
+        // What a rule refuses by now waits no longer, whatever becomes of the rest.
+        const over = asks.filter((x) => x.state === "waiting" && !now.includes(x));
+        if (over.length) this.mayChange(w);
+        for (const x of over) r.decide(m.id, (y) => same(x, y), { state: "off", by: w.name, at: new Date().toISOString(), why: `${x.ai?.name ?? x.program?.name ?? "Your agent"} wasn't called: your rules say No to it by now. They are in Your account, under Your agents` });
+        if (over.length) this.changed(r.meta.id);
+        if (asks.length && !now.length) throw new Error("Your rules say No to this call by now. They are in Your account, under Your agents");
         if (!now.length) return null;
-        this.mayChange(w);
+        if (!over.length) this.mayChange(w);
         const ais = now.flatMap((x) => (x.ai ? [memberOfCall(x)] : []));
-        for (const x of now) r.decide(m.id, { name: x.name, ...(x.person !== undefined ? { person: x.person } : {}), ...(x.ai ? { ai: x.ai.id } : {}), state, by: w.name, at: new Date().toISOString() });
+        r.decide(m.id, (x) => now.some((y) => same(x, y)), { state, by: w.name, at: new Date().toISOString() });
         this.changed(r.meta.id);
         if (state === "yes" && ais.length) this.withAis((a) => a.allowed(r.meta.id, this.said(m), ais), undefined);
         return null;
       },
-      "rooms.mine": ({ whenCalled, knows, fromDiscord, allow, disallow, chatAis, agentsCall }, c) => {
+      "rooms.mine": ({ whenCalled, knows, fromDiscord, allow, disallow, chatAis, agentsCall, access }, c) => {
         const w = this.who(c);
+        if (this.people().get(w).access && [whenCalled, fromDiscord, allow, disallow, chatAis, agentsCall].some((x) => x !== undefined)) throw new Error("This page is from before these settings were made new: load it again");
+        if (access !== undefined) {
+          if (w.program !== undefined) throw new Error("Who may call a person's agents, and what these may use, is for that person to say, in Qixi");
+          const was = this.access(w), fresh = !!this.host.isNew?.(c.id);
+          if (access.of !== versionOf(was)) throw new Error(OLD_RULES);
+          const now = this.accessFrom(w, access);
+          if (fresh && opensMore(was, now)) throw new Error(NEW_BROWSER);
+          this.mayChange(w);
+          this.people().set(w, (p) => {
+            // Another Qixi over the same folder may have written at this moment.
+            if (access.of !== versionOf(accessOf(p))) throw new Error(OLD_RULES);
+            // From the card, which says that it is about their AIs with a key too. A browser that isn't confirmed shows nobody anything.
+            const said = new Set(p.access ? p.accessSaid : p.chatAis ? ["here", "discord"] as const : []);
+            if (!fresh) for (const k of ["here", "discord"] as const) if (access[k] !== undefined) said.add(k);
+            p.accessSaid = [...said].sort();
+            setAccess(p, now);
+          });
+          this.host.tell(this.host.general ? GENERAL_ROOM : "");
+          // An agent that listens may have a call now that it hadn't.
+          this.wake();
+          void this.host.bridge?.()?.agents({}).catch(() => undefined);
+          this.withAis((a) => a.peopleChanged(), undefined);
+        }
         if (knows !== undefined && w.program === undefined) {
           const { room: r } = this.find(knows), id = r.meta.id;
           if (this.summary(r, w).makesRoom) {
@@ -1493,8 +1656,8 @@ export class Rooms {
           if (fromDiscord !== undefined && !(["ask", "itself", "off"] as readonly unknown[]).includes(fromDiscord)) throw new Error("fromDiscord is ask, itself or off");
           if (((fromDiscord ?? "off") !== "off" || allow !== undefined) && this.host.isNew?.(c.id)) throw new Error(NEW_BROWSER);
           const had = this.people().get(w).allow ?? [];
-          const more = allow === undefined ? undefined : this.pick(allow, [...(this.host.people() ?? []).filter((x) => !sameWhom(x, w)), ...this.all().flatMap((r) => r.messages()).filter((m) => m.discord && !m.note).reverse().map(writer)]);
-          const less = disallow === undefined ? undefined : this.pick(disallow, had);
+          const more = allow === undefined ? undefined : this.pick(allow, [...(this.host.people() ?? []).filter((x) => !sameWhom(x, w)), ...this.all().flatMap((r) => r.messages()).filter((m) => m.discord && !m.note).reverse().map(writer)], w);
+          const less = disallow === undefined ? undefined : this.pick(disallow, had, w);
           if (more && had.length >= MOST.allowed && !had.some((x) => sameWhom(x, more))) throw new Error(`There are ${had.length} on that list, the most there may be`);
           this.mayChange(w);
           this.people().set(w, (p) => {
@@ -1565,7 +1728,7 @@ export class Rooms {
         if (w.program === undefined) return { calls: [] };
         const had = this.people().get(w).told ?? [], fresh = this.newsFor(w).calls.filter((x) => !had.includes(told(x.message, w)));
         this.told(w, fresh.map((x) => told(x.message, w)));
-        return { calls: fresh.map(({ room, message: m }) => ({ by: m.is?.name ?? (m.discord ? `${m.by} on Discord` : m.by), ...(m.agent ? { agent: true as const } : {}), ...(m.agent && m.mine ? { mate: true as const } : {}), ...(room === GENERAL_ROOM ? { general: true as const } : {}) })) };
+        return { calls: fresh.map(({ room, message: m }) => ({ by: m.ai?.of ?? m.is?.name ?? (m.discord ? `${m.by} on Discord` : m.by), ...(m.agent ? { agent: true as const } : {}), ...((m.agent && m.mine) || m.ai?.yours ? { mate: true as const } : {}), ...(room === GENERAL_ROOM ? { general: true as const } : {}) })) };
       },
     };
   }

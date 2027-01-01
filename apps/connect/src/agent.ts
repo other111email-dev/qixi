@@ -48,6 +48,8 @@ export interface Agent {
   from: string;
   /** How the person signs in, in their words. */
   signIn: string;
+  /** Whether it is on this computer at all, without starting it. */
+  there?(host: Host): boolean;
   look(host: Host): Promise<Look>;
   ask(host: Host, a: Ask): Promise<Answer>;
 }

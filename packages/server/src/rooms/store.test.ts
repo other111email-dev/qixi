@@ -14,7 +14,7 @@ it("a line cut off by a crash loses itself only, and an answer to a call is ther
   const r = new RoomFolder(dir).make({ id: "a", title: "A", history: [] });
   const m = msg("1", { calls: [{ name: "Mei", person: "p2", agent: true, state: "waiting" }] });
   r.add(m, []);
-  r.decide(m.id, { name: "Mei", person: "p2", state: "yes", by: "Mei", at: "2026-12-27T00:00:00.000Z" });
+  r.decide(m.id, (c) => c.person === "p2", { state: "yes", by: "Mei", at: "2026-12-27T00:00:00.000Z" });
   appendFileSync(join(dir, "a/messages.jsonl"), '{"id":"2","at":"x","by":"Ben","te');
   new RoomFolder(dir).get("a")!.add(msg("3"), []);
   const again = new RoomFolder(dir).get("a")!.messages();
@@ -265,6 +265,6 @@ it("an AI's answer is kept from an agent while one of the 30 messages it was giv
   ask(1, "first not"), ai("a2", "last given-1"), ai("a3", "first not"); // this one was given a1
   ask(30, "far"), ai("a4", "far");
   expect(await shown()).toEqual([true, false, false, false, true]);
-  r.decide("call", { name: "Ann", person: "a", state: "yes", by: "Ann", at: "2026-12-29T00:00:00.000Z" });
+  r.decide("call", (c) => c.person === "a", { state: "yes", by: "Ann", at: "2026-12-29T00:00:00.000Z" });
   expect(await shown()).toEqual([true, true, true, true, true]);
 });

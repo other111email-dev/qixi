@@ -4,7 +4,8 @@
  * tool writes (Gerber, drill, IPC-D-356, pick-and-place; D0065), with an
  * optional whole-board STEP for 3D. A board file picked alongside fab files wins.
  */
-import { Board, boardFromLayout, decodeText, GF180MCU, importFabPackage, type Layout, layoutFromBoard, readGds, type Zone } from "@zhinu/board";
+import { Board, boardFromLayout, GF180MCU, type Layout, layoutFromBoard, readGds, type Zone } from "@zhinu/board";
+import { decodeText, importFabPackage } from "@zhinu/board/fab";
 import { importKicadLayout } from "./layout-pcb.ts";
 import { importKicadPcbFills, kicadPcbHasFills } from "./pcb.ts";
 

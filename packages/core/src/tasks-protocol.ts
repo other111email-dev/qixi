@@ -37,6 +37,8 @@ export interface TaskWho {
   agent?: { program?: string; one?: true; other?: true };
   /** The reader or their agent. */
   you?: true;
+  /** Done in a browser that this person hadn't confirmed to be theirs: it may have been somebody else. */
+  unconfirmed?: true;
   /** Not on the list of people any more, whoever has that name now. */
   left?: true;
   /** One of the person colours. */

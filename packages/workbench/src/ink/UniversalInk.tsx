@@ -116,10 +116,11 @@ const DRAW_SHORT: Record<DrawAction, string> = { drawUndo: "Undo", drawRedo: "Re
 // Redo (R) joined in batch 23 item 5 (D0442); Select (V) left the strip to keep it at 8, still on its button and in the index.
 const DRAW_STRIP: DrawAction[] = ["drawPen", "drawEraser", "drawShapes", "drawText", "drawUndo", "drawRedo", "drawClear", "drawShowChat"];
 
-const SHAPES: { tool: ShapeTool; label: string }[] = [
+/** `short`: in a phone's row, where the whole word found no room. */
+const SHAPES: { tool: ShapeTool; label: string; short?: string }[] = [
   { tool: "line", label: "Line" },
   { tool: "arrow", label: "Arrow" },
-  { tool: "rect", label: "Rectangle" },
+  { tool: "rect", label: "Rectangle", short: "Box" },
   { tool: "ellipse", label: "Ellipse" },
   { tool: "step", label: "Step" },
 ];
@@ -240,6 +241,8 @@ export interface UniversalInkProps {
   /** "Show the chat" hands its attachments to the chat (which opens itself). */
   chat?: Pick<ChatHost, "attachInk"> | undefined;
   toast?: (text: string) => void;
+  /** Said while drawing, until something is drawn: where it will be kept, when that isn't where others see it (Qixi Q0575). */
+  note?: string | undefined;
   /** The Whiteboards button. */
   whiteboards?: { open(): void; disabled?: boolean } | undefined;
   /** More toolbar controls after Clear (Zhinü: agents' ink), given the agents' marks shown. */
@@ -292,7 +295,7 @@ function popoutHost(w: Window): HTMLElement | undefined {
 /** A pen's width, in px on screen. */
 const widthOf = (tool: InkTool) => (tool === "marker" ? 14 : 3);
 
-function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, dark, keys: keymap, drawKeys, keysOff, storageKey = "qixi.ink", redrawKey, chat, toast = () => undefined, whiteboards, agentTools, onStrokes, win }: UniversalInkProps) {
+function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, dark, keys: keymap, drawKeys, keysOff, storageKey = "qixi.ink", redrawKey, chat, toast = () => undefined, note, whiteboards, agentTools, onStrokes, win }: UniversalInkProps) {
   /** The OS window this layer covers, and whether it is a pop-out (one layer per OS window, batch 37 s7). */
   const W = win ?? window;
   const D = W.document;
@@ -350,6 +353,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   const [frame, setFrame] = useState(0);
   /** On a narrow phone only the colour in use is shown; a tap on it shows the others. */
   const [colours, setColours] = useState(false);
+  // Draw begins with its menu shut.
+  useEffect(() => { if (!drawing) setColours(false); }, [drawing]);
   /** Bumps while an agent's sketch plays (D0128). */
   const playFrame = usePlaybackFrame();
   const playing = usePlaying();
@@ -401,7 +406,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   }, [savedKeys]);
   // Strokes across places (Q0030), kept once each.
   const acrossList = useSyncExternalStore(across?.subscribe ?? noSubscribe, across ? () => across.list() : () => noAcross, () => noAcross);
-  const hasPassive = ink.some((o) => !isDesignSpace(o.space)) || acrossList.length > 0;
+  const hasPassive = ink.some((o) => !isDesignSpace(o.space) || store?.onPage?.(o.id)) || acrossList.length > 0;
   const agentInk = useMemo(() => ink.filter((o) => o.origin === "ai"), [ink]);
   /** Other people's ink: the pointer over it says whose (batch 50 item 13). */
   const isOthers = (o: { origin: string; by: string }) => o.origin === "human" && !!me && !!o.by && o.by !== "human" && o.by !== me;
@@ -453,7 +458,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     const out: Shown[] = [];
     const win: Rect = { left: 0, top: 0, right: W.innerWidth, bottom: W.innerHeight };
     for (const t of [...drawTargets.all(), appTarget]) {
-      if (!drawing && t.drawsOwn) continue;
+      // Such a view doesn't know the ink only this page has (Q0575): that is drawn here.
+      const own = !drawing && !!t.drawsOwn;
       const r = t === appTarget ? win : visibleRect(t, D);
       if (!r) continue;
       for (const space of t.spaces()) {
@@ -466,11 +472,12 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
           const shown = toClientStroke(t, at, s, did);
           if (shown) out.push({ did, t, space: at, src: s, shown, clip, sketch });
         };
-        const g = byPlace.get(k);
+        const all = byPlace.get(k), here = own ? (all?.marks.filter((o) => store?.onPage?.(o.id)) ?? []) : [];
+        const g = own ? here.length ? { space: all!.space, marks: here, strokes: here.flatMap((o) => fitStrokes(shownOf(o), o.space, all!.space)) } : undefined : all;
         // Over a 3D view each mark as this window has its part, in px of the view as it was drawn.
         const kept: [Stroke, InkSpace][] = !g ? [] : space.type === "view" ? g.marks.flatMap((o) => shownOf(o, t.id).map((s): [Stroke, InkSpace] => [s, o.space])) : g.strokes.map((s) => [s, space]);
         for (const [s, at] of kept) if (!hidden.has(itemKey(space, s.id))) add(s, false, at);
-        for (const i of pending) if (inkSpaceKey(i.space) === k && !savedKeys.has(itemKey(space, i.stroke.id))) add(i.stroke, false, i.space);
+        if (!own) for (const i of pending) if (inkSpaceKey(i.space) === k && !savedKeys.has(itemKey(space, i.stroke.id))) add(i.stroke, false, i.space);
         if (drawing && t.shapes?.on && t.spaces()[0] === space) for (const s of t.shapes.strokes) add(s, true);
       }
     }
@@ -542,9 +549,10 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     const k = inkSpaceKey(space), o = store.marks().find((m) => m.strokes.some((s) => s.id === id) && inkSpaceKey(m.space) === k);
     return o && store.asKept(o, id);
   };
-  /** Before strokes go: the undo step remembers which were flat then ("Keep it flat" and "Put it in 3D" change it), and how they are kept: put back, they are not read again. */
+  /** Before strokes go: the undo step remembers which only this page had (Q0575), which were flat then ("Keep it flat" and "Put it in 3D" change it), and how they are kept: put back, they are not read again. */
   const noteFlat = (items: Item[]) => {
     for (const i of items) {
+      i.stroke = store?.asDrawn?.(i.stroke) ?? i.stroke;
       const flat = isFlat(i.space, i.stroke.id);
       if (flat) i.flat = true;
       else if (flat === false) delete i.flat;
@@ -558,6 +566,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     const kept = (e as Error & { kept?: string[] }).kept;
     if (no !== fail && kept?.length) void store?.erase(kept).catch(() => undefined);
   };
+  /** The line with Try again says it (below): no passing message as well. */
+  const said = (e: Error, no: (e: Error) => void) => no === fail && !!(e as Error & { kept?: string[] }).kept?.length && !!store?.refused?.();
   /** `no`: instead of a passing message when it is refused. */
   const add = (list: Item[], no: (e: Error) => void = fail) => {
     if (!list.length) return;
@@ -575,7 +585,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     void sent?.catch((e: Error) => {
       setPending((p) => p.filter((i) => !items.includes(i)));
       giveUp(e, no);
-      no(e);
+      if (!said(e, no)) no(e);
     });
   };
   /** Of these strokes, the ones sent but not back in this page's state yet: erased once their add has landed. */
@@ -628,7 +638,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       setHidden(new Set());
       setPending((p) => p.filter((i) => !after.includes(i)));
       giveUp(e, no);
-      no(e);
+      if (!said(e, no)) no(e);
     });
   };
   // Strokes across places (Q0030): kept and removed as whole strokes, one undo step each change.
@@ -753,6 +763,14 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     const items = [...new Set([...(item ? [item] : []), ...pieces.flatMap((p) => (p.space.type === "view" ? [p.space.item] : []))])];
     return { id: s.id, items, stroke: s, window: { w: W.innerWidth, h: W.innerHeight }, anchors };
   };
+  type Piece = ReturnType<typeof splitStroke>[number];
+  const targetOf = (p: Piece) => drawTargets.get(p.key.split("\u0001")[0]!) ?? appTarget;
+  /** The sketch a piece belongs to, on a view with one on. */
+  const shapesAt = (p: Piece) => {
+    const t = targetOf(p), first = t.shapes?.on ? t.spaces()[0] : undefined;
+    return first && inkSpaceKey(first) === inkSpaceKey(p.space) ? t.shapes : undefined;
+  };
+  const itemsOf = (pieces: Piece[], in3d: boolean): Item[] => pieces.map((p) => ({ space: p.space, stroke: p.stroke, ...(p.space.type === "view" ? { from: targetOf(p).id, ...(in3d ? {} : { flat: true }) } : {}) }));
   /** A stroke drawn on the surface (screen px): one piece per place it crosses, one command batch, one undo step. */
   const onStroke = (s: Stroke, time?: { start: number; end: number }, no?: (e: Error) => void) => {
     const pl = placesNow();
@@ -761,23 +779,26 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     // A dock window's own area around a view (its toolbar) is only passed over on the way from one view to another.
     const pieces = on3d ? [wholeStroke(s, pl, on3d)] : splitStroke(s, pl, pl.fallback, { minor: (k) => k.startsWith("panel:") });
     // Over two or more windows (Q0030): kept once, whole, with every place it touches as an anchor.
-    const onSketch = pieces.some((p) => { const t = drawTargets.get(p.key.split("\u0001")[0]!); return !!t?.shapes?.on && !!t.spaces()[0] && inkSpaceKey(t.spaces()[0]!) === inkSpaceKey(p.space); });
+    const onSketch = pieces.some(shapesAt);
     if (across?.available() && !onSketch && new Set(pieces.map((p) => p.key)).size > 1) {
-      const a = acrossOf(s, pieces);
-      acrossPut([a]);
-      record({ kind: "acrossAdd", list: [a] });
+      const a = acrossOf(s, pieces), whole: Step = { kind: "acrossAdd", list: [a] };
+      record(whole);
+      // Refused, it doesn't go: its pieces are each place's own, where a drawing that can't be saved stays in sight (Q0575).
+      void across.put(a).catch(() => {
+        if (history.redo.includes(whole)) return; // undone meanwhile
+        const items = itemsOf(pieces, false);
+        history.undo = history.undo.map((x) => (x === whole ? { kind: "add", items } : x));
+        add(items);
+      });
       if (talkInk.active && time) talkInk.add(time.start, time.end, acrossWords({ ...a, by: me ?? "you", at: new Date().toISOString(), origin: "human" }).replace(/ \[ink [^\]]*\]$/, "").slice(0, 70));
       return;
     }
-    const inkItems: Item[] = [];
+    const inkItems = itemsOf(pieces.filter((p) => !shapesAt(p)), !!on3d);
     let sketched = false;
     for (const p of pieces) {
-      const t = drawTargets.get(p.key.split("\u0001")[0]!) ?? appTarget;
       // On a view whose strokes mean something (the board sketch, D0077), they go to its sketch.
-      if (t.shapes?.on && t.spaces()[0] && inkSpaceKey(t.spaces()[0]!) === inkSpaceKey(p.space)) {
-        t.shapes.onStroke(p.stroke);
-        sketched = true;
-      } else inkItems.push({ space: p.space, stroke: p.stroke, ...(p.space.type === "view" ? { from: t.id, ...(on3d ? {} : { flat: true }) } : {}) });
+      const shapes = shapesAt(p);
+      if (shapes) (shapes.onStroke(p.stroke), (sketched = true));
     }
     let step: Step | undefined;
     add(inkItems, no && ((e) => (unrecord(step), no(e))));
@@ -982,13 +1003,18 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     const g = byPlace.get(inkSpaceKey(sp));
     return g ? g.strokes.filter((s) => !hidden.has(itemKey(g.space, s.id))).map((stroke) => ({ space: g.space, stroke })) : [];
   });
+  /** Others' ink, for who may only look: Clear leaves it, and so does the undo after it. */
+  const lasting = new Set(ink.filter((o) => store?.erasable?.(o.id) === false).flatMap((o) => o.strokes.map((s) => itemKey(o.space, s.id))));
+  const goes = (s: { space: InkSpace; src: Stroke; across?: InkAcross }) => (s.across ? !!across?.available() : !lasting.has(itemKey(s.space, s.src.id)));
+  const clearable = [...inkShown, ...alsoCleared.map((s) => ({ space: s.space, src: s.stroke }))].some(goes);
   const clear = () => {
-    const items: Item[] = [];
+    const items: Item[] = [], mine = inkShown.filter(goes);
+    if (mine.length < inkShown.length) toast("Others' drawings stay: you can look here, not change them.");
     const seen = new Set<string>();
     // Strokes across places shown (whole or a piece of them): the whole stroke goes, one step with the rest.
-    const acrossGone = [...new Map(inkShown.filter((s) => s.across).map((s) => [s.across!.id, acrossOnly(s.across!)])).values()];
+    const acrossGone = [...new Map(mine.filter((s) => s.across).map((s) => [s.across!.id, acrossOnly(s.across!)])).values()];
     if (acrossGone.length) acrossRemove(acrossGone);
-    for (const it of [...inkShown.filter((s) => !s.across).map((s) => ({ space: s.space, stroke: s.src })), ...alsoCleared]) {
+    for (const it of [...mine.filter((s) => !s.across).map((s) => ({ space: s.space, stroke: s.src })), ...alsoCleared.filter((s) => goes({ space: s.space, src: s.stroke }))]) {
       const k = itemKey(it.space, it.stroke.id);
       if (!seen.has(k)) (seen.add(k), items.push(it));
     }
@@ -1140,9 +1166,12 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
         overlays: [a.id],
       };
     });
-  const markShown = (shown: Set<string>, places: ReturnType<typeof placesFor>, acrossSent: InkAcross[] = []) => {
-    for (const p of places) for (const o of p.g.marks) shown.add(shownId(o));
-    for (const a of acrossSent) shown.add(acrossShownId(a));
+  /** `took`: what the chat answered; what it handed back wasn't shown to it, and that is said. */
+  const markShown = (shown: Set<string>, places: ReturnType<typeof placesFor>, acrossSent: InkAcross[] = [], took?: ReturnType<typeof attach>) => {
+    const left = new Set(Array.isArray(took) ? took.flatMap((a) => a.overlays ?? []) : []);
+    if (left.size) toast("A drawing wasn't added: where it was drawn has moved or isn't in sight, so there is no picture of it. Show it as it was, then Add to chat again.");
+    for (const p of places) for (const o of p.g.marks) if (!left.has(o.id)) shown.add(shownId(o));
+    for (const a of acrossSent) if (!left.has(a.id)) shown.add(acrossShownId(a));
     saveShown(storageKey, designId, shown, new Set([...ink.map(shownId), ...acrossList.map(acrossShownId)]));
   };
   const showChat = async () => {
@@ -1165,8 +1194,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     }
     const places = placesFor(keys, snaps);
     if (acrossNew.length) {
-      attach([...attachmentsFor(places), ...acrossAttachments(acrossNew)]);
-      return markShown(shown, places, acrossNew);
+      const took = attach([...attachmentsFor(places), ...acrossAttachments(acrossNew)]);
+      return took === false ? undefined : markShown(shown, places, acrossNew, took);
     }
     // Only a board sketch drawn here (Board shapes, D0077): show that.
     if (!places.length) {
@@ -1177,8 +1206,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       attach([{ title: `Sketch on ${t.name(sp)}`, ...(image ? { image: { mediaType: "image/png", data: image } } : {}), text: `A sketch drawn on ${t.name(sp)}${t.shapes!.label ? ` (${t.shapes!.label})` : ""}.`, anchors: [], overlays: [] }]);
       return;
     }
-    attach(attachmentsFor(places));
-    markShown(shown, places);
+    const took = attach(attachmentsFor(places));
+    if (took !== false) markShown(shown, places, [], took);
   };
   /**
    * Releasing the talk key (D0356): the ink of mine the chat hasn't seen, drawn in this visit, for the chat to
@@ -1213,7 +1242,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   // On a phone Draw's row has no room for "Show the chat", so "Add to chat" stands over it while the chat hasn't seen what was drawn.
   // Leaving Draw puts nothing in the chat (Ben, 2026-12-31: "I might just wanted to show another person viewing live"; Q0126).
   const [, addedNow] = useState(0);
-  const addTo = place && drawing && !chatBar.get().room ? side.inkTalk : null;
+  const addTo = place && drawing ? side.inkTalk : null;
   const toAdd = () => { const shown = loadShown(storageKey, designId); return freshInk(shown).length > 0 || freshAcross(shown).length > 0; };
   const addToChat = addTo && toAdd() ? <button type="button" className="chip ink-to-chat" onPointerDown={(e) => e.stopPropagation()} onClick={() => void showChat().then(() => addedNow((n) => n + 1))} title="A picture of what you drew waits in the chat for your next message">Add to chat</button> : null;
 
@@ -1319,7 +1348,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
             <button className="mini" onClick={redoStep} title={`Redo (${both("drawRedo", "redo")})`} aria-label="Redo ink">Redo {kb("drawRedo")}</button>
             {selected && <button className="mini" onClick={deleteSelected} title="Delete the picked drawing (Delete)">Delete</button>}
             {/* Clear asks nothing, also with others' ink on the page: U (or Undo) brings all of it back (Zhinü D0384). */}
-            <button className="mini" onClick={clear} disabled={!inkShown.length && !alsoCleared.length && !sketchedTargets.length} title="Erase every drawing in the windows shown (on the 3D view: at every camera); Undo brings it back">Clear {kb("drawClear")}</button>
+            <button className="mini" onClick={clear} disabled={!clearable && !sketchedTargets.length} title="Erase every drawing in the windows shown (on the 3D view: at every camera); Undo brings it back">Clear {kb("drawClear")}</button>
             {agentTools?.(agentInk)}
             {/* Over a 3D window: what a stroke started on it becomes (Q0035, Q0088). */}
             {has3d && (
@@ -1340,6 +1369,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
             {whiteboards && <button className="mini" onClick={() => whiteboards.open()} disabled={!!whiteboards.disabled} title="Whiteboards: named pages for ideas, anything mixed (blocks, a board, notes, pictures); you and agents draw on them (D0142)" aria-label="Whiteboards">Whiteboards</button>}
             {!addToChat && <button className="primary ink-send" onClick={() => void showChat()} disabled={!inkShown.length && !ink.length && !toggles.some((t) => t.shapes?.on && t.shapes.strokes.length)} title="Attach the places you drew on (a picture of each, cropped round the ink, and what it marks in words) to your next chat message">Show the chat {kb("drawShowChat")}</button>}
   </>;
+  const shapeName = SHAPES.find((x) => x.tool === prefs.tool);
   const tools = () => (
           <div className={`ink-tools${phone ? " in-bar" : ""}`} role="toolbar" aria-label="Ink" onPointerDown={(e) => e.stopPropagation()}>
             {/* The tool chips are shared with Zhinü's symbol window (DrawTools, D0507). */}
@@ -1359,7 +1389,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
               <>
                 {/* The colour in use, and behind it the others and everything that finds no room in the row (Q0126). */}
                 <button type="button" className={`chip ink-swatch ink-more-button${colours ? " on" : ""}`} aria-haspopup="true" aria-expanded={colours} aria-label={`Colour ${prefs.color === "ink" ? "black" : prefs.color}, shapes, text and more`} onClick={() => setColours(!colours)}>
-                  {prefs.tool === "text" ? "Text" : SHAPES.find((x) => x.tool === prefs.tool)?.label}<span style={{ background: inkColor(prefs.color, dark) }} />▾
+                  <b className="ink-more-name">{prefs.tool === "text" ? "Text" : shapeName?.short ?? shapeName?.label}</b><span style={{ background: inkColor(prefs.color, dark) }} />▾
                 </button>
                 {undo}
                 {colours && <div className="ink-more" role="group" aria-label="Colours, shapes and more" onClick={(e) => (e.target as Element).closest(".ink-swatch, [role=menuitemradio], .ink-send, [data-tool=text]") && setColours(false)}>
@@ -1372,6 +1402,18 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
           </div>
   );
 
+  // What couldn't be saved stays in sight and is said, drawing or not; and where a drawing goes, before it is made (Q0575).
+  const unsaved = nested ? undefined : store?.refused?.(), noticeAt = place && drawing ? side.inkTalk : null;
+  const tell = drawing && note && !nested && !ink.some((o) => store?.onPage?.(o.id)) ? note : undefined;
+  const notice = unsaved ? (
+    <div className="ink-note" role="alert" onPointerDown={(e) => e.stopPropagation()}>
+      <span>{unsaved.maybe ? (unsaved.count === 1 ? "1 drawing may not be saved." : `${unsaved.count} drawings may not be saved.`) : unsaved.count === 1 ? "1 drawing isn't saved." : `${unsaved.count} drawings aren't saved.`} {unsaved.why} {unsaved.maybe ? "It stays here." : "It stays here, and only you see it."}</span>
+      <button type="button" className="mini primary" onClick={() => void store!.saveAgain!().catch((e: Error) => toast(plainError(e)))}>Try again</button>
+      <button type="button" className="mini" onClick={() => void showChat()}>Add to chat</button>
+      <button type="button" className="mini" onClick={() => store!.discard!()}>Discard</button>
+    </div>
+  ) : tell ? <div className="ink-note" role="status"><span>{tell}</span></div> : null;
+
   return (
     <div className="uink" ref={root} data-window={nested ? "popout" : "main"} data-drawing={drawing ? "on" : "off"} data-scope={scopeNow} data-across={acrossShownText}>
       {!drawing && hasPassive && <canvas ref={passive} className="uink-passive" aria-hidden />}
@@ -1383,6 +1425,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
           <button className="chip" onClick={() => inkPlayback.skip()} title="Show the whole sketch now">Skip</button>
         </div>
       )}
+      {noticeAt ? createPortal(notice, noticeAt) : notice}
       {drawing && (
         <>
           <InkSurface

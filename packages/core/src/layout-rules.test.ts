@@ -13,7 +13,7 @@ const agent: Actor = { kind: "agent", id: "chat-1", model: "claude-opus-5-5", pr
 export function netsProject(pairs: [string, string][]): Project {
   const pin = (n: string, y: number) => ({ number: n, name: "", type: "passive" as const, at: { x: 0, y }, angle: 0, length: 0, hidden: false, nameSize: 1.27, numberSize: 1.27, unit: 0, bodyStyle: 0 });
   return {
-    schemaVersion: 30, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       "r.kicad_sch": {
         file: "r.kicad_sch", uuid: "root",
@@ -149,7 +149,7 @@ describe("layout rules from knowledge (D0093)", () => {
     // A v11 save loads as v12 with no layout.
     const v11: Record<string, string> = { ...files, "project.json": files["project.json"]!.replace(/"schemaVersion": \d+/, '"schemaVersion": 11') };
     delete v11["layout.json"];
-    expect(loadProject(v11).project).toMatchObject({ schemaVersion: 30 });
+    expect(loadProject(v11).project).toMatchObject({ schemaVersion: 31 });
     expect(loadProject(v11).project.layout).toBeUndefined();
   });
 });

@@ -7,7 +7,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { decodeText, detectRole, importFabPackage } from "@zhinu/board";
+import { decodeText, detectRole, importFabPackage } from "@zhinu/board/fab";
 import { type FabView, fabKinds } from "@zhinu/core";
 import { readZip } from "./zip.ts";
 

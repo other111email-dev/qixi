@@ -58,14 +58,58 @@ it("connects only after a yes", { timeout: 30_000 }, async () => {
   expect(JSON.parse(readFileSync(link(), "utf8")).person).toBe("Ben");
 });
 
-it.skipIf(!wallWorks().ok)("doesn't start agy at all without its option", { timeout: 30_000 }, async () => {
-  const bin = join(home, ".local/bin");
+/** One that leaves a mark when it is started. */
+function agyThere() {
+  const bin = join(home, ".local/bin"), began = join(home, "began");
   mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "agy"), "#!/bin/sh\n", { mode: 0o755 });
-  const { out } = await go(["status"]).end;
-  expect(out).toContain("Antigravity: there. Off:");
-  expect(out).not.toMatch(/Antigravity[^\n]*(script|start\.)/);
-  expect(existsSync(join(home, ".config/qixi-connect/ai"))).toBe(false);
+  writeFileSync(join(bin, "agy"), `#!/bin/sh\ntouch ${began}\n`, { mode: 0o755 });
+  return () => existsSync(began);
+}
+const yesses = () => { try { return JSON.parse(readFileSync(join(home, ".config/qixi-connect/yes.json"), "utf8")) as unknown; } catch { return undefined; } };
+
+it("asks for Antigravity where it is there, and doesn't start it without a yes, which is for one Qixi and can be taken back (Q0571)", { timeout: 60_000 }, async () => {
+  const line = `${qixi}/computer#abcdefghijkl`;
+  expect((await go(["pair", line], "yes\n").end).out).not.toContain("Antigravity");
+  const began = agyThere();
+  // The input ends after the first yes: no answer is not a yes.
+  const one = await go(["pair", line], "yes\n").end;
+  expect(one).toMatchObject({ code: 0, out: expect.stringMatching(/can't be proven.*web search and helpers.*whole keyring.*passwords.*home network[^]*Use Antigravity too\?/) });
+  if (wallWorks().ok) expect((await go(["status"]).end).out).toMatch(/Antigravity: there\. .*qixi-connect allow antigravity/);
+  expect([yesses(), began()]).toEqual([undefined, false]);
+  expect((await go(["allow", "antigravity"], "no\n").end).code).toBe(1);
+  expect(yesses()).toBeUndefined();
+  expect((await go(["allow", "antigravity"], "yes\n").end).code).toBe(0);
+  expect(yesses()).toEqual({ [qixi]: ["antigravity"] });
+  // Once: not again with a new line for the same Qixi, from another knowledge base of it too.
+  for (const at of [line, `${qixi}/k/two/computer#abcdefghijkl`]) expect((await go(["pair", at], "yes\n").end).out).not.toContain("Use Antigravity too?");
+  expect((await go(["disallow", "antigravity"]).end).code).toBe(0);
+  expect((await go(["pair", line], "yes\n").end).out).toContain("Use Antigravity too?");
+});
+
+it("the old option counts as the yes for the Qixi it is connected to, also from the service that an older one wrote (Q0571)", { timeout: 60_000 }, async () => {
+  const option = "--antigravity-although-not-proven", line = `${qixi}/computer#abcdefghijkl`, unit = join(home, ".config/systemd/user/qixi-connect.service");
+  await go(["pair", line], "yes\n").end;
+  const run = go(["run", option]);
+  for (let i = 0; i < 200 && !run.out().includes("Connected to"); i++) await new Promise((r) => setTimeout(r, 50));
+  if (wallWorks().ok) expect(yesses()).toEqual({ [qixi]: ["antigravity"] });
+  run.p.kill("SIGTERM");
+  await run.end;
+  await go(["disallow", "antigravity"]).end;
+  mkdirSync(join(home, ".config/systemd/user"), { recursive: true });
+  writeFileSync(unit, `ExecStart="node" "main" "run" "${option}"\n`);
+  // Before the new line, so that it is for the Qixi that it was given for.
+  await go(["pair", line], "yes\n").end;
+  expect(yesses()).toEqual({ [qixi]: ["antigravity"] });
+  expect(readFileSync(unit, "utf8")).toBe('ExecStart="node" "main" "run"\n');
+});
+
+it("ends quietly when whoever reads it is gone (Q0571)", { timeout: 30_000 }, async () => {
+  const p = spawn(process.execPath, [MAIN, "help"], { env: { HOME: home, PATH: "/nowhere" }, stdio: ["ignore", "pipe", "pipe"] });
+  runs.push(p);
+  let err = "";
+  p.stderr.on("data", (d) => (err += d));
+  p.stdout.destroy();
+  expect([await new Promise((r) => p.on("close", r)), err]).toEqual([0, ""]);
 });
 
 it.skipIf(!wallWorks().ok)("runs once at a time, says how it is, and goes with all it kept", { timeout: 60_000 }, async () => {
@@ -90,7 +134,7 @@ it.skipIf(!wallWorks().ok)("runs once at a time, says how it is, and goes with a
 });
 
 it("asks for Claude Code by itself, only where it is offered, and doesn't start it without a yes", { timeout: 60_000 }, async () => {
-  const bin = join(home, ".local/bin"), began = join(home, "began"), yesses = () => { try { return JSON.parse(readFileSync(join(home, ".config/qixi-connect/yes.json"), "utf8")) as unknown; } catch { return undefined; } };
+  const bin = join(home, ".local/bin"), began = join(home, "began");
   mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, "claude"), `#!/bin/sh\ntouch ${began}\n`, { mode: 0o755 });
   const line = `${qixi}/computer#abcdefghijkl`;

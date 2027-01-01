@@ -22,8 +22,6 @@ export interface Way {
   does: { key: KeyOf } | { program: string; /** "Step 2, in …" */ inside: string } | { connect: ConnectAi } | { local: true };
   phone?: Mark;
   off?: Mark;
-  /** Why it can't be had now: shown, and not to be pressed. */
-  not?: string;
   recommended?: true;
 }
 export interface Maker { id: MakerId; name: string; line: string; ways: Way[] }
@@ -61,16 +59,15 @@ export const CONNECT_SYSTEMS = SYSTEMS.filter((s) => CONNECT_RUNS_ON.includes(s.
 const answers = (mine: AiMine, ai: ConnectAi) => !!mine.connect?.ais.some((a) => a.ai === ai && a.state !== "missing");
 /**
  * In Qixi's chat, where the server offers it to this person. Codex is the one that is recommended: Claude Code isn't while its maker's rules for this
- * are unclear (Q0470), and Antigravity can't be held to Qixi's tools yet, so Connect leaves it out unless its person says otherwise (Q0271).
+ * are unclear (Q0470), and neither is Antigravity, which can't be proven to keep to Qixi's tools: Connect asks its person about it (Q0571).
  */
 function inChat(mine: AiMine, ai: ConnectAi, on: System | undefined): Way | false {
   if (!mine.programs || !(mine.connect || (ai !== "claude" && mine.connectNew)) || (ai === "claude" && !mine.connect?.claude)) return false;
   const b = BOTH[ai], there = answers(mine, ai), runs = there || !on || CONNECT_RUNS_ON.includes(on);
-  const not = ai === "antigravity" && !there ? "Not yet: Qixi Connect can't hold Antigravity to Qixi's tools alone." : undefined;
   return {
-    id: CONNECT_ID[ai], title: `${b.with}, in Qixi's chat`, short: b.short, does: { connect: ai }, ...(not ? { not } : { phone: YES, off: NO }),
+    id: CONNECT_ID[ai], title: `${b.with}, in Qixi's chat`, short: b.short, does: { connect: ai }, phone: YES, off: NO,
     ...(ai === "codex" && runs && (on || there) ? { recommended: true as const } : {}),
-    words: not ?? `${b.is} Through Qixi Connect you chat in Qixi, also from your phone, while the computer is on.${there ? "" : runs ? ` For ${CONNECT_SYSTEMS}.` : ` Only for ${CONNECT_SYSTEMS} for now.`}`,
+    words: `${b.is} Through Qixi Connect you chat in Qixi, also from your phone, while the computer is on.${there ? "" : runs ? ` For ${CONNECT_SYSTEMS}.` : ` Only for ${CONNECT_SYSTEMS} for now.`}`,
   };
 }
 const ownWindow = (ai: ConnectAi): Way => {
@@ -81,7 +78,7 @@ const ownWindow = (ai: ConnectAi): Way => {
 function both(mine: AiMine, ai: ConnectAi, on: System | undefined): Way[] {
   if (!mine.programs) return [];
   const chat = inChat(mine, ai, on), own = ownWindow(ai);
-  return !chat ? [own] : chat.not || (on && !CONNECT_RUNS_ON.includes(on) && !answers(mine, ai)) ? [own, chat] : [chat, own];
+  return !chat ? [own] : on && !CONNECT_RUNS_ON.includes(on) && !answers(mine, ai) ? [own, chat] : [chat, own];
 }
 
 /** `phone`: the page is on one, so what needs no computer comes first. */

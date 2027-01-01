@@ -29,7 +29,7 @@ it("where the server doesn't offer Connect, Codex has its own window; in a new b
 
 it("the marks say what each way can do", () => {
   const m = guest({ connect: CONNECT });
-  expect(ways(m, "gemini").map(marks)).toEqual([[true, true, ""], [true, false, ", in Google's Antigravity app"], [undefined, undefined, ""]]);
+  expect(ways(m, "gemini").map(marks)).toEqual([[true, true, ""], [true, false, ""], [true, false, ", in Google's Antigravity app"]]);
   expect(ways(m, "claude").map(marks)).toEqual([[true, false, ", in the Claude app"], [true, true, ""]]);
   expect(ways(m, "copilot").map(marks)).toEqual([[false, false, ""]]);
   expect(ways(m, "another").map(marks)).toEqual([[false, false, ""], [true, true, ""]]);
@@ -40,13 +40,13 @@ it("the three programs are offered both ways, in the same words", () => {
   expect(["chatgpt", "claude", "gemini"].map((id) => of(id).map((w) => w.title))).toEqual([
     ["With my ChatGPT plan, in Qixi's chat", "With my ChatGPT plan, in Codex's window"],
     ["With my Claude plan, in Qixi's chat", "With my Claude plan, in Claude Code's window"],
-    ["With my Google account, in Antigravity's window", "With my Google account, in Qixi's chat"],
+    ["With my Google account, in Qixi's chat", "With my Google account, in Antigravity's window"],
   ]);
   const said = (id: string, k: number) => of(id)[k]!.words.replace(/^.*? is \w+'s program for your computer\. /, "");
-  expect(said("chatgpt", 0)).toBe(said("claude", 0));
-  expect([said("chatgpt", 1), said("claude", 1), said("gemini", 0)]).toEqual(Array(3).fill("You chat there, and it works in Qixi."));
+  expect([said("claude", 0), said("gemini", 0)]).toEqual(Array(2).fill(said("chatgpt", 0)));
+  expect([said("chatgpt", 1), said("claude", 1), said("gemini", 1)]).toEqual(Array(3).fill("You chat there, and it works in Qixi."));
   // Nothing is said of a phone and Codex's window: it isn't settled.
-  expect([of("chatgpt")[1]!, of("claude")[1]!, of("gemini")[0]!].map(marks)).toEqual([[undefined, false, ""], [true, false, ", in the Claude app"], [true, false, ", in Google's Antigravity app"]]);
+  expect([of("chatgpt")[1]!, of("claude")[1]!, of("gemini")[1]!].map(marks)).toEqual([[undefined, false, ""], [true, false, ", in the Claude app"], [true, false, ", in Google's Antigravity app"]]);
 });
 
 it("Connect comes first and is recommended where it runs; elsewhere the own window comes first and the other says why", () => {
@@ -73,12 +73,12 @@ it("Claude Code in Qixi's chat only where the server offers it to this person, a
   expect([offered, there].flatMap((m) => ways(m, "claude", { phone: false, system: "linux" })).some((w) => w.recommended)).toBe(false);
 });
 
-it("Antigravity in Qixi's chat says why not, until a computer of theirs answers with it", () => {
+it("Antigravity in Qixi's chat can be chosen like Codex, and isn't recommended (Q0571)", () => {
   const chat = (m: AiMine) => ways(m, "gemini", { phone: false, system: "linux" }).find((w) => w.id === "antigravity-connect");
   expect(chat(guest())).toBeUndefined();
-  expect(chat(guest({ connect: CONNECT }))).toMatchObject({ not: expect.stringContaining("Not yet") });
+  expect(chat(guest({ connect: CONNECT }))).toMatchObject({ does: { connect: "antigravity" } });
   const on = chat(guest({ connect: { has: true, connected: true, ais: [{ ai: "antigravity", state: "ready" }] } }))!;
-  expect([on.not, on.recommended, on.phone?.yes]).toEqual([undefined, undefined, true]);
+  expect([on.recommended, on.phone?.yes, JSON.stringify(on).includes("Not yet")]).toEqual([undefined, true, false]);
 });
 
 it("on a phone what needs no computer comes first", () => {

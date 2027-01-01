@@ -11,6 +11,7 @@
     "./companion": "./src/companion/index.ts",
     "./picker": "./src/shell/picker-sections.ts",
     "./orbit": "./src/orbit.ts",
+    "./library-frame": "./src/library/LibraryFrame.tsx",
     "./reconnect": "./src/reconnect.ts"
   },
   "scripts": {

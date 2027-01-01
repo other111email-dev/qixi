@@ -21,6 +21,7 @@ import {
 import { line, ODD, type RoomsHost, type RoomsWho } from "../rooms/rooms.ts";
 import { KEYLESS } from "../rooms/program-name.ts";
 import { sameWhom, type Whom, whomKey } from "../rooms/store.ts";
+import { notConfirmed } from "../access/new-browser.ts";
 import { answered, type Doer, doerKey, isFor, type KeptTask, sameDoer, type TaskBook, type TaskEvent } from "./log.ts";
 import { TaskFiles, TaskPeople, TASKS_DIR, type TaskStore } from "./store.ts";
 
@@ -30,7 +31,7 @@ export interface Span {
   from: string;
   to: string;
 }
-export interface TasksHost extends Pick<RoomsHost, "settings" | "kb" | "who" | "people" | "connected"> {
+export interface TasksHost extends Pick<RoomsHost, "settings" | "kb" | "who" | "isNew" | "people" | "connected"> {
   /** To the people's pages: how many there are, and whose notice changed. */
   tell(counts: TaskCounts, cells: string[]): void;
   /** To this person's agents, or one connection: there is something to ask `tasks.hint` for. */
@@ -49,6 +50,8 @@ export interface TasksHost extends Pick<RoomsHost, "settings" | "kb" | "who" | "
   changes(link: TaskLink, spans: readonly Span[]): { at: string; text: string }[][] | undefined;
 }
 
+/** `unsure`: in a browser that isn't known to be theirs (Q0117). */
+type TasksWho = RoomsWho & { unsure?: true };
 type Caller = { id: string; actor: Actor };
 type Handlers = { [M in keyof TasksMethods]: (p: TasksMethods[M]["params"], c: Caller) => Promise<TasksMethods[M]["result"]> };
 
@@ -66,7 +69,7 @@ const text = (s: unknown, most: number): string => {
   if (t.length > most) throw new Error(`That is ${t.length} characters, and it may have ${most}`);
   return t;
 };
-const doer = (w: RoomsWho): Doer => ({ name: w.name, ...(w.person !== undefined ? { person: w.person } : {}), ...(w.program !== undefined ? { agent: true, program: w.program, ...(w.programId !== undefined ? { programId: w.programId } : {}) } : {}) });
+const doer = (w: TasksWho): Doer => ({ name: w.name, ...(w.person !== undefined ? { person: w.person } : {}), ...("unsure" in w && w.unsure ? { unsure: true as const } : {}), ...(w.program !== undefined ? { agent: true, program: w.program, ...(w.programId !== undefined ? { programId: w.programId } : {}) } : {}) });
 /** That person's agent, whichever program that is. */
 const agentOf = (w: Whom): Doer => ({ name: w.name, ...(w.person !== undefined ? { person: w.person } : {}), agent: true });
 const kindOf = (k: unknown): TaskKind | undefined => TASK_KINDS.find((x) => x === k);
@@ -117,10 +120,11 @@ export class Tasks {
     if (this.kept?.kb !== kb) this.kept = { kb, store: new TaskFiles(join(kb, TASKS_DIR)) };
     return this.kept.store;
   }
-  private who(c: Caller): RoomsWho {
+  private who(c: Caller): TasksWho {
     const w = this.host.who(c.id);
     if (!w) throw new Error("Qixi doesn't know which person this is for, so the task list is closed to it");
-    return w;
+    // Kept with what it writes: an agent reads whose words a task has.
+    return this.host.isNew?.(c.id) ? { ...w, unsure: true } : w;
   }
   private counts(book: TaskBook): TaskCounts {
     return Object.fromEntries(TASK_STATES.map((s) => [s, book.count(s)])) as TaskCounts;
@@ -135,7 +139,7 @@ export class Tasks {
   private shownWho(d: Doer, w: RoomsWho, one = d.programId !== undefined): TaskWho {
     const people = this.host.people(), i = people?.findIndex((p) => sameWhom(p, d)) ?? 0;
     return {
-      name: d.name, colour: (Math.max(0, i) % PERSON_COLOURS) + 1, ...(d.agent ? { agent: { ...(d.program !== undefined ? { program: d.program } : {}), ...(one ? { one: true as const } : {}), ...(w.program !== undefined && sameWhom(d, w) && d.programId !== undefined && d.programId !== w.programId ? { other: true as const } : {}) } } : {}), ...(sameWhom(d, w) ? { you: true } : {}), ...(this.left(d, people) ? { left: true } : {}),
+      name: d.name, colour: (Math.max(0, i) % PERSON_COLOURS) + 1, ...(d.agent ? { agent: { ...(d.program !== undefined ? { program: d.program } : {}), ...(one ? { one: true as const } : {}), ...(w.program !== undefined && sameWhom(d, w) && d.programId !== undefined && d.programId !== w.programId ? { other: true as const } : {}) } } : {}), ...(sameWhom(d, w) ? { you: true } : {}), ...(d.unsure ? { unconfirmed: true } : {}), ...(this.left(d, people) ? { left: true } : {}),
     };
   }
   /** The last sign of life of who has it, for an agent. */
@@ -436,7 +440,7 @@ export class Tasks {
     const at = () => new Date(this.now()).toISOString();
     const read = <T>(run: (book: TaskBook) => T) => this.store().read(run);
     /** The event is put, and the task as it is then is given back. */
-    const act = async (id: unknown, c: Caller, run: (t: KeptTask, book: TaskBook, w: RoomsWho) => TaskEvent[] | undefined, lost = NO_TASK): Promise<Task> => {
+    const act = async (id: unknown, c: Caller, run: (t: KeptTask, book: TaskBook, w: TasksWho) => TaskEvent[] | undefined, lost = NO_TASK): Promise<Task> => {
       const store = this.store();
       const key = await store.change((book, put) => {
         // Asked in here: what they may do now is what counts.
@@ -513,6 +517,11 @@ export class Tasks {
       "tasks.do": async ({ task, lease, what, text: words, kind, person, program }, c) => {
         const said = text(words, MOST.text);
         let given: Doer | undefined, check = false;
+        /** An agent is set going. One of their own only from a browser that is known to be theirs: nothing of it is written otherwise. */
+        const wakes = (to: Doer, w: TasksWho) => {
+          if (w.unsure && sameWhom(to, w)) throw new Error(notConfirmed(w.program !== undefined));
+          given = to;
+        };
         const list = await this.store().list();
         const out = await act(task, c, (t, book, w) => {
           this.human(w, "That");
@@ -536,7 +545,7 @@ export class Tasks {
             case "give": {
               const to = this.one(w, program);
               if (!ask("give", "taken", sameDoer(t.holder, to) && t.holder!.programId === to.programId)) return undefined;
-              given = to;
+              wakes(to, w);
               return take(to);
             }
             case "back":
@@ -551,7 +560,7 @@ export class Tasks {
               if (!ask("look", "asked", t.asked.some((x) => sameDoer(x, to) && x.programId === to.programId))) return undefined;
               if (!this.mayJudge(t, to)) throw new Error(program === undefined ? "Your own agent did it: ask another of your programs, by its name" : "An agent never checks its own work");
               if (t.asked.some((x) => sameWhom(x, w) && (x.programId === undefined || x.programId === to.programId || to.programId === undefined))) throw new Error("It is asked already");
-              given = to;
+              wakes(to, w);
               return [{ ...base, did: "asked", on: t.lease, who: to }];
             }
             case "send": {
@@ -562,7 +571,7 @@ export class Tasks {
               // Its own person's word is enough. Somebody else's sets it to work again only as far as its person lets it choose.
               const own = sameWhom(h, w), theirs = this.peoples.get(list, h);
               const self = !own && !!t.kind && theirs.kinds.includes(t.kind) && this.whyNot(book, h, theirs) === undefined && !this.busy(book, h).length;
-              if (own || self) given = h;
+              if (own || self) wakes(h, w);
               return [{ ...base, did: "sent", lease: t.lease + 1, text: said, ...(self ? { self: true as const } : own ? {} : { waits: true as const }) }];
             }
             default: throw new Error("There is nothing of that name to do with a task");
@@ -580,6 +589,8 @@ export class Tasks {
         if (choose !== undefined && choose !== "told" && choose !== "self") throw new Error("choose is told or self");
         if (kinds !== undefined && !(Array.isArray(kinds) && kinds.every((k) => kindOf(k)))) throw new Error(`kinds has only ${TASK_KINDS.join(", ")}`);
         if (perDay !== undefined && !TASKS_PER_DAY.includes(perDay)) throw new Error(`perDay is ${TASKS_PER_DAY.join(", ")}`);
+        const was = sum(list, w);
+        if (w.unsure && ((choose === "self" && was.choose !== "self") || kinds?.some((k) => !was.kinds.includes(k)) || (perDay !== undefined && perDay > was.perDay))) throw new Error(notConfirmed(w.program !== undefined));
         this.mayNow(w);
         this.peoples.set(list, w, { ...(choose !== undefined ? { choose } : {}), ...(kinds !== undefined ? { kinds: TASK_KINDS.filter((k) => kinds.includes(k)) } : {}), ...(perDay !== undefined ? { perDay } : {}) });
         return sum(list, w);

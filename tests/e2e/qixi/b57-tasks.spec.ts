@@ -12,6 +12,7 @@ import { saysOk } from "../../../packages/server/src/safety/says-ok.fixture.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 import { goTo } from "../phone-menus.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1, BASE = `http://localhost:${PORT}`;
 const SHOTS = process.env.ZHINU_SHOTS;
@@ -75,7 +76,7 @@ const tab = (page: Page, name: string) => tasks(page).getByRole("button", { name
 const press = (page: Page, title: string, name: string) => card(page, title).getByRole("button", { name, exact: true }).click();
 const openTasks = async (page: Page) => {
   await menu(page).click();
-  await chat(page).getByRole("button", { name: "Shared", exact: true }).click();
+  await chat(page).getByRole("button", { name: /^Shared/ }).click();
   await chat(page).getByRole("button", { name: /^Tasks/ }).click();
   await expect(tasks(page)).toBeVisible();
 };
@@ -206,6 +207,6 @@ test("a person adds, another gives it to their agent, it hands in, a person send
   await tab(george, "Open").click();
   await tasks(george).getByRole("button", { name: "Add a task" }).click();
   await shot(george, "9-phone-add");
-  expect(await george.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await pageWidth(george)).toBeLessThanOrEqual(390);
   expect(errors).toEqual([]);
 });

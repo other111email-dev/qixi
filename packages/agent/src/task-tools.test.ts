@@ -28,3 +28,10 @@ it("a task's words, its places, names, and what the checks said", async () => {
 it("the line at the end of another tool's answer", () => {
   expect(safe(tasksLine({ given: 1, here: [{ label: EVIL, who: { ...who, agent: {} }, part: EVIL }] })!)).toBe(1);
 });
+
+it("a task written in the person's name from a browser they haven't confirmed isn't said to be theirs (Q0572)", async () => {
+  const by = { name: "Ben", colour: 1, you: true as const, unconfirmed: true as const }, ctx = { call: async () => ({ tasks: [{ ...task, by }], look: [], waits: 0, counts: { open: 0, work: 1, check: 0, done: 0 }, mine: { choose: "told", kinds: [], perDay: 1 } }) } as unknown as ToolContext;
+  const { text } = await runTool("tasks_read", {}, ctx);
+  expect(text).toMatch(/from somebody who writes as .*Ben.*, from a browser that your person hasn't confirmed: it may be somebody else/);
+  expect(text).not.toMatch(/Ben"?, your own person/);
+});

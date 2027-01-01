@@ -245,7 +245,7 @@ function LibrarySymbolWindow({ req }: { req: SymbolEditorRequest }) {
     try {
       const r = await client.call("libraries.updateParts", { library, cell: cell.trim() });
       const gone = r.updated.filter((u) => u.removed.length);
-      toast(`Updated ${r.updated.map((u) => u.reference).join(", ")} from ${library}:${cell}${gone.length ? `; pins gone: ${gone.map((u) => `${u.reference} ${u.removed.join(", ")}`).join("; ")} (their wires are left unconnected)` : ""}. Undo puts them back.`);
+      toast(`Updated ${r.updated.map((u) => u.reference).join(", ")} from ${library}:${cell}${gone.length ? `; pins gone: ${gone.map((u) => `${u.reference} ${u.removed.join(", ")}`).join("; ")} (their wires are left unconnected)` : ""}. ${r.notes ? `${r.notes.join(" ")} ` : ""}Undo puts them back.`);
       setSaved(false);
     } catch (e) {
       setMsg((e as Error).message);

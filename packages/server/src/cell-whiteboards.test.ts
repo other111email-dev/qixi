@@ -228,7 +228,7 @@ describe("a trashed whiteboard's prov line (batch 36 f2)", () => {
     // One Niulang removed (the view format), and one restored since (its entry says so): the restored one's line stays.
     trash(root, "t3", "projects/amp/amp/views/whiteboard/Sketch.json", JSON.stringify({ format: "qixi-whiteboard", schemaVersion: 2, id: "wb-niulang", name: "Sketch", strokes: [], shapes: [] }));
     trash(root, "t4", "chat/whiteboards/Back.json", JSON.stringify({ id: "wb-back", name: "Back", strokes: [], shapes: [] }), true);
-    const header = JSON.stringify({ kind: "zhinu-schematic", schemaVersion: 30, name: "amp" });
+    const header = JSON.stringify({ kind: "zhinu-schematic", schemaVersion: 31, name: "amp" });
     const lines = [header, prov("fact-1", "a fact"), prov("wb-gone", 'whiteboard "Idea 1"'), prov("wb-live", 'whiteboard "Kept"'), prov("wb-niulang@prov", 'whiteboard "Sketch"'), prov("wb-back", "back")];
     const path = join(dir, "schematic.jsonl");
     writeFileSync(path, `${lines.join("\n")}\n`);
@@ -259,7 +259,7 @@ describe("a trashed whiteboard's prov line (batch 36 f2)", () => {
     utimesSync(entry, new Date(), new Date(Date.now() + 5000));
     expect([...trashedBoardIds(root)]).toEqual([]);
     trash(root, "t2", "chat/whiteboards/Idea 2.json", JSON.stringify({ id: "wb-two", name: "Idea 2", strokes: [], shapes: [] }));
-    const text = `${[JSON.stringify({ kind: "zhinu-schematic", schemaVersion: 30, name: "amp" }), prov("wb-two", "x")].join("\n")}\n`;
+    const text = `${[JSON.stringify({ kind: "zhinu-schematic", schemaVersion: 31, name: "amp" }), prov("wb-two", "x")].join("\n")}\n`;
     const path = join(dir, "schematic.jsonl");
     // Saved by another process between the read and the clean-up: that save stays.
     const saved = `${text}${prov("fact-9", "saved meanwhile")}\n`;
@@ -288,7 +288,7 @@ describe("a trashed whiteboard's prov line (batch 36 f2)", () => {
     const dir = join(root, "projects", "amp", "amp", "views", "schematic");
     mkdirSync(dir, { recursive: true });
     trash(root, "t1", "chat/whiteboards/Idea 1.json", JSON.stringify({ id: "wb-gone", name: "Idea 1", strokes: [], shapes: [] }));
-    const text = `${[JSON.stringify({ kind: "zhinu-schematic", schemaVersion: 30, name: "amp" }), prov("wb-gone", "x")].join("\n")}\n`;
+    const text = `${[JSON.stringify({ kind: "zhinu-schematic", schemaVersion: 31, name: "amp" }), prov("wb-gone", "x")].join("\n")}\n`;
     writeFileSync(join(dir, "schematic.jsonl"), text);
     readProjectDir(dir);
     expect(readFileSync(join(dir, "schematic.jsonl"), "utf8")).toBe(text);

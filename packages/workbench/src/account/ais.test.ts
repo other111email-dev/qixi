@@ -84,3 +84,19 @@ it("what can't answer now is not offered, and says why where it is the chosen on
 it("in a new browser it is the browser that is new, not the computer that is off", () => {
   expect(says({ connectNew: true, connectNewHas: true }, [laptop])).toEqual([["AI on Mei's laptop", "Not from this browser yet: it is new", "warn", "disconnect"]]);
 });
+
+it("a computer's switch for Antigravity, and one reason at a time to update its Qixi Connect (Q0571)", () => {
+  const ais = [{ ai: "codex" as const, state: "ready" as const }], row = (c: object, m: Partial<AiMine> = {}) => aiRows({ ...mine, connect: { has: true, connected: true, ais, computers: [{ id: "c1", ais, ...c }] }, ...m }, [laptop], undefined)[0]!;
+  expect([row({}).computer, row({ antigravity: "asks" }).computer]).toEqual([undefined, { name: "Mei's laptop", antigravity: "asks" }]);
+  // Available, or not with what to do: nothing between (Ben, 2026-12-31). In their own chat it can still be picked.
+  const old = row({ notInRooms: ["codex"], newer: "Antigravity" });
+  expect([old.state, old.is, old.computer, old.picks]).toEqual(["Not available: update Connect", "warn", { name: "Mei's laptop", update: "" }, [{ choice: "connect:codex", label: "Codex on Mei's laptop" }]]);
+  expect(row({ newer: "Antigravity" })).toMatchObject({ state: "Ready", computer: { update: expect.stringContaining("Antigravity") } });
+  expect(row({}, { connect: { has: true, connected: false, ais: [], old: ["c1"] } })).toMatchObject({ is: "warn", computer: { update: expect.any(String) } });
+  expect(row({ antigravity: "on", newer: "Antigravity" }, { connectNew: true }).computer).toBeUndefined();
+});
+
+it("with nothing but Antigravity there the row says how that is, not that nothing is installed (Q0571)", () => {
+  const row = (antigravity?: "asks" | "off") => says({ connect: { has: true, connected: true, ais: [], computers: [{ id: "c1", ais: [], ...(antigravity ? { antigravity } : {}) }] } }, [laptop])[0]!.slice(0, 2);
+  expect([row("asks"), row("off"), row()]).toEqual([["Antigravity on Mei's laptop", "Antigravity waits for your yes on that computer: press On"], ["Antigravity on Mei's laptop", "Antigravity is turned off"], ["AI on Mei's laptop", "No AI is installed there"]]);
+});

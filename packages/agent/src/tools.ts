@@ -730,7 +730,7 @@ export const TOOLS: ToolDef[] = [
     async ({ flatten, row }, ctx) => {
       await design(ctx);
       const r = await ctx.call("cell.export", { ...(flatten ? { symbolViews: "flatten" as const } : {}), ...(row ? { row } : {}) });
-      return [`Exported to ${r.dir}: ${r.files.join(", ")}.`, ...(r.checks ? [`Check before ordering config ${row} (tell the person): ${r.checks.join("; ")}.`] : []), ...(r.notes ? [`Notes on the sheet (Q0026, picked with notes_for_export): ${r.notes}.`] : []), r.check ? `${r.check.ok ? "✓" : "✗"} ${r.check.message}.` : "(kicad-cli isn't installed here, so the export wasn't checked.)", ...(r.pages ?? []).map((m) => `Changed for KiCad: ${m}`), ...(r.changed ?? []).map((c) => `Changed for KiCad: ${c.message}`), `Open ${r.files[0]} in KiCad to lay out the PCB.`].join("\n");
+      return [`Exported to ${r.dir}: ${r.files.join(", ")}.`, ...(r.footprintsMissing ? [`Footprints nobody here has, so KiCad won't find them: ${r.footprintsMissing.join(", ")}. Place those parts from their library again, or choose other footprints.`] : []), ...(r.checks ? [`Check before ordering config ${row} (tell the person): ${r.checks.join("; ")}.`] : []), ...(r.notes ? [`Notes on the sheet (Q0026, picked with notes_for_export): ${r.notes}.`] : []), r.check ? `${r.check.ok ? "✓" : "✗"} ${r.check.message}.` : "(kicad-cli isn't installed here, so the export wasn't checked.)", ...(r.pages ?? []).map((m) => `Changed for KiCad: ${m}`), ...(r.changed ?? []).map((c) => `Changed for KiCad: ${c.message}`), `Open ${r.files[0]} in KiCad to lay out the PCB.`].join("\n");
     },
   ),
 
@@ -896,7 +896,7 @@ export const TOOLS: ToolDef[] = [
   tool("reimport_kicad", "Bring changes the person made in KiCad back into the open cell: from the KiCad files it came from, or from Zhinü's KiCad export if that's newer. KiCad's edits come in; changes made in Zhinü to things KiCad didn't touch stay; one undo step.", { why: z.string().optional() }, async (_a, ctx) => {
     await design(ctx);
     const r = await ctx.call("cell.reimport", {});
-    return r.summary.length ? `From ${r.from}:\n${r.summary.map((x) => `- ${x}`).join("\n")}${r.keptFromZhinu ? `\nKept ${r.keptFromZhinu} object(s) made in Zhinü that the KiCad file doesn't have.` : ""}` : `No changes in ${r.from}.`;
+    return r.summary.length ? `From ${r.from}:\n${r.summary.map((x) => `- ${x}`).join("\n")}${r.keptFromZhinu ? `\nKept ${r.keptFromZhinu} object(s) made in Zhinü that the KiCad file doesn't have.` : ""}${r.notes?.length ? `\n${r.notes.join("\n")}` : ""}` : `No changes in ${r.from}.`;
   }),
 
   tool(
@@ -1531,7 +1531,7 @@ export const TOOLS: ToolDef[] = [
       const cmds = Array.from({ length: count }, (_, i) => {
         const at = { x: snapMm(first.x + step.x * i), y: snapMm(first.y + step.y * i) };
         return fromStack
-          ? { type: "libraries.place", args: { sheet: file, libSymbol: fromStack.symbol, at, rotation, fields: fromStack.fields, binding: fromStack.binding } }
+          ? { type: "libraries.place", args: { sheet: file, libSymbol: fromStack.symbol, at, rotation, fields: fromStack.fields, binding: fromStack.binding, ...(fromStack.footprint ? { footprint: fromStack.footprint } : {}) } }
           : placeCommand(file, part, loaded, { at, rotation, ...(value ? { fields: { Value: value } } : {}) });
       });
       const r = await dispatch(ctx, cmds, why ?? `placed ${count} × ${part}`);
@@ -1966,8 +1966,8 @@ export const TOOLS: ToolDef[] = [
     async ({ ref, field, value, why }, ctx) => {
       const a = await one(ctx, ref);
       if (a.type !== "symbol") throw new Error(`${ref} isn't a part`);
-      await dispatch(ctx, [{ type: "symbol.setField", args: { uuid: a.id, name: field, value } }], why ?? `${ref} ${field} = ${value}`);
-      return `${ref} ${field} = ${value}.`;
+      const r = (await dispatch(ctx, [{ type: "symbol.setField", args: { uuid: a.id, name: field, value } }], why ?? `${ref} ${field} = ${value}`)) as { notes?: string[] } | undefined;
+      return [`${ref} ${field} = ${value}.`, ...(r?.notes ?? []), ...(r?.notes?.length ? ["Tell the person."] : [])].join(" ");
     },
   ),
 

@@ -4,7 +4,7 @@
  * slash commands that answer with no model (hard rule 1): `/fit`, `/across`, `/items`, `/check`. The commands
  * run the same tool code as the agent (`NIULANG_TOOLS`), so a person with no model gets the same words.
  */
-import { type ChatHost, type ChatRoomsHost, createChatStore, type SafetyClient, type SlashCommand } from "@qixi/workbench";
+import { type ChatHost, type ChatRoomsHost, createChatStore, drawToChat, type SafetyClient, type SlashCommand } from "@qixi/workbench";
 import type { NiulangCall } from "@niulang/kb/tools";
 import { CHAT_LIST_VERSION } from "@zhinu/core";
 import type { AiChoice, ChatAgentState, ChatAttachment, ChatEvent, ChatExchange, ChatList, ChatStatus, ChatSummary, ClaudeCodeMode, PermissionAnswer, ToProgram } from "@zhinu/core";
@@ -19,6 +19,9 @@ export const niulangChatInk: Pick<ChatHost, "attachInk"> = {
     window.dispatchEvent(new CustomEvent("niulang-panel", { detail: "chat" }));
   },
 };
+
+/** The same from Draw's own buttons: into the shared room that is open, if one is (Qixi Q0575). */
+export const niulangDrawInk = drawToChat(chatStore, niulangChatInk, () => window.dispatchEvent(new CustomEvent("niulang-panel", { detail: "chat" })));
 
 /** The agent's tools load with the first command that needs one: 140 KB that no first screen uses (batch 46). */
 const tool = async (name: string) => {

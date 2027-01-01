@@ -12,6 +12,7 @@ import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { readServerPort, socketWith } from "../../../packages/mcp/src/find-qixi.ts";
 import { PAGES_BUILT, serverBehindProxy, type ServerBehindProxy } from "./behind-proxy.ts";
 import { goTo } from "../phone-menus.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 2, SHOTS = process.env.QIXI_SHOTS;
 test.skip(!PAGES_BUILT, "server mode needs the built pages: pnpm --filter @qixi/server-app build:pages");
@@ -123,6 +124,6 @@ test("Niulang on a phone: the picture alone, one note, and the Chat window", asy
   await page.reload();
   await loaded(page);
   await expect(note).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await pageWidth(page)).toBeLessThanOrEqual(390);
   await page.context().close();
 });

@@ -34,7 +34,11 @@ export interface Said {
   hidden?: true;
   /** Of a member's answer: the message that called it. */
   to?: string;
+  /** Whose words these are to the AI they are read for (Q0572), as the host knows it and never by the text. None: nothing is known, and they are information. */
+  whose?: Whose;
 }
+/** From the most trusted to the least: its person's own, another AI or program of that person's, others' of this host (`unsure`: in its person's name, from a browser that isn't confirmed), and from outside. */
+export type Whose = "person" | "mate" | "unsure" | "here" | "outside";
 
 export interface Rooms {
   title(room: string): string;

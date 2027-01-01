@@ -259,7 +259,9 @@ export function checkFootprints(project: Project, lookup?: FootprintPadLookup, r
         row.issues.push({ kind: "bad_lib_id", severity: "error", message: `"${footprint}" isn't a footprint id (Library:Name)` });
         continue;
       }
-      const pads = lookup?.(footprint);
+      // One the design carries itself (D0556) is known without any library.
+      const own = project.libraries?.footprints?.[footprint];
+      const pads = own ? { padNumbers: [...new Set(own.pads.map((p) => p.number))] } : lookup?.(footprint);
       if (pads === undefined && lookup) {
         row.issues.push({ kind: "not_in_library", severity: "error", message: `${footprint} isn't in the footprint libraries` });
         continue;

@@ -85,7 +85,7 @@ const sym = (uuid: string, ref: string, x: number) => ({ uuid, libId: "Device:R"
 /** R1 and R2 with pin 2 of each joined by a wire labelled MID. */
 function schematic(): Project {
   const p: Project = {
-    schemaVersion: 30, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "r.kicad_sch": { file: "r.kicad_sch", uuid: "root", libSymbols: { "Device:R": R }, symbols: [sym("r1", "R1", 10), sym("r2", "R2", 20)], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   };
   const a = pinLocation(p, "R1", "2")!.at, b = pinLocation(p, "R2", "2")!.at;

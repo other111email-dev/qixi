@@ -158,7 +158,8 @@ export function revisedProvenance(prev: LibraryCell, cell: LibraryCell, actor: A
  */
 function checkReadable(lib: Library, cellName: string): void {
   try {
-    loadLibrary(saveLibrary(lib));
+    const left = Object.entries(loadLibrary(saveLibrary(lib)).leftOut ?? {})[0];
+    if (left) throw new Error(`${left[0]}: ${left[1]}`);
   } catch (e) {
     throw new Error(`${cellName} wasn't saved: library ${lib.name} wouldn't read back with it (${(e as Error).message}). Nothing was written.`);
   }
@@ -166,6 +167,7 @@ function checkReadable(lib: Library, cellName: string): void {
 
 function writeLibrary(root: string, lib: Library, changed: string[] = []): void {
   const dir = libFolder(root, lib.name);
+  for (const n of changed) if (lib.leftOut?.[n]) throw new Error(`${lib.name} already has a ${n} that this Qixi left out: ${lib.leftOut[n]}. Its files were kept as they are; put that right, or use another name`);
   checkReadable(lib, changed.join(", ") || lib.name);
   // A path on this computer stays in _kb/local/ (Q0005); views a changed cell no longer has are removed (Q0009).
   const cells = keepMachinePathsLocal(root, lib.cells, (c) => c.id ?? libraryCellId(lib.name, c.name), changed);

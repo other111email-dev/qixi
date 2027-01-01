@@ -21,11 +21,11 @@ function list(cells?: CellsHost) {
   const keys = new Map([["k1", "Claude Code"], ["k2", "Codex"], ["k3", "Antigravity"]]), nudged: string[] = [];
   for (const [k, program] of keys) who[`ben:${k}`] = { name: "Ben", person: "p1", level: "owner", program, programId: `program:${k}` };
   const make = () => new Tasks({
-    settings: join(kb, "settings"), kb: () => kb, who: (c: string) => who[c], people: () => [who.ben!, who.mei!, who.ann!], connected: () => [],
+    settings: join(kb, "settings"), kb: () => kb, who: (c: string) => who[c.replace(/ new$/, "")], isNew: (c: string) => c.endsWith(" new"), people: () => [who.ben!, who.mei!, who.ann!], connected: () => [],
     tell: () => undefined, nudge: (to: { who?: { programId?: string } }) => void (to.who && nudged.push(to.who.programId ?? "all")), programs: (w: { name: string }) => (w.name === "Ben" ? [...keys].map(([k, name]) => ({ id: `program:${k}`, name })) : []), find: () => undefined, known: (l: unknown) => l, check: async () => [], changes: () => undefined, ...(cells ? cellLinks(cells) : {}),
   } as never, () => now);
   let t = make();
-  const h = () => t.handlers(), as = (id: string) => ({ id, actor: { kind: who[id]!.program ? "agent" : "human", id } }) as never;
+  const h = () => t.handlers(), as = (id: string) => ({ id, actor: { kind: who[id.replace(/ new$/, "")]!.program ? "agent" : "human", id } }) as never;
   return {
     kb, keys, nudged, given: (c: string) => t.given(who[c]!).length, forMe: (c: string) => h()["tasks.forMe"]({}, as(c)), hint: (c: string) => h()["tasks.hint"]({}, as(c)), here: (c: string, id: string) => h()["tasks.here"]({ id }, as(c)),
     changed: (c: string, id: string) => t.changed({ ...who[c]!, agent: true }, { kind: "cell", id, label: id }), aliveIn: (c: string, cell: string) => t.alive(c, who[c]!, cell),
@@ -333,4 +333,37 @@ describe("who may be told of a new task", () => {
 
 it("the list knows nothing of circuits: only cells.ts does", () => {
   for (const f of readdirSync(import.meta.dirname).filter((x) => /^(tasks|log|store)\.ts$/.test(x))) expect(readFileSync(join(import.meta.dirname, f), "utf8"), f).not.toMatch(/runErc|Project\b|designId|checkFootprints|from "\.\/cells|from "\.\.\/(session|design|footprints)/);
+});
+
+describe("a browser that its person hasn't confirmed (Q0572)", () => {
+  const NEW = /This browser is new/;
+  it("sets none of their agents going: not by giving a task, asking for a look, or sending work back; nothing of it waits for later", async () => {
+    const l = list(), a = await l.add("mei", { title: "A" });
+    for (const more of [{}, { program: "codex" }]) expect(await why(l.act("ben new", a, "give", more))).toMatch(NEW);
+    expect([(await l.get("ben", a)).state, l.nudged, l.given("ben:k1"), l.given("ben:k2")]).toEqual(["open", [], 0, 0]);
+    const b = await l.act("ben", a, "give", { program: "codex" });
+    await l.forMe("ben:k2");
+    const c = await l.say("ben:k2", b, "done");
+    l.nudged.length = 0;
+    expect(await why(l.act("ben new", c, "look", { program: "Claude Code" }))).toMatch(NEW);
+    expect(await why(l.act("ben new", c, "send", { text: "run this" }))).toMatch(NEW);
+    expect([(await l.get("ben", c)).state, l.nudged, l.given("ben:k1"), l.given("ben:k2")]).toEqual(["check", [], 0, 0]);
+    // What is no agent's stays possible there, and in the browser that is Ben's all of it.
+    expect((await l.act("ben new", await l.add("ben new", { title: "B" }), "take")).holder).toMatchObject({ you: true });
+    expect((await l.act("ben", c, "send", { text: "the other one too" })).state).toBe("work");
+    expect(l.given("ben:k2")).toBe(1);
+  });
+  it("lets them choose no more by themselves, only less", async () => {
+    const l = list();
+    for (const p of [{ choose: "self" }, { kinds: ["check", "change"] }]) expect(await why(l.mine("ben new", p))).toMatch(NEW);
+    await l.mine("ben", { choose: "self", kinds: ["check", "look"], perDay: 3 });
+    for (const p of [{ kinds: ["check", "change"] }, { perDay: 10 }]) expect(await why(l.mine("ben new", p))).toMatch(NEW);
+    expect(await l.mine("ben new", { choose: "told", kinds: ["check"], perDay: 1 })).toEqual({ choose: "told", kinds: ["check"], perDay: 1 });
+  });
+  it("and a task written there says so to an agent, also after a restart", async () => {
+    const l = list(), a = await l.add("ben new", { title: "A" });
+    await l.act("ben", a, "give", { program: "codex" });
+    l.restart();
+    expect((await l.forMe("ben:k2")).tasks[0]!.by).toMatchObject({ name: "Ben", you: true, unconfirmed: true });
+  });
 });

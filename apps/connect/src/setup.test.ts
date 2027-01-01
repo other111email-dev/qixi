@@ -43,6 +43,13 @@ describe("after the line", () => {
     expect(none.did).not.toContain("start");
     expect(none.did).toContain("dont"); // also when an earlier yes made it start by itself
   });
+  it("an update starts by itself again without a question; another Qixi asks (Q0571)", async () => {
+    const same = steps(0, [], { asBefore: () => true }), other = steps(0, [false], { asBefore: () => false });
+    await setUp(same.s);
+    expect(same.did.filter((d) => !d.startsWith("say"))).toEqual(["pair", "start"]);
+    await setUp(other.s);
+    expect(other.did.some((d) => d.startsWith("ask Start by itself"))).toBe(true);
+  });
   it("without Codex it connects first, since the code ends, and goes on by itself when Codex is there", async () => {
     const { s, did } = steps(3, [true]);
     expect(await setUp(s)).toBe(true);

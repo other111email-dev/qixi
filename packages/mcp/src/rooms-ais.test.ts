@@ -129,7 +129,7 @@ it("\"agent\" is the one its person chose: the coding agent is called as before,
   expect(q.calls).toMatchObject([{ name: "Ben", agent: true, state: "waiting", as: ["@Ben's agent", "@Ben's coding agent"] }]);
   await ben.call("ai.choose", { choice: "own:anthropic" });
   expect(calls(await write(mei, "@Ben's coding agent"))).toEqual([["Ben", "waiting"]]);
-  expect(calls(await write(mei, "@Ben's agent"))).toEqual([["Ben's Claude", "off"]]);
+  expect(calls(await write(mei, "@Ben's agent"))).toEqual([["Ben's Claude", "waiting"]]); // Q0572
   await new Promise((ok) => setTimeout(ok, 50));
   expect(asked()).toHaveLength(0);
 });

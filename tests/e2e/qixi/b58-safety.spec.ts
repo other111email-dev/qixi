@@ -13,6 +13,7 @@ import { endServer } from "../end-server.ts";
 import { goTo, pick } from "../phone-menus.ts";
 import { e2eTmp } from "../run-tmp.ts";
 import { ask, EMPTY } from "../ask.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 2, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 test.describe.configure({ mode: "serial" });
@@ -68,7 +69,7 @@ const box = (p: Page) => p.locator(".chat-input:visible textarea");
 const shared = async (p: Page) => {
   if (p === lan) return void (await pick(p, "Which chat", "General"), await expect(p.getByTestId("room")).toBeVisible());
   await p.locator(".chat-chats-button").first().click();
-  await p.locator(".chat-frame").getByRole("button", { name: "Shared", exact: true }).click();
+  await p.locator(".chat-frame").getByRole("button", { name: /^Shared/ }).click();
   await expect(p.getByTestId("room")).toBeVisible();
 };
 const message = (p: Page, text: string) => p.getByTestId("room").locator(".room-msg", { hasText: text }).last();
@@ -245,7 +246,7 @@ test("the admin's list: as it was, taken back from there, done", async () => {
   await expect(one.getByRole("button", { name: "Open it again" })).toBeVisible();
   await ben.setViewportSize({ width: 393, height: 851 });
   await shot(ben, "8-reports-narrow");
-  await expect.poll(() => ben.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true); // the windows follow the new width a moment later
+  await expect.poll(() => pageWidth(ben)).toBeLessThanOrEqual(393); // the windows follow the new width a moment later
 });
 
 test("Your account: whom chats go to, and who is blocked, both undone there", async () => {

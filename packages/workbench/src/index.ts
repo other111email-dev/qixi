@@ -45,7 +45,7 @@ export * from "./chat/Chat.tsx";
 export * from "./chat/is-owner.ts";
 export * from "./chat/AiPicker.tsx";
 export { AddAiHost } from "./add-ai/AddAiHost.tsx";
-export { openAddAi, openWelcome } from "./add-ai/open.ts";
+export { openAddAi, openWelcome, useBeforeWelcome } from "./add-ai/open.ts";
 // An agent points at a button by its name (Qixi Q0127).
 export * from "./point/follow.ts";
 export * from "./chat/ChatChats.tsx";
@@ -59,6 +59,8 @@ export * from "./whiteboard/shape-words.ts";
 export * from "./whiteboard/Whiteboard.tsx";
 export * from "./ink/ink-ops.ts";
 export * from "./ink/across-store.ts";
+export * from "./ink/page-ink.ts";
+export { drawToChat } from "./chat/rooms/ink-to-room.ts";
 // The chat's microphone and camera (Zhinü D0036, D0144, D0145; shared in batch 10, D0234).
 export * from "./media/voice.ts";
 export * from "./media/voice-failed.ts";

@@ -5,6 +5,7 @@
  * Who wrote something is what the server knows of the connection, never what a message or an agent says of itself. The
  * page and the agents' tools use these same methods.
  */
+import type { AccessWhich, AccessWho, AgentAccess, MayCall, ToolPlace, ToolRow } from "./agent-access.ts";
 import type { OwnCall } from "./own-calls-protocol.ts";
 import { type PictureType, pictureSize } from "./image-size.ts";
 
@@ -46,7 +47,7 @@ export interface RoomCall {
   ai?: string;
   /** With `ai`: on that person's own computer, so nobody else can call it, whatever they set (Q0570). */
   home?: true;
-  /** Of one's own agent's call of one's own AI that wasn't made: why, a sentence. */
+  /** Of a call of one's own agent that wasn't made, by another of one's own or after a rule said No while it waited: why, a sentence. */
   why?: string;
   /** With `agent`: the one program of theirs that is called, by its name ("Codex"). None: their agent, whichever that is. */
   program?: string;
@@ -69,11 +70,13 @@ export interface RoomMessage {
   /** Written by that person's agent; `program` is the name of their key, or the program that is connected. */
   agent?: { program: string; /** To an agent that reads: another program of the same person, not itself. */ other?: true; /** With `other`: who had called that one, by name; words of theirs may be in this (Q0570). */ asked?: string[] };
   /** Written by a person's AI that was called here (Q0220): `by` is its name, "Ben's Gemini", `of` that person. */
-  ai?: { model: string; of: string; /** The reader's, or the reader's person's. */ yours?: true };
+  ai?: { model: string; of: string; /** The reader's, or the reader's person's. */ yours?: true; /** With `yours`, to an agent: as in `agent` (Q0572). */ asked?: string[] };
   /** Its writer isn't on the list of people any more, whoever has that name now. */
   left?: true;
   /** By the reader's person or their agent. */
   mine?: true;
+  /** To an agent: written in a person's name from a browser that the person hasn't confirmed (Q0572), so it may be somebody else. */
+  unconfirmed?: true;
   /** Written in Discord (Q0340), by somebody who isn't a person of this Qixi, whatever they are called there; unless `is` says who. */
   discord?: true;
   /** The person here whose Discord account wrote it: they had linked it (Q0380). `you`: the reader, or the reader's person. */
@@ -137,6 +140,8 @@ export interface RoomTurn {
   goesTo?: string;
   /** Why it was stopped. */
   why?: string;
+  /** For its own person, of one that an old Qixi Connect kept from answering (Q0571): it still does, or it was updated since. */
+  connect?: "old" | "updated";
 }
 /** A person's AI that the reader may call here with an @ (Q0220). */
 export interface RoomPersonAi {
@@ -154,6 +159,8 @@ export interface RoomPersonAi {
   unused?: true;
   /** One's own that can't answer in a room, and why. */
   not?: string;
+  /** It can once Qixi Connect on that computer is updated (Q0571). */
+  update?: true;
 }
 
 export interface RoomSummary {
@@ -185,6 +192,8 @@ export interface RoomSummary {
 export interface DoorPerson {
   name: string;
   discord?: string;
+  /** Who exactly (Q0572): the same for one person always, another for the next one of their name. Given back as it is; it says nothing by itself. */
+  key?: string;
 }
 /** Who may call a person's agent in the rooms, and from Discord (Q0380): what they set themselves. */
 export interface AgentDoor {
@@ -203,8 +212,24 @@ export interface AgentDoor {
   /** Whom one could add: people here, and who wrote from Discord lately. */
   others: DoorPerson[];
   /** Discord is connected here; `as`: the person's own account there, once they linked it. `can`: they may link one (where people sign in). */
+  /** Optional, Q0572: the same as rules, which is what counts. The fields above say what comes nearest to them, for a page from before. */
+  access?: ShownAccess;
+  /** Which rules those are: a change says it back, so that an old page doesn't write over newer ones. */
+  version?: string;
+  /** Their own agents, for a rule about one. */
+  agents?: DoorAgent[];
+  /** Where this Qixi can hold their agents to what they said about tools. */
+  toolPlaces?: ToolPlace[];
   discord?: { can: boolean; as?: string; /** Who typed the person's code there, by the name shown there: it counts once the person says that it is them. */ asks?: string };
 }
+
+/** `key`: it answers from the server on their key; `server`: one of the server's; `connect`: on their computer, only for them and their own agents; `program`: with a window of its own. */
+export interface DoorAgent { id: string; name: string; is: "program" | "key" | "connect" | "server" }
+/** `gone`: who it names isn't here any more, or the agent isn't there. */
+export interface ShownCallRow { is: MayCall | "rules"; rules: { who: AccessWho<DoorPerson>; which: AccessWhich; may: MayCall; gone?: true }[]; rest: MayCall }
+export type ShownAccess = Omit<AgentAccess<DoorPerson>, "here" | "discord"> & { here: ShownCallRow; discord: ShownCallRow };
+/** Rows that change, each as a whole. `of`: the `version` they were made from; where the rules are others by now, nothing is changed. */
+export interface AccessChange { of: string; here?: ShownCallRow; discord?: ShownCallRow; tools?: Partial<Record<ToolPlace, ToolRow>> }
 
 export interface RoomPerson {
   name: string;
@@ -224,6 +249,8 @@ export interface RoomsList {
   /** May start a thread in this knowledge base. */
   mayStart: boolean;
   whenCalled: WhenCalled;
+  /** Who may call their agents in Qixi's shared rooms (Q0572), as the first row of the card says it. */
+  here?: MayCall | "rules";
   /** A program of the reader's agent waits for calls now (`rooms.watch`). */
   listening?: true;
 }
@@ -279,7 +306,7 @@ export interface RoomsMethods {
   /** A person says whether their agent may answer a call. */
   "rooms.answer": { params: { room: string; message: string; allow: boolean }; result: null };
   /** One's own setting, set by a person only. `knows`: a room of which they have read that their oldest messages go (`makesRoom`). */
-  "rooms.mine": { params: { whenCalled?: WhenCalled; knows?: string; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson; chatAis?: boolean; agentsCall?: boolean }; result: AgentDoor };
+  "rooms.mine": { params: { whenCalled?: WhenCalled; knows?: string; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson; chatAis?: boolean; agentsCall?: boolean; /** Q0572. Once it was used, the five before it are refused. */ access?: AccessChange }; result: AgentDoor };
   /** Calls to this agent that it may answer and hasn't been told of; each is given once. */
   "rooms.hint": { params: Record<string, never>; result: { calls: { by: string; agent?: true; general?: true; /** In their own chat (Q0490). */ own?: true; /** By another agent of its own person's (Q0570). */ mate?: true }[] } };
   /** For agents: what is new; with `seconds`, waits that long at most for something (in `room`: any message by others). */

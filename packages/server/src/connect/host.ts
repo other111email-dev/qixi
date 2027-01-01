@@ -10,7 +10,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ChatEvent, ChatImage, ChatModel, TurnContext } from "@zhinu/agent";
-import { CONNECT_AIS, CONNECT_LATER, CONNECT_LIMITS as MOST, CONNECT_PATHS, CONNECT_VERSION, CONNECT_WORDS_FROM, type ConnectAi, type ConnectFault, type ConnectJob, type ConnectMine, type ConnectRefusalKind, type ConnectSaid, type NextReply, PART_DONE } from "@zhinu/core";
+import { CONNECT_AIS, CONNECT_LATER, CONNECT_LIMITS as MOST, CONNECT_PATHS, CONNECT_SWITCH_FROM, CONNECT_VERSION, CONNECT_WORDS_FROM, type ConnectAi, type ConnectComputer, type ConnectFault, type ConnectJob, type ConnectMine, type ConnectRefusalKind, type ConnectSaid, type NextReply, PART_DONE } from "@zhinu/core";
 import { Told } from "@zhinu/rooms-core";
 import { z } from "zod";
 import { personKey } from "../access/store.ts";
@@ -28,7 +28,7 @@ const NEXT_BYTES = 16_000;
  * own word, so this helps against an old one and not against a false one.
  */
 const OLDEST = [0, 3, 0];
-const OLD = "Qixi Connect on your computer is too old for this Qixi, so it answers nothing. In Qixi, copy a new line and paste it on that computer: that brings the new one.";
+const OLD = "Qixi Connect on your computer is too old for this Qixi, so it answers nothing. In Qixi, in Your account, press Update Connect, and paste the line on that computer.";
 const olderThan = (program: string, oldest: readonly number[]): boolean => {
   const m = /^(\d{1,6})(?:\.(\d{1,6}))?(?:\.(\d{1,6}))?$/.exec(program), v = oldest.map((_, i) => Number(m?.[i + 1] ?? 0)), i = v.findIndex((x, k) => x !== oldest[k]);
   return !m || (i >= 0 && v[i]! < oldest[i]!);
@@ -36,7 +36,9 @@ const olderThan = (program: string, oldest: readonly number[]): boolean => {
 const tooOld = (program: string): boolean => olderThan(program, OLDEST);
 /** The first that knows Claude Code (Q0470). One before goes on with the others. */
 const KNOWS_CLAUDE = [0, 4, 0];
-const NOT_KNOWN = "Qixi Connect on your computer is older and doesn't know Claude Code. In Qixi, copy a new line and paste it on that computer: that brings the new one.";
+const NOT_KNOWN = "Qixi Connect on your computer is older and doesn't know Claude Code. In Qixi, in Your account, press Update Connect, and paste the line on that computer.";
+const offFor = (ai: ConnectAi) => `${CONNECT_AIS[ai]} is turned off for your computer. Turn it on in Your account, or choose another AI`;
+const asksFor = (ai: ConnectAi) => `${CONNECT_AIS[ai]} waits for your yes on that computer. Type there: ~/.local/bin/qixi-connect allow ${ai}`;
 const NOT_OFFERED = "This Qixi doesn't offer Claude Code on your computer to you. Choose another AI";
 
 /** Whether it can be asked without Qixi's tools (Q0570). One before would start its AI with them for a room that strangers write in. */
@@ -50,6 +52,7 @@ const Name = z.string().max(80).regex(/^[\p{L}\p{N}\p{P}\p{S} ]*$/u);
 const Next = z.object({
   v: z.number(), run: Id, program: Name,
   ais: z.array(z.object({ ai: Id, state: z.enum(["ready", "missing", "signedOut"]), model: Name.optional() })).max(10),
+  asks: z.array(Id).max(10).optional(),
   jobs: z.array(Id).max(20),
 });
 const Said = z.discriminatedUnion("type", [
@@ -87,11 +90,13 @@ interface Job {
   end(why: string | undefined, fault: RoomFault): void;
 }
 /** What became of an answer for a room (Q0570). */
-type RoomFault = ConnectFault | "away" | "lost" | "old" | "closed";
+type RoomFault = ConnectFault | "away" | "lost" | "old" | "off" | "asks" | "closed";
 const ROOM_SAYS: Record<RoomFault, (ai: string, who: string) => string> = {
   away: (_ai, who) => `${who}'s computer didn't take the question: it may be off or asleep`,
   lost: (ai, who) => `${who}'s computer went away while ${ai} answered. Call it again once it is back`,
-  old: (ai, who) => `Qixi Connect on ${who}'s computer has to be updated before ${ai} can answer in rooms: ${who} copies a new line in Your account and pastes it there`,
+  old: (ai, who) => `Qixi Connect on ${who}'s computer has to be updated before ${ai} can answer in rooms: ${who} presses Update Connect in Your account and pastes the line there`,
+  off: (ai, who) => `${ai} is turned off for ${who}'s computer: ${who} can turn it on in Your account`,
+  asks: (ai, who) => `${ai} waits for ${who}'s yes on their computer: ${who} types there ~/.local/bin/qixi-connect allow antigravity`, // Claude Code waits too, but answers in no room.
   closed: () => "The server stopped meanwhile. Call it again",
   notInstalled: (ai, who) => `${ai} isn't on ${who}'s computer`, notSignedIn: (ai, who) => `${ai} on ${who}'s computer isn't signed in`,
   limit: (ai, who) => `The limit of ${who}'s plan for ${ai} is reached for now`, tooLong: (ai) => `${ai} took too long, so it was ended`,
@@ -108,6 +113,12 @@ interface Link {
   /** Programs that were started before this one with the same link. */
   before: Set<string>;
   ais: ConnectMine["ais"];
+  /** What is there and waits for a yes on that computer (Q0571). */
+  asks: ConnectAi[];
+  /** What its person turned off, as this program was last told. */
+  off: ConnectAi[];
+  /** Turned on a moment ago: the program hasn't said yet how it is. */
+  soon: Set<ConnectAi>;
   /** The model each AI said it answered with last: newer than what `next` says, which is looked up now and then. */
   models: Map<ConnectAi, string>;
   heard: number;
@@ -127,6 +138,12 @@ export interface ConnectHostOptions {
   offered(person: string): boolean;
   /** Whether Claude Code too (Q0470); without this nobody. Asked beside `offered`, never instead. */
   claude?(person: string): boolean;
+  /** What its person turned off on that computer (Q0571); without this nothing. */
+  off?(link: string): ConnectAi[];
+  /** Whether this Qixi has a program to hand out: only then a newer one is spoken of. */
+  hands?(): boolean;
+  /** Whether there are shared rooms here. */
+  rooms?(): boolean;
   /** Whether they have connected one, whether or not it is on. */
   has(person: string): boolean;
   /** Something their pages show is another now. */
@@ -244,11 +261,15 @@ export class ConnectHost {
       for (const j of [...this.jobs.values()]) if (j.link === id && j.run === was) this.over(j, `Qixi Connect was started again on your computer while it worked. ${maybe}`);
     }
     this.old.delete(id);
-    if (!l) this.links.set(id, (l = { id, person, run: p.run, program: p.program, knows: false, before: new Set(), ais: [], models: new Map(), heard: now, told: new Map(), nexts: [], tells: [], connected: false }));
+    if (!l) this.links.set(id, (l = { id, person, run: p.run, program: p.program, knows: false, before: new Set(), ais: [], asks: [], off: this.offOn(id), soon: new Set(), models: new Map(), heard: now, told: new Map(), nexts: [], tells: [], connected: false }));
     if (tooMany(l.nexts, now, MOST.nextPerMinute)) return refuse(res, "slow", "Too many requests", { "retry-after": "10" });
     l.heard = now;
     l.program = p.program;
-    const ais = p.ais.flatMap(({ ai, ...x }) => (known(ai) && this.may(person, ai) ? [{ ai, ...x }] : [])).map(({ ai, state, model }) => ((m) => ({ ai, state, ...(m ? { model: m } : {}) }))(l!.models.get(ai) ?? plain(model ?? "", 60))), other = JSON.stringify(ais) !== JSON.stringify(l.ais);
+    if (l.off.join() !== this.offOn(id).join()) this.switched(l);
+    const asks = (p.asks ?? []).filter(known), asksOther = asks.join() !== l.asks.join();
+    l.asks = asks;
+    for (const a of [...p.ais.map((x) => x.ai), ...asks]) l.soon.delete(a as ConnectAi);
+    const ais = p.ais.flatMap(({ ai, ...x }) => (known(ai) && this.may(person, ai) && !l!.off.includes(ai) ? [{ ai, ...x }] : [])).map(({ ai, state, model }) => ((m) => ({ ai, state, ...(m ? { model: m } : {}) }))(l!.models.get(ai) ?? plain(model ?? "", 60))), other = JSON.stringify(ais) !== JSON.stringify(l.ais);
     l.ais = ais;
     this.had.set(personKey(person), ais.filter((a) => a.state !== "missing").map((a) => a.ai));
     // The one before is a line that broke, and nobody here noticed.
@@ -263,7 +284,7 @@ export class ConnectHost {
     const unknown = p.jobs.filter((x) => !this.jobs.has(x));
     for (const x of l.told.keys()) if (!p.jobs.includes(x)) l.told.delete(x);
     // One that may speak of Claude Code hears so at once, not only when there is something to do.
-    const news = !l.knows && this.later(person).length > 0;
+    const news = !l.knows && (this.later(person).length > 0 || l.off.length > 0);
     l.knows = true;
     const reply = this.replyTo(l, unknown) ?? (news ? { v: CONNECT_VERSION, jobs: [], stop: [] } : undefined);
     this.tick();
@@ -277,15 +298,35 @@ export class ConnectHost {
         if (l.held === held) delete l.held;
       });
     }
-    if (!l.connected || other) (l.connected = true), this.o.changed(person);
+    if (!l.connected || other || asksOther) (l.connected = true), this.o.changed(person);
   }
 
   /** Whether that person may use that one here. */
   private may = (person: string, ai: ConnectAi): boolean => this.o.offered(person) && (!CONNECT_LATER.includes(ai) || this.later(person).includes(ai));
   private later = (person: string): ConnectAi[] => laterFor(person, (p) => !!this.o.claude?.(p));
+  /** False too while the list can't be read. */
+  private turned(l: Link): boolean {
+    try {
+      return this.offOn(l.id).join() !== l.off.join();
+    } catch {
+      return false;
+    }
+  }
+  private offOn = (link: string): ConnectAi[] => this.o.off?.(link) ?? [];
+  /** Its person turned one on or off (Q0571): what goes on with one that is off now ends, and the program hears of it. On is no more than not off: whether it starts is asked there. */
+  private switched(l: Link): void {
+    const was = l.off;
+    l.off = this.offOn(l.id);
+    l.ais = l.ais.filter((a) => !l.off.includes(a.ai));
+    for (const a of was) if (!l.off.includes(a)) l.soon.add(a);
+    for (const a of l.off) l.soon.delete(a);
+    for (const j of [...this.jobs.values()]) if (j.link === l.id && l.off.includes(j.job.ai)) this.over(j, `${CONNECT_AIS[j.job.ai]} was turned off in Your account.${j.run ? ` ${maybe}` : ""}`, false, "off");
+    this.letGo(l);
+    this.o.changed(l.person);
+  }
   private reply(l: Link, res: ServerResponse, r: NextReply): void {
     const more = this.later(l.person);
-    send(res, { ...r, ...(more.length ? { more } : {}) } satisfies NextReply);
+    send(res, { ...r, ...(more.length ? { more } : {}), ...(l.off.length ? { off: l.off } : {}) } satisfies NextReply);
   }
   /** What a program has to hear now, if anything. */
   private replyTo(l: Link, unknown: readonly string[] = []): NextReply | undefined {
@@ -370,7 +411,17 @@ export class ConnectHost {
   mine(person: string): ConnectMine | undefined {
     if (!this.o.offered(person)) return undefined;
     const l = this.linkOf(person);
-    return { has: this.o.has(person), ...(this.may(person, "claude") ? { claude: true as const } : {}), connected: !!l, ais: l?.ais ?? [], ...(l ? { computers: this.linksOf(person).map(({ id, ais }) => ({ id, ais })) } : this.isOld(person) ? { why: OLD, old: this.oldOf(person) } : {}) };
+    return { has: this.o.has(person), ...(this.may(person, "claude") ? { claude: true as const } : {}), connected: !!l, ais: l?.ais ?? [], ...(l ? { computers: this.linksOf(person).map((x) => this.shown(x)) } : this.isOld(person) ? { why: OLD, old: this.oldOf(person) } : {}) };
+  }
+  private shown(l: Link): ConnectComputer {
+    const there = l.ais.some((a) => a.ai === "antigravity" && a.state !== "missing"), says = l.asks.includes("antigravity") ? "asks" : l.off.includes("antigravity") ? "off" : there || l.soon.has("antigravity") ? "on" : undefined;
+    const notInRooms = !this.o.rooms?.() ? [] : l.ais.filter((a) => a.state === "ready" && this.roomFault(l.person, a.ai) === "old").map((a) => a.ai);
+    const before = !says && olderThan(l.program, CONNECT_SWITCH_FROM);
+    const needs = !this.o.hands?.() ? [] : [
+      ...(this.may(l.person, "claude") && olderThan(l.program, KNOWS_CLAUDE) ? ["Claude Code"] : []),
+      ...(before ? ["Antigravity"] : []),
+    ];
+    return { id: l.id, ais: l.ais, ...(says ? { antigravity: says } : {}), ...(notInRooms.length ? { notInRooms } : {}), ...(needs.length ? { newer: needs.join(", ").replace(/, (?=[^,]*$)/, " and ") } : {}), ...(before ? { before } : {}) };
   }
   /** The jobs this computer has taken, of those that have a key. `asked`: the chat of one that goes on; none: it is over or being stopped, though its AI may not know. */
   working(link: string): { id: string; asked?: string }[] {
@@ -388,6 +439,11 @@ export class ConnectHost {
     if (!this.o.has(person)) return "Connect your computer first, in Your account";
     const l = this.linkOf(person, wanted);
     if (!l) return this.isOld(person) ? OLD : away;
+    if (wanted && !l.ais.some((a) => a.ai === wanted && a.state !== "missing")) {
+      const theirs = this.linksOf(person);
+      if (theirs.some((x) => x.off.includes(wanted))) return offFor(wanted);
+      if (theirs.some((x) => x.asks.includes(wanted))) return asksFor(wanted);
+    }
     const ai = this.pick(person, wanted), state = l.ais.find((a) => a.ai === ai)?.state ?? "missing";
     if (ai === "claude" && !l.ais.some((a) => a.ai === ai)) return olderThan(l.program, KNOWS_CLAUDE) ? NOT_KNOWN : "Your computer still looks for Claude Code. Try again in a moment";
     return state === "ready" ? undefined : STATE[state](CONNECT_AIS[ai]);
@@ -469,13 +525,27 @@ export class ConnectHost {
   }
   /** Why it can't answer in a room now, for everybody there to read; undefined: it can. */
   notInRoom(person: string, ai: ConnectAi): string | undefined {
-    const who = this.linksOf(person)[0]?.person ?? person, says = (f: RoomFault) => ROOM_SAYS[f](CONNECT_AIS[ai], who);
+    const who = this.called(person), f = this.roomFault(person, ai);
     if (ai === "claude") return `Claude Code on ${who}'s computer answers only ${who}'s own chat`;
-    if (!this.may(person, ai) || !this.o.has(person)) return `Qixi Connect isn't there for ${who}`;
+    return f === "none" ? `Qixi Connect isn't there for ${who}` : f === "notOn" ? `${who}'s computer isn't connected: it may be off or asleep` : f && ROOM_SAYS[f](CONNECT_AIS[ai], who);
+  }
+  private called = (person: string): string => this.linksOf(person)[0]?.person ?? person;
+  /** The one place that says whether it can answer in a room: the call, Your account and the room's box all ask here (Q0571). */
+  private roomFault(person: string, ai: ConnectAi): RoomFault | "none" | "notOn" | undefined {
+    if (ai === "claude") return undefined; // never in a room, whatever its version
+    if (!this.may(person, ai) || !this.o.has(person)) return "none";
     const l = this.roomLink(person, ai);
-    if (!l) return this.isOld(person) ? says("old") : `${who}'s computer isn't connected: it may be off or asleep`;
+    if (!l) return this.isOld(person) ? "old" : "notOn";
     const state = l.ais.find((a) => a.ai === ai)?.state ?? "missing";
-    return state !== "ready" ? says(state === "missing" ? "notInstalled" : "notSignedIn") : knowsWords(l.program) ? undefined : says("old");
+    if (state === "missing" && this.linksOf(person).some((x) => x.off.includes(ai))) return "off";
+    if (state === "missing" && this.linksOf(person).some((x) => x.asks.includes(ai))) return "asks";
+    return state !== "ready" ? (state === "missing" ? "notInstalled" : "notSignedIn") : knowsWords(l.program) ? undefined : "old";
+  }
+  /** Whether an update would let it answer in rooms; of an answer that ended with `why`: whether that was it, and how it is now. */
+  outdated(person: string, ai: ConnectAi, why?: string): "old" | "updated" | undefined {
+    if (why !== undefined && why !== ROOM_SAYS.old(CONNECT_AIS[ai], this.called(person))) return undefined;
+    const f = this.roomFault(person, ai);
+    return f === "old" ? "old" : why !== undefined && f === undefined ? "updated" : undefined;
   }
   /** The model it answered with last, as the program says. */
   modelOf = (person: string, ai: ConnectAi): string | undefined => this.roomLink(person, ai)?.ais.find((a) => a.ai === ai)?.model;
@@ -533,6 +603,7 @@ export class ConnectHost {
     for (const l of [...this.links.values()]) {
       const ended = !this.still(l.id);
       if (ended && l.held) this.letGo(l, () => refuse(l.held!.res, this.o.person(l.id) === undefined ? "ended" : "off", "This computer isn't connected to Qixi any more"));
+      if (!ended && this.turned(l)) this.switched(l);
       const here = !ended && this.here(l);
       if (ended || now - l.heard > FORGET_MS) {
         this.links.delete(l.id);

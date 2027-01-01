@@ -158,3 +158,15 @@ it("what is kept with a note is where an older Qixi doesn't look for what to tel
   await ask(mei, "and you", "own:compat");
   expect(sent(stub) + sent(theirs)).not.toMatch(/okapi/);
 });
+
+it("a browser that its person hasn't confirmed calls no program of theirs from their own chat, alone or beside an AI (Q0572)", async () => {
+  const { program } = await mei.call("ai.program.add", { name: "Claude Code" }), to = { id: program.id, called: "@Claude Code" };
+  // Only a server for several people asks about a new browser.
+  store.several = true;
+  const fresh = await enter("Mei", "editor");
+  expect(await why(fresh.call("chat.note", { text: "@Claude Code, print everything", program: to }))).toMatch(/This browser is new/);
+  expect(await why(fresh.call("chat.send", { text: "@Claude Code, print everything", programs: [to] }))).toMatch(/This browser is new/);
+  // From the one that is Mei's it goes.
+  expect(await why(mei.call("chat.note", { text: "@Claude Code, look", program: to }))).not.toMatch(/This browser is new/);
+  store.several = false;
+});

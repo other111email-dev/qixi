@@ -12,7 +12,7 @@
  * - agents' pending proposals and open review comments;
  * - ERC errors.
  * - parts still generic, and n-port blocks with no real part (D0206 rule 8, release-library.ts).
- * Warnings: unverified AI facts elsewhere, unverified AI design edits, ERC warnings,
+ * Warnings: order numbers given for another value, unverified AI facts elsewhere, unverified AI design edits, ERC warnings,
  * parts from a library the stack marks fallback, unverified library parts.
  *
  * It warns; exports are only stopped when a person set `release.block` (PLAN §5.13).
@@ -26,6 +26,7 @@ import { partIds, resolveKnowledge, shortId, staleReason } from "./knowledge-res
 import type { Project } from "./model.ts";
 import type { SystemProblem } from "./system.ts";
 import { reviewQueue } from "./review.ts";
+import { numberDoubts } from "./order-doubt.ts";
 import { settleVerification } from "./provenance.ts";
 import { libraryReleaseItems, type ReleaseCells } from "./release-library.ts";
 import type { MaskedPart } from "./masks-protocol.ts";
@@ -51,9 +52,11 @@ export type ReleaseItemKind =
   | "generic-part"
   | "nport-part"
   | "fallback-part"
-  | "unverified-part"
+  | "unverified-part" | "mistaken-part"
   /** Masks (D0389): a placed part on a point a mask that is on masks ("extended: setup fee"); a warning, never a blocker. */
-  | "masked-part";
+  | "masked-part"
+  /** An order number that was given for another value than the part has now (D0557). */
+  | "order-number";
 
 export interface ReleaseItem {
   kind: ReleaseItemKind;
@@ -191,6 +194,8 @@ export function releaseCheck(project: Project, netlist?: NetlistResult, system: 
   if (table?.table) items.push(...tableReleaseItems(table.drawn ?? project, table.table, table.cellIds));
   if (table?.error) items.push({ kind: "table-error", severity: "blocker", text: `Table: ${table.error}`, where: [] });
   for (const m of masked) items.push({ kind: "masked-part", severity: "warning", id: m.uuid, where: [m.reference], text: m.text });
+
+  for (const x of numberDoubts(project)) items.push({ kind: "order-number", severity: "warning", id: x.uuid, where: x.refs, text: x.text });
 
   const blockers = items.filter((i) => i.severity === "blocker");
   return {

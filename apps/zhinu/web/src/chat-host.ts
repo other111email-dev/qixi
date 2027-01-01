@@ -4,7 +4,7 @@
  * apart from ChatPanel.tsx so the ink layer reaches the chat without importing the panel (the old
  * UniversalInk ↔ ChatPanel import cycle).
  */
-import { type ChatHost, type ChatRoomsHost, createChatStore, safetyOf, type SlashCommand } from "@qixi/workbench";
+import { type ChatHost, type ChatRoomsHost, createChatStore, drawToChat, safetyOf, type SlashCommand } from "@qixi/workbench";
 import { CHAT_LIST_VERSION, type ChatAttachment, type SessionClient } from "@zhinu/core";
 import { unitStore } from "./unit/store.ts";
 
@@ -23,6 +23,9 @@ export const zhinuChatInk: Pick<ChatHost, "attachInk"> = {
     window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "chat" }));
   },
 };
+
+/** The same from Draw's own buttons: into the shared room that is open, if one is (Qixi Q0575). */
+export const zhinuDrawInk = drawToChat(chatStore, zhinuChatInk, () => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "chat" })));
 
 /** The session's chat as a ChatHost; `ready`: whether a model is chosen (Model settings). */
 /** The session's chat as a ChatHost; the commands and status are read when used (the panel's latest). */

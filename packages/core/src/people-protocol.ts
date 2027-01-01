@@ -41,4 +41,6 @@ export interface PeopleEvents {
   pointer: { person: string; at: PointerAt | null };
   /** Someone else moved parts this person had moved last (the later one stays). `parts`: reference designators. */
   movedAfterYou: { by: string; agent?: true; parts: string[]; view: "schematic" | "layout" };
+  /** A change of this person's (or their agent's) also changed what parts are ordered as (Zhinü D0557), in words. */
+  orderFollowed: { text: string };
 }

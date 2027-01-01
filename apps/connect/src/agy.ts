@@ -8,7 +8,7 @@
  * rules apply in every mode"); and its own report of what it does.
  *
  * What does not: it has no documented switch for its web search, helpers and pictures, and no command that says what is
- * switched on. Those end the run only once they have begun. So it is off until the person allows it as it is (`OFF`).
+ * switched on. Those end the run only once they have begun. So it is off until the person allows it as it is, once, at this computer (main.ts, `askAgy`; Q0571).
  *
  * The sign-in is in the desktop's keyring ("the CLI attempts to access your operating system's native secure keyring"),
  * and only the keyring is let through, by the desktop's own filter (xdg-dbus-proxy). Nothing of it is read here.
@@ -112,6 +112,7 @@ export const agy: Agent = {
   from: "https://antigravity.google/download",
   signIn: "Open a terminal, type agy, press Enter and choose \"Continue with Google\".",
 
+  there: (host) => !!findProgram("agy", host),
   async look(host): Promise<Look> {
     const found = findProgram("agy", host);
     if (!found) return { ai: "antigravity", state: "missing" };

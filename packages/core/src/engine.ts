@@ -47,7 +47,8 @@ import { flaggedNets } from "./power-flags.ts";
 import { applyStyle } from "./style-switch.ts";
 import { SymbolStyle } from "./symbol-style.ts";
 import { LayoutSettings, PlacedPart } from "./layout.ts";
-import { defaultLibraries, normalizeStack, PartBinding, StackEntry } from "./library-stack.ts";
+import { defaultLibraries, keepPartFootprint, normalizeStack, numbersVouched, NumberFor, PartBinding, StackEntry } from "./library-stack.ts";
+import { PartFootprint } from "./part-footprint.ts";
 import { type Capability, capabilityOf, DEFAULT_ROLE, refusalMessage, type Role, roleAllows } from "./roles.ts";
 import { describe } from "./history.ts";
 import { applyRevert, plan, snapshots } from "./undo-own.ts";
@@ -601,6 +602,10 @@ const PlaceArgs = z.object({
    * out, netlist_exporter_xml.cpp makeSymbols `forBoard`). Additive.
    */
   onBoard: z.boolean().optional(),
+  /** The maker's footprint, kept with the design (D0556). */
+  footprint: PartFootprint.optional(),
+  /** A copy of a part whose order numbers were given for another value: still to be checked (D0557). */
+  orderFor: z.record(z.string(), NumberFor).optional(),
 });
 
 const symbolPlace = {
@@ -653,6 +658,8 @@ const symbolPlace = {
     // Fields go beside the part as KiCad places them (D0048).
     const placed = sheet.symbols.at(-1)!;
     placed.fieldStyles = autoplaceFields(lib, placed);
+    if (a.footprint) keepPartFootprint((d.libraries ??= defaultLibraries()), a.footprint);
+    if (a.orderFor) ((d.libraries ??= defaultLibraries()).orderFor ??= {})[uuid] = a.orderFor;
     ctx.created(uuid);
   },
 } satisfies CommandDef<z.output<typeof PlaceArgs>>;
@@ -731,6 +738,7 @@ export const commands = {
       const old = d.libraries.bindings[a.uuid];
       const from = a.binding.from ?? (old && (old.library !== a.binding.library || old.cell !== a.binding.cell) ? { library: old.library, cell: old.cell, ...(old.package ? { package: old.package } : {}) } : old?.from);
       d.libraries.bindings[a.uuid] = { ...a.binding, ...(from ? { from } : {}), by: actorLabel(ctx.actor), at: ctx.now };
+      numbersVouched(d.libraries, a.uuid, a.binding.gave);
       ctx.touched(a.uuid);
     },
   } satisfies CommandDef<{ uuid: string; binding: Omit<PartBinding, "by" | "at"> }>,
@@ -775,6 +783,17 @@ export const commands = {
       if (a.switch || a.adopt) for (const u of applyStyle(d as Project, style ?? {}, { adopt: a.adopt, by: actorLabel(ctx.actor), at: ctx.now })) ctx.touched(u);
     },
   } satisfies CommandDef<{ style: SymbolStyle; switch: boolean; adopt: boolean }>,
+
+  /** Which value a part's order numbers were given for, where they stayed when it changed (D0557); null: checked. */
+  "libraries.orderFor": {
+    args: z.object({ uuid: Uuid, numbers: z.record(z.string(), NumberFor).nullable() }),
+    apply(d, a, ctx) {
+      if (find(d, a.uuid).kind !== "symbol") throw new CommandError(`${a.uuid} isn't a part`);
+      if (a.numbers) ((d.libraries ??= defaultLibraries()).orderFor ??= {})[a.uuid] = a.numbers;
+      else if (d.libraries?.orderFor) delete d.libraries.orderFor[a.uuid];
+      ctx.touched(a.uuid);
+    },
+  } satisfies CommandDef<{ uuid: string; numbers: Record<string, NumberFor> | null }>,
 
   "libraries.unbind": {
     args: z.object({ uuid: z.string().min(1) }),
@@ -1390,7 +1409,10 @@ export const commands = {
       }
       const f = find(d, a.uuid);
       (f.sheet[OBJECT_LISTS.find(([k]) => k === f.kind)![1]] as unknown[]).splice(f.index, 1);
-      if (f.kind === "symbol" && d.libraries) delete d.libraries.bindings[a.uuid];
+      if (f.kind === "symbol" && d.libraries) {
+        delete d.libraries.bindings[a.uuid];
+        if (d.libraries.orderFor) delete d.libraries.orderFor[a.uuid];
+      }
       if (f.kind === "bus" || f.kind === "busEntry") tidyJunctions(f.sheet as SheetDoc);
       ctx.touched(a.uuid);
     },
@@ -2629,6 +2651,11 @@ export class Engine {
   /** Redo the actor's own newest undo (D0362), with the same check. */
   redo(actor: Actor, opts: { anyway?: boolean } = {}): UndoResult | undefined {
     return this.replay(actor, "redo", opts.anyway ?? false);
+  }
+
+  /** Whether this actor has a change of their own to undo, and one to redo (D0362): what the buttons say before a press. */
+  undoable(actor: Actor): { undo: boolean; redo: boolean } {
+    return { undo: this.stackOf(this.undoStacks, actor).length > 0, redo: this.stackOf(this.redoStacks, actor).length > 0 };
   }
 
   /**
