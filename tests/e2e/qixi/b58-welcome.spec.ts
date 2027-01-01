@@ -67,8 +67,9 @@ const hello = (p: Page) => p.getByRole("dialog", { name: /^Welcome to Qixi/ }), 
 
 test("new on a computer: which AI, or an example first; not asked again", async ({ browser }) => {
   test.setTimeout(100_000);
-  const [mei, li] = await invited(browser, ["Mei", "Li"]);
+  const [mei, li, zoe] = await invited(browser, ["Mei", "Li", "Zoe"]);
   phone = li!;
+  sharing = zoe!;
   const p = await signIn(browser, mei!, false);
   await expect(hello(p)).toHaveAccessibleName("Welcome to Qixi, Mei", { timeout: 60_000 });
   for (const n of ["Gemini", "ChatGPT", "Claude", "GitHub Copilot"]) await expect(hello(p).getByRole("button", { name: new RegExp(`^${n}`) })).toBeVisible();
@@ -85,7 +86,7 @@ test("new on a computer: which AI, or an example first; not asked again", async 
   await p.context().close();
 });
 
-let phone = "";
+let phone = "", sharing = "";
 test("new on a phone: later, then asked for again; a key, and the tour starts in the chat", async ({ browser }) => {
   test.setTimeout(100_000);
   const p = await signIn(browser, phone, true);
@@ -104,5 +105,21 @@ test("new on a phone: later, then asked for again; a key, and the tour starts in
   await add(p).getByRole("button", { name: "Show me round" }).tap();
   await expect(p.locator(".chat .msg-ai", { hasText: "heard:" })).toContainText("Start the Qixi tour", { timeout: 30_000 });
   await shot(p, "welcome-phone-tour");
+  await p.context().close();
+});
+
+test("new, and a picture was shared from another app: first where to put it, then the welcome", async ({ browser }) => {
+  test.setTimeout(100_000);
+  const p = await signIn(browser, sharing, true);
+  await expect(hello(p)).toBeVisible({ timeout: 60_000 });
+  await p.goto(`${BASE}/?share=app&n=1&kind=image`);
+  const asks = p.getByTestId("shared-in");
+  await expect(asks).toContainText("one picture", { timeout: 60_000 });
+  await p.waitForTimeout(2500); // the welcome would have come by now
+  await expect(hello(p)).toHaveCount(0);
+  const [chooser] = await Promise.all([p.waitForEvent("filechooser"), asks.getByRole("button", { name: "In the chat message" }).tap()]);
+  await chooser.setFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") });
+  await expect(p.locator(".chat-frame img, .phone-foot img").first()).toBeAttached();
+  await expect(hello(p)).toBeVisible();
   await p.context().close();
 });

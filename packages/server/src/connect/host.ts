@@ -416,11 +416,12 @@ export class ConnectHost {
   private shown(l: Link): ConnectComputer {
     const there = l.ais.some((a) => a.ai === "antigravity" && a.state !== "missing"), says = l.asks.includes("antigravity") ? "asks" : l.off.includes("antigravity") ? "off" : there || l.soon.has("antigravity") ? "on" : undefined;
     const notInRooms = !this.o.rooms?.() ? [] : l.ais.filter((a) => a.state === "ready" && this.roomFault(l.person, a.ai) === "old").map((a) => a.ai);
+    const before = !says && olderThan(l.program, CONNECT_SWITCH_FROM);
     const needs = !this.o.hands?.() ? [] : [
       ...(this.may(l.person, "claude") && olderThan(l.program, KNOWS_CLAUDE) ? ["Claude Code"] : []),
-      ...(!says && olderThan(l.program, CONNECT_SWITCH_FROM) ? ["Antigravity"] : []),
+      ...(before ? ["Antigravity"] : []),
     ];
-    return { id: l.id, ais: l.ais, ...(says ? { antigravity: says } : {}), ...(notInRooms.length ? { notInRooms } : {}), ...(needs.length ? { newer: needs.join(", ").replace(/, (?=[^,]*$)/, " and ") } : {}) };
+    return { id: l.id, ais: l.ais, ...(says ? { antigravity: says } : {}), ...(notInRooms.length ? { notInRooms } : {}), ...(needs.length ? { newer: needs.join(", ").replace(/, (?=[^,]*$)/, " and ") } : {}), ...(before ? { before } : {}) };
   }
   /** The jobs this computer has taken, of those that have a key. `asked`: the chat of one that goes on; none: it is over or being stopped, though its AI may not know. */
   working(link: string): { id: string; asked?: string }[] {

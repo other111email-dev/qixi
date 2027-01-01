@@ -244,6 +244,15 @@ it("without the yes on the computer on is no more than a wish (Q0571)", async ()
   expect(h.mine("Ben")!.computers![0]!.newer).toBeUndefined();
 });
 
+it("a program from before the switch is called too old also where this Qixi has no newer one to hand out (Q0571)", async () => {
+  const h = new ConnectHost({ person: () => "Ben", offered: () => true, has: () => true, changed: () => {}, now: () => now, hands: () => false }), c = new Computer(h, "0.5.0");
+  hosts.push(h);
+  c.ais = [{ ai: "codex", state: "ready" }];
+  await c.next();
+  const [it] = h.mine("Ben")!.computers!;
+  expect([it!.before, it!.newer]).toEqual([true, undefined]);
+});
+
 it("each AI that waits for a yes is named as itself (Q0571)", async () => {
   const h = host(), c = new Computer(h, "0.6.0"), { send } = c;
   c.ais = [{ ai: "codex", state: "ready" }];

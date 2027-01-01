@@ -45,7 +45,7 @@ export * from "./chat/Chat.tsx";
 export * from "./chat/is-owner.ts";
 export * from "./chat/AiPicker.tsx";
 export { AddAiHost } from "./add-ai/AddAiHost.tsx";
-export { openAddAi, openWelcome } from "./add-ai/open.ts";
+export { openAddAi, openWelcome, useBeforeWelcome } from "./add-ai/open.ts";
 // An agent points at a button by its name (Qixi Q0127).
 export * from "./point/follow.ts";
 export * from "./chat/ChatChats.tsx";

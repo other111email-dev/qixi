@@ -355,7 +355,7 @@ function Connect({ ai, here }: { ai: ConnectAi; here: Here }) {
   const line = (text: string, label: string) => <CopyLine text={text} label={label} copied={copied === text} copy={copy} />;
   // An old program can use a line too: that line is used up then, and Step 1 is there for the one that brings the new program.
   // And one from before the switch for Antigravity needs the newer program for it (Q0571).
-  const switches = ai === "antigravity" ? (c.computers ?? []) : [], is = (s: "off" | "asks") => switches.some((x) => x.antigravity === s), before = !!switches.length && switches.every((x) => x.newer && !x.antigravity);
+  const switches = ai === "antigravity" ? (c.computers ?? []) : [], is = (s: "off" | "asks") => switches.some((x) => x.antigravity === s), before = !!switches.length && switches.every((x) => x.before);
   const old = before || (paired ? !!c.old?.includes(made!.id) : !!c.old?.length), asks = !more && is("asks"), now = paired ? undefined : made;
   const gone = ended(now), over = gone || (!!now && setupStep(now.at, Date.now(), undefined) === "over"), has = c.has || paired;
   const state = more || !has ? undefined : before ? "Your computer is connected, but its Qixi Connect is from before Antigravity could be chosen here." : asks ? "Antigravity is there, and waits for your yes on that computer." : is("off") ? "Antigravity is turned off for your computer. Turn it on in Your account." : !c.connected ? (old ? c.why : paired ? `Your computer is connected. Looking for ${name}…` : (c.why ?? "Your computer isn't connected now. Is it on and awake?")) : it?.state === "signedOut" ? `Your computer is connected, but ${name} there isn't signed in. Open it there and sign in.`

@@ -3,7 +3,7 @@
  * into the open cell or the library by the commands there are, as far as the person may. Nothing goes anywhere before a tap.
  */
 import { freeWhiteboardName, SHARE_ACCEPT, type SessionClient } from "@zhinu/core";
-import { plainError, showChat, useKbHere } from "@qixi/workbench";
+import { plainError, showChat, useBeforeWelcome, useKbHere } from "@qixi/workbench";
 import { useEffect, useRef, useState } from "react";
 import { chatStore } from "./chat-host.ts";
 import { dropShared, type Kind, kindOf, kindOfAll, lookShared, type SharedIn as Shared } from "./shared-in.ts";
@@ -25,6 +25,7 @@ export function SharedIn({ client, person, edits, owner, open }: { client: Sessi
   }, [person]);
   // On the question, not on a button: a key pressed at the wrong moment puts nothing anywhere.
   useEffect(() => first.current?.focus(), [shared]);
+  useBeforeWelcome(!!shared);
   if (!shared) return null;
   const close = () => {
     void ("caches" in window ? dropShared() : Promise.resolve()).catch(() => undefined);

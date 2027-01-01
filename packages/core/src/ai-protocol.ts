@@ -168,6 +168,8 @@ export interface ConnectComputer {
   notInRooms?: ConnectAi[];
   /** Its Qixi Connect is older than the one this Qixi hands out, and these need the newer one, in words: "Antigravity". */
   newer?: string;
+  /** Its Qixi Connect is from before the switch for Antigravity: nothing to install there helps. Said also where this Qixi has no newer one to hand out. */
+  before?: true;
 }
 
 export interface AiMine {
