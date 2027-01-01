@@ -31,8 +31,11 @@ const EVENTS = 12;
 const AGAIN = 1;
 
 export interface ArmPlan extends Pick<ServoArm, "zero" | "way" | "joint"> { ref: string; data: ServoData; /** Which of `assemblies`. */ in: number }
+/** A joint a DC motor turns (Q0150): it stands as designed at the run's start and follows the motor, whatever it carries. */
+export interface WheelPlan extends Pick<ServoArm, "way" | "joint"> { ref: string; in: number }
 export interface ArmsPlan {
   arms: ArmPlan[];
+  wheels?: WheelPlan[];
   assemblies: { id: string; title: string; model: MotionModel; pieces: TouchPiece[] }[];
   notes: string[];
   /** s: how often the program and the arm wait for each other, and the engine's own step. */
@@ -41,8 +44,8 @@ export interface ArmsPlan {
 }
 
 /** The assembly's own setup with the servos' motors in place of any on those joints. */
-export function withServos(setup: MotionSetup, arms: { ref: string; joint: string }[]): MotionSetup {
-  return { ...setup, motors: [...setup.motors.filter((m) => !arms.some((a) => a.joint === m.joint)), ...arms.map((a) => ({ id: `servo-${a.ref}`, joint: a.joint, drive: "angle" as const, value: 0, limit: 1 }))] };
+export function withServos(setup: MotionSetup, arms: { ref: string; joint: string; motor?: boolean }[]): MotionSetup {
+  return { ...setup, motors: [...setup.motors.filter((m) => !arms.some((a) => a.joint === m.joint)), ...arms.map((a) => (a.motor ? { id: `motor-${a.ref}`, joint: a.joint, drive: "speed" as const, value: 0 } : { id: `servo-${a.ref}`, joint: a.joint, drive: "angle" as const, value: 0, limit: 1 }))] };
 }
 
 interface S {
@@ -82,7 +85,7 @@ export class ServoArmsSim implements ArmsDriver {
     this.plan = plan;
     this.every = plan.every ?? 0.001;
     this.n = Math.round(PERIOD / this.every);
-    this.refs = plan.arms.map((a) => a.ref);
+    this.refs = [...plan.arms, ...(plan.wheels ?? [])].map((a) => a.ref);
     try {
       for (const a of plan.assemblies) {
         // Whole steps of the engine in each of ours, no longer than asked for: else its clock would run apart from the run's.
@@ -99,16 +102,17 @@ export class ServoArmsSim implements ArmsDriver {
         const joint = this.label(a), d = a.data, deadBand = d.dead === undefined ? " Its dead band isn't given, so it follows each µs the pulse varies by." : "";
         return `${a.ref} turns ${plan.assemblies[a.in]!.title} (${joint}), calculated by Motion in steps of ${w(this.every * 1000)} ms with the program. ${TORQUE_WORDS} ${d.stall && d.rest !== undefined ? CURRENT_WORDS : `${d.stall ? "Its current at rest" : "Its stall current"} isn't given, so what it draws under load isn't known: the circuit has its current without load.`}${deadBand}${d.torque!.length === 1 ? ` Its stall torque is given at ${w(d.torque![0]![0])} V only, so a sagging supply doesn't weaken it here.` : ""}`;
       }),
-      "A servo's arm is up to 20 ms late: it goes from one pulse's angle to the next in the time between them. Without power or pulses it hangs free; a real one's gears hold it back some, and how much nobody has given.",
+      ...(plan.wheels ?? []).map((a) => `${a.ref} turns ${plan.assemblies[a.in]!.title} (${this.label(a)}), at the speed the circuit gives it. The assembly only follows: what it weighs and touches doesn't slow ${a.ref}. For that, give the motor's part a load torque and a load inertia.`),
+      ...(!plan.arms.length ? [] : ["A servo's arm is up to 20 ms late: it goes from one pulse's angle to the next in the time between them. Without power or pulses it hangs free; a real one's gears hold it back some, and how much nobody has given.",
       "Below the lowest voltage a servo's data sheet names it is taken as switched off, until its next pulse with enough of a supply: a real one may weaken first.",
-      "A servo here brakes in time to stop at its angle, as long as it has the strength. A real one may swing past it, and data sheets don't say by how much.",
+      "A servo here brakes in time to stop at its angle, as long as it has the strength. A real one may swing past it, and data sheets don't say by how much."]),
       ...plan.notes,
     ];
   }
 
   /** Its dead band (deg). */
   private dead(d: ServoData): number { return ((d.dead ?? 0) * (d.angle![1] - d.angle![0])) / (d.pulse![1] - d.pulse![0]); }
-  private label(a: ArmPlan): string { return this.plan.assemblies[a.in]!.model.joints.find((j) => j.id === a.joint)?.label ?? a.joint; }
+  private label(a: Pick<ArmPlan, "in" | "joint">): string { return this.plan.assemblies[a.in]!.model.joints.find((j) => j.id === a.joint)?.label ?? a.joint; }
   private angleOf(a: ArmPlan): number { return servoAt(a, this.sims[a.in]!.read(a.joint).position); }
 
   start(): ServoMoved[] { return this.plan.arms.map((a) => ({ ref: a.ref, angle: this.angleOf(a), load: 0, ...((amps) => (amps === undefined ? {} : { amps }))(loadedAmps(a.data, 0, 0, false)) })); }
@@ -155,6 +159,11 @@ export class ServoArmsSim implements ArmsDriver {
       sim.setMotor(a.joint, { angle: jointAt(a, s.order), speed, fades: true }, most);
       return { a, s, sv, sim };
     });
+    // A wheel is where its motor is at the end of this step: the speed for what is left of the way, so nothing adds up.
+    for (const a of this.plan.wheels ?? []) {
+      const sim = this.sims[a.in]!, turn = servos.get(a.ref)?.turn;
+      sim.setMotor(a.joint, { speed: turn === undefined ? 0 : (a.way * turn - sim.read(a.joint).position) / every });
+    }
     for (const sim of this.sims) sim.step(every);
     return now.map(({ a, s, sv, sim }) => {
       const r = sim.read(a.joint), angle = servoAt(a, r.position);
@@ -214,8 +223,10 @@ export class ServoArmsSim implements ArmsDriver {
       arms[a.ref] = { assembly: this.plan.assemblies[a.in]!.id, joint: this.label(a), doing: s.doing, ...(s.most ? { most: s.most } : {}), behind, words: out && !s.limp ? `${words}. ${w(s.volts)} V is ${out[0]} the ${w(out[1])} V its stall torque is given from, so what it has there isn't known: it is calculated as at ${w(out[1])} V` : words };
     });
     const assemblies = this.plan.assemblies.map((x, i) => {
-      const moves = this.sims[i]!.moves();
-      return { assembly: x.id, title: x.title, groups: x.model.groups.flatMap((g, k) => (g.still ? [] : [{ parts: g.parts, move: moves[k]!.map((v) => Number(v.toPrecision(7))) }])) };
+      const sim = this.sims[i]!, moves = sim.moves(), body = x.model.groups[x.model.body];
+      // Only what stands in its world by itself is somewhere: an arm bolted down there isn't.
+      const where = x.model.setup.world && x.model.stand && body?.loose ? sim.whereabouts() : undefined;
+      return { ...(where ? { where: { at: where.at.map((v) => Math.round(v * 10) / 10) as [number, number, number], heading: Math.round(where.heading * 10) / 10, speed: Math.round(where.speed) } } : {}), assembly: x.id, title: x.title, groups: x.model.groups.flatMap((g, k) => (g.still ? [] : [{ parts: g.parts, move: moves[k]!.map((v) => Number(v.toPrecision(7))) }])) };
     });
     return { arms, assemblies, events: [...this.events] };
   }

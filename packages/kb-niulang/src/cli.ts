@@ -7,13 +7,13 @@
 import { execFileSync } from "node:child_process";
 import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
 import { isMeshPath } from "@zhinu/server/mesh-source";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { ASSEMBLY_VIEW_SCHEMA_VERSION, upgradeAssemblyText } from "@zhinu/core";
 import { directionOf, formatFit, formatSolve, type MateEndInput, type MateType, MODULES, rectangleSketch, type SketchDraft, type SketchSupport, type HeatView, type StrengthView, type Vec3, type VibrationView } from "@niulang/core";
 import { niulangFeaturesFor } from "./features.ts";
 
 export { formatFit };
-import { formatCheck, formatSearch } from "@zhinu/kb-host";
+import { formatCheck, formatSearch, refuseInNewerKb } from "@zhinu/kb-host";
 import { call, makeHandlers } from "./handlers.ts";
 import { loadNiulang, openNiulangKb } from "./kb.ts";
 import { upgradeAssemblyFiles } from "./routes.ts";
@@ -75,6 +75,10 @@ export const usage = `usage: pnpm niulang <command> <kb> …
                                                  where bodies overlap (touching is not a clash); over a driven mate too (Niulang D0090)
   strength  <kb> <part> [--body <id>] [--run]     its strength simulation: setup and last answer; --run solves it first (Niulang 0251)
   motion    <kb> <assembly> [--run]               how it moves by itself: setup and last answer; --run moves it first (Niulang 0258)
+  motion    <kb> <assembly> --drive <forward>,<turn>,<seconds>[/…]   driven by hand in its world (−1 to 1 each), one leg after another (Niulang 0270)
+  motion    <kb> <assembly> --export              it and its world as MJCF, for MuJoCo (Niulang 0270)
+  world     <kb> <file.xml> [--title <t>] [--project <p>]   a world from an MJCF file, as an assembly
+  shape     <kb> <assembly> box|ramp|wall|cylinder <sizes, mm: 100,50,20> [--create] [--title <t>] [--at x,y,z] [--turn x,y,z] [--grams <n>] [--friction <n>] [--from <source>]   a simple part put into an assembly
   vibration <kb> <part> [--body <id>] [--run]     its natural frequencies, the same way (Niulang 0261)
   heat <kb> <part> [--body <id>] [--run]          its steady temperatures, the same way (Niulang 0261)
   clash tolerance <kb> <assembly> [<mm>]         read or set the assembly's clash tolerance
@@ -152,6 +156,13 @@ export async function main(argv: string[]): Promise<number> {
   if (!cmd || cmd === "help" || flags.help) {
     console.log(usage);
     return cmd ? 0 : 1;
+  }
+  // A knowledge base newer than this Qixi is left alone (Q0111). `features` only says what is on.
+  try {
+    if (cmd !== "features") for (const p of rest) if (existsSync(p)) refuseInNewerKb(p);
+  } catch (e) {
+    console.error((e as Error).message);
+    return 1;
   }
   if (cmd === "features") {
     // The knowledge base's one _kb/features.json (Niulang D0048), unless NIULANG_FEATURES says otherwise.
@@ -376,9 +387,31 @@ export async function main(argv: string[]): Promise<number> {
         out(r, r.text);
         return r.job?.state === "failed" ? 1 : 0;
       }
+      case "world": {
+        const r = await h["motion.import"]({ path: resolve(args[0] ?? ""), ...(typeof flags.title === "string" ? { title: flags.title } : {}), ...(typeof flags.project === "string" ? { project: flags.project } : {}), by: needBy() });
+        out(r, r.text);
+        return 0;
+      }
+      case "shape": {
+        const n = (k: string) => (typeof flags[k] === "string" ? { [k]: Number(flags[k]) } : {}), three = (k: string) => (typeof flags[k] === "string" ? { [k]: String(flags[k]).split(",").map(Number) as [number, number, number] } : {});
+        const [a = 0, b = 0, c = 0] = (args[2] ?? "").split(",").map(Number), type = args[1];
+        const shape = type === "cylinder" ? { type, radius: a, height: b } as const : type === "wall" ? { type, length: a, height: b, thick: c } as const : type === "box" || type === "ramp" ? { type, size: [a, b, c] as [number, number, number] } as const : undefined;
+        if (!shape) throw new Error("the shape is box, ramp (length,width,height), wall (length,height,thickness) or cylinder (radius,height)");
+        const r = await h["assembly.shape"]({ assembly: args[0] ?? "", shape, ...(flags.create ? { create: true } : {}), ...(typeof flags.title === "string" ? { title: flags.title } : {}), ...(typeof flags.from === "string" ? { from: flags.from } : {}), ...three("at"), ...three("turn"), ...n("grams"), ...n("friction"), by: needBy() });
+        out(r, r.text);
+        return 0;
+      }
       case "motion": {
         // motion <kb> <assembly> [--run]: what moves, what is set, the last answer; --run moves it first and waits (Niulang 0258)
         const at = { item: args[0] ?? "" };
+        if (flags.export) { const r = await h["motion.export"]({ ...at, by: needBy() }); out(r, r.text); return 0; }
+        if (typeof flags.drive === "string") {
+          const legs = flags.drive.split("/").map((l) => l.split(",").map(Number));
+          if (legs.some((l) => l.length !== 3 || l.some((x) => !Number.isFinite(x)))) throw new Error("--drive is forward,turn,seconds, such as 1,0,2/0.5,1,1");
+          await h["motion.drive"]({ ...at, by: needBy() });
+          try { for (const [forward, turn, seconds] of legs) { const r = await h["motion.steer"]({ ...at, forward: forward!, turn: turn!, seconds: seconds!, wait: true, by: needBy() }); out(r, r.text); } } finally { await h["motion.park"]({}); }
+          return 0;
+        }
         let r = flags.run ? await h["motion.run"]({ ...at, by: needBy() }) : await h["motion.get"](at);
         while (r.job?.state === "running") {
           await new Promise((ok) => setTimeout(ok, 300));

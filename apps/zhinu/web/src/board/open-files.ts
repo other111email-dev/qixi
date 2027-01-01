@@ -14,7 +14,7 @@ export const readFiles = (files: File[]): Promise<{ name: string; data: Uint8Arr
 
 export async function readBoardFiles(files: File[]): Promise<Opened> {
   // The KiCad readers load with the first board opened (batch 41 p2, F20).
-  const { importBoardFiles } = await import("@zhinu/kicad-io");
+  const { importBoardFiles } = await import("@zhinu/kicad-io/board-files");
   return importBoardFiles(await readFiles(files));
 }
 

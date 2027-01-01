@@ -10,10 +10,11 @@
  * remembered per person (prefs.partViews). Not for CSV files.
  */
 import { useCellRows } from "../../cell-rows.ts";
-import { applyRow, bomTable, csvTable, datasheetTarget, type DataTable, partsTable, tableEditCommands } from "@zhinu/core";
+import { applyRow, bomTable, checksLine, csvTable, datasheetTarget, type DataTable, partsTable, tableEditCommands } from "@zhinu/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useZhinu } from "../../context.tsx";
 import { can } from "../../role.ts";
+import { lostWords } from "@qixi/workbench";
 import { fileIdOf, isDesignBom, type OpenTab, openDatasheet, readText } from "../../workbench/tabs.ts";
 import { type PlacedPart, PlacedPartViews, placedPart } from "../../PartViews.tsx";
 import { TableView, toast } from "../TableView.tsx";
@@ -73,12 +74,12 @@ export function DesignTableSource(p: OpenTab) {
   }, [fileId, kind, client]);
   // A configurable cell (Qixi Q0007): the BOM of the row its cell pill shows, unfitted parts left out.
   const cellTable = useCellRows(client, cellLoaded(z.src) ? z.src.designId : "");
-  const table = useMemo<DataTable | undefined>(() => {
+  const table = useMemo<(DataTable & { checks?: string[] }) | undefined>(() => {
     if (kind === "bom") {
       if (!z.project) return undefined;
       if (!cellTable.table) return bomTable(z.project);
-      const t = bomTable(applyRow(z.project, cellTable.table, cellTable.row).project, { excludeDnp: true });
-      return { ...t, title: `BOM · ${cellTable.row}` };
+      const r = applyRow(z.project, cellTable.table, cellTable.row), t = bomTable(r.project, { excludeDnp: true, configs: r.partConfigs });
+      return { ...t, checks: r.checks, title: `BOM · ${cellTable.row}` };
     }
     return kind === "parts" ? (z.project ? partsTable(z.project) : undefined) : csv;
   }, [kind, z.project, csv, cellTable.table, cellTable.row]);
@@ -107,14 +108,14 @@ export function DesignTableSource(p: OpenTab) {
         }
         if (!commands.length || !client) return;
         const who = r.parts?.map((x) => x.ref).join(", ") ?? r.id;
-        void client.call("dispatch", { commands: commands as never, why: `table edit: ${who} ${c.key} = ${value}` }).then(() => toast(`${who}: ${c.key} = ${value || "(empty)"}. Undo puts it back.`), (e: Error) => toast(e.message));
+        void client.call("dispatch", { commands: commands as never, why: `table edit: ${who} ${c.key} = ${value}` }).then(() => toast(`${who}: ${c.key} = ${value || "(empty)"}. Undo puts it back.`), (e: Error) => value.trim() ? lostWords(value, `${who} ${c.key}: ${e.message}`) : toast(e.message));
       }}
       cell={(r, c) => {
         const v = r.cells[c.key] ?? "";
         const t = c.key === "Datasheet" ? datasheetTarget(v) : undefined;
         return t ? <button className="link" onClick={() => openDatasheet({ ...t, part: r.id })} title="Open the datasheet">{v}</button> : undefined;
       }}
-      note={editable ? "Double-click a cell to change the design." : table.kind === "csv" ? "Read-only: a file, not the design." : "Read-only for your role."}
+      note={table.checks?.length ? <span title={table.checks.join("\n")}>{checksLine(table.checks, 1)}</span> : editable ? "Double-click a cell to change the design." : table.kind === "csv" ? "Read-only: a file, not the design." : "Read-only for your role."}
       bar={
         <>
           {kind && (

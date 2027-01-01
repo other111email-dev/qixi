@@ -132,7 +132,7 @@ export const peopleUsage = `  zhinu people                                   who
   zhinu people sign-in-with [google|github [off]]   a server's: let invited people sign in with Google or GitHub (Q0106); says what to do there and asks for the id and the secret
   zhinu people asking [on|off]                   a server's: who asks to join, and whether people without a link may ask (Q0110; off at first)
   zhinu people let-in <request-id> <name> [--as viewer|editor] | refuse <request-id>   answer one: yes under this name (default: viewer), or no
-  zhinu people let-anyone-in viewer|editor --at-most <n> [--yes] | let-anyone-in off   a THROWAWAY server's: strangers with an account come in without a yes, for 24 hours or until n did (Q0110)
+  zhinu people let-anyone-in viewer|editor --at-most <n> [--yes] | let-anyone-in off   a THROWAWAY server's: strangers with an account come in without a yes, for 24 hours or until n did; not on one with several knowledge bases (Q0110, Q0117)
   zhinu people unlink <account-id>               end signing in with that account, and sign out the browsers it signed in`;
 
 export const cellUsage = [

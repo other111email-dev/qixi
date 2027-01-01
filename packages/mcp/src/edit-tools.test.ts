@@ -177,7 +177,7 @@ it("an agent imports a netlist from Altium and exports it for Virtuoso (D0054)",
     return r.text;
   };
   const protel = "[\nR1\nRES0805\n10k\n\n\n\n]\n[\nC1\nCAP0805\n100n\n\n\n\n]\n(\nVOUT\nR1-2\nC1-1\n)\n(\nGND\nC1-2\nR1-1\n)\n";
-  expect(await run("import_netlist", { text: protel, name: "From Altium" })).toMatch(/Opened from-altium: 2 parts, 2 nets from a protel netlist/);
+  expect(await run("import_netlist", { text: protel, name: "From Altium" })).toMatch(/^Made from-altium: 2 parts, 2 nets from a protel netlist\..*the person doesn't see it yet/);
   const nets = (await link.call("query.netlist", {})).nets;
   expect(nets.find((n) => n.name === "VOUT")!.nodes.sort()).toEqual(["C1.1", "R1.2"]);
   const out = await run("export_netlist", { format: "cdl" });

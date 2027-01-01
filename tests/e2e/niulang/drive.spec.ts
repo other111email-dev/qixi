@@ -59,8 +59,11 @@ test("Niulang: make an assembly of two plates, mate a hinge, drive it with the s
   // Item 2: the free turn shows in the Drive row; drive it to 30° and keep the position.
   const row = page.getByTestId("drive-row");
   await expect(row).toBeVisible({ timeout: 30_000 });
-  // Both mates in (the second's own choice is listed): a later reload would drop the driver back to its start.
+  // Both mates in (the second's own choice is listed), and the parts where they put them. The list and the parts are two
+  // reads: with the list first, the parts came after the slider's 30°, the turn started anew at 0, and that was kept.
   await expect(row.getByLabel("What to drive").locator("option", { hasText: "B on A" })).toHaveCount(1, { timeout: 30_000 });
+  const stands = ((await b.call("niulang.assembly.get", { item: "e2e-hinge" })) as typeof asm).instances[1]!.transform;
+  await expect.poll(() => page.evaluate(() => (window as unknown as { niulangTest: { model(): { instances: { id: string; transform: unknown }[] } | undefined } }).niulangTest.model()?.instances.find((i) => i.id === "e2e-plate-b")?.transform), { timeout: 30_000 }).toEqual(stands);
   await row.getByLabel("What to drive").selectOption({ label: "E2E plate B: turn about Pad 1 side hole1's axis" });
   await row.getByTestId("drive-slider").fill("30");
   await expect(row.getByTestId("drive-value")).toHaveText("30°");

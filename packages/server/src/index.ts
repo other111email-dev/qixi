@@ -15,11 +15,13 @@ import { listDesigns } from "./designs.ts";
 import { defaultKb, designDir, migrateLegacy, migrateToKb } from "./workspace.ts";
 import { cellOfDesignDir } from "@zhinu/kb";
 import { migrateCellFiles, migrateChatIndexV4, migrateChatLayout, migrateKbV6, migrateKbV7, migrateKbV8, migrateKbV9, migrateKbV10, migrateKbV11, migrateKbV12, migrateKbV13, migrateKbV14, migrateKbV15, migrateKbV16, migrateKbV17, migrateKbV18, migrateKbV19, migrateKbV20, migrateKbV21, migrateRootLayout, migrateToProjects } from "@zhinu/kb-host";
+import { NewerKbError, refuseNewerKb, UnreadableKbError } from "@zhinu/kb-host/newer";
 import { installLayoutFootprintSource } from "./layout-store.ts";
 import { migrateLibraryFolders, migrationLine } from "./library-migrate.ts";
 import { undoSwap } from "./project-copy/swap.ts";
 import type { SecretBox } from "./parts/keys.ts";
 import { type Access, Gate } from "./access/gate.ts";
+import { Notices, type NoticeSink } from "./notices/notices.ts";
 import { memorySocket } from "./memory.ts";
 import { type Actor, connectSession, type JoinOptions, type SessionClient } from "@zhinu/core";
 import { Limits } from "./access/limits.ts";
@@ -41,6 +43,8 @@ export interface McpProgram {
   person: string;
   userAgent: string;
   access: Access;
+  /** The AI on a person's own computer: shown few tools (Q0360). */
+  few?: boolean;
 }
 
 /** Answers `/mcp`; each call works in the session through `connect`. */
@@ -70,6 +74,8 @@ export interface HostOptions {
    * Without it a program's key opens nothing.
    */
   mcp?: () => Promise<ServeMcp>;
+  /** Behind a front (Q0112): where notifications are told (Q0260). Default: this process sends them itself. */
+  notices?: NoticeSink;
   /** Server mode (Q0059), its settings checked already: only the Qixi server (apps/qixi) runs as one. */
   server?: ServerMode;
 }
@@ -83,13 +89,15 @@ export { handleApi, serveApp } from "./http.ts";
 export { startLan } from "./lan.ts";
 export { fromLoopback, isLocal, localHost, localOrigin } from "./access/local.ts";
 export { Gate, mayReadKbFile, requestAccess } from "./access/gate.ts";
-export { APP_POLICY } from "./access/page.ts";
+export { APP_POLICY, pagesPolicy } from "./access/page.ts";
 export { AccessStore } from "./access/store.ts";
 export { gitUserName } from "./git-user.ts";
 export { addonFiles, FeaturesHost, INSTALLED_FEATURES, resolveFeatures, setInstalledDefaultFeatures, storeFeature, userFeaturesFile, workspaceFeaturesFile } from "./features.ts";
 export { defaultKb, kbChoice, rememberKb, designDir, migrateToKb, readProjectDir, knowledgeDir } from "./workspace.ts";
 export { readLayoutPath, readLayoutView, writeLayoutView, hasLayout, kicadFootprintCell, installLayoutFootprintSource } from "./layout-store.ts";
 export { migrateLibraryFolders, migrationLine, type LibraryMigration } from "./library-migrate.ts";
+
+export { NewerKbError, UnreadableKbError };
 
 export const RPC_PATH = "/rpc";
 
@@ -98,6 +106,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   // Asked for by the environment, but this program doesn't do it: never serve as if it were on.
   if (!opts.server && !["", "0", undefined].includes(process.env["QIXI_SERVER"])) throw new Error("QIXI_SERVER=1 is for the Qixi server (node apps/qixi/src/main.ts): this program can't run as one (Q0059)");
   const workspace = opts.workspace ?? defaultKb();
+  refuseNewerKb(workspace); // before anything is written there (Q0111)
   // Saved designs from the old hidden location move into the visible workspace, once (D0040).
   const moved = migrateLegacy(workspace, (id) => {
     const d = listDesigns(roots).find((x) => x.id === id);
@@ -314,6 +323,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   // Who may connect (Q0058): in front of every request and upgrade of this server, pages and Vite's included.
   if (opts.server && opts.gate && opts.gate.server !== opts.server) throw new Error("A server's gate has to know it is one (Q0059)");
   const gate = opts.gate ?? new Gate(opts.server ? { ...(opts.signIn === undefined ? {} : { signIn: opts.signIn }), server: opts.server } : { signIn: opts.signIn ?? process.env["QIXI_SIGN_IN"] === "1" });
+  if (!opts.notices) gate.notices ??= new Notices({ dir: gate.store.dir, store: gate.store, origin: gate.server?.origin });
   gate.guard(http);
   const limits = opts.server ? new Limits(opts.server.limits, workspace) : undefined;
   // Simulations only in their sandbox (Q0095): tried now, so its state is known and said before anyone asks.
@@ -324,6 +334,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
   const session = new Session(roots, {
     workspace,
     gate,
+    notices: opts.notices ?? gate.notices!.of(),
     ...(limits ? { limits } : {}),
     ...(opts.secretBox ? { parts: { secretBox: opts.secretBox } } : {}),
     ...(opts.addons?.length ? { addons: opts.addons } : {}),
@@ -341,9 +352,10 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
     let mcp: ReturnType<typeof load> | undefined;
     gate.programs = (req, res, access) => {
       const person = gate.standing(access)?.person ?? "";
+      session.came(access);
       (mcp ??= load()).then((m) => {
         m.end((key) => !gate.standing({ via: "key", device: key }));
-        return m.handle(req, res, { key: access.device!, person, userAgent: String(req.headers["user-agent"] ?? ""), access });
+        return m.handle(req, res, { key: access.device!, person, userAgent: String(req.headers["user-agent"] ?? ""), access, few: gate.store.isComputer(access.device!) });
       }).catch((e: Error) => {
         console.error(`Qixi: /mcp: ${e.message}`);
         if (!res.headersSent) res.writeHead(500);
@@ -352,6 +364,10 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
     };
     http.on("close", () => void mcp?.then((m) => m.close()));
   }
+  // An outside agent that waits to be called (Q0124): with a token for only that.
+  gate.watching = (_req, res, token) => session.watching(res, token);
+  // A person's own computer, whose AI answers in their chat (Q0270).
+  gate.computers = (req, res, link, path) => void session.connected.handle(req, res, link, path);
   // Compression per connection (F28, Q0054): none from this computer (it would only cost CPU), permessage-deflate for
   // connections from other machines (a phone paired on the LAN, later a remote server), small messages left as they are.
   const wssLocal = new WebSocketServer({ noServer: true, perMessageDeflate: false });

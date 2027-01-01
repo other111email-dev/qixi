@@ -45,6 +45,14 @@ export const isDso2000 = (idn: string): boolean => {
  */
 export const mayChangeHere = (who: LabAsker | undefined, you: string | undefined, change: readonly string[]): boolean => !!who && you !== undefined && (who.id === you || change.includes(who.id));
 
+/** Whose change it was, for the same line; undefined: the sharer's own hand, which needs no line. */
+export function changerInWords(who: LabAsker | undefined, you: string | undefined): string | undefined {
+  if (!who) return undefined;
+  const own = who.id === you, name = own ? "You" : who.name;
+  if (who.program) return `${name}, through ${own ? "your" : "their"} own program`;
+  return who.agent ? `${name}, through the AI` : own ? undefined : name;
+}
+
 /** A setting in words, for the line that says who changed what. */
 export function settingInWords(cmd: string): string {
   const m = /^:?(?:CHANnel(\d):)?(?:TRIGger:EDGE:|TIMebase:)?(\w+) (.+)$/i.exec(cmd), v = Number(m?.[3]);

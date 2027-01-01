@@ -26,9 +26,12 @@ import { join } from "node:path";
 import { SERVICE_NAME, SIGN_IN_SERVICES, type SignInService } from "@zhinu/core";
 import { z } from "zod";
 import { type ServiceAccount, writeSecret } from "./accounts.ts";
+import { GITHUB_PICTURES, pictureUrl } from "./pictures.ts";
 
 /** Choices, not measurements: time to choose an account and type a password. GitHub's own code lasts ten minutes too. */
 export const FLOW_MS = 10 * 60_000;
+/** From the phone's browser back into the app: one tap. A choice too. */
+export const APP_BACK_MS = 2 * 60_000;
 const ANSWER_MS = 10_000, ANSWER_MAX = 256 * 1024;
 /** Questions to one service going on at once: more are told to try again. Finished flows remembered: then the oldest goes. */
 const ASKING_MAX = 20, USED_MAX = 20_000;
@@ -105,17 +108,20 @@ export class SignInFault extends Error {
     this.kind = kind;
   }
 }
+/** How long a browser that waits for the owner may ask how it stands (Q0110, point 12). The page itself stops sooner. */
+export const WAIT_MS = 24 * 3600_000;
+export const NOT_THIS_APP = "This took too long, was used already, or began in another app. Go back to Qixi and start again.";
 export const START_AGAIN = "This took too long, was used already, or began in another browser. Start again.";
-const bad = (service: SignInService, log: string, kind = log) => new SignInFault(`${SERVICE_NAME[service]} couldn't say who you are. Try again, or use a link from the owner of this Qixi.`, `${SERVICE_NAME[service]}: ${log}`, `${SERVICE_NAME[service]}: ${kind}`);
+const bad = (service: SignInService, log: string, kind = log) => new SignInFault(`${SERVICE_NAME[service]} couldn't say who you are. Try again, or use a link from the server admin.`, `${SERVICE_NAME[service]}: ${log}`, `${SERVICE_NAME[service]}: ${kind}`);
 
 /** Where the services answer. Google's page says to take everything else from its discovery document. */
 export interface Endpoints {
   google: { discovery: string };
-  github: { authorize: string; token: string; user: string };
+  github: { authorize: string; token: string; user: string; pictures: string };
 }
 export const ENDPOINTS: Endpoints = {
   google: { discovery: "https://accounts.google.com/.well-known/openid-configuration" },
-  github: { authorize: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token", user: "https://api.github.com/user" },
+  github: { authorize: "https://github.com/login/oauth/authorize", token: "https://github.com/login/oauth/access_token", user: "https://api.github.com/user", pictures: GITHUB_PICTURES },
 };
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 
@@ -218,7 +224,8 @@ const SERVICES: Record<SignInService, Service> = {
       const { body } = await t.get("github", t.ends.github.user, { headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" } });
       // "Will never change for the user or be used to point to a different user" (GitHub's best practices); the handle can.
       if (!Number.isSafeInteger(body["id"]) || (body["id"] as number) <= 0) throw bad("github", "it named nobody");
-      return { service: "github", sub: String(body["id"]), ...readable(body["login"]) };
+      const picture = pictureUrl(body["avatar_url"], t.ends.github.pictures);
+      return { service: "github", sub: String(body["id"]), ...readable(body["login"]), ...(picture ? { picture } : {}) };
     },
   },
 };
@@ -226,12 +233,19 @@ const SERVICES: Record<SignInService, Service> = {
 // ---- the flow ----
 
 export type Purpose =
-  /** Sign in as whoever has this account linked. */
-  | { for: "signIn" }
+  /** Sign in as whoever has this account linked. `was`: the entry this browser had (Q0290). */
+  | { for: "signIn"; was?: string }
   /** Use an invitation, and link the account. */
-  | { for: "invite"; code: string }
+  | { for: "invite"; code: string; was?: string }
   /** Link the account for the person of a browser that is signed in. */
-  | { for: "link"; device: string };
+  | { for: "link"; device: string }
+  /** For the phone's app (Q0180), which waits meanwhile: what is said here goes back to it, and does `then` there. */
+  | { for: "app"; id: string; then: Exclude<Purpose, { for: "app" }> };
+/** What the app's window began: the browser beside it carries `ask`, only the app has the cookie with the same id. */
+interface AppAsk { id: string; service: SignInService; then: Exclude<Purpose, { for: "app" }>; until: number }
+/** An account that its person has yet to say yes to, in the app. */
+export interface AccountToAdd { account: ServiceAccount; then: Exclude<AppAsk["then"], { for: "signIn" }> }
+interface AppBack { id: string; account: ServiceAccount; then: AppAsk["then"]; until: number }
 interface Flow {
   id: string;
   service: SignInService;
@@ -252,6 +266,7 @@ const codeOf = (q: URLSearchParams) => {
 const random = () => randomBytes(32).toString("base64url");
 const same = (a: unknown, b: string) => typeof a === "string" && a.length === b.length && timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
 export const isService = (s: unknown): s is SignInService => SIGN_IN_SERVICES.includes(s as SignInService);
+type Sealed = "add" | "flow" | "account" | "wait" | "app" | "appAsk" | "appBack";
 /** Where a service sends the browser back to: what the owner enters there. */
 export const returnAddress = (origin: string, service: SignInService): string => `${origin}/sign-in/${service}`;
 
@@ -291,6 +306,66 @@ export class SignInWith {
     return { to: to.href, cookie: this.seal(flow, "flow") };
   }
 
+  // ---- the phone's app (Q0180) ----
+  // Google refuses its sign-in inside an app, so the phone's own browser does it, and tells the app who it was by a code.
+  // The app has a cookie that never leaves it; the code is good only together with it, once, for two minutes. So a code
+  // that somebody else reads, or a sign-in that somebody else began and sent on, signs nobody in anywhere. Unless the app
+  // shows that somebody's server and gives it the code: so the way back says whose code it is, from QIXI_PUBLIC_URL and never
+  // from a request, and the app gives it to no other server.
+
+  /** This server's public address; without one nothing is handed to the app. */
+  private whose(): string {
+    if (!/^https:\/\/[^/?#]+$/.test(this.origin)) throw new SignInFault("This Qixi has no public address set, so the app can't sign in with an account here. Use a link from the server admin.", "no public address (QIXI_PUBLIC_URL) for the app's sign-in");
+    return this.origin;
+  }
+
+  /** What the browser is to be opened with, and the cookie for the app. Neither says anything readable. */
+  startForApp(service: SignInService, then: AppAsk["then"]): { ask: string; cookie: string } {
+    this.app(service);
+    this.whose();
+    const id = random(), until = this.tools.now() + FLOW_MS;
+    return { ask: this.seal({ id, service, then, until } satisfies AppAsk, "appAsk"), cookie: this.seal({ id, until }, "app") };
+  }
+  /** The phone's browser goes on to the service with what the app gave it. */
+  async startAsApp(ask: string): Promise<{ to: string; cookie: string }> {
+    const a = this.open<AppAsk>(ask, "appAsk");
+    // Once: a further try needs the app again, which counts there.
+    const mark = a && `ask ${a.id}`;
+    if (!a || !mark || a.until <= this.tools.now() || this.used.has(mark)) throw new SignInFault(NOT_THIS_APP);
+    this.use(mark, a.until);
+    return this.start(a.service, { for: "app", id: a.id, then: a.then });
+  }
+  /** For the app: whose code it is, and the code, which says who it was, readable to this server only. */
+  passForApp(account: ServiceAccount, p: Extract<Purpose, { for: "app" }>): { of: string; pass: string } {
+    return { of: this.whose(), pass: this.seal({ id: p.id, account, then: p.then, until: this.tools.now() + APP_BACK_MS } satisfies AppBack, "appBack") };
+  }
+  private appBack(q: URLSearchParams, cookie: string | undefined): (AppBack & { over: number }) | undefined {
+    const now = this.tools.now(), mine = this.open<{ id: string; until: number }>(cookie, "app"), back = this.open<AppBack>(one(q, "code"), "appBack");
+    return mine && back && mine.until > now && back.until > now && same(back.id, mine.id) && !this.used.has(back.id) ? { ...back, over: mine.until } : undefined;
+  }
+  expectsApp(q: URLSearchParams, cookie: string | undefined): boolean {
+    return !!this.appBack(q, cookie);
+  }
+  /** As `finish`, in the app's window. */
+  finishInApp(q: URLSearchParams, cookie: string | undefined): { account: ServiceAccount; purpose: Purpose } {
+    const back = this.appBack(q, cookie);
+    if (!back) throw new SignInFault(NOT_THIS_APP);
+    this.app(back.account.service);
+    this.use(back.id, back.over);
+    return { account: back.account, purpose: back.then };
+  }
+
+  /**
+   * Once for each flow. Never refused for being many: whoever filled this would lock everybody out. For a flow that is
+   * forgotten early, a replay needs the browser's cookie, which the answer took away, and the service takes a code once.
+   */
+  private use(id: string, until: number): void {
+    const now = this.tools.now();
+    for (const [i, u] of this.used) if (u <= now) this.used.delete(i);
+    if (this.used.size >= USED_MAX) this.used.delete(this.used.keys().next().value!);
+    this.used.set(id, until);
+  }
+
   /** The flow this browser began here, if this is its answer: right state, in time, the first one. */
   private flow(service: SignInService, q: URLSearchParams, cookie: string | undefined): Flow | undefined {
     const flow = this.open<Flow>(cookie, "flow");
@@ -303,17 +378,11 @@ export class SignInWith {
 
   /** Who came back, and for what. Everything about the browser and the flow is checked before the service is asked anything. */
   async finish(service: SignInService, q: URLSearchParams, cookie: string | undefined): Promise<{ account: ServiceAccount; purpose: Purpose }> {
-    const app = this.app(service), flow = this.flow(service, q, cookie), now = this.tools.now();
+    const app = this.app(service), flow = this.flow(service, q, cookie);
     if (!flow) throw new SignInFault(START_AGAIN);
     const given = codeOf(q);
-    if (given) {
-      // Once for each flow; one that came back with an error asks the service nothing and isn't remembered. Never refused for
-      // being many: whoever filled this would lock everybody out. For a flow that is forgotten early, a replay needs the
-      // browser's cookie, which the answer took away, and the service takes a code once.
-      for (const [id, until] of this.used) if (until <= now) this.used.delete(id);
-      if (this.used.size >= USED_MAX) this.used.delete(this.used.keys().next().value!);
-      this.used.set(flow.id, flow.until);
-    }
+    // One that came back with an error asks the service nothing and isn't remembered.
+    if (given) this.use(flow.id, flow.until);
     // RFC 9207: whose answer it is, where the service says so (Google does).
     if (q.has("iss") && service === "google" && !GOOGLE_ISSUERS.includes(one(q, "iss") ?? "")) throw bad(service, "the answer is another service's");
     if (q.has("error")) {
@@ -342,7 +411,7 @@ export class SignInWith {
           text += read.decode(c, { stream: true });
         }
       } catch {
-        throw new SignInFault(`${SERVICE_NAME[service]} didn't answer. Try again, or use a link from the owner of this Qixi.`, `${SERVICE_NAME[service]} (${new URL(url).host}) didn't answer`);
+        throw new SignInFault(`${SERVICE_NAME[service]} didn't answer. Try again, or use a link from the server admin.`, `${SERVICE_NAME[service]} (${new URL(url).host}) didn't answer`);
       }
       let body: Json | undefined;
       try {
@@ -368,12 +437,33 @@ export class SignInWith {
     return a && a.until > this.tools.now() ? a.account : undefined;
   }
 
+  /**
+   * For the app's cookie before an account becomes somebody's (Q0180): the phone's browser said whose account it was, and
+   * that program could have put in another one. So the person sees it in the app and says yes there.
+   */
+  sealAdd(add: AccountToAdd): string {
+    return this.seal({ ...add, until: this.tools.now() + FLOW_MS }, "add");
+  }
+  openAdd(cookie: string | undefined): AccountToAdd | undefined {
+    const a = this.open<AccountToAdd & { until: number }>(cookie, "add");
+    return a && a.until > this.tools.now() ? { account: a.account, then: a.then } : undefined;
+  }
+
+  /** For the cookie of a browser that asked to join, or came back while its account waits: which request it may ask about (Q0110, point 12). It signs nobody in. */
+  sealWait(account: ServiceAccount, ask: string): string {
+    return this.seal({ account, ask, until: this.tools.now() + WAIT_MS }, "wait");
+  }
+  openWait(cookie: string | undefined): { account: ServiceAccount; ask: string } | undefined {
+    const w = this.open<{ account: ServiceAccount; ask: string; until: number }>(cookie, "wait");
+    return w && w.until > this.tools.now() ? { account: w.account, ask: w.ask } : undefined;
+  }
+
   /** `what` is sealed in, so one kind is never taken for the other. */
-  private seal(value: object, what: "flow" | "account"): string {
+  private seal(value: object, what: Sealed): string {
     const iv = randomBytes(12), c = createCipheriv("aes-256-gcm", this.key, iv).setAAD(Buffer.from(what));
     return Buffer.concat([iv, c.update(JSON.stringify(value), "utf8"), c.final(), c.getAuthTag()]).toString("base64url");
   }
-  private open<T>(cookie: string | undefined, what: "flow" | "account"): T | undefined {
+  private open<T>(cookie: string | undefined, what: Sealed): T | undefined {
     if (!cookie || cookie.length > 4096) return undefined;
     try {
       const b = Buffer.from(cookie, "base64url"), d = createDecipheriv("aes-256-gcm", this.key, b.subarray(0, 12), { authTagLength: 16 });

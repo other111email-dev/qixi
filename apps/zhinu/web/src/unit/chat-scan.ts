@@ -28,6 +28,15 @@ export function scanKind(text: string): ScanKind | undefined {
   return undefined;
 }
 
+/**
+ * Of a code that the camera read (Qixi Q0390): what to set the unit by, or undefined when it isn't a unit's. A traveler's data
+ * names its unit; one word (a part number, a shop's barcode, a link) is a unit's only when the knowledge base knows that unit.
+ */
+export async function cameraUnit(text: string, lookup?: (raw: string) => Promise<string | undefined>): Promise<string | undefined> {
+  const t = text.trim(), kind = scanKind(t);
+  return kind === "structured" ? t : kind && lookup ? lookup(t).catch(() => undefined) : undefined;
+}
+
 /** The text to scan for this message, or undefined when it's an ordinary message. */
 export async function unitCodeOf(text: string, how: { scanned: boolean }, o: { modelReady: boolean; lookup?: ((raw: string) => Promise<string | undefined>) | undefined }): Promise<string | undefined> {
   const t = text.trim();

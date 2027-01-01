@@ -106,7 +106,7 @@ describe.skipIf(!ngspice.available)("a run's file and the agent's tools (D0505, 
     const viewFile = join(process.env.ZHINU_KB!, plotViewPathFor(path!));
     expect(existsSync(viewFile)).toBe(true);
     const v = JSON.parse(readFileSync(viewFile, "utf8")) as { schemaVersion: number; strips: { signals: string[] }[]; by?: Record<string, string> };
-    expect(v.schemaVersion).toBe(6);
+    expect(v.schemaVersion).toBe(7);
     expect(v.strips.flatMap((s) => s.signals)).toContain("I(R1)");
     expect(v.by?.["I(R1)"]).toMatch(/qwen3-coder-30b/);
 

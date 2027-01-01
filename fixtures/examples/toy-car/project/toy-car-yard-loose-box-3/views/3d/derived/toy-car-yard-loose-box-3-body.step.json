@@ -1,0 +1,27 @@
+{
+  "id": "toy-car-yard-loose-box-3-body",
+  "kind": "mechanical-body",
+  "schemaVersion": 1,
+  "is": {
+    "body": "toy-car-yard-loose-box-3-body"
+  },
+  "title": "Loose box 3 (Box)",
+  "units": "mm",
+  "stepHash": "d41844afa261a957",
+  "about": [
+    {
+      "subject": "feature:toy-car-yard-loose-box-3-pad-1"
+    }
+  ],
+  "provenance": {
+    "origin": "ai",
+    "by": "claude-opus-5-6",
+    "model": "claude-opus-5-6",
+    "provider": "anthropic (cloud)",
+    "on_behalf_of": "Ben",
+    "date": "2026-12-31T07:53:10.143Z",
+    "verification": {
+      "level": "unverified"
+    }
+  }
+}

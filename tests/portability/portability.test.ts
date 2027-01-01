@@ -12,7 +12,9 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { computeNetlist } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
-import { gf180DemoLayout, importFabPackage, netPins, writeGds } from "@zhinu/board";
+import { netPins, writeGds } from "@zhinu/board";
+import { importFabPackage } from "@zhinu/board/fab";
+import { gf180DemoLayout } from "@zhinu/board/testing";
 import { importKicadLayout, writeKicadPcb } from "@zhinu/kicad-io";
 import { importKicadPcb } from "@zhinu/kicad-io";
 import { build, type Rollup } from "vite";
@@ -26,13 +28,19 @@ it("bundles for the browser and runs with no Node globals", async () => {
     import { computeNetlist } from "@zhinu/core";
     import { importKicadSchematic, exportKicadSchematic, importKicadPcb } from "@zhinu/kicad-io";
     import { buildScene, sceneToSvg } from "@zhinu/render";
-    import { importFabPackage, netPins } from "@zhinu/board";
+    import { netPins } from "@zhinu/board";
+    import { importFabPackage } from "@zhinu/board/fab";
     export function runBoard(text) {
       const board = importKicadPcb(text, "tiny.kicad_pcb");
       return [...netPins(board)].map(([net, pins]) => net + ": " + pins.join(" "));
     }
     import { importKicadLayout, writeKicadPcb } from "@zhinu/kicad-io";
-    import { gf180DemoLayout, writeGds, readGds, GF180MCU } from "@zhinu/board";
+    import { writeGds, readGds, GF180MCU } from "@zhinu/board";
+    import { gf180DemoLayout } from "@zhinu/board/testing";
+    // An entry of its own, so nothing else here would reach it.
+    export * as parasitics from "@zhinu/board/parasitics";
+    export * as fabFiles from "@zhinu/board/fab";
+    export * as boardFiles from "@zhinu/kicad-io/board-files";
     export function layout(text) {
       const db = importKicadLayout(text, "tiny.kicad_pcb");
       const gds = writeGds(gf180DemoLayout()).bytes;

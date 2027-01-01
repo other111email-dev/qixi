@@ -35,7 +35,7 @@ async function signIn(browser: Browser, url: string, options: BrowserContextOpti
   const page = await (await browser.newContext(options)).newPage();
   await page.goto(url);
   await page.getByRole("button", { name: /^Sign in/ }).click();
-  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".conn-live")).toBeAttached({ timeout: 60_000 });
   return page;
 }
 /** Add a cell…, Example, Blink: what the form says beside its button, and the button pressed. */
@@ -49,19 +49,19 @@ async function blink(page: Page, note: string, button: string) {
   await expect(page.locator(".app")).toHaveAttribute("data-design", "blink", { timeout: 30_000 });
 }
 /** What a finger at both ends and the middle of a button hits is that button, with nothing scrolled. */
-const inReach = (page: Page, name: string | RegExp) => page.locator(".bar-left").getByRole("button", { name }).evaluate((e) => {
+const inReach = (page: Page, name: string | RegExp) => page.locator(".phone-tools").getByRole("button", { name }).evaluate((e) => {
   const r = e.getBoundingClientRect(), y = r.top + r.height / 2;
   return e.parentElement!.scrollLeft === 0 && [r.left + 4, r.left + r.width / 2, r.right - 4].every((x) => e.contains(document.elementFromPoint(x, y)));
 });
 
-test("two on one example, one on a phone: the bar keeps Draw and Files, and the form says it is everybody's", async ({ browser }) => {
+test("two on one example, one on a phone: Draw and Files stay in reach, and the form says it is everybody's", async ({ browser }) => {
   test.setTimeout(240_000);
   const ben = await signIn(browser, link, { viewport: { width: 1360, height: 820 } });
   await ben.getByRole("button", { name: "Settings", exact: true }).click();
   await ben.getByRole("tab", { name: "Server", exact: true }).click();
   await ben.getByRole("button", { name: "Invite someone…" }).click();
   await ben.getByLabel("Their name").fill("Mei");
-  await ben.getByRole("group", { name: "Invite someone" }).getByLabel("Permissions").selectOption({ label: "Edit" });
+  await ben.getByRole("group", { name: "Invite someone" }).getByLabel("Permissions").selectOption({ label: "Editor" });
   await ben.getByRole("button", { name: "Make a link" }).click();
   const invite = await ben.getByLabel("Their link").inputValue();
   await ben.goto(BASE);
@@ -69,12 +69,14 @@ test("two on one example, one on a phone: the bar keeps Draw and Files, and the 
 
   const mei = await signIn(browser, invite, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   await blink(mei, "Already here: opens the one everybody works on", "Open");
+  // Who is here and Files were in the bar at the top; a phone has them in the menu of windows (Q0126), and Draw in its row.
+  await expect.poll(() => inReach(mei, "Draw")).toBe(true);
+  await mei.getByRole("button", { name: /^Windows:/ }).tap();
+  await expect(mei.getByRole("button", { name: "Workspace and files" })).toBeInViewport();
   const here = mei.locator(".people-here").getByRole("button", { name: "2 here" });
   await expect(here).toBeVisible({ timeout: 30_000 });
   await expect(here.locator(".person-dot").filter({ visible: true })).toHaveCount(1);
   if (SHOTS) await mei.screenshot({ path: `${SHOTS}/two-on-a-phone.png` });
-  await expect.poll(() => inReach(mei, "Draw")).toBe(true);
-  await expect.poll(() => inReach(mei, "Show files")).toBe(true);
   // Who is here: still a tap away, inside the phone.
   await here.tap();
   const who = mei.getByRole("group", { name: "Who is here" });

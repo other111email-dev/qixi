@@ -12,7 +12,7 @@
  * only shows and asks. Shared look (@qixi/ui): .row, .chip, .mini, primary, .ctx-menu.
  */
 import { type JSX, useEffect, useMemo, useRef, useState } from "react";
-import { registerCommands } from "@qixi/workbench";
+import { lostWords, registerCommands } from "@qixi/workbench";
 import { layoutTree, oneHop, type TreeLayout } from "./tree-layout.ts";
 import { purposeOf, typeLabel, typeNames } from "./type-names.ts";
 import { openSketch } from "./sketch-open.tsx";
@@ -349,7 +349,7 @@ function BodyTree({ t, filter, ctx, several }: { t: BodyTreeView; filter: string
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") setRenaming(undefined);
-                  if (e.key === "Enter") { const v = e.currentTarget.value.trim(); setRenaming(undefined); if (v && v !== f.feature.title) void go("Renaming…", () => call("feature.rename", { feature: f.feature.id, title: v })); }
+                  if (e.key === "Enter") { const v = e.currentTarget.value.trim(); setRenaming(undefined); if (v && v !== f.feature.title) void go("Renaming…", () => call("feature.rename", { feature: f.feature.id, title: v }).catch((x: Error) => { lostWords(v, `The feature is still called “${f.feature.title}”.`); throw x; })); }
                 }}
                 onBlur={() => setRenaming(undefined)} />
             ) : (

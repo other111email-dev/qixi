@@ -10,10 +10,11 @@ import {
 import { CELL_README, CHAT_DIR, CHAT_INK_DIR, cellReadmeText, readCellReadme } from "@zhinu/kb";
 import { appendHistoryFile, cellIdAt, cellIdentity, cellIndex, invalidateCellIndex } from "@zhinu/kb-host";
 import { markCameIn } from "../came-in.ts";
-import { type ChatMeta, readExchanges, readIndex, writeIndex } from "../chat-folder.ts";
+import { type ChatMeta, readExchanges, readIndex, shownIn, writeIndex } from "../chat-folder.ts";
 import { whoOf } from "../trash.ts";
 import { nameTaken, readProjectDir } from "../workspace.ts";
 import { sameName } from "./archive.ts";
+import { keepOwn } from "./places.ts";
 import { COPIED, free, newChats, type Planned, renameStaged, type Staged, staysInside } from "./plan.ts";
 import { lookOf, swapIn } from "./swap.ts";
 import { plainWords, type Unpacked } from "./unpack.ts";
@@ -59,6 +60,8 @@ export interface TakeHost {
   /** Whose hand it was in, as the history says it. */
   by: string;
   at: string;
+  /** A copy inside one server: of what, in words ("cards, from Shared"). */
+  copyOf?: string;
   /** Save what is open. */
   flush(): void;
   /** Put open cells in these folders away (saved); what it gives opens them again from disk. */
@@ -112,10 +115,11 @@ export async function takeProject(host: TakeHost, un: Unpacked, p: Planned, aske
       const held = hold(abs(), choice === "theirs" ? join(kb, s.here!) : undefined);
       if (held.length) notes.push(`${s.item.title}: ${held.join(", ")} runs only after you approve it (it has lines that reach outside the simulation)`);
     } else hold(abs(), choice === "theirs" ? join(kb, s.here!) : undefined);
+    if (choice === "theirs") keepOwn(abs(), join(kb, s.here!));
     await markVerdicts(abs(), un.manifest.sentBy, choice === "theirs" ? join(kb, s.here!) : undefined);
     appendHistoryFile(join(abs(), "history"), {
-      by: host.actor, why: `Taken in from a project file made by ${un.manifest.sentBy}`,
-      [COPIED]: { from: un.manifest.sentBy, sentAt: un.manifest.sentAt, project: un.manifest.project.title, takenBy: host.by, choice },
+      by: host.actor, why: host.copyOf ? `A copy of ${host.copyOf}` : `Taken in from a project file made by ${un.manifest.sentBy}`,
+      [COPIED]: { from: un.manifest.sentBy, sentAt: un.manifest.sentAt, project: un.manifest.project.title, takenBy: host.by, choice, ...(host.copyOf ? { copyOf: host.copyOf } : {}) },
     }, at);
     jobs.push({ s, choice, from, to, id: cellId });
   }
@@ -209,7 +213,7 @@ function takeChats(kb: string, from: string, p: Planned, finalKey: Map<string, {
       const c = theirs.find((x) => x.id === id)!, file = `chats/${id}.jsonl`;
       if (!add(file)) continue;
       // Its pictures: only names below the chat folder that came along (the file's own names were checked when it was opened).
-      for (const x of readExchanges(join(source, file))) for (const a of x.attachments ?? []) if (typeof a.image === "string" && /^[^/\\.][^\\]*$/.test(a.image) && !a.image.split("/").includes("..") && !/^(index\.json|chats\/|ink\/|trash\/)/i.test(a.image)) add(a.image);
+      for (const x of readExchanges(join(source, file))) for (const a of shownIn(x)) if (typeof a.image === "string" && /^[^/\\.][^\\]*$/.test(a.image) && !a.image.split("/").includes("..") && !/^(index\.json|chats\/|ink\/|trash\/)/i.test(a.image)) add(a.image);
       entries.push({
         id, title: plainWords(c.title, 80) || "Chat", titleBy: c.titleBy === "person" || c.titleBy === "agent" ? c.titleBy : "question", created: plainWords(c.created, 40), last: plainWords(c.last, 40), model: plainWords(c.model, 100), by: plainWords(c.by, 100),
         exchanges: Number(c.exchanges) || 0, file, ...(c.app ? { app: plainWords(c.app, 20) } : {}),

@@ -1,0 +1,34 @@
+{
+  "toy-car-yard-back-wall-body": {
+    "status": "ok",
+    "volume": 1920000,
+    "area": 243200,
+    "faces": 6,
+    "edges": 12,
+    "vertices": 8,
+    "bbox": [
+      [
+        -600.0000001,
+        -10.0000001,
+        -1e-7
+      ],
+      [
+        600.0000001,
+        10.0000001,
+        80.0000001
+      ]
+    ],
+    "engine": "occt-wasm: replicad-opencascadejs 1.2.1 (single-threaded), OCCT 8.0",
+    "steps": [
+      {
+        "feature": "toy-car-yard-back-wall-pad-1",
+        "status": "ok",
+        "volume": 1920000,
+        "faces": 6,
+        "delta": 1920000
+      }
+    ],
+    "refChanges": [],
+    "unnamed": 0
+  }
+}

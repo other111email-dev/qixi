@@ -3,6 +3,7 @@
  * CSS), loaded the first time a Markdown text is drawn (batch 41 p2, F20). KaTeX and its fonts are bundled, so it
  * works offline (D0009). Raw HTML in the text is never rendered.
  */
+import { kbAddress } from "@zhinu/core/kb-address";
 import "katex/dist/katex.min.css";
 import { useMemo } from "react";
 import { isOutsideLink, type MarkdownLinks } from "./Markdown.tsx";
@@ -32,7 +33,7 @@ const rehypePlugins: Options["rehypePlugins"] = [[rehypeKatex, { throwOnError: f
 function ownPicture(src: string): string | undefined {
   try {
     const u = new URL(src, location.origin);
-    return src && u.origin === location.origin && u.pathname.startsWith("/kb-file/") && /\.(png|jpe?g|gif|webp|svg)$/i.test(u.pathname) ? u.pathname : undefined;
+    return src && u.origin === location.origin && u.pathname.startsWith("/kb-file/") && /\.(png|jpe?g|gif|webp|svg)$/i.test(u.pathname) ? kbAddress(u.pathname) : undefined;
   } catch {
     return undefined;
   }
@@ -45,8 +46,28 @@ function NotLoaded({ src, alt }: { src?: unknown; alt?: string | undefined }) {
 }
 const components: Components = { img: ({ src, alt }) => <NotLoaded src={src} alt={alt} />, a: ({ children, href }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a> };
 
+interface Hast { type: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: Hast[] }
+/** `@Name` in the words (not in code) as a span of its own. */
+const markCalls = (names: readonly string[]) => (tree: Hast) => {
+  const re = new RegExp(`(?<![\\p{L}\\p{N}_.])@(?:${names.map((n) => n.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&").replace(/ /g, "\\s+").replace(/'/g, "['\u2019]")).join("|")})(?![\\p{L}\\p{N}])`, "giu");
+  const walk = (n: Hast) => {
+    if (n.tagName === "code" || n.tagName === "pre" || !n.children) return;
+    n.children = n.children.flatMap((c): Hast[] => {
+      if (c.type !== "text") return walk(c), [c];
+      const v = c.value ?? "", out: Hast[] = [];
+      let at = 0;
+      for (const m of v.matchAll(re)) {
+        out.push({ type: "text", value: v.slice(at, m.index) }, { type: "element", tagName: "span", properties: { className: ["room-at"] }, children: [{ type: "text", value: m[0] }] });
+        at = m.index + m[0].length;
+      }
+      return at ? [...out, { type: "text", value: v.slice(at) }] : [c];
+    });
+  };
+  walk(tree);
+};
+
 /** The rendering; `Markdown` (memoised, Markdown.tsx) is what callers use. */
-export default function MarkdownRender({ text, className, links }: { text: string; className?: string; links?: MarkdownLinks }) {
+export default function MarkdownRender({ text, className, links, names }: { text: string; className?: string; links?: MarkdownLinks; names?: readonly string[] }) {
   const comps = useMemo<Components>(() => {
     if (!links) return components;
     const { link, Image } = links;
@@ -74,9 +95,10 @@ export default function MarkdownRender({ text, className, links }: { text: strin
       },
     };
   }, [links]);
+  const plugins = useMemo(() => (names?.length ? [...rehypePlugins!, [markCalls, names]] : rehypePlugins) as Options["rehypePlugins"], [names]);
   return (
     <div className={`md${className ? ` ${className}` : ""}`}>
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={comps}>
+      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={plugins} components={comps}>
         {normaliseMath(text)}
       </ReactMarkdown>
     </div>

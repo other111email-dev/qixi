@@ -23,6 +23,16 @@ export interface HostAddonContext {
   design?: string;
   /** The calling connection (a window), so an add-on can keep what each window shows apart (D0290). */
   connection: string;
+  /**
+   * Who is behind this connection, as a key to compare: a person in any of their windows, or one of their agents (by
+   * the key it signs in with, else the name it connected with). Two people's agents of one model are two.
+   */
+  whose?: string;
+  /**
+   * Called before a file is written or removed (relative to the knowledge base); throws, in words, when this caller may not: an answer in a
+   * shared room that was stopped, or a cell that another one changes now (Qixi Q0572). None: it always may.
+   */
+  writes?: (file: string) => void;
   /** Send one of the manifest's `events` to every connection. */
   emit(event: string, data: unknown): void;
 }
@@ -53,7 +63,7 @@ export interface ArmsAddon {
   /** What an assembly is called and which joints it has; undefined: there is no such assembly. */
   joints(assembly: string): Promise<{ title: string; joints: { id: string; label: string }[] } | undefined>;
   /** Everything the run's thread needs to move these arms, and what it takes on trust in `notes` (inside the plan). */
-  plan(arms: { ref: string; arm: ServoArm; data: ServoData }[]): Promise<ArmsJob>;
+  plan(arms: { ref: string; arm: ServoArm; /** None for a DC motor. */ data?: ServoData }[]): Promise<ArmsJob>;
 }
 
 /**
@@ -107,6 +117,8 @@ export interface HostAddon {
   /** Its simulations' results as sources for sensors; undefined while the part of it that makes them is off (Q0071). */
   resultAt?: () => ResultAt | undefined;
   resultPlaces?: () => ResultPlaces | undefined;
+  /** It calculates something in the background that would be lost if the server stopped now (Q0112). */
+  working?: () => boolean;
   /** A connection closed: forget what it showed (D0290). */
   closed?: (connection: string) => void;
   /** The session closed: stop what the add-on started (its worker threads, Qixi Q0054). */

@@ -10,7 +10,7 @@
  */
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { ARMS_FILE, CODE_DIR, CODE_FILE, type CodeJson, type Engine, FIRMWARE_FIELD, type ExampleNewer, type HumanActor, type AgentActor, loadProject, PLACE_FILE, type Project, type ServoArms, WIRING_FILE } from "@zhinu/core";
+import { ARMS_FILE, armsFile, CODE_DIR, CODE_FILE, type CodeJson, codeVersionFor, type Engine, FIRMWARE_FIELD, type ExampleNewer, type HumanActor, type AgentActor, loadProject, PLACE_FILE, type Project, WIRING_FILE } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { BREADBOARD_VIEW, cellReadmeText, readCellReadme } from "@zhinu/kb";
 import { type CellEntry, cellIdOfEntry, cellIndex } from "@zhinu/kb-host";
@@ -58,6 +58,11 @@ const EXAMPLES: Example[] = [
     program: { name: "knob-arm", title: "Knob arm", source: "knob-arm.ino", ref: "A1" }, arm: true,
   },
   {
+    id: "knob-motor", title: "Knob motor", text: "Arduino Uno: a knob sets the speed of a DC gear motor through a DRV8833, from a battery. Schematic and program.",
+    schematic: "knob_motor",
+    program: { name: "knob-motor", title: "Knob motor", source: "knob-motor.ino", hex: "knob-motor.hex", ref: "A1" },
+  },
+  {
     id: "thermometer", title: "Thermometer", text: "Arduino Uno: a TMP36 measures a temperature you set while it runs. Schematic and program.",
     schematic: "uno_tmp36",
     program: { name: "thermometer", title: "Thermometer", source: "tmp36.ino", hex: "tmp36.hex", ref: "A1" },
@@ -91,7 +96,7 @@ const EXAMPLES: Example[] = [
 ];
 
 /** Assemblies: `<id>/project` is copied to `projects/<id>`, which holds the cell `<id>`. */
-const ASSEMBLIES = [{ id: "pendulum", title: "Pendulum", text: "Swings by gravity alone: the simplest look at the physics." }, { id: "swing-arm", title: "Arm on a motor", text: "A motor lifts an arm and lays it down: an assembly that moves." }, { id: "box-with-pins", title: "Box with two pins", text: "How a box, its lid and two pins go together, step by step in 3D." }];
+const ASSEMBLIES = [{ id: "toy-car", title: "Toy car in a yard", text: "Drive a car by hand up a ramp and into boxes, and look through its camera." }, { id: "pendulum", title: "Pendulum", text: "Swings by gravity alone: the simplest look at the physics." }, { id: "swing-arm", title: "Arm on a motor", text: "A motor lifts an arm and lays it down: an assembly that moves." }, { id: "box-with-pins", title: "Box with two pins", text: "How a box, its lid and two pins go together, step by step in 3D." }];
 
 type Copy = { /** The cell's id. */ cell: string; version: number };
 /** The version a cell's README says its example had; 0: added before that was noted. */
@@ -364,7 +369,7 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
     const program = join(views, CODE_DIR, x.program.name);
     mkdirSync(program, { recursive: true });
     writeFileSync(join(program, x.program.source), source);
-    const code: CodeJson = { schemaVersion: 2, title: x.program.title, target: x.program.target ?? "uno", part, main: x.program.source, ...extra };
+    const target = x.program.target ?? "uno", code: CodeJson = { schemaVersion: codeVersionFor(target), title: x.program.title, target, part, main: x.program.source, ...extra };
     writeFileSync(join(program, CODE_FILE), `${JSON.stringify(code, null, 2)}\n`);
     const built = exampleFile(id, "built");
     if (extra.build && existsSync(built)) {
@@ -383,7 +388,7 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
       cpSync(exampleFile(id, "views/assembly"), join(views, "assembly"), { recursive: true });
       renameIn(join(views, "assembly"), id, as);
       if (existsSync(join(views, BREADBOARD_VIEW))) renameIn(join(views, BREADBOARD_VIEW), id, as);
-      const file: ServoArms = { schemaVersion: 1, arms: [{ servo: servo!, ref: arm.servo, assembly: as, joint: named(arm.joint), zero: arm.zero, way: arm.way, by: host.actor, at: new Date().toISOString() }] };
+      const file = armsFile([{ servo: servo!, ref: arm.servo, assembly: as, joint: named(arm.joint), zero: arm.zero, way: arm.way, by: host.actor, at: new Date().toISOString() }]);
       writeFileSync(join(views, CODE_DIR, ARMS_FILE), `${JSON.stringify(file, null, 2)}\n`);
     }
 

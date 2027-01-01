@@ -1,7 +1,7 @@
 /**
- * Batch 50 item 14: on a narrow phone Draw is the first thing in the top bar and in the key strip under a view, so it's
- * there without scrolling either; one tap starts it, a finger's stroke is kept, and the tools start at the left. On a
- * wider screen the order is as before. Touch is emulated (Chromium); no real phone. Pictures go to $B14_SHOTS.
+ * Batch 50 item 14: on a phone Draw is always in sight; one tap starts it, a finger's stroke is kept, and its tools are in
+ * reach without scrolling. It was first in the bar at the top and in the key strip; since Q0126 it has its place in the
+ * one row at the bottom, which Draw's tools take over. On a wider screen the order is as before. Touch is emulated (Chromium); no real phone. Pictures go to $B14_SHOTS.
  * Run: cd tests/e2e && QIXI_E2E_PORT=5404 npx playwright test -c qixi/playwright.config.ts b50-b-draw-first --workers=1
  */
 import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
@@ -28,7 +28,7 @@ async function inReach(page: Page, b: Locator) {
 const words = (l: Locator) => l.evaluateAll((els) => els.map((e) => e.textContent!.trim()));
 
 for (const width of [360, 390]) {
-  test(`Zhinü at ${width} px: Draw first in the bar and the key strip; a tap and a stroke`, async ({ browser }) => {
+  test(`Zhinü at ${width} px: Draw is in the row at the bottom; a tap and a stroke`, async ({ browser }) => {
     test.setTimeout(120_000);
     const c = await connectSession(`ws://localhost:${PORT}/rpc`, ben, WebSocket as never);
     const { designId } = await c.call("cell.create", { name: `draw first ${width}` });
@@ -36,23 +36,21 @@ for (const width of [360, 390]) {
     try {
       await page.goto(`/?design=${encodeURIComponent(designId)}`);
       await expect(page.locator(".schematic canvas.viewer").first()).toHaveAttribute("data-view", /scale/, { timeout: 60_000 });
-      const bar = page.locator(".bar-left > button"), strip = page.locator(".schematic .key-strip > *");
-      expect((await words(bar))[0]).toBe("Draw");
-      await inReach(page, bar.first());
-      await expect(strip.first()).toHaveText(/^Draw/);
-      await inReach(page, strip.first());
+      const draw = page.getByRole("toolbar", { name: "Tools", exact: true }).getByRole("button", { name: "Draw", exact: true });
+      await inReach(page, draw);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/draw-first-${width}.png` });
 
-      // The strip's Draw starts it and the tools start at the left; Done is near, no scrolling. The bar's starts it too.
-      await strip.first().tap();
+      // The tools start at the left, no scrolling; Draw itself ends it (it was Done).
+      await draw.tap();
       const tools = page.getByRole("toolbar", { name: "Ink" });
       await expect(tools).toBeVisible();
-      for (const name of ["Pen", "Done", "Undo ink", "Colour red"]) await inReach(page, tools.getByRole("button", { name: new RegExp(`^${name}`) }));
+      for (const name of ["Pen", "Eraser", "Select", "Undo ink", "Colour red"]) await inReach(page, tools.getByRole("button", { name: new RegExp(`^${name}`) }));
       const edge = await tools.evaluate((e) => e.firstElementChild!.getBoundingClientRect().left - e.getBoundingClientRect().left);
       expect(edge).toBeLessThan(16);
-      await tools.getByRole("button", { name: "Done" }).tap();
+      await inReach(page, draw);
+      await draw.tap();
       await expect(tools).toHaveCount(0);
-      await bar.first().tap();
+      await draw.tap();
       await expect(tools).toBeVisible();
 
       // A finger's stroke on the sheet is kept with the cell.
@@ -72,13 +70,14 @@ for (const width of [360, 390]) {
   });
 }
 
-test("Niulang's 3D window at 360 px: Ink first in its key strip; wider, both bars are in the usual order", async ({ browser, page: wide }) => {
+test("Niulang's 3D window at 360 px: Draw is in the row; wider, bar and key strip are in the usual order", async ({ browser, page: wide }) => {
   test.setTimeout(120_000);
   const page = await phone(browser, 360);
   await page.goto("/niulang/?item=ecc83-enclosure");
-  const strip = page.getByTestId("key-strip").first().locator(".key-strip > *");
-  await expect(strip.first()).toHaveText(/^Ink/, { timeout: 60_000 });
-  await inReach(page, strip.first());
+  const draw = page.getByRole("toolbar", { name: "Tools", exact: true }).getByRole("button", { name: "Draw", exact: true });
+  // While Niulang connects there is a bar already, whose Draw waits; the one that works comes with the connection, in its place.
+  await expect(draw).toBeEnabled({ timeout: 60_000 });
+  await inReach(page, draw);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/draw-first-3d-360.png` });
   await page.context().close();
 

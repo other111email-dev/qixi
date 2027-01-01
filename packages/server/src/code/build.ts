@@ -22,13 +22,15 @@
  * read it, and lines follow each other as written. The .hex is a few bytes bigger than the IDE's.
  */
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import type { CodeBuild, CodeProblem, CodeTarget } from "@zhinu/core";
 import { isInside } from "@zhinu/kb-host";
-import { copyLibrary, librariesIn, type Library, libraryLabel, libraryPlaces, libraryWith } from "./libraries.ts";
+import { copyLibrary, librariesFound, type Library, libraryLabel, libraryPlaces, libraryWith } from "./libraries.ts";
 import { functionHeads } from "./source-text.ts";
+import { esp32Kit } from "./build-esp32.ts";
 import { picoKit } from "./build-pico.ts";
 import { fenced, runTool, type Tools } from "./tool-run.ts";
 
@@ -44,12 +46,14 @@ const TEXT_MAX = 8 << 20;
 const ASM_MAX = 4 << 20;
 const OBJECTS_MAX = 64 << 20;
 
-export interface Toolchain { core: string; coreVersion: string; bin: string; gcc: string; label: string }
+export interface Toolchain { core: string; coreVersion: string; bin: string; gcc: string; label: string; /** More that a build reads: the ESP32's ready-built libraries. */ sdk?: string }
 
 /** What differs from one chip's compiler to another's; the steps and their checks are the same for all (D0538). */
 export interface Kit {
   /** The compiler's name before `-gcc`, and what its folder is called in what is built. */
   prefix: string;
+  /** What its programs need to be told by a variable. */
+  env?: Record<string, string>;
   /** For every source: the chip, the board and the folders to look in. Then what C and C++ add. */
   common: string[];
   c: string[];
@@ -66,8 +70,20 @@ export interface Kit {
   link(objects: string[], core: string): string[];
   /** More for the start of every unit, after the guard: nothing at all may be read before that. */
   after: string;
+  /**
+   * For a compiler whose own headers need __has_include (gcc 14's bits/c++config.h does, and Espressif's core): the
+   * headers of the core that ask, read first, while the compiler still answers. After them the answer is always no, for
+   * whatever file, so nothing can be learned by asking. Left out: the word is taken away altogether (GUARD_TEXT).
+   */
+  asksFirst?: string;
+  /** Longest a build may take, the core's own not counted. Left out: BUILD_MS. */
+  buildMs?: number;
+  /** Said with every build, e.g. that this version of the core was never tried. */
+  note?: string;
   /** Whether a .hex is made of the .elf; a Pico runs the .elf. */
   hex: boolean;
+  /** What the board runs, made of the .elf, where that is another file (`build/<program>.bin`). */
+  image?(elf: Buffer): Buffer;
   /** What a library says it is for when it is for this board. */
   architecture: string;
   chip: string;
@@ -159,7 +175,26 @@ export function asmRefusal(asm: string): string | undefined {
  * like any unknown name, whether the file is there or not. Should a compiler keep it all the same, it is poisoned too.
  */
 const GUARD = ".guard.h";
-const GUARD_TEXT = `${["__has_include", "__has_include_next"].map((n) => `#undef ${n}\n#ifdef ${n}\n#pragma GCC poison ${n}\n#endif\n`).join("")}#pragma GCC poison __has_include__ __has_include_next__ pch_preprocess\n`;
+const GUARD_TEXT = `${["__has_include", "__has_include_next", "__has_embed"].map((n) => `#undef ${n}\n#ifdef ${n}\n#pragma GCC poison ${n}\n#endif\n`).join("")}#pragma GCC poison __has_include__ __has_include_next__ pch_preprocess\n`;
+/** Read last of what `Kit.asksFirst` names: what the compiler opened before it had to be the core's. */
+const GUARD_END = ".guard-end.h";
+/**
+ * The same for a kit with `asksFirst`. The words stay known, since the core uses them everywhere, but as macros that say no
+ * and look at nothing. gcc forgets its own at the #undef, and nothing a program can write brings them back: a push_macro
+ * from here on keeps ours.
+ */
+const NO_ANSWER = `${["__has_include", "__has_include_next", "__has_embed"].map((n) => `#undef ${n}\n#define ${n}(...) 0\n`).join("")}#pragma GCC poison __has_include__ __has_include_next__ pch_preprocess\n`;
+/** For the core's own libraries, which nobody's program is part of: they may ask. */
+const CORE_GUARD = ".guard-core.h", CORE_GUARD_TEXT = "#pragma GCC poison pch_preprocess\n";
+/**
+ * Whether a program's own text asks for a file with __has_include or __has_embed, or puts one in with #embed. Only so that
+ * its writer is told: put together by a macro it isn't found here, and is answered with no. Open ends match to the end of the
+ * text, so no text makes this slow.
+ */
+export const asksInSource = (text: string): boolean => {
+  const code = text.replace(/\\[ \t]*\r?\n/g, "").replace(/\/\*[^]*?(?:\*\/|$)|\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"?/g, (m) => (m[0] === '"' ? '""' : " "));
+  return /\b__has_(include|include_next|embed)\b/.test(code) || /^[ \t]*(#|%:)[ \t]*embed\b/m.test(code);
+};
 /** One sentence whether the file is there or not, so it tells nothing about files outside. */
 const ASKS = "reads or asks about a file in a way a build here doesn't: only the program's own files, the Arduino core and libraries can be included, and not looked for with __has_include, #pragma GCC dependency or pch_preprocess";
 /**
@@ -242,7 +277,7 @@ export function readProblems(err: string, own: (path: string) => string | undefi
 
 const MCU = "-mmcu=atmega328p";
 /** What platform.txt and boards.txt give each board: its name for the core, and its pins' variant (the Nano's has A6 and A7). */
-export type ArduinoTarget = Exclude<CodeTarget, "pico">;
+export type ArduinoTarget = Exclude<CodeTarget, "pico" | "esp32" | "esp32cam">;
 const BOARD: Record<ArduinoTarget, { define: string; variant: string }> = { uno: { define: "AVR_UNO", variant: "standard" }, nano: { define: "AVR_NANO", variant: "eightanaloginputs" } };
 const CXX = ["-std=gnu++11", "-fpermissive", "-fno-exceptions", "-fno-threadsafe-statics", "-Wno-error=narrowing"];
 const avrKit = (t: Toolchain, target: ArduinoTarget): Kit => {
@@ -258,9 +293,35 @@ const avrKit = (t: Toolchain, target: ArduinoTarget): Kit => {
   };
 };
 
+/** asmRefusal's way for textRefusal: piece by piece, never between a line and the one that goes on with it. */
+async function textRefusedIn(text: string): Promise<string | undefined> {
+  for (let at = 0; at < text.length; ) {
+    let e = text.indexOf("\n", at + 50_000);
+    while (e >= 0 && text.slice(text.lastIndexOf("\n", e - 1) + 1, e).trimEnd().endsWith("\\")) e = text.indexOf("\n", e + 1);
+    const to = e < 0 ? text.length : e + 1, no = textRefusal(text.slice(at, to));
+    if (no) return no;
+    at = to;
+    await new Promise((r) => setImmediate(r));
+  }
+  return undefined;
+}
+
 /** The core as a library, built once for as long as this server runs: its folder. */
 const cores = new Map<string, Promise<string>>();
 let coreHome: string | undefined;
+/** Where what is built of the core is kept, gone when this server ends. */
+function keptHome(): string {
+  if (!coreHome) {
+    const made = (coreHome = mkdtempSync(join(realpathSync(tmpdir()), "zhinu-code-core-")));
+    process.on("exit", () => rmSync(made, { recursive: true, force: true }));
+  }
+  return coreHome;
+}
+/**
+ * The objects of the core's own libraries (`free` in buildOne: nothing of anybody else's is in them), by a hash of the
+ * checked text they are made of and how. Wi-Fi's are minutes of work, and the same in every program.
+ */
+const keptObjects = new Map<string, string>();
 async function coreLibrary(t: Toolchain, target: CodeTarget, kit: Kit): Promise<string> {
   const key = `${target} ${t.core}`;
   let p = cores.get(key);
@@ -269,12 +330,8 @@ async function coreLibrary(t: Toolchain, target: CodeTarget, kit: Kit): Promise<
     if (f && existsSync(join(f, "core.a"))) return f;
   }
   p = (async () => {
-    if (!coreHome) {
-      const made = (coreHome = mkdtempSync(join(realpathSync(tmpdir()), "zhinu-code-core-")));
-      process.on("exit", () => rmSync(made, { recursive: true, force: true }));
-    }
-    const dir = mkdtempSync(join(coreHome, "c-"));
-    const box: Tools = { cwd: dir, reads: [t.core, t.gcc], deadline: performance.now() + CORE_MS, stepMs: STEP_MS };
+    const dir = mkdtempSync(join(keptHome(), "c-"));
+    const box: Tools = { cwd: dir, reads: [t.core, t.gcc, ...(t.sdk ? [t.sdk] : [])], deadline: performance.now() + CORE_MS, stepMs: STEP_MS, ...(kit.env ? { env: kit.env } : {}) };
     const jobs = kit.sources();
     const objects = jobs.map((j) => `${j.name}.o`);
     const next = async (): Promise<void> => {
@@ -314,7 +371,7 @@ export function unnamed(elf: Buffer, folder: string, anyCase = process.platform 
   return elf;
 }
 
-export interface Built { build: CodeBuild; hex?: string; elf?: Buffer }
+export interface Built { build: CodeBuild; hex?: string; elf?: Buffer; image?: Buffer }
 /** For the tests: `fence: false` leaves only the checks behind it, `stepMs` a shorter time for each program. */
 export interface BuildOptions { fence?: boolean; stepMs?: number; /** The board it is for; an Uno when nothing is said. */ target?: CodeTarget; /** Where to look for libraries, instead of this computer's places. */ libraries?: string[] }
 
@@ -336,10 +393,10 @@ const MISSING = /^(.*?):\d+:\d+: fatal error: ([^:\n]{1,200}): No such file or d
 
 async function buildOne(t: Toolchain, name: string, main: string, sources: Record<string, string>, sourceHash: string, o: BuildOptions): Promise<Built> {
   // realpath: the temporary folder may be a link (macOS), and the compiler's messages name files inside it.
-  const target = o.target ?? "uno", kit = target === "pico" ? picoKit(t) : avrKit(t, target);
+  const target = o.target ?? "uno", kit = target === "pico" ? picoKit(t) : target === "esp32" || target === "esp32cam" ? esp32Kit(t, target === "esp32cam") : avrKit(t, target);
   const work = mkdtempSync(join(realpathSync(tmpdir()), "zhinu-code-"));
   /** The libraries it uses, each copied to `libs/<n>-<folder's name>`. */
-  const used: { library: Library; at: string; assembly: boolean }[] = [];
+  const used: { library: Library; at: string; assembly: boolean; /** It came with the core. */ core: boolean }[] = [];
   const at = new Date().toISOString(), unfenced = o.fence === false || !fenced() ? ", without a fence round it (bubblewrap, on Linux)" : "";
   const base = () => ({ at, sourceHash, tool: `${[t.label, ...used.map((x) => libraryLabel(x.library))].join(", ")}${unfenced}` });
   const failed = (problems: CodeProblem[]): Built => ({ build: { ok: false, ...base(), problems } });
@@ -362,30 +419,92 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       }
     }
     if (!units.length) return refuse("There is nothing to compile");
-    writeFileSync(join(src, GUARD), `${GUARD_TEXT}${kit.after}`);
-    for (const f of readdirSync(src)) utimesSync(join(src, f), 1, 1);
-
-    const real = (f: string) => {
-      const p = resolve(src, f);
-      try {
-        return realpathSync(p);
-      } catch {
-        return p; // judged by its name
-      }
+    /** Headers of the core's own libraries that ask for files: read with `asksFirst`. */
+    const askers: string[] = [];
+    const writeGuards = () => {
+      const texts: Record<string, string> = kit.asksFirst === undefined ? { [GUARD]: `${GUARD_TEXT}${kit.after}` } : {
+        [GUARD]: `${kit.asksFirst}${askers.length ? `#ifdef __cplusplus\n${askers.map((h) => `#include <${h}>\n`).join("")}#endif\n` : ""}#include "${GUARD_END}"\n${NO_ANSWER}${kit.after}`, [GUARD_END]: "", [CORE_GUARD]: CORE_GUARD_TEXT,
+      };
+      for (const [f, text] of Object.entries(texts)) (writeFileSync(join(src, f), text), utimesSync(join(src, f), 1, 1));
     };
-    const toolchain = [realpathSync(t.core), realpathSync(t.gcc), libs];
-    const ours = (f: string) => toolchain.some((a) => isInside(real(f), a));
+    writeGuards();
+    for (const f of readdirSync(src)) utimesSync(join(src, f), 1, 1);
+    if (kit.asksFirst !== undefined) for (const [f, text] of Object.entries(sources)) if (!/\.(md|txt)$/i.test(f) && asksInSource(text)) return refuse(`${f} ${ASKS}`, f);
+
+    /** The compiler names the same few hundred headers for every source: each is looked up once. */
+    const places = new Map<string, string>();
+    const real = (f: string) => {
+      const p = resolve(src, f), was = places.get(p);
+      if (was !== undefined) return was;
+      let is = p; // judged by its name
+      try {
+        is = realpathSync(p);
+        places.set(p, is);
+      } catch { /* not there, or not yet */ }
+      return is;
+    };
+    /** `test` for every file, giving way to the server's other work. */
+    const every = async (files: Iterable<string>, test: (f: string) => boolean): Promise<boolean> => {
+      let until = performance.now() + 8;
+      for (const f of files) {
+        if (!test(f)) return false;
+        if (performance.now() < until) continue;
+        await new Promise((r) => setImmediate(r));
+        until = performance.now() + 8;
+      }
+      return true;
+    };
+    const toolchain = [realpathSync(t.core), realpathSync(t.gcc), ...(t.sdk ? [realpathSync(t.sdk)] : []), libs];
+    /** A yes about a file that is there stays one while a build runs: asked once a file. */
+    const once = (test: (f: string) => boolean) => {
+      const yes = new Set<string>();
+      return (f: string) => {
+        if (yes.has(f)) return true;
+        const is = test(f);
+        if (is && places.has(resolve(src, f))) yes.add(f);
+        return is;
+      };
+    };
+    const ours = once((f) => toolchain.some((a) => isInside(real(f), a)));
     /** The program's file a path is: right in the build's folder and by its own name, not any file called the same. */
     const own = (f: string) => {
       const p = resolve(src, f);
       return dirname(p) === src && Object.hasOwn(sources, basename(p)) ? basename(p) : undefined;
     };
     const known = (f: string) => ours(f) || isInside(real(f), src);
+    const coreDir = realpathSync(t.core), ofCore = (l: Library) => kit.asksFirst !== undefined && isInside(realpathSync(l.dir), coreDir);
+    /** The toolchain's, or of a library that came with the core: read while the compiler still answers for files. */
+    const trusted = once((f) => {
+      const p = real(f);
+      return toolchain.some((a) => a !== libs && isInside(p, a)) || used.some((x) => x.core && isInside(p, resolve(src, x.at)));
+    });
+
+    /**
+     * What is read while the compiler still answers for files: the guard's headers by themselves, before any program (`-H`
+     * doesn't name files that come by `-include`). A header that is missing yet (of a library still to be brought in) is
+     * passed over (`-MG`), so every file that is read is named here. Undefined: they can't be read.
+     */
+    const isOne = (f: string, ...of: string[]) => of.some((x) => resolve(src, f) === join(src, x));
+    const readBefore = new Map<string, string[] | undefined>();
+    const readFirst = async (gcc: string, c: boolean, flags: string[]): Promise<string[] | undefined> => {
+      const key = `${c} ${askers.length} ${used.length}`;
+      if (!readBefore.has(key)) {
+        const at = c ? ".first.c" : ".first.cpp", deps = ".first.d";
+        writeFileSync(join(src, at), "");
+        const e = await runTool(gcc, ["-M", "-MG", "-MF", deps, "-w", "-include", GUARD, ...flags, at], box);
+        const names = !e.code && !e.stopped && existsSync(join(src, deps)) ? depsOf(readFileSync(join(src, deps), "utf8")).filter((f) => !isOne(f, at, GUARD, GUARD_END) && existsSync(resolve(src, f))) : undefined;
+        for (const f of [at, deps]) rmSync(join(src, f), { force: true });
+        readBefore.set(key, names);
+      }
+      return readBefore.get(key);
+    };
 
     let installed: Library[] | undefined;
     /** Brings in the library that has a header; else says why there is none. `by`: the library that asks for it. */
-    const bring = (header: string, by: Library | undefined): string | undefined => {
-      const { library, other } = libraryWith((installed ??= librariesIn(o.libraries ?? libraryPlaces(t))), header, kit.architecture);
+    const bring = async (header: string, by: Library | undefined): Promise<string | undefined> => {
+      installed ??= await librariesFound(o.libraries ?? libraryPlaces(t));
+      const { library, other } = libraryWith(installed, header, kit.architecture);
+      await new Promise((r) => setImmediate(r));
       if (library && !used.some((x) => x.library.dir === library.dir)) {
         if (used.length >= LIBRARIES_MAX) return `The program needs more than ${LIBRARIES_MAX} libraries: it isn't built`;
         const to = `${used.length}-${basename(library.dir).replace(/[^\w.-]/g, "_")}`;
@@ -396,7 +515,9 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
           // The system's own words name folders.
           return e instanceof Error && !("code" in e) ? e.message : `${library.name} couldn't be read from the Arduino folder`;
         }
-        used.push({ library, at: `../libs/${to}`, assembly: got.assembly });
+        const core = ofCore(library);
+        used.push({ library, at: `../libs/${to}`, assembly: got.assembly, core });
+        if (core && /\b__has_include\b/.test(readFileSync(join(libs, to, header), "latin1"))) (askers.push(header), writeGuards());
         units.push(...got.units.map((u) => ({ path: `../libs/${to}/${u}`, library })));
         return undefined;
       }
@@ -407,8 +528,8 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
 
     // The .elf goes with the cell to other people: no folder of this computer in it.
     const nameless = [`-fdebug-prefix-map=${src}=.`, `-fdebug-prefix-map=${t.core}=arduino`, `-fdebug-prefix-map=${t.gcc}=${kit.prefix}-gcc`, `-fdebug-prefix-map=${toolchain[1]}=${kit.prefix}-gcc`];
-    const box: Tools = { cwd: src, reads: [t.core, t.gcc, libs], deadline: performance.now() + BUILD_MS, stepMs: o.stepMs ?? STEP_MS, ...(o.fence === undefined ? {} : { fence: o.fence }) };
-    const problems: CodeProblem[] = [];
+    const box: Tools = { cwd: src, reads: [t.core, t.gcc, ...(t.sdk ? [t.sdk] : []), libs], deadline: performance.now() + (kit.buildMs ?? BUILD_MS), stepMs: o.stepMs ?? STEP_MS, ...(kit.env ? { env: kit.env } : {}), ...(o.fence === undefined ? {} : { fence: o.fence }) };
+    const problems: CodeProblem[] = kit.note ? [{ text: kit.note, severity: "warning" }] : [];
     const objects: string[] = [];
     let size = 0;
     /** What one source leaves on the way to its object: gone before the next, also when it didn't compile, so a program of many files doesn't fill the disk (N5). */
@@ -429,13 +550,25 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       const outside = () => refuse(`${name} ${ASKS}`, file);
       /** A problem in a library, said of it: its files aren't the person's to open here. */
       const said = (all: CodeProblem[]) => (library ? all.filter((p) => p.severity === "error").map((p) => ({ text: `The library ${library.name} doesn't build for this board: ${p.text}`, severity: p.severity })) : all);
-      let ready = false;
+      let ready = false, free = !!library && ofCore(library);
       while (!ready) {
-        const e = await runTool(gcc, ["-E", "-H", "-MD", "-MF", deps, "-Wsystem-headers", "-include", GUARD, ...flags(), u, "-o", text], box);
+        const e = await runTool(gcc, ["-E", "-H", "-MD", "-MF", deps, "-Wsystem-headers", "-include", free ? CORE_GUARD : GUARD, ...flags(), u, "-o", text], box);
         const { files, rest } = openedIn(e.err);
         // First of all: which files did it open? If one isn't allowed, nothing the compiler said is shown.
         const all = new Set([...files, ...(existsSync(join(src, deps)) ? depsOf(readFileSync(join(src, deps), "utf8")) : [])]);
-        if (![...all].every(known)) return outside();
+        if (kit.asksFirst !== undefined) {
+          // What was read while the compiler answered for files must be the core's, or its answer could be somebody's question. Before
+          // anything else, so that what is said doesn't depend on the answer either.
+          const first = free ? [...all].filter((f) => !isOne(f, CORE_GUARD)) : await readFirst(gcc, c, flags());
+          // Not readable: with a library of somebody else's it may be that one's doing (`#error` if a file is there), so nothing else is said than of its file.
+          if (!first && !used.some((x) => !x.core)) return refuse("The core's own headers can't be read: it isn't built");
+          if (!first || !(await every(first, trusted))) {
+            if (!free) return refuse("A library has a file with the name of one of the core's: it isn't built");
+            free = false; // a library of somebody else's in one of the core's: under the same rule as the program
+            continue;
+          }
+        }
+        if (!(await every(all, known))) return outside();
         if (asksIn(rest)) {
           // Asked in a library's header that a program includes: that isn't the program's doing.
           const by = library ?? used.find((x) => rest.split("\n").some((l) => l.startsWith(`${x.at}/`) && asksIn(l)))?.library;
@@ -451,7 +584,7 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
         // Whether a file outside exists isn't said either.
         if ([...rest.matchAll(/: ([^:\n]+): (?:No such file|Permission denied|Not a directory|Is a directory)/g)].some((m) => leaves(m[1]!))) return outside();
         const missing = MISSING.exec(rest);
-        const why = missing && bring(missing[2]!, library ?? used.find((x) => missing[1]!.startsWith(`${x.at}/`))?.library);
+        const why = missing && await bring(missing[2]!, library ?? used.find((x) => missing[1]!.startsWith(`${x.at}/`))?.library);
         if (missing && !why) continue; // with that library, once more
         const p = readProblems(rest, own, ours);
         if (why) {
@@ -463,7 +596,24 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       if (!ready) continue;
       // From here on only this text counts: what the next program obeys is checked in what it reads.
       if (statSync(join(src, text)).size > TEXT_MAX) return refuse(`${name} is too much code for a build here`, file);
-      if (textRefusal(readFileSync(join(src, text), "latin1"))) return outside();
+      const checked = readFileSync(join(src, text));
+      if (await textRefusedIn(checked.toString("latin1"))) return outside();
+      let key: string | undefined;
+      if (free) {
+        const hash = createHash("sha256").update([t.core, t.label, c, ...kit.common, ...(c ? kit.c : kit.cxx), ...kit.machine, ""].join("\0"));
+        for (let i = 0; i < checked.length; i += 500_000) {
+          hash.update(checked.subarray(i, i + 500_000));
+          await new Promise((r) => setImmediate(r));
+        }
+        key = hash.digest("hex");
+      }
+      const kept = key && keptObjects.get(key);
+      if (kept && existsSync(kept)) {
+        copyFileSync(kept, join(src, `${out}.o`));
+        objects.push(`${out}.o`);
+        if ((size += statSync(kept).size) > OBJECTS_MAX) return refuse("The program is far too big for this board");
+        continue;
+      }
       const s = await runTool(gcc, ["-S", "-x", c ? "cpp-output" : "c++-cpp-output", "-fpreprocessed", ...flags(), ...(library ? ["-w"] : []), text, "-o", `${out}.s`], box);
       problems.push(...said(readProblems(s.err, own, ours)));
       if (s.code) {
@@ -476,6 +626,11 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       if (no) return refuse(library ? `${name}: ${no}` : no, file);
       const a = await runTool(join(t.bin, `${kit.prefix}-gcc${EXE}`), ["-c", ...kit.machine, "-x", "assembler", `${out}.s`, "-o", `${out}.o`], box);
       if (a.code) problems.push({ text: a.stopped ? a.err.trim().split("\n").pop()! : `The assembler refused ${library ? name : "the code"}: ${/Error: (.{0,200})/.exec(a.err)?.[1] ?? "it gave no reason"}`, severity: "error" });
+      if (key && !a.code) {
+        const to = join(keptHome(), `${key}.o`);
+        copyFileSync(join(src, `${out}.o`), to);
+        keptObjects.set(key, to);
+      }
       objects.push(`${out}.o`);
       clear(); // only the object is needed further
       if (!a.code && (size += statSync(join(src, `${out}.o`)).size) > OBJECTS_MAX) return refuse("The program is far too big for this board");
@@ -490,6 +645,16 @@ async function buildOne(t: Toolchain, name: string, main: string, sources: Recor
       return failed([...problems, ...(p.length ? p : [{ text: l.stopped ? l.err.trim().split("\n").pop()! : "The program doesn't link", severity: "error" as const }])]);
     }
     const elf = `build/${name}.elf`;
+    if (kit.image) {
+      const whole = readFileSync(join(src, "out.elf"));
+      let made: Buffer;
+      try {
+        made = kit.image(unnamed(whole, dirname(dirname(dirname(t.core)))));
+      } catch (e) {
+        return failed([...problems, { text: (e as Error).message, severity: "error" }]);
+      }
+      return { build: { ok: true, ...base(), elf, image: `build/${name}.bin`, problems }, elf: whole, image: made };
+    }
     if (!kit.hex) return { build: { ok: true, ...base(), elf, image: elf, problems }, elf: unnamed(readFileSync(join(src, "out.elf")), dirname(dirname(dirname(t.core)))) };
     const h = await runTool(join(t.bin, `avr-objcopy${EXE}`), ["-O", "ihex", "-R", ".eeprom", "out.elf", "out.hex"], box);
     if (h.code) return failed([...problems, { text: "No .hex could be made from the program", severity: "error" }]);

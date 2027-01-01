@@ -17,7 +17,7 @@ test("model button, mode menu, + menu and ☰ in the chat window", async ({ page
   const chat = page.locator(".chat");
 
   // The line under the box: the model button opens the settings; no separate Model settings / New chat buttons.
-  await expect(chat.getByRole("button", { name: "Model settings", exact: true })).toHaveCount(0);
+  await expect(chat.locator(".chat-input").getByRole("button", { name: "Model settings", exact: true })).toHaveCount(0);
   await expect(chat.locator(".chat-head").getByRole("button", { name: "New chat" })).toHaveCount(0);
   await chat.locator(".chat-model").click();
   await expect(chat.locator(".chat-settings")).toBeVisible();
@@ -102,7 +102,7 @@ test("the message box: one rounded box, + bottom left, send then mic bottom righ
   for (const r of [plus, s, text]) expect(overlap(r, b)).toBeGreaterThanOrEqual(r.width * r.height * 0.95);
   expect(plus.x).toBeLessThan(s.x);
   expect(plus.y).toBeGreaterThanOrEqual(text.y + text.height - 2);
-  const mic = chat.getByRole("button", { name: "Dictate" });
+  const mic = chat.locator(".mic");
   if (await mic.count()) expect((await mic.boundingBox())!.x).toBeGreaterThan(s.x); // the mic is rightmost
   await expect(chat.getByRole("button", { name: "Unit", exact: true })).toHaveCount(0); // no "Scan unit"
   // The line under the box: right-aligned, outside it, at a narrow and a wide width.

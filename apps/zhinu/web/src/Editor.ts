@@ -901,7 +901,7 @@ export function useEditor(o: Options) {
       if (!doc || !o.selection.length) return false;
       const center = selectionCenter();
       if (!center) return false;
-      const clip = copyObjects(doc, o.selection.map((x) => x.id), center);
+      const clip = copyObjects(doc, o.selection.map((x) => x.id), center, o.project?.libraries);
       if (!clipSize(clip)) return false;
       clipboard = clip;
       const n = clipSize(clip);

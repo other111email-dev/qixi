@@ -42,8 +42,8 @@ describe("plot view v3", () => {
   });
 
   it("migrates v1 (and no version) through v2 to v3", () => {
-    expect(checkPlotView({ schemaVersion: 1, layout: "each", strips: [{ id: "a", signals: ["V(/OUT)"] }], styles: {}, x: { min: 1, max: 2 } })).toMatchObject({ schemaVersion: 6, layout: "each", strips: [{ id: "a", x: { min: 1, max: 2 } }] });
-    expect(checkPlotView({ strips: [], styles: {} }).schemaVersion).toBe(6);
+    expect(checkPlotView({ schemaVersion: 1, layout: "each", strips: [{ id: "a", signals: ["V(/OUT)"] }], styles: {}, x: { min: 1, max: 2 } })).toMatchObject({ schemaVersion: 7, layout: "each", strips: [{ id: "a", x: { min: 1, max: 2 } }] });
+    expect(checkPlotView({ strips: [], styles: {} }).schemaVersion).toBe(7);
     expect(() => checkPlotView({ schemaVersion: 9, strips: [] })).toThrow(/schemaVersion 9/);
   });
 

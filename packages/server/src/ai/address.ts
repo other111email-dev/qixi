@@ -26,12 +26,15 @@ const internet = new BlockList();
 internet.addSubnet("2000::", 3, "ipv6");
 for (const [net, bits] of [["2001::", 23], ["2001:db8::", 32], ["2002::", 16], ["3fff::", 20]] as const) special.addSubnet(net, bits, "ipv6");
 
+/** An address that belongs to the internet, whoever has it: a neighbour of this computer's too. */
+export function internetIp(ip: string): boolean {
+  const v = isIP(ip);
+  return !!v && !ip.includes("%") && !special.check(ip, v === 4 ? "ipv4" : "ipv6") && (v === 4 || internet.check(ip, "ipv6"));
+}
 /** An address on the internet, and not on a network this computer is in. */
 export function publicIp(ip: string): boolean {
-  const v = isIP(ip);
-  if (!v || ip.includes("%")) return false;
-  const kind = v === 4 ? "ipv4" : "ipv6";
-  if (special.check(ip, kind) || (v === 6 && !internet.check(ip, "ipv6"))) return false;
+  if (!internetIp(ip)) return false;
+  const kind = isIP(ip) === 4 ? "ipv4" : "ipv6";
   // A computer with public addresses of its own (IPv6 at home): its neighbours have them too.
   const near = new BlockList();
   for (const a of Object.values(networkInterfaces()).flat()) {
@@ -49,7 +52,7 @@ export const homeHost = (host: string): boolean => {
   return isIP(h) ? !publicIp(h) : /^[\w-]+(\.local)?$/.test(h);
 };
 
-const REFUSED = "That address can't be used here: only a service on the internet, over https. The owner of this Qixi can allow another one";
+const REFUSED = "That address can't be used here: only a service on the internet, over https. The server admin can allow another one";
 
 export interface AddressRules {
   /** Origins the owner lists (QIXI_OWN_AI_ADDRESSES), http and home addresses included. */
@@ -58,8 +61,8 @@ export interface AddressRules {
   own?: string | undefined;
 }
 
-/** The origins in QIXI_OWN_AI_ADDRESSES, separated by commas or spaces. What isn't an address is left out, and said. */
-export function allowedAddresses(env: string | undefined): string[] {
+/** The origins in a setting (QIXI_OWN_AI_ADDRESSES, QIXI_PUSH_ADDRESSES), separated by commas or spaces. What isn't an address is left out, and said. */
+export function allowedAddresses(env: string | undefined, name = "QIXI_OWN_AI_ADDRESSES"): string[] {
   return (env ?? "").split(/[\s,]+/).filter(Boolean).flatMap((a) => {
     try {
       const u = new URL(a);
@@ -67,7 +70,7 @@ export function allowedAddresses(env: string | undefined): string[] {
     } catch {
       /* below */
     }
-    console.error(`Qixi: QIXI_OWN_AI_ADDRESSES: ${a} isn't an address (like http://192.168.1.20:11434)`);
+    console.error(`Qixi: ${name}: ${a} isn't an address (like http://192.168.1.20:11434)`);
     return [];
   });
 }
@@ -88,7 +91,7 @@ export function cleanBaseUrl(raw: unknown, o: { v1?: boolean } = {}): string {
 }
 
 /** A `fetch` for one person's own address. */
-export const OWN_UNKNOWN = "Qixi can't look up its own address just now, so it can't tell whether that one is its own. Try again in a while; the owner of this Qixi can also list the address, and then it is used without that check";
+export const OWN_UNKNOWN = "Qixi can't look up its own address just now, so it can't tell whether that one is its own. Try again in a while; the server admin can also list the address, and then it is used without that check";
 
 export function guardedFetch(rules: AddressRules): typeof fetch {
   return async (input, init) => {
@@ -176,7 +179,7 @@ function request(url: URL, init: RequestInit | undefined, how: { lookup?: Lookup
     });
     req.on("close", () => whole || reject(new Error("The connection was closed before there was an answer")));
     req.on("error", (e) => reject(e.message === REFUSED ? new Error(REFUSED) : e));
-    req.end(init?.body == null ? undefined : String(init.body));
+    req.end(init?.body == null ? undefined : init.body instanceof Uint8Array ? init.body : String(init.body));
   });
 }
 

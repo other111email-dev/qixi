@@ -83,7 +83,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: core and small packages, unit: "packages/core packages/board packages/kicad-io packages/kb packages/kb-zhinu packages/cli packages/kb-host packages/mcp packages/agent apps/qixi" }
+          - { name: core and small packages, unit: "packages/core packages/board packages/kicad-io packages/kb packages/kb-zhinu packages/rooms-core packages/cli packages/kb-host packages/mcp packages/agent apps/qixi" }
           - { name: server 1, unit: "packages/server", shard: 1/3 }
           - { name: server 2, unit: "packages/server", shard: 2/3 }
           - { name: server 3, unit: "packages/server", shard: 3/3 }

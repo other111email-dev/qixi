@@ -24,6 +24,7 @@
  *  A new family: `formStore<State>({ sketches: [] })`, `useXForms = X.use`, a `<FormRow store={X} …>` component, and its
  *  `cancelXForm` into tools.tsx's "Done" entry, its command list into the view's commands, its component beside the others.
  */
+import { kbAddress } from "@zhinu/core";
 import { focusFirst } from "./focus-first.ts";
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { type CommandDef } from "@qixi/workbench";
@@ -747,7 +748,7 @@ export function SheetForm() {
         <span className="nl-small"><b>Flat pattern</b>{Object.keys(s.trees).length > 1 ? ` of ${s.trees[x.body]?.body.title ?? x.body}` : ""} {+x.size[0].toFixed(2)} × {+x.size[1].toFixed(2)} mm, {x.bends.length} bend{x.bends.length === 1 ? "" : "s"}{x.file ? `, ${x.file}` : ""}</span>
         <span style={{ display: "inline-block", width: 160, height: 60, color: "var(--fg, currentColor)" }} data-testid="sheet-flat-svg" dangerouslySetInnerHTML={{ __html: x.svg.replace(/width="[^"]*mm" height="[^"]*mm"/, 'width="160" height="60" preserveAspectRatio="xMidYMid meet"') }} />
         {x.outside.length ? <span className="nl-small">{x.cutouts ? `Cut-outs in it: ${x.outside.join(", ")}` : `Not in it: ${x.outside.join(", ")}`}</span> : null}
-        {x.file && <a className="mini" href={`/kb-file/${x.file.split("/").map(encodeURIComponent).join("/")}`} download={x.file.split("/").pop()}>DXF</a>}
+        {x.file && <a className="mini" href={kbAddress(`/kb-file/${x.file.split("/").map(encodeURIComponent).join("/")}`)} download={x.file.split("/").pop()}>DXF</a>}
       </div>
     );
   }

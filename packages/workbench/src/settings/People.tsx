@@ -1,27 +1,28 @@
 /**
  * Settings, People and devices (Qixi Q0058), in both apps: the owner makes a one-time link for a named person, says
- * what they may do, and signs devices out; everyone else sees who they are here and can sign this device out. Only
- * a person can (the session refuses agents).
+ * what they may do, and signs devices out. Only a person can (the session refuses agents). Everyone's own is in Your account (Q0300).
  */
+import { clockTime } from "./clock.ts";
 import { useCallback, useEffect, useState } from "react";
 import type { AccessLevel, AccessLink, AccessList, AccessMe } from "@zhinu/core";
 import { lazyPanel } from "../lazy-panel.tsx";
 import { onQixisComputer } from "../this-computer.ts";
-import { OwnAccounts } from "./Accounts.tsx";
+import { openAccount } from "../account/account-open.ts";
 import type { SettingsClient } from "./sections.tsx";
+import { signOut } from "./sign-out.ts";
 
 /** Loaded when a link is made. */
 const SignInCode = lazyPanel(() => import("./SignInCode.tsx"), "SignInCode", null);
 
 const LEVELS: { id: AccessLevel; name: string; may: string }[] = [
-  { id: "viewer", name: "View", may: "looks at everything shared, changes nothing" },
-  { id: "editor", name: "Edit", may: "edits designs and runs simulations" },
-  { id: "owner", name: "Owner", may: "everything: terminals, files, settings and people" },
+  { id: "viewer", name: "Viewer", may: "looks at everything shared, changes nothing" },
+  { id: "editor", name: "Editor", may: "edits designs and runs simulations" },
+  { id: "owner", name: "Server admin", may: "everything: terminals, files, settings and people" },
 ];
 const REFRESH_MS = 5000;
 const levelName = (l: AccessLevel) => LEVELS.find((x) => x.id === l)!.name;
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-const time = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => clockTime(iso, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** The address to give: the Wi-Fi one the server knows, else the one this page was opened at. */
 export function linkUrl(l: Pick<AccessLink, "path" | "urls">, origin: string): string {
@@ -39,21 +40,20 @@ function LevelChoice({ value, set, label, disabled }: { value: AccessLevel; set(
 export function PeopleSection({ client, toast }: { client: SettingsClient; toast(text: string): void }) {
   const me = client.hello.access;
   if (!me) return <p className="muted">These designs are kept on this device: nobody else is here.</p>;
-  return me.level === "owner" ? <Owner client={client} me={me} toast={toast} /> : <Me client={client} me={me} />;
+  return <Owner client={client} me={me} toast={toast} />;
 }
 
-function Me({ client, me }: { client: SettingsClient; me: AccessMe }) {
+/** Settings, Your account: what they may do here; the rest is in its own window (Q0300). */
+export function AccountSection({ me }: { me: AccessMe | undefined }) {
+  const signedIn = me?.via === "device";
   return (
     <>
-      <p>You're signed in as <strong>{me.person}</strong>, with the permission {levelName(me.level)}: {LEVELS.find((l) => l.id === me.level)!.may}.</p>
-      {me.via === "device" && !me.device?.startsWith("app-") && <button type="button" className="mini" onClick={() => signOut(client)}>Sign this device out</button>}
-      {me.via === "device" && <OwnAccounts client={client} />}
+      {signedIn && <p>You're signed in as <strong>{me.person}</strong>, with the permission {levelName(me.level)}: {LEVELS.find((l) => l.id === me.level)!.may}.</p>}
+      <p>{signedIn ? "Your AIs, your accounts at Google or GitHub, the browsers you are signed in with and signing out" : "Your AIs and your designs' files"} are in a window of their own.</p>
+      <button type="button" className="primary" onClick={() => openAccount()}>Open your account</button>
     </>
   );
 }
-
-/** The connection closes with the device, so an error here is the answer that couldn't come any more. */
-const signOut = (client: SettingsClient) => void client.call("access.signOut", {}).catch(() => undefined).then(() => setTimeout(() => location.assign("/sign-in"), 200));
 
 function Owner({ client, me, toast }: { client: SettingsClient; me: AccessMe; toast(text: string): void }) {
   const [list, setList] = useState<AccessList>();
@@ -107,8 +107,8 @@ function Owner({ client, me, toast }: { client: SettingsClient; me: AccessMe; to
             <ul>
               {list.devices.filter((d) => d.person === p.name).map((d) => (
                 <li key={d.id} className="chat-actions">
-                  <span>{d.label}{d.current ? " (this one)" : d.connected ? " (connected)" : ""} <span className="muted">since {day(d.at)}, until {day(d.expires)}</span></span>
-                  <button type="button" className="mini" aria-label={`Sign out ${p.name}'s ${d.label}`} onClick={() => (d.current ? signOut(client) : act(client.call("access.removeDevice", { id: d.id })))}>Sign out</button>
+                  <span>{d.label}{d.current ? " (this one)" : d.connected ? " (connected)" : ""} <span className="muted">since {day(d.at)}, until {day(d.expires)}{d.idle ? `, idle since ${day(d.lastSeen)}` : ""}</span></span>
+                  <button type="button" className="mini" aria-label={`Sign out ${p.name}'s ${d.label}`} onClick={() => (d.current ? void signOut(client, toast) : act(client.call("access.removeDevice", { id: d.id })))}>Sign out</button>
                 </li>
               ))}
               {list.invites.filter((i) => i.person === p.name).map((i) => (

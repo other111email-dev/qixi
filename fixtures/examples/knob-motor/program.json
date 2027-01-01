@@ -1,0 +1,49 @@
+{
+  "summary": {
+    "text": "Reads the knob on A0 about 50 times a second. D9 holds the driver's AIN1 high, and D10 gives AIN2 a PWM: while AIN2 is low the motor is driven, while it is high the motor is braked, so it turns faster the more of the time it is low. With the knob at one end the motor stands, at the other it is driven all the time. When the part of the time changes by 5 of 255 or more, it is sent over serial at 9600 baud.",
+    "by": {
+      "kind": "agent",
+      "id": "examples-build",
+      "model": "claude-opus-5-6",
+      "provider": "anthropic (cloud)",
+      "onBehalfOf": "Ben",
+      "role": "engineer"
+    },
+    "at": "2026-12-28T23:31:27.012Z",
+    "sourceHash": "b1ff782a4d453875"
+  },
+  "build": {
+    "ok": true,
+    "at": "2026-12-28T23:31:11.958Z",
+    "sourceHash": "b1ff782a4d453875",
+    "tool": "Arduino AVR core 1.8.6, avr-gcc 7.3.0",
+    "hex": "build/knob-motor.hex",
+    "elf": "build/knob-motor.elf",
+    "problems": [],
+    "pinsSeen": [
+      {
+        "pin": "D9",
+        "uses": [
+          "output"
+        ]
+      },
+      {
+        "pin": "D10",
+        "uses": [
+          "output",
+          "switching"
+        ]
+      },
+      {
+        "pin": "A0",
+        "uses": [
+          "analog-in"
+        ]
+      }
+    ]
+  },
+  "built": {
+    "knob-motor.elf": "c6dc6e9881103d71d8ab84a7f5b3aa6444c26510b4f5ed135975805b535f44b6",
+    "knob-motor.hex": "07a1dcf052af5d4d959284fb0f189085adba8ca55ef0fee464928d09ff25f0a8"
+  }
+}

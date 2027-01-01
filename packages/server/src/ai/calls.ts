@@ -6,6 +6,7 @@
 import type { AiOffered, AiWhere } from "@zhinu/core";
 import { scrub } from "../parts/keys.ts";
 import { ANSWER_MAX } from "./address.ts";
+import { geminiProblem } from "./gemini.ts";
 import { NONE, type Tokens } from "./use.ts";
 
 /**
@@ -19,12 +20,17 @@ const LIST_MS = 15_000;
 /** Calls of one person that may wait behind the one that runs (windows of theirs answering at once). A choice. */
 const MAX_WAITING = 8;
 export const NOT_NOW = "This AI doesn't answer right now";
+export const NO_ANSWER = "Google didn't answer. Try again in a minute";
+/** The longest that a question waits by itself because Google says when it may be asked again (Q0210), and how often. A choice: its limits are for each minute. */
+const GOOGLE_WAIT_MS = 65_000, GOOGLE_WAITS = 3;
 
 /** One service to call. */
 export interface AiTarget {
   where: AiWhere;
   baseUrl: string;
   key?: string | undefined;
+  /** A person's own Gemini key: its errors are told in Google's terms (gemini.ts). */
+  gemini?: true;
   /** Reaches it: the global fetch for the owner's addresses, `guardedFetch` for anyone else's. */
   fetch: typeof fetch;
 }
@@ -36,6 +42,10 @@ export const anthropicUrl = (): string => (process.env["ANTHROPIC_BASE_URL"] || 
 export class AiRefusal extends Error {
   /** Too long to be kept or sent: the provider takes the message out of the conversation again (agent package, `takenBack`). */
   readonly unsent: boolean;
+  /** Another model that can go on with the chat, offered as a button under the message. */
+  goOn?: { model: string; name: string };
+  /** What a service answered with, for the log. */
+  status?: number;
   constructor(message: string, unsent = false) {
     super(message);
     this.unsent = unsent;
@@ -53,10 +63,11 @@ export function keyText(raw: unknown): string {
 const headersOf = (t: AiTarget): Record<string, string> => (t.where === "anthropic" ? { "anthropic-version": "2023-06-01", ...(t.key ? { "x-api-key": t.key } : {}) } : t.key ? { authorization: `Bearer ${t.key}` } : {});
 
 /** What a service said went wrong, short, in one line, and never with the key in it. */
-function said(body: string, key: string | undefined): string {
+export function said(body: string, key: string | undefined): string {
   let text = "";
   try {
-    const e = (JSON.parse(body) as { error?: { message?: unknown } | string; message?: unknown }) ?? {};
+    type Said = { error?: { message?: unknown } | string; message?: unknown };
+    const b = JSON.parse(body) as Said | Said[], e = (Array.isArray(b) ? b[0] : b) ?? {}; // Google's comes in a list
     text = String((typeof e.error === "object" ? e.error?.message : e.error) ?? e.message ?? "");
   } catch {
     if (!/^\s*</.test(body)) text = body;
@@ -150,13 +161,17 @@ export interface AiCaller {
   used: ((t: Tokens) => void) | undefined;
   /** It answered (undefined) or not. */
   state(p: AiProblem | undefined): void;
+  /** Google has the model no more (Q0210): takes the next one for the person, and says its name. */
+  gone?(): string | undefined;
+  /** This model's day is used up (Q0210): another free one of the same key whose day isn't, to offer. Changes nothing. */
+  day?(): { model: string; name: string } | undefined;
   /** Say the service's own reason to the person: it is their own key, or they are the owner. */
   reasons: boolean;
   /** May a conversation this long be kept and sent? Throws if not. */
   room(bytes: number): void;
   /** One at a time under this name, so what one call took is counted before the next is let through. */
   turn: string;
-  wait?: (ms: number) => Promise<void>;
+  wait?: (ms: number, signal?: AbortSignal | null) => Promise<void>;
 }
 
 const turns = new Map<string, (() => void)[]>();
@@ -176,7 +191,11 @@ export async function inTurn<T>(name: string, fn: () => Promise<T>, busy = "This
   }
 }
 
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** Waits, or ends when the person stopped. */
+const sleep = (ms: number, signal?: AbortSignal | null) => new Promise<void>((ok) => {
+  const end = () => (clearTimeout(t), signal?.removeEventListener("abort", end), ok()), t = setTimeout(end, ms);
+  signal?.addEventListener("abort", end, { once: true });
+});
 
 /** About how many tokens a text is, where the service doesn't say: four letters each (FITTED), a picture as 1,600. */
 export const guess = (body: string): number => {
@@ -218,16 +237,25 @@ function toolCalls(body: unknown): number {
   return (Array.isArray(asked) ? asked.length : 0) + (Array.isArray(b?.content) ? b.content.filter((x) => (x as { type?: unknown } | null)?.type === "tool_use").length : 0);
 }
 
-/** A model that can't take a picture or call tools says so with a 4xx, which the provider answers by asking again without. */
-const RETRIED_WITHOUT = /image|vision|multimodal|mmproj|support (tools|tool)|tools? (are|is) not supported/i;
+/** A model that can't take a picture or call tools, or names the longest answer otherwise (say.ts), says so with a 4xx, which the provider answers by asking again without. */
+const RETRIED_WITHOUT = /image|vision|multimodal|mmproj|support (tools|tool)|tools? (are|is) not supported|max_(completion_)?tokens/i;
 
-async function call(c: AiCaller, url: URL, body: string, beta: string | null): Promise<Response> {
+/** What a question may bring along beside its body. */
+export interface Asked {
+  /** Told when it waits for Google by itself. */
+  waiting?: (words: string) => void;
+  /** The longest that it may wait for Google altogether (ms): whoever gives up after a while themselves says so. */
+  patience?: number;
+}
+
+async function call(c: AiCaller, url: URL, body: string, beta: string | null, signal: AbortSignal | null | undefined, asked: Asked, seen: { status?: number }): Promise<Response> {
   const t = c.target();
   const to = t.where === "anthropic" ? `${t.baseUrl}/v1/messages${url.search}` : `${t.baseUrl}/chat/completions`;
   const failed = (p: AiProblem): never => {
     c.state(p);
     throw new AiRefusal(c.reasons ? `${NOT_NOW}: ${p.why}` : NOT_NOW);
   };
+  let waits = 0, patience = asked.patience ?? Infinity;
   for (let again = 0; ; again++) {
     let res: Response, text: string;
     try {
@@ -252,11 +280,40 @@ async function call(c: AiCaller, url: URL, body: string, beta: string | null): P
       if (n > CALLS_MAX) throw new AiRefusal(`This AI asked for ${n} tools in one answer, and ${CALLS_MAX} is the most: nothing of it was done. Ask again, for less at a time`);
       return new Response(text, { status: 200, headers: { "content-type": "application/json" } });
     }
+    seen.status = res.status;
     const why = said(text, t.key);
+    if (t.gemini) {
+      const p = geminiProblem(res.status, text, why, Date.now());
+      const ms = p.kind === "minute" && p.waitMs !== undefined && p.waitMs <= Math.min(GOOGLE_WAIT_MS, patience) && waits < GOOGLE_WAITS ? p.waitMs + 500 : p.kind === "busy" && again < 2 ? 1000 * 4 ** again : undefined;
+      if (ms !== undefined) {
+        if (p.kind === "minute") {
+          waits++;
+          patience -= ms;
+          const s = Math.ceil(ms / 1000);
+          asked.waiting?.(`Google's limit for this minute is reached. Qixi goes on by itself in ${s} second${s === 1 ? "" : "s"}.`);
+        }
+        await (c.wait ?? sleep)(ms, signal);
+        if (signal?.aborted) throw signal.reason; // stopped while it waited: not asked again
+        c.target();
+        continue;
+      }
+      c.state({ key: ["key", "new", "account"].includes(p.kind), why: p.words });
+      if (res.status >= 400 && res.status < 500 && TOO_LONG.test(why)) throw new AiRefusal("This chat has become too long for this AI: start a new chat");
+      if (p.kind === "other" && RETRIED_WITHOUT.test(why)) return new Response(JSON.stringify({ error: { message: why } }), { status: 400, headers: { "content-type": "application/json" } });
+      if (p.kind === "day") {
+        const other = c.day?.();
+        const e = new AiRefusal(`${p.words}. ${other ? `${other.name} can go on now` : "Your key's other free models are used up for today too, or there are none. You can use another AI until then"}`);
+        if (other) e.goOn = other;
+        throw e;
+      }
+      const next = p.kind === "gone" ? c.gone?.() : undefined;
+      throw new AiRefusal(next ? `${p.words}. Qixi uses ${next} from now on: send your message again` : p.kind === "gone" ? `${p.words}. Enter your key again in Your account, under Your AIs, and Qixi looks for another` : p.words);
+    }
     if ([429, 500, 502, 503, 529].includes(res.status) && again < 2) {
       const after = Number(res.headers.get("retry-after"));
       if (!(after > 20)) {
-        await (c.wait ?? sleep)(after > 0 ? after * 1000 : 1000 * 4 ** again);
+        await (c.wait ?? sleep)(after > 0 ? after * 1000 : 1000 * 4 ** again, signal);
+        if (signal?.aborted) throw signal.reason; // stopped while it waited: not asked again
         // Something may have changed in the meantime: a person taken off, everything turned off.
         c.target();
         continue;
@@ -294,7 +351,13 @@ export function callingFetch(c: AiCaller): typeof fetch {
     const answer = inTurn(c.turn, async () => {
       if (signal?.aborted) throw stopped();
       sent = true;
-      return call(c, url, body, beta);
+      const seen: { status?: number } = {};
+      try {
+        return await call(c, url, body, beta, signal, (init ?? {}) as Asked, seen);
+      } catch (e) {
+        if (e instanceof AiRefusal && seen.status !== undefined) e.status = seen.status;
+        throw e;
+      }
     });
     if (!signal) return answer;
     return new Promise((ok, no) => {

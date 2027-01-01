@@ -8,7 +8,7 @@
  * folder ($ZHINU_CONFIG_DIR, else ~/.config/zhinu), as for the session.
  */
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { writeFabFiles } from "@zhinu/board";
+import { writeFabFiles } from "@zhinu/board/fab";
 import { importKicadLayout } from "@zhinu/kicad-io";
 import { basename, dirname, join, resolve } from "node:path";
 import { JLC_LIBRARY_LABEL, jlcOf } from "@zhinu/core";

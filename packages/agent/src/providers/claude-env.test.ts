@@ -25,3 +25,14 @@ it("says in words where to log in when Claude Code's login lapsed (batch 28 e2)"
   expect(loginHelp("Couldn't find the author of R4")).toBeUndefined();
   expect(loginHelp(undefined)).toBeUndefined();
 });
+
+it("on a server says that it is the server's Claude Code, and how to use one's own (Q0081)", async () => {
+  const { cantStart, loginHelp } = await import("./claude-code.ts");
+  expect(cantStart("spawn claude ENOENT")).toBe("Couldn't start Claude Code (spawn claude ENOENT). Is it installed? npm install -g @anthropic-ai/claude-code");
+  expect(loginHelp("Not logged in")).not.toMatch(/server/);
+  for (const said of [cantStart("spawn claude ENOENT", true), loginHelp("Not logged in", true)!]) {
+    expect(said).toMatch(/on this server/);
+    expect(said).toContain('"Your account"');
+    expect(said).not.toContain("on this computer");
+  }
+});

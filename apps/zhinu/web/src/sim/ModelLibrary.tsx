@@ -2,6 +2,7 @@
  * The model library (D0122): models per part number, their datasheet checks and the last validation report. Moved out
  * of the old Simulate panel when the Simulation window replaced its form (batch 31 f12, D0504); shown under the Data View.
  */
+import { clockTime } from "@qixi/workbench";
 import { formatSi, type SimModelInfo, type SimStatus, type SimValidation, validationSummary } from "@zhinu/core";
 import { useState } from "react";
 import type { useZhinu } from "../context.tsx";
@@ -86,7 +87,7 @@ function ValidationReport({ v, current }: { v: SimValidation; current: boolean }
           ])}
         </tbody>
       </table>
-      <div className="muted">{v.simulator} · {new Date(v.at).toLocaleString()} · {v.by}</div>
+      <div className="muted">{v.simulator} · {clockTime(v.at)} · {v.by}</div>
     </div>
   );
 }

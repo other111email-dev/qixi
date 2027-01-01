@@ -9,6 +9,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { type Actor, type ChatConfig, connectSession } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
 import { removeNewChats } from "./chat-clean.ts";
+import { accountButton, leavesRow } from "./account-menu.ts";
 
 // This spec sends to a model: its chats go after each test, so the next spec on the worker opens no leftover chat (s3).
 removeNewChats();
@@ -21,10 +22,8 @@ const ben: Actor = { kind: "human", id: "Ben" };
 const tiasAgent: Actor = { kind: "agent", id: "qwen-e2e", model: "qwen3-coder", provider: "ollama (local)", onBehalfOf: "Tia" };
 
 async function openMap(page: Page) {
-  // The session map is a Settings section (D0438): the marker beside the connection opens it there.
-  const marker = page.getByRole("button", { name: "What leaves this computer: open the session map in Settings" });
-  await marker.hover();
-  await marker.click();
+  // The session map is a Settings section (D0438): the account's menu opens it there.
+  await (await leavesRow(page)).click();
   await expect(page.locator(".dv-tab", { hasText: "Settings" })).toBeVisible();
   await expect(page.locator(".session-map")).toBeVisible();
 }
@@ -216,6 +215,6 @@ test("session map layout (D0150, D0160): curved wires go round boxes, hover name
 test("session map offline: no session, so no marker and no Session map button (D0438: the map is in Settings, which needs the session)", async ({ page }) => {
   await page.goto(`http://localhost:${Number(process.env["ZHINU_E2E_PORT"] ?? 5190) + 1}/`);
   await expect(page.locator(".conn-offline")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("button", { name: "What leaves this computer: open the session map in Settings" })).toHaveCount(0);
+  await expect(accountButton(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Session map", exact: true })).toHaveCount(0);
 });

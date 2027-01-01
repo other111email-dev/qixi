@@ -165,7 +165,7 @@ it("a pour inside a placed cell: fab files are refused until the cell is updated
   const three = await session(kb);
   await three.s.call("cell.open", { id: holder });
   const again = await get(three.s);
-  expect([again.flips, again.layout.layoutSchemaVersion]).toEqual([undefined, 10]);
+  expect([again.flips, again.layout.layoutSchemaVersion]).toEqual([undefined, 11]);
   await expect(fab(three.s)).rejects.toThrow(refused);
   // The way out it names: the original's pours, then the update.
   await expect(three.s.call("layout.updateCells", {})).rejects.toThrow(/open it and refill them/);

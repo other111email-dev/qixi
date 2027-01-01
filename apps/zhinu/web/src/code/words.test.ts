@@ -1,12 +1,12 @@
 import type { CodeProgram, LiveState } from "@zhinu/core";
 import { describe, expect, it } from "vitest";
 import { runWords } from "./RunControls.tsx";
-import { buildWords, fileOfRun, pinValues, summaryWords, valuesBeside, wiredWords } from "./words.ts";
+import { buildWords, cantBuildWords, fileOfRun, pinValues, summaryWords, valuesBeside, wiredWords } from "./words.ts";
 
 /** Made up: no program or run of anyone's. */
 const program = (over: Partial<CodeProgram> = {}): CodeProgram => ({
   name: "knob", files: ["knob.ino"], sourceHash: "a", buildState: "none",
-  code: { schemaVersion: 2, title: "Knob", target: "uno", main: "knob.ino" },
+  code: { schemaVersion: 3, title: "Knob", target: "uno", main: "knob.ino" },
   pins: [{ pin: "A0", use: "analog-in", net: "WIPER", parts: ["RV1.2"], verdict: "match" }, { pin: "D9", use: "pwm", parts: [], verdict: "check" }],
   ...over,
 });
@@ -20,6 +20,13 @@ describe("the Code window's words", () => {
     const code = { ...program().code, summary: { text: "x", by: { kind: "human" as const, id: "Ben" }, at: "2026-12-24T12:00:00Z", sourceHash: "a" } };
     expect(summaryWords(program({ code }))).toEqual({ by: "Written by Ben, 2026-12-24.", old: false });
     expect(summaryWords(program({ code, sourceHash: "b" }))!.old).toBe(true);
+  });
+  it("where nothing can be built it says what runs, before and after a change to the sketch", () => {
+    const code = { ...program().code, build: { ok: true, at: "2026-12-29T12:00:00Z", sourceHash: "a", tool: "t", problems: [] } }, say = (buildState: CodeProgram["buildState"], unsaved = false) => cantBuildWords(program({ code, buildState }), "No compiler", unsaved);
+    expect(say("current")).toBe("No compiler. This program is built already, so it runs. A change to its sketch can't be built here: Run would go on playing it without the change.");
+    for (const s of [say("current", true), say("old")]) expect(s).toBe("No compiler. Run plays the program as it was last built, without the change.");
+    expect(say("none")).toBe("No compiler.");
+    expect(cantBuildWords(program(), "No compiler", true)).toBe("No compiler.");
   });
   it("never calls an old or failed build up to date", () => {
     expect((["none", "old", "failed", "current"] as const).map((buildState) => buildWords(program({ buildState })).tone)).toEqual(["muted", "warn", "bad", "good"]);
@@ -61,7 +68,9 @@ describe("the clock", () => {
   it("says why it stopped, and a speed that isn't real time", () => {
     expect(runWords(run({ stopped: "breakpoint", at: { file: "knob.ino", line: 20 } }))).toBe("1.2000 s · paused (breakpoint), before line 20");
     expect(runWords(run({ stopped: "you paused", at: { file: "knob.ino", line: 22 } }))).toBe("1.2000 s · paused, in line 22");
-    expect(runWords(run({ status: "playing", speed: 0.4 }))).toBe("1.2000 s · playing, 0.4 × real time");
+    expect(runWords(run({ status: "playing", speed: 0.4 }))).toBe("1.2000 s · playing, about 2.5 times slower than real time");
+    expect(runWords(run({ status: "playing", speed: 0.0357 }))).toBe("1.2000 s · playing, about 28 times slower than real time");
+    expect(runWords(run({ status: "playing", speed: 0.7 }))).toBe("1.2000 s · playing, 0.7 × real time");
     expect(runWords(run({ status: "playing" }))).toBe("1.2000 s · playing");
     expect(runWords(run({ status: "error", error: "The run stopped: x" }))).toBe("1.2000 s · The run stopped: x");
   });

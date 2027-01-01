@@ -30,8 +30,17 @@ const GL = "GL55-GL56", COPY = "GL55-B";
 const git = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { encoding: "utf8" }).trim();
 const at = (...p: string[]) => join(repo, "parts", ...p);
 
-/** Commit the repo as it is and archive it, as GitHub's download is made. */
-function publish(): string {
+/** A part's next version, with its line (Q0573). */
+function nextVersion(part: string, note = "Changed in a test", more = "") {
+  const v = Number(/^revision: (\d+)$/m.exec(readFileSync(at(part, "README.md"), "utf8"))![1]) + 1;
+  edit(at(part, "README.md"), /^revision: \d+$/m, `revision: ${v}`);
+  edit(at(part, "README.md"), /^provenance:$/m, `  - revision: ${v}\n    at: 2026-12-31T00:00:00.000Z\n    by: someone\n    note: ${note}\n${more}provenance:`);
+}
+/** Commit the repo as it is and archive it, as GitHub's download is made. A changed part gets its next version, as the library's check asks. */
+function publish(bump = true): string {
+  git("add", "-A");
+  const changed = git("diff", "--cached", "--name-only", "--diff-filter=MDA", "HEAD", "--", "parts").split("\n").flatMap((f) => f.split("/").length > 2 ? [f.split("/")[1]!] : []);
+  if (bump) for (const p of new Set(changed)) if (existsSync(at(p)) && git("ls-tree", "HEAD", `parts/${p}/README.md`) && !/^[+]revision:/m.test(git("diff", "--cached", "HEAD", "--", `parts/${p}/README.md`))) nextVersion(p);
   git("add", "-A");
   git("commit", "-qm", "x", "--allow-empty");
   writeFileSync(tarball, gzipSync(execFileSync("git", ["-C", repo, "archive", "--prefix=qixi-library-main/", "HEAD"], { maxBuffer: 1e8 })));
@@ -73,6 +82,7 @@ beforeEach(async () => {
   cpSync(join(FIX, "parts"), join(repo, "parts"), { recursive: true });
   writeFileSync(join(repo, "README.md"), "the repository's own page\n");
   git("init", "-q");
+  git("commit", "-qm", "empty", "--allow-empty");
   publish();
   process.env["QIXI_SHARED_LIBRARY"] = tarball;
   process.env["ZHINU_CONFIG_DIR"] = mkdtempSync(join(tmp, "cfg-"));

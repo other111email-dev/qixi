@@ -15,6 +15,10 @@
     "version": 1,
     "content": "1626fa25c78be4b7"
   },
+  "knob-motor": {
+    "version": 1,
+    "content": "c52ee9dfac607d1b"
+  },
   "thermometer": {
     "version": 1,
     "content": "e0c1e59fbc174edf"
@@ -38,6 +42,10 @@
   "pico-button": {
     "version": 1,
     "content": "94e22f2c887b81ff"
+  },
+  "toy-car": {
+    "version": 1,
+    "content": "0a72281070f659b2"
   },
   "pendulum": {
     "version": 1,

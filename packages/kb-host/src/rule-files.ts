@@ -8,7 +8,7 @@ import { basename } from "node:path";
 
 const AGENT_RULES = /^(agents|claude|gemini)([.-](local|override))?\.md$|^skill\.md$/i;
 export const isAgentRules = (path: string): boolean => AGENT_RULES.test(basename(path));
-export const RULES_ARE_OWNERS = "Everyone's agents follow this file, the owner's too: only an owner of this Qixi changes it";
+export const RULES_ARE_OWNERS = "Everyone's agents follow this file, the server admin's too: only a server admin changes it";
 
 const caller = new AsyncLocalStorage<() => boolean>();
 /** Runs a call; `owner` says, when asked, whether it is an owner's. */

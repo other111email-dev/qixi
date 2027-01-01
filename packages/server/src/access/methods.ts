@@ -25,14 +25,18 @@ export const METHOD_ACCESS = {
   // About's buttons (batch 43 a3, a4): asking GitHub reaches the network; a report answers with the person's own text, cleaned.
   "about.newer": "owner", "about.report": "viewer",
   // Who may connect.
-  "access.me": "viewer", "access.signOut": "viewer", "access.unlink": "viewer", // their own account; anybody's is the owner's (the handler checks)
+  "access.me": "viewer", "access.signOut": "viewer", "access.unlink": "viewer", "access.signOutOwn": "viewer", "access.accountMine": "viewer", // their own account; anybody's is the owner's (the handler checks)
   "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.removePerson": "owner", "access.signOutPerson": "owner", "access.phone": "owner",
-  "access.asking": "owner", "access.letIn": "owner", "access.refuse": "owner", "access.stopAnyone": "owner", // who asks to join (Q0110)
+  "access.asking": "owner", "access.letIn": "owner", "access.linkAsked": "owner", "access.refuse": "owner", "access.stopAnyone": "owner", "access.bringing": "owner", // who asks to join (Q0110)
+  // One's own OK to the rules and to an AI, whom one blocked, and reports (Q0420): a person's alone, by the handlers.
+  "safety.mine": "viewer", "safety.rules": "viewer", "safety.ai.ok": "viewer", "safety.ai.withdraw": "viewer", "safety.block": "viewer", "safety.unblock": "viewer",
+  "report.preview": "viewer", "report.send": "viewer", "report.list": "owner", "report.file": "owner", "report.done": "owner", "report.remove": "owner",
   // The server's backups (Q0065): they hold keys and sign-in data. Agents are refused in the handlers.
   "backups.list": "owner", "backups.make": "owner", "backups.download": "owner",
 
   // Cells.
   "cells.list": "viewer", "cell.items": "viewer", "cell.pages": "viewer", "cell.outline": "viewer", "cell.views": "viewer", "cell.find": "viewer", "kb.cells": "viewer", "cell.symbol": "viewer", "cell.table": "viewer", "cell.configUses": "viewer", "cell.open": "viewer", "projects.list": "viewer",
+  "bom.whole": "viewer", "bom.plan": "viewer", "bom.setPlan": "editor", "bom.setLines": "editor", // the whole BOM, its buying file and lines added by hand (Q0115)
   "examples.list": "viewer", "examples.of": "viewer", "examples.newer": "viewer", "real.get": "viewer", "examples.add": "editor",
   // A project's file (Q0063): taking one in is the owner's, since a simulation in it may run commands on this computer. So are chats, and a folder of the server's disk.
   "project.copy.make": "editor", "project.copy.read": "editor", "project.copy.start": "owner", "project.copy.add": "owner", "project.copy.look": "owner", "project.copy.take": "owner", "project.copy.drop": "editor",
@@ -42,7 +46,7 @@ export const METHOD_ACCESS = {
   "cell.importProject": "owner", "cell.importAltium": "owner", "cell.importPads": "owner", "cell.importOrcad": "owner", "cell.reimport": "owner", "cell.setLinked": "owner", "cell.move": "owner",
   "features.list": "viewer", "features.set": "owner", "features.decide": "owner",
   "state.get": "viewer", "source.get": "viewer", dispatch: "editor", undo: "editor", redo: "editor",
-  "query.netlist": "viewer", "query.resolve": "viewer", "query.trace": "viewer", "query.history": "viewer",
+  "query.netlist": "viewer", "query.resolve": "viewer", "query.trace": "viewer", "query.history": "viewer", "query.undoable": "viewer",
 
   // Files and folders: the knowledge base's designs (GUARDS), never a folder of the server's disk.
   "files.list": "viewer", "files.read": "viewer", "files.readBytes": "viewer", "files.fabView": "viewer", "files.writePlotView": "editor",
@@ -65,7 +69,7 @@ export const METHOD_ACCESS = {
   "selection.set": "viewer", // each person's own (D0524)
   "people.list": "viewer", "pointer.set": "viewer", "selection.show": "viewer",
   "prefs.get": "viewer", "prefs.set": "viewer",
-  "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.setLocal": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
+  "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.bom": "viewer", "view.setLocal": "viewer", "view.point": "viewer", "view.pointed": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
   "steps.resolve": "viewer", "steps.get": "viewer", "steps.show": "editor", "steps.clear": "editor",
   "plot.windows": "viewer", "plot.names": "viewer", "plot.runFile": "viewer", "plot.why": "viewer",
   "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer",
@@ -76,14 +80,27 @@ export const METHOD_ACCESS = {
   "server.state": "owner", "server.stop": "owner",
   "ai.mine": "viewer", "ai.choose": "viewer", "ai.own.set": "viewer", "ai.own.remove": "viewer", "ai.ask": "viewer",
   // A key for a program of one's own, which has that person's level at most (Q0081).
-  "ai.programs": "viewer", "ai.program.add": "viewer", "ai.program.end": "viewer",
+  "ai.programs": "viewer", "ai.program.add": "viewer", "ai.program.code": "viewer", "ai.program.antigravity": "viewer", "ai.program.end": "viewer",
 
   // The computer it runs on, AI, voice.
   "session.map": "owner", "jobs.list": "editor", "jobs.cancel": "editor", // a job of their own (GUARDS)
-  "voice.status": "owner", "voice.configure": "owner", "voice.transcribe": "owner",
+  "voice.status": "viewer", "voice.configure": "owner", "voice.transcribe": "viewer", // Whisper on the server itself; a cloud service is the owner's: the handlers check (Q0520)
   "cloud.consent": "viewer", // for the AI they use themselves (the handler checks which)
   // A chat is its person's own, and its agent may do what they may (Q0079). A viewer's chat reads and explains.
-  "chat.status": "viewer", "chat.send": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
+  "chat.status": "viewer", "chat.send": "viewer", "chat.note": "viewer", "chat.attachment": "viewer", "chat.history": "viewer", "chat.now": "viewer", "chat.list": "viewer", "chat.open": "viewer", "chat.rename": "viewer", "chat.delete": "viewer", "chat.stop": "viewer", "chat.permission": "viewer", "chat.agent": "viewer", "chat.reset": "viewer", "chat.windows": "viewer", "chat.recent": "viewer",
+  // Shared rooms (Q0122). Words are no design change, so who may only look writes them in General; a thread and files ask for
+  // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
+  "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.react": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",
+  // A program of one's own, called in one's own chat (Q0490): a person's list and taking back, and the program's answer. The handlers check which.
+  "rooms.own.programs": "viewer", "rooms.own.back": "viewer", "rooms.own.answer": "viewer",
+  // AIs in a room (Q0220): for whoever may write in it, a person only, their own AIs only. The handlers check all three.
+  "rooms.ai.pause": "viewer", "rooms.ai.stop": "viewer",
+  "rooms.start": "editor", "rooms.set": "editor", "rooms.delete": "editor",
+  // Discord (Q0340): the handler asks for who started the thread, or an owner; how the server is connected is its owner's to see.
+  "rooms.discord.me": "viewer", "rooms.discord.isMe": "viewer", "rooms.discord.notMe": "viewer", "rooms.discord.code": "editor", "rooms.discord.unlink": "editor", "rooms.discord.state": "owner",
+  // The shared task list (Q0125): who may only look reads it. What a person may do and an agent may not is the handlers' to check.
+  "tasks.list": "viewer", "tasks.get": "viewer", "tasks.changes": "viewer", "tasks.here": "viewer", "tasks.forMe": "viewer", "tasks.hint": "viewer",
+  "tasks.add": "editor", "tasks.do": "editor", "tasks.mine": "editor", "tasks.next": "editor", "tasks.say": "editor",
   "chat.configure": "owner", "chat.commandUsage": "owner", "agents.always": "owner",
   "addons.tools": "viewer", "addons.tool.run": "viewer", // every call a tool makes is checked again (session.ts, invoke)
   "image.schematic": "owner", "port.original": "owner", "port.compare": "owner", "port.netlist": "viewer",
@@ -93,7 +110,7 @@ export const METHOD_ACCESS = {
   // Libraries: used by editors, written by the owner.
   "library.search": "viewer", "library.get": "viewer",
   "footprint.search": "viewer", "footprint.libraries": "viewer", "footprint.get": "viewer", "footprint.model": "viewer", "footprint.check": "viewer",
-  "libraries.list": "viewer", "libraries.cells": "viewer", "libraries.categories": "viewer", "libraries.cell": "viewer", "libraries.output": "viewer", "libraries.find": "viewer", "libraries.stack": "viewer", "libraries.view": "viewer",
+  "libraries.list": "viewer", "libraries.cells": "viewer", "libraries.categories": "viewer", "libraries.cell": "viewer", "libraries.output": "viewer", "libraries.find": "viewer", "libraries.stack": "viewer", "libraries.view": "viewer", "libraries.versions": "viewer",
   "libraries.place": "editor", "libraries.updateParts": "editor", "libraries.reconfigure": "editor", "part.bind": "editor",
   "libraries.create": "owner", "libraries.putCell": "owner", "libraries.decide": "owner", "libraries.addPart": "owner", "libraries.saveSymbol": "owner", "libraries.editCell": "owner", "libraries.inferSources": "owner",
   "libraries.shared": "owner", "libraries.getShared": "owner", "libraries.declineShared": "owner", // downloads, and writes a library
@@ -108,7 +125,7 @@ export const METHOD_ACCESS = {
   // The layout.
   "layout.file": "viewer", "layout.fills": "viewer", "layout.step": "viewer", "layout.get": "viewer", "layout.history": "viewer", "layout.technologies": "viewer", "layout.technology.list": "viewer", "layout.technology.get": "viewer", "layout.measure": "viewer", "layout.measure.get": "viewer", "layout.drc.get": "viewer", "layout.drc.rules": "viewer", "layout.fab.get": "viewer", "layout.pour.list": "viewer", "layout.route.rules": "viewer",
   "layout.start": "editor", "layout.setTechnology": "editor", "layout.edit": "editor", "layout.placeBySchematic": "editor", "layout.syncNets": "editor", "layout.placeCells": "editor", "layout.updateCells": "editor", "layout.undo": "editor", "layout.redo": "editor", "layout.autoplace": "editor", "layout.propose": "editor", "layout.decide": "editor", "layout.exportKicad": "editor", "layout.placement.plan": "editor",
-  "layout.measure.keep": "editor", "layout.measure.remove": "editor", "layout.pour.fill": "editor", "layout.review": "editor", "layout.drc.run": "editor", "layout.drc.waive": "editor", "layout.drc.keepWaiver": "editor", "layout.drc.unwaive": "editor",
+  "layout.measure.keep": "editor", "layout.measure.remove": "editor", "layout.pour.fill": "editor", "layout.teardrops": "editor", "layout.stitch": "editor", "layout.review": "editor", "layout.drc.run": "editor", "layout.drc.waive": "editor", "layout.drc.keepWaiver": "editor", "layout.drc.unwaive": "editor",
   "layout.route.plan": "editor", "layout.route.autoroute": "editor", "layout.route.exportDsn": "editor",
   "layout.route.importSes": "editor", "layout.fab.write": "editor", // a path or folder is the owner's (GUARDS)
   "layout.route.freeroute": "owner", // starts Freerouting, a program of the server's
@@ -147,30 +164,44 @@ export const METHOD_ACCESS = {
   // A scope on somebody's own desk, through their browser (Q0116). Answering, stopping and letting others change it are the sharing connection's alone (the handlers check whose it is):
   // not "editor", so that somebody who may only look from now on can still stop, and answers don't count as written files (Q0059).
   "lab.shared.list": "viewer", "lab.shared.frame": "viewer", "lab.shared.settings": "viewer", "lab.shared.answer": "viewer", "lab.shared.stop": "viewer", "lab.shared.access": "viewer", "lab.shared.people": "viewer",
-  "lab.shared.start": "editor", "lab.shared.setup": "editor", "lab.shared.capture": "editor",
+  "lab.shared.start": "editor", "lab.shared.setup": "editor", "lab.shared.fit": "editor", "lab.shared.capture": "editor",
   "lab.instruments": "owner", "lab.instrument.delete": "owner", "lab.connect": "owner", "lab.disconnect": "owner", "lab.terminal.read": "owner", "lab.terminal.send": "owner", "lab.instrument.save": "owner", "lab.instrument.status": "owner", "lab.identify": "owner", "lab.card": "owner", "lab.read": "owner", "lab.recordReading": "owner", "lab.readings": "owner", "lab.settings": "owner", "lab.setup": "owner", "lab.frame": "owner", "lab.capture": "owner", "lab.pending": "owner", "lab.decide": "owner", "lab.simulate": "owner", "lab.serial.ports": "owner", "lab.console.open": "owner", "lab.console.list": "owner", "lab.console.read": "owner", "lab.console.send": "owner", "lab.console.expect": "owner", "lab.console.allow": "owner", "lab.console.close": "owner", "lab.supply.status": "owner", "lab.supply.set": "owner", "lab.supply.output": "owner", "lab.supply.measure": "owner", "lab.supply.allOff": "owner", "lab.simulate.dut": "owner", "lab.keepScript": "owner",
 } as const satisfies Record<keyof Methods, MethodAccess>;
 
 /** Work that can keep a core busy: on a server, one of these at a time for each person who isn't an owner (Limits.longWork). */
 export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
-  "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
+  "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.teardrops", "layout.stitch", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
   "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "parasitics.run", "knowledge.wikiExport", "kb.check",
-  "project.copy.make", "addons.tool.run",
+  "project.copy.make", "addons.tool.run", "tasks.changes", "datasheet.read", "models3d.check", "models3d.generate",
 ]);
 
+/** Changes in the cell that is open (or runs kept with it), by their first words; `NOT_IN_OPEN` are those among them that only read, or write somewhere else. */
+const IN_OPEN = /^(dispatch|undo|redo|schematic\.remove|part\.bind|image\.schematic|(sketch|layout|sim|wiring|arms|sources|fab|parasitics|system|interconnect|faults|live|code|masks|models3d|steps|bom|knowledge)\..+|cell\.(updateParts|saveSymbol|removeSymbol|setRow|removeRow|exportNetlist|export|exportPdf|reimport|setLinked)|datasheet\.(symbol|footprint)\..+|libraries\.(place|updateParts|reconfigure|inferSources)|files\.(write|writePlotView|delete))$/;
+const NOT_IN_OPEN = /^(layout\.(technology\..+|route\.plan)|sim\.(model\..+|circuit|solve|verilog\.check)|masks\.(put|inventory\..+|refresh))$/;
+/** Whether this call changes something in the cell that its connection has open, which it doesn't name (Q0125). What a viewer may call changes none. */
+export function changesOpenCell(method: string, params: unknown): boolean {
+  if (!IN_OPEN.test(method) || NOT_IN_OPEN.test(method) || (METHOD_ACCESS as Record<string, MethodAccess>)[method] === "viewer") return false;
+  const p = (params ?? {}) as Record<string, unknown>, says = (k: string) => typeof p[k] === "string" && p[k] !== "";
+  if (/^(bom|steps|knowledge)\.|^cell\.(set|remove)Row$/.test(method)) return !says("cell") && !says("dir");
+  if (/^cell\.(updateParts|(save|remove)Symbol)$/.test(method)) return !says("id");
+  if (method.startsWith("files.")) return (p["root"] ?? "design") === "design" && !says("cell");
+  if (/^masks\.(set|none)$/.test(method)) return (p["scope"] ?? "design") === "design";
+  return method !== "sim.netlist" || p["write"] === true;
+}
+
 /** Kept in the chats, whatever the person's level: counted as written, and refused on a full disk. */
-export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send"]);
+export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.send", "chat.note", "rooms.own.answer", "rooms.write", "rooms.start", "rooms.set", "rooms.react", "rooms.answer", "rooms.mine", "rooms.discord.code", "rooms.discord.me", "rooms.discord.isMe", "rooms.discord.notMe"]);
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {
-  opened: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
+  opened: "viewer", agentMade: "viewer", rooms: "viewer", tasks: "viewer", buying: "viewer", bomView: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", orderFollowed: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", point: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
   labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", labShared: "viewer", labAsk: "viewer", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner", joinAsks: "owner",
 } as const satisfies Record<keyof Events, MethodAccess>;
 
 const refuse = (what: string): never => {
-  throw new AccessRefusal(`${what} is for the owner of this Qixi only`);
+  throw new AccessRefusal(`${what} is for the server admin only`);
 };
 
 /**
@@ -193,6 +224,8 @@ export interface GuardContext {
   jobBy(id: string): string | undefined;
   /** Kept by this person for themselves, from a scope that not everybody sees (Q0116). */
   own?(rel: string): boolean;
+  /** They own this knowledge base (Q0140). */
+  keeps?: boolean;
 }
 
 type P = Record<string, unknown>;
@@ -231,9 +264,11 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   "sim.firmware.set": (p, c) => {
     if (p["path"] !== undefined) readable({ root: "kb", path: p["path"] }, c);
   },
-  "footprint.model": (p) => {
+  "footprint.model": (p, c) => {
     // Only where KiCad's models and the design's own are, never a path of the server's disk.
     const path = String(p["path"]);
+    // A shape in a library of the knowledge base, which `models3d.chosenFor` names (0550): as they may read any file there.
+    if (/^libraries\/.+\.(step|stp|stpz|wrl)$/i.test(path) && plainRelativePath(path)) return readable({ root: "kb", path }, c);
     if (!/^\$\{(KICAD\d*_3DMODEL_DIR|KISYS3DMOD|KIPRJMOD)\}\//.test(path) || path.split(/[\\/]/).includes("..") || !/\.(step|stp|stpz|wrl)$/i.test(path)) refuse("That 3D model file");
   },
   // Settings → Python names a program of the server's that runs their setup's outputs, and whether it is contained.
@@ -244,7 +279,7 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   },
   "jobs.cancel": (p, c) => {
     const by = c.jobBy(String(p["id"]));
-    if (by !== undefined && by !== c.person) refuse("Stopping someone else's job");
+    if (by !== undefined && by !== c.person && !c.keeps) refuse("Stopping someone else's job");
   },
 };
 

@@ -118,7 +118,7 @@ export function askForBackup(dir: string, now = Date.now()): void {
   if (s.problem) throw new Error(s.problem);
   if (s.asked) throw new Error("A backup is being made already");
   // Root's own mark of the last time (server-setup.sh, too_soon), which it goes by.
-  const since = now - (statSync(join(dir, ".asked"), { throwIfNoEntry: false })?.mtimeMs ?? 0);
+  const since = now - Math.floor(statSync(join(dir, ".asked"), { throwIfNoEntry: false })?.mtimeMs ?? 0);
   if (since >= 0 && since < ASKED_EVERY_MS)
     throw new Error("One was asked for less than five minutes ago. Qixi stops for each, so wait a little before the next");
   writeFileSync(askFile(), `${new Date(now).toISOString()}\n`, { mode: 0o600 });

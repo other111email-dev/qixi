@@ -5,6 +5,8 @@
  * server, with nothing fetched from anywhere else. Screenshots light and dark. Changes nothing it must restore
  * (theme by emulated system setting only; the pages it opens are closed).
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 
 // Report shots go to the ignored tests/e2e/shots/ (batch 39 n4, Q0050), never into docs/; a report copies the ones it needs.
@@ -12,6 +14,9 @@ const SHOTS = "shots/batch-39/n3-shots";
 
 /** What MuJoCo's WebAssembly file is built from besides MuJoCo; each has its licence in the text About opens. */
 const MUJOCO_INSIDE = ["Qhull", "libccd", "tinyxml2", "lodepng", "tinyobjloader", "miniz", "MarchingCubeCpp"];
+
+/** Every text of licenses/index.json is listed; licenses.test.ts holds that list to what is in the folder. */
+const LICENCES = (JSON.parse(readFileSync(join(import.meta.dirname, "../../../licenses/index.json"), "utf8")) as { files: unknown[] }).files.length;
 
 /** The licence texts of the libraries in the example Pico button's built program, each with words only its own text has. */
 const PICO_PROGRAM = [
@@ -43,8 +48,8 @@ test("About in Zhinü and Niulang: the Open CASCADE notice and the licence list,
         await expect(panel.locator(".about-occt")).toContainText("Qixi uses Open CASCADE Technology (OCCT).");
         const list = panel.getByRole("list", { name: "Licence texts" });
         await expect(list.getByRole("link", { name: "Open CASCADE exception to the LGPL-2.1" })).toBeVisible();
-        await expect(list.getByRole("listitem")).toHaveCount(16);
-        // What the built program of the example Pico button holds (batch 49 item 3): the three after the first 13.
+        await expect(list.getByRole("listitem")).toHaveCount(LICENCES);
+        // What the built program of the example Pico button holds (batch 49 item 3): all three.
         for (const [name] of PICO_PROGRAM) await expect(list.getByRole("link", { name, exact: true })).toBeVisible();
         // MuJoCo, the engine of Niulang's Motion (Niulang 0258), with the libraries compiled into it.
         const mujoco = list.getByRole("listitem").filter({ has: page.getByRole("link", { name: /^MuJoCo \(Apache-2\.0\)/ }) });

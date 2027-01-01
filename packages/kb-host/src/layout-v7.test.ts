@@ -7,7 +7,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { type Cell, clockAmpBoard, gf180DemoLayout, type Layout, layoutFromLines, LAYOUT_SCHEMA_VERSION, topCell } from "@zhinu/board";
+import { type Cell, type Layout, layoutFileVersion, layoutFromLines, topCell } from "@zhinu/board";
+import { clockAmpBoard, gf180DemoLayout } from "@zhinu/board/testing";
 import { readJsonl } from "@zhinu/kb";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { migrateKbV7 } from "./kb-v7.ts";
@@ -70,7 +71,7 @@ describe("kb v7 layout step (D0483)", () => {
     const m = migrateKbV7(kb, { now: "2026-12-06T22:00:00Z" });
     expect(m.steps.map((s) => s.id)).toContain("layout");
     const { doc, db } = readBack(kb);
-    expect(doc.header).toMatchObject({ kind: "layout", schemaVersion: LAYOUT_SCHEMA_VERSION, unit: "nm", technology: { id: before.technology.id }, top: before.top, settings: { copperOz: 1, layers: 4 } });
+    expect(doc.header).toMatchObject({ kind: "layout", schemaVersion: layoutFileVersion([]), unit: "nm", technology: { id: before.technology.id }, top: before.top, settings: { copperOz: 1, layers: 4 } });
     // Every object has an id, in its old order; no fills in the file.
     expect(doc.objects.every((o) => typeof o.id === "string")).toBe(true);
     expect(read(kb, `${VIEW}/layout.jsonl`)).not.toMatch(/"fills"/);
@@ -138,7 +139,7 @@ describe("kb v7 layout step (D0483)", () => {
     rmSync(join(kb, VIEW), { recursive: true });
     migrateKbV7(kb, { now: "2026-12-06T22:00:00Z" });
     const doc = readJsonl(read(kb, `${VIEW}/layout.jsonl`));
-    expect(doc.header).toEqual({ kind: "layout", schemaVersion: LAYOUT_SCHEMA_VERSION, unit: "nm", settings: { copperOz: 1, layers: 4 } });
+    expect(doc.header).toEqual({ kind: "layout", schemaVersion: layoutFileVersion([]), unit: "nm", settings: { copperOz: 1, layers: 4 } });
     expect(doc.objects).toEqual([]);
   });
 

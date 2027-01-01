@@ -4,7 +4,7 @@
 #   sudo scripts/server-machine.sh                              its name is made from its address: 203-0-113-1.sslip.io
 #   sudo scripts/server-machine.sh --name qixi.example.com      a name of your own, whose DNS points here already
 #
-#   --ngspice <file>, --engine <file>, --unlisted, --no-arduino    handed on to server-setup.sh
+#   --ngspice <file>, --engine <file>, --unlisted, --no-arduino, --esp32    handed on to server-setup.sh
 #   --local-certificate                              Caddy signs its certificate itself: for trying without the internet's
 #                                                    trust. Browsers warn. The workflow public-server.yml uses it.
 #
@@ -22,7 +22,7 @@ NAME="" LOCAL=0 ARDUINO=1 SETUP=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --local-certificate) LOCAL=1; shift ;;
-    --unlisted) SETUP+=("$1"); shift ;;
+    --unlisted|--esp32) SETUP+=("$1"); shift ;;
     --no-arduino) SETUP+=("$1"); ARDUINO=0; shift ;;
     --name|--ngspice|--engine)
       [ -n "${2:-}" ] || die "$1 needs a value"
@@ -85,7 +85,7 @@ for i in $(seq 1 60); do
   sleep 10
 done
 apt update; apt upgrade
-apt install --no-install-recommends ca-certificates curl gnupg git unattended-upgrades bubblewrap ngspice python3-numpy
+apt install --no-install-recommends ca-certificates curl gnupg git unattended-upgrades bubblewrap nftables ngspice python3-numpy
 # Ubuntu's security updates by themselves, from now on; not those of Node and Caddy.
 printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' >/etc/apt/apt.conf.d/20auto-upgrades
 

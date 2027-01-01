@@ -121,7 +121,7 @@ describe("parts for the board", () => {
   });
   const sheet = (file: string, uuid: string, symbols: unknown[], sheets: unknown[] = []) => ({ file, uuid, libSymbols: {}, symbols, wires: [], junctions: [], noConnects: [], labels: [], sheets, buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } });
   const project = {
-    schemaVersion: 30, name: "t", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       "root.kicad_sch": sheet("root.kicad_sch", "R00T", [sym("u-j1", "J1", "/R00T", "Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical"), sym("u-r1", "R1", "/R00T", "Resistor_SMD:R_0603_1608Metric")], [{ uuid: "SH1", name: "power", file: "power.kicad_sch", pins: [], at: { x: 0, y: 0 }, size: { x: 0, y: 0 } }]),
       "power.kicad_sch": sheet("power.kicad_sch", "PWR", [sym("u-p1", "P1", "/R00T/SH1", "")]),

@@ -19,7 +19,7 @@ function host(): Host {
 
 function project(): Project {
   return {
-    schemaVersion: 30, name: "t", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "root.kicad_sch": { file: "root.kicad_sch", uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   };
 }
@@ -53,7 +53,9 @@ describe("generic library (D0206 rule 4)", () => {
       for (const p of c.symbol.pins) expect(onGrid(p.at), `${c.name} pin ${p.number}`).toBe(true);
       expect(new Set(c.symbol.pins.map((p) => p.number)).size, `${c.name}: pin numbers unique`).toBe(c.symbol.pins.length);
       // Power symbols, n-port blocks and sources (simulation only, D0511) have no footprint.
-      if (c.kind !== "power" && c.kind !== "nport" && c.kind !== "source") {
+      // Nor has an off-board one: a motor hangs on its wires (Q0023, Q0150).
+      expect(c.board === "off", c.name).toBe(c.name === "Motor");
+      if (c.kind !== "power" && c.kind !== "nport" && c.kind !== "source" && c.board !== "off") {
         expect(cellDefaultPackage(c) && cellPackages(c)[cellDefaultPackage(c)!], `${c.name} default package`).toBeTruthy();
         for (const p of Object.values(cellPackages(c))) expect(p.footprint).toMatch(/^[\w.-]+:[\w.,-]+$/);
       }

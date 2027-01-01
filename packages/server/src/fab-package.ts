@@ -20,10 +20,12 @@ import { runKicadCli } from "./kicad-cli.ts";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { boardFromLayout, importFabPackage, jlcAssembly, jlcReportText, type JlcAssembly, type JlcFitting, type Layout, padlessNote, type Technology, TECHNOLOGIES, techChecked, widenSilk, writeFabFiles } from "@zhinu/board";
-import { JLC_LIBRARY_LABEL, type JlcInfo } from "@zhinu/core";
+import { type Board, boardFromLayout, type Layout, type Technology, TECHNOLOGIES, techChecked } from "@zhinu/board";
+import { importFabPackage, jlcAssembly, jlcReportText, lcscOf, type JlcAssembly, type JlcFitting, padlessNote, widenSilk, writeFabFiles } from "@zhinu/board/fab";
+import { isPartFootprint, type AppliedRow, boughtAs, buyKind, gathered, isBoughtAs, JLC_DRAWN_IN_PLACE, JLC_LIBRARY_LABEL, type JlcInfo, type PartSaying, refRanges, withOwnConfig } from "@zhinu/core";
 import { importKicadLayout } from "@zhinu/kicad-io";
 import { poursForFab, type PourStates } from "./pour-state.ts";
+import { type PartFootprintFinder, standsAsKicad } from "./part-footprints.ts";
 import { readZip, writeZip } from "./zip.ts";
 
 
@@ -36,6 +38,18 @@ export interface FabPackageOptions {
   excludeDnp?: boolean;
   /** What the schematics say of each part (fab-fitting.ts); a part not in it goes by the board's own mark. */
   fittings?: ReadonlyMap<string, JlcFitting>;
+  /** A footprint with the maker's pads by its id (D0556), for JLC's turns: they hold only if it stands as KiCad's does. */
+  partFootprint?: PartFootprintFinder;
+  /** Order numbers given for another value than the part has now (D0557), in words. */
+  numbersInDoubt?: readonly string[];
+  /** What a config makes of the parts (batch 52): used for the parts list only, the copper and the silk stay as drawn. */
+  config?: ConfigParts;
+  /** Blocks whose layout on the board is another cell's: refused, naming them, unless `placeAsDrawn`. */
+  otherCells?: readonly OtherCellPlaced[];
+  /** Blocks that a config of their own cell builds while the board has the drawn layout, in words (`builtOtherwise`). */
+  builtOtherwise?: readonly string[];
+  /** The person said to go on though such a block would be placed as the board has it. */
+  placeAsDrawn?: boolean;
   /** kicad-cli to run (default "kicad-cli" on PATH). */
   kicadCli?: string;
   /** JLC library type of an LCSC number (the imported JLC parts list, D0179), for the report. */
@@ -86,6 +100,8 @@ export interface FabPackageResult {
   /** Files inside the Gerber zip. */
   zipped: string[];
   assembly: JlcAssembly;
+  /** Part numbers to check before ordering, in words. */
+  numbers: string[];
   /** Parts by JLC library type, when the JLC parts list knows them (designators). */
   library?: { basic: string[]; preferred: string[]; extended: string[]; unknown: string[]; noStock: string[] };
   check: FabCheck;
@@ -127,6 +143,11 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
   // Before anything is written: a pour with old copper, or none, is refused.
   const pours = [...(options.remark ? [options.remark] : []), ...poursForFab(db, options.pours, { kicad: !options.layout })];
   const board = boardFromLayout(db);
+  const built = options.config ? partsAsBuilt(board, options.config) : { board, numbers: [] };
+  const other = options.otherCells ?? [];
+  if (other.length && !options.placeAsDrawn) throw new Error(`${JLC_DRAWN_IN_PLACE} ${other.map((d) => otherCellText(d, board, 40)).join(". ")}. The board needs ${other.map((d) => `${d.now}'s layout as ${d.ref}`).join(" and ")}: place it while the drawing has that cell there.`);
+  const out = (fp: Board["footprints"][number]) => !!fp.dnp || !["fitted", "board", undefined].includes(options.fittings?.get(fp.refdes.trim()));
+  built.numbers.push(...(options.numbersInDoubt ?? []), ...other.map((d) => otherCellText(d, board)), ...(options.builtOtherwise ?? []), ...twoLcsc({ ...built.board, footprints: built.board.footprints.filter((fp) => !out(fp)) }));
   const copper = board.layers.filter((l) => l.kind === "copper").map((l) => l.id);
   const tmp = mkdtempSync(join(tmpdir(), "zhinu-fab-"));
   try {
@@ -148,7 +169,9 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
       // FITTED: kicad-cli's --subtract-soldermask clips the silk by the mask openings; ours doesn't yet.
     }
     const files = readdirSync(plot).sort().map((f) => ({ name: f, data: readFileSync(join(plot, f)) }));
-    const assembly = jlcAssembly(board, { ...(options.excludeDnp !== undefined ? { excludeDnp: options.excludeDnp } : {}), ...(options.fittings ? { fittings: options.fittings } : {}) });
+    const turns = new Map([...new Set(built.board.footprints.map((fp) => fp.libId ?? "").filter(isPartFootprint))].map((id) => [id, standsAsKicad(options.partFootprint?.(id))]));
+    const assembly = jlcAssembly(built.board, { ...(options.excludeDnp !== undefined ? { excludeDnp: options.excludeDnp } : {}), ...(options.fittings ? { fittings: options.fittings } : {}), turns });
+    assembly.warnings.push(...built.numbers);
 
     // Check: read the zip back as a fab package and compare with the board it came from.
     const zip = writeZip(files);
@@ -209,7 +232,7 @@ export async function writeJlcFabPackage(pcbFile: string, options: FabPackageOpt
       check.ok ? `Check: the zip reads back with ${layers.length} layers and the drill file(s).` : `Check FAILED: ${problems.join("; ")}`,
     ].join("\n");
     writeFileSync(reportFile, `${text}\n`);
-    return { gerberZip, bom, cpl, report: reportFile, zipped: files.map((f) => f.name), assembly, ...(library ? { library } : {}), check, writer, textsLeftOut, silkWidened: silk.count, rulesChecked, text };
+    return { gerberZip, bom, cpl, report: reportFile, zipped: files.map((f) => f.name), assembly, numbers: built.numbers, ...(library ? { library } : {}), check, writer, textsLeftOut, silkWidened: silk.count, rulesChecked, text };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -220,6 +243,62 @@ const BOARD_OWN = new Set(["Reference", "Value", "Footprint", "Datasheet", "Desc
 
 /** A JLC package's folder in exports/: one per config (`jlc-<config>`), side by side, as `kicad-<config>` (review of g10). */
 export const jlcFolder = (row?: string) => (row ? `jlc-${row.replace(/[^\w.-]+/g, "_")}` : "jlc");
+
+/** A config of the board's cell, as core `applyRow` builds it. */
+export type ConfigParts = Pick<AppliedRow, "project" | "parts" | "sayings" | "otherChecks" | "partConfigs">;
+
+const fieldsByRef = (project: FieldsProject) => new Map(Object.values(project.sheets).flatMap((d) => d.symbols.flatMap((s) => [s.fields["Reference"] ?? "", ...s.annotations.map((a) => a.reference)].filter(Boolean).map((r) => [r, s.fields] as const))));
+
+/** A block whose layout on the board is another cell's than the one the order builds there. */
+export interface OtherCellPlaced {
+  ref: string;
+  /** The cell whose layout is there, and the one that should be. */
+  from: string;
+  now: string;
+}
+const otherCellText = (d: OtherCellPlaced, board: Board, most = Infinity) => {
+  const parts = board.footprints.map((fp) => fp.refdes.trim()).filter((r) => r.startsWith(`${d.ref}/`));
+  return `${d.ref} is ${d.now} here, but the board has ${d.from}'s layout in its place, and JLC would place ${d.from}'s parts: ${parts.slice(0, most).join(", ")}${parts.length > most ? ` and ${parts.length - most} more` : ""}`;
+};
+
+/**
+ * The board's parts as a config builds them, for JLC's parts list: what the one rule (core `boughtAs`) says each part is
+ * ordered as, asked again with the numbers only the board's footprint has. `numbers`: what to check, in words.
+ */
+export function partsAsBuilt(board: Board, config: ConfigParts): { board: Board; numbers: string[] } {
+  const built = fieldsByRef(config.project), off = unfittedIn(config.project);
+  const sayings: PartSaying[] = [], onBoard = new Set<string>();
+  const footprints = board.footprints.map((fp) => {
+    const ref = fp.refdes.trim(), part = config.parts.get(ref), now = built.get(ref);
+    if (!part || !now) return fp;
+    onBoard.add(ref);
+    // The footprint has the config's fields already (`withSchematicFields`): only what the schematic doesn't have is its own.
+    const own = Object.fromEntries(Object.entries(fp.fields ?? {}).filter(([k, v]) => isBoughtAs(k) && now[k] !== v));
+    const is = boughtAs(part.drawn, part.steps, own);
+    if (is.say && !off.has(ref)) sayings.push({ refs: [ref], text: is.say });
+    const listed = is.numbers.filter((n) => n.state !== "out"), jlc = listed.filter((n) => n.kind === "lcsc");
+    // The number JLC's files take of several: as without a config (`lcscOf`), else the first there is.
+    const lcsc = lcscOf({ ...fp, fields: Object.fromEntries(jlc.map((n) => [n.field, n.value])) }) ?? jlc[0]?.value;
+    const value = withOwnConfig(now["Value"] ?? "", config.partConfigs[ref]);
+    return {
+      ...fp, ...(value !== (part.drawn["Value"] ?? "") ? { value } : {}),
+      // JLC's files look for its number by name: under the first of them, whatever the schematic calls it.
+      fields: Object.fromEntries([...Object.entries(fp.fields ?? {}).filter(([k]) => !isBoughtAs(k)), ...listed.map((n) => [n.field, n.value]), ...(lcsc ? [["LCSC", lcsc]] : [])]),
+    };
+  });
+  const rest = config.sayings.map((x) => ({ ...x, refs: x.refs.filter((r) => !onBoard.has(r)) })).filter((x) => x.refs.length);
+  return { board: { ...board, footprints }, numbers: [...gathered([...sayings, ...rest]).map((x) => `${refRanges(x.refs)}: ${x.text}`), ...config.otherChecks] };
+}
+
+/** Parts with two different LCSC numbers: JLC's files can have only one, so both are named. */
+export function twoLcsc(board: Board): string[] {
+  const said = board.footprints.flatMap((fp) => {
+    const all = Object.entries(fp.fields ?? {}).filter(([k, v]) => buyKind(k) === "lcsc" && /^C\d{1,9}$/i.test(v.trim())), taken = lcscOf(fp);
+    const others = all.filter(([, v]) => v.trim().toUpperCase() !== (taken ?? all[0]![1].trim().toUpperCase()));
+    return others.length ? [{ refs: [fp.refdes.trim()], text: `${taken ? `ordered as LCSC ${taken}` : `no LCSC number JLC's files can read`}, but it also has ${others.map(([k, v]) => `${k} ${v.trim()}`).join(", ")}: check which one it is` }] : [];
+  });
+  return gathered(said).map((x) => `${refRanges(x.refs)}: ${x.text}`);
+}
 
 type FieldsProject = { sheets: Record<string, { symbols: { fields: Record<string, string>; annotations: { reference: string }[]; dnp?: boolean }[] }> };
 

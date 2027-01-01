@@ -16,6 +16,8 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { severalKbs } from "../several.ts";
+import { type Operator, operatorOf } from "./operator.ts";
 
 export interface ServerLimits {
   /** Simulations of one person going on at once (a run with many points counts as one, its points take turns). */
@@ -30,6 +32,8 @@ export interface ServerLimits {
   dayBytes?: number;
   /** Space on the knowledge base's disk that stays free. Undefined: what a backup needs (limits.ts). */
   freeBytes?: number;
+  /** What a knowledge base may take on the disk, on a server with several (Q0119), the shared one aside. Undefined: no limit. */
+  kbBytes?: number;
 }
 
 const MIB = 1024 * 1024;
@@ -51,6 +55,10 @@ export interface ServerMode {
   /** Its Host as browsers send it: "qixi.example.com", with the port when it isn't 443. */
   host: string;
   limits: ServerLimits;
+  /** Who runs it, for its page /privacy (Q0410). Undefined: nobody has said. */
+  operator?: Operator;
+  /** QIXI_RULES=later: whoever runs it hasn't read /terms and /privacy yet, so nobody is shown them, or asked to say OK to the rules (Q0420). */
+  rulesLater?: true;
 }
 
 type Env = Record<string, string | undefined>;
@@ -88,6 +96,7 @@ const LIMITS = {
   QIXI_LIMIT_CONNECTIONS: ["connections", 1],
   QIXI_LIMIT_DAY_MB: ["dayBytes", MIB],
   QIXI_LIMIT_FREE_MB: ["freeBytes", MIB],
+  QIXI_LIMIT_KB_MB: ["kbBytes", MIB],
 } as const satisfies Record<string, [keyof ServerLimits, number]>;
 
 function real(path: string): string {
@@ -138,9 +147,15 @@ export function serverMode(env: Env = process.env, o: { program?: string; uid?: 
     if (!/^[1-9]\d{0,8}$/.test(v)) wrong.push(`${name} is a whole number from 1 up, not "${v}"`);
     else limits[key] = Number(v) * unit;
   }
+  if (!severalKbs(env)) delete limits.kbBytes; // the only one is as large as the disk lets it
   const known = new Set<string>(Object.keys(LIMITS));
   for (const name of Object.keys(env)) if (name.startsWith("QIXI_LIMIT_") && !known.has(name)) wrong.push(`${name} isn't a limit Qixi has (there are ${[...known].join(", ")})`);
 
+  const { operator, wrong: unclear } = operatorOf(env);
+  wrong.push(...unclear);
+  const rules = env["QIXI_RULES"] ?? "";
+  if (rules !== "" && rules !== "later") wrong.push(`QIXI_RULES is "later" or not set, not "${rules}"`);
+  if (rules === "later" && operator) wrong.push("QIXI_RULES=later goes without QIXI_OPERATOR: who runs the server is said on the pages that it holds back");
   if (wrong.length || typeof address === "string") throw new Error(`Qixi can't start as a server (QIXI_SERVER=1):\n${wrong.map((w) => `  - ${w}`).join("\n")}`);
-  return { ...address, limits };
+  return { ...address, limits, ...(operator ? { operator } : {}), ...(rules === "later" ? { rulesLater: true as const } : {}) };
 }

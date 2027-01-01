@@ -89,7 +89,12 @@ describe("who gets an answer", () => {
 
   it("no other site shows a page of Qixi inside its own", async () => {
     const cookie = await cookieFor("Fay", "viewer");
-    for (const path of ["/", "/niulang/"]) expect((await ask(path, { ...PROXY, cookie })).policy, path).toMatch(/img-src 'self' data: blob:; frame-ancestors 'self'$/);
+    const policy = async (path: string, agent: string) => (await ask(path, { ...PROXY, cookie, "user-agent": agent })).policy;
+    for (const path of ["/", "/niulang/"]) {
+      // Nor does a page show another site inside itself, where the Android app could give it a shared file (Q0260). The desktop app's browser tile needs that.
+      expect(await policy(path, "Mozilla/5.0 Chrome/140.0.0.0 Mobile Safari/537.36 QixiApp/3"), path).toMatch(/img-src 'self' data: blob:; frame-ancestors 'self'; frame-src 'self'$/);
+      expect(await policy(path, "Mozilla/5.0 Chrome/140.0.0.0 Electron/38.0.0 Safari/537.36"), path).toMatch(/img-src 'self' data: blob:; frame-ancestors 'self'$/);
+    }
     expect((await ask("/sign-in")).policy).toContain("frame-ancestors 'none'");
   });
 
@@ -145,7 +150,7 @@ describe("every method", () => {
 
   it("an editor can't choose the Python that runs on the server", async () => {
     const e = await page("Eve", "editor");
-    expect(await why(e.call("prefs.set", { prefs: { python: { path: "/tmp/x", allowUncontained: true } } } as never))).toMatch(/owner/);
+    expect(await why(e.call("prefs.set", { prefs: { python: { path: "/tmp/x", allowUncontained: true } } } as never))).toMatch(/server admin/);
     expect(await why(e.call("prefs.set", { prefs: { toolbar: true } } as never))).toBe("");
     e.close();
   });

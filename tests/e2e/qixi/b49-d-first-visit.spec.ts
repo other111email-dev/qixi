@@ -11,6 +11,8 @@ import { type BrowserContextOptions, expect, type Page, test } from "@playwright
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { readServerPort, socketWith } from "../../../packages/mcp/src/find-qixi.ts";
 import { PAGES_BUILT, serverBehindProxy, type ServerBehindProxy } from "./behind-proxy.ts";
+import { goTo } from "../phone-menus.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 2, SHOTS = process.env.QIXI_SHOTS;
 test.skip(!PAGES_BUILT, "server mode needs the built pages: pnpm --filter @qixi/server-app build:pages");
@@ -32,7 +34,7 @@ async function visit(name: string, o: BrowserContextOptions = {}): Promise<Page>
   const page = await (await q!.browser.newContext({ viewport: { width: 1360, height: 900 }, ignoreHTTPSErrors: true, ...o })).newPage();
   await page.goto(q!.invite(name, "editor"));
   await page.getByRole("button", { name: /^Sign in/ }).click();
-  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".conn-live")).toBeAttached({ timeout: 60_000 });
   return page;
 }
 async function shots(page: Page, name: string) {
@@ -69,7 +71,7 @@ test("Zhinü: a changed program says before Run that this server can't build it;
   test.setTimeout(120_000);
   const page = await visit("Li");
   await page.goto(`${q!.base}/?design=my/knob-arm`);
-  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".conn-live")).toBeAttached({ timeout: 60_000 });
   await page.locator('[data-files-tab="workspace"]').click();
   await page.getByRole("combobox", { name: "Find a cell" }).click();
   await page.locator('[data-value="__example__blink"]').click();
@@ -94,19 +96,26 @@ test("Zhinü: a changed program says before Run that this server can't build it;
   await page.context().close();
 });
 
-test("Niulang on a phone: the picture alone, one note, and the chat as a tab over the whole width", async () => {
+test("Niulang on a phone: the picture alone, one note, and the Chat window", async () => {
   test.setTimeout(120_000);
   const page = await visit("Ann", { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   await page.goto(`${q!.base}/niulang/?item=pendulum`);
   await loaded(page);
-  await expect(page.getByText("Your chat has no AI yet")).toHaveCount(0);
+  // The Chat is a window that is kept behind the picture (Q0280): not seen, not under a finger, and nothing in it can take the focus.
+  await expect(page.getByText("Your chat has no AI yet").filter({ visible: true })).toHaveCount(0);
+  expect(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".chat, .chat *")].filter((e) => {
+    e.focus?.();
+    const r = e.getBoundingClientRect(), at = r.width && r.height ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+    return !e.closest(".phone-foot") && (e.checkVisibility({ visibilityProperty: true }) || document.activeElement === e || (!!at && e.contains(at)));
+  }).map((e) => `${e.tagName}.${e.className}`))).toEqual([]);
   expect((await page.getByTestId("viewer").boundingBox())!.width).toBeGreaterThan(330);
   const note = page.getByTestId("phone-note");
   await expect(note).toContainText("mainly for looking");
   await shots(page, "phone");
   await note.getByRole("button", { name: "OK" }).click();
   await expect(note).toHaveCount(0);
-  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  // The chat is one of the windows (Q0280).
+  await goTo(page, "Chat");
   await expect(page.getByText("Your chat has no AI yet")).toBeVisible(); // nobody has opened one to her
   const chat = page.locator(".chat");
   await expect(chat).toHaveCount(1);
@@ -115,6 +124,6 @@ test("Niulang on a phone: the picture alone, one note, and the chat as a tab ove
   await page.reload();
   await loaded(page);
   await expect(note).toHaveCount(0);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await pageWidth(page)).toBeLessThanOrEqual(390);
   await page.context().close();
 });

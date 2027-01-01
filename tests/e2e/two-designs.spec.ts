@@ -24,6 +24,20 @@ test("two windows on two designs keep their own design, explorer, selection and 
   const ben = await connectSession(RPC, { kind: "human", id: "Ben" }, WebSocket as never);
   await ben.call("explorer.roots.set", { roots: { schemaVersion: 4, roots: [{ kind: "product" }, { kind: "kb" }] } });
   const ctx = await browser.newContext();
+  // Which cell a window says it shows, and what it had asked the session for by then (messages sent, as "open <id>").
+  await ctx.addInitScript(() => {
+    const said: string[] = ((window as unknown as { __order: string[] }).__order = []), send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (m) {
+      const x = typeof m === "string" && m.includes('"cell.open"') ? (JSON.parse(m) as { params?: { id?: string } }) : undefined;
+      if (x) said.push(`open ${x.params?.id}`);
+      return send.call(this, m);
+    };
+    let was = "";
+    new MutationObserver(() => {
+      const now = document.querySelector(".app")?.getAttribute("data-design") ?? "";
+      if (now !== was) said.push(`shows ${(was = now)}`);
+    }).observe(document, { subtree: true, childList: true, attributeFilter: ["data-design"] });
+  });
   const one = await ctx.newPage(), two = await ctx.newPage();
   await load(one, A);
   await load(two, B);
@@ -39,6 +53,10 @@ test("two windows on two designs keep their own design, explorer, selection and 
   await pickDesign(one, A);
   await expect(one.locator(`.app${byCell("data-design", A)}`)).toBeVisible({ timeout: 15_000 });
   await expect(two.locator(`.app${byCell("data-design", B)}`)).toBeVisible();
+
+  // The session was asked before the window said so: an agent asked right then is in the cell its person sees.
+  const order = await one.evaluate(() => (window as unknown as { __order: string[] }).__order), last = order.findLastIndex((x) => x.startsWith("shows "));
+  expect(order.slice(order.findLastIndex((x) => /^shows .*buses$/.test(x)), last).some((x) => x.startsWith("open ")), order.join(", ")).toBe(true);
 
   // Each explorer shows its own design (the product root when the workspace is a knowledge base).
   const hasProduct = (await productRoot(one).count()) > 0;

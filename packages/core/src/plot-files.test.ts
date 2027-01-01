@@ -39,11 +39,18 @@ describe("plot view v6: aliases (D0505)", () => {
     expect(() => applyPlotOps(v, [{ op: "alias", signal: "V(/NOPE)", alias: "x" }], plot)).toThrow(/No signal/);
   });
   it("v5 reads as v6 unchanged; aliases survive a check", () => {
-    expect(PLOT_VIEW_SCHEMA_VERSION).toBe(6);
+    expect(PLOT_VIEW_SCHEMA_VERSION).toBeGreaterThanOrEqual(6);
     const v5 = { schemaVersion: 5, layout: "unit", strips: [{ id: "s1", signals: ["V(/IN)"] }], styles: {}, sources: [{ id: "a", kind: "raw", ref: "disk:design:sims/x/out.raw" }] };
-    expect((migratePlotView(v5) as { schemaVersion: number }).schemaVersion).toBe(6);
+    expect((migratePlotView(v5) as { schemaVersion: number }).schemaVersion).toBe(7);
     const v = checkPlotView(v5);
     expect(v.sources![0]!.ref).toBe("disk:design:sims/x/out.raw");
     expect(checkPlotView({ ...v, aliases: { "V(/IN)": "input", bad: 3 } }).aliases).toEqual({ "V(/IN)": "input" });
   });
+});
+
+it("a measurement's label keeps the place it was dragged to (version 7); an older view has none", () => {
+  const point = { signal: "V(/OUT)", x: 0, y: 0 }, m = { id: "m1", a: point, b: { ...point, x: 1 }, by: "Ben", at: "2026-12-31T00:00:00Z" };
+  const view = { layout: "unit", strips: [{ id: "s1", signals: ["V(/OUT)"] }], styles: {} };
+  expect(checkPlotView({ ...view, schemaVersion: 7, measurements: [{ ...m, tag: { x: 12.4, y: -30 } }] }).measurements![0]!.tag).toEqual({ x: 12, y: -30 });
+  expect(checkPlotView({ ...view, schemaVersion: 6, measurements: [m] }).measurements![0]!.tag).toBeUndefined();
 });

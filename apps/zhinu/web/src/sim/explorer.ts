@@ -5,6 +5,7 @@
  * files' menu. out.raw opens in the Plot tab, log.txt as text (Explorer's
  * defaults by extension).
  */
+import { clockTime } from "@qixi/workbench";
 import { CIRCUIT_FILE, type SimRunInfo } from "@zhinu/core";
 import { useEffect, useState } from "react";
 import { useZhinu } from "../context.tsx";
@@ -46,7 +47,7 @@ export function useSimDecor(): ((f: FileEntry) => FileDecoration | undefined) | 
     const badge = run.error ? "failed" : run.outOfDate ? "out of date" : undefined;
     return {
       ...(badge ? { badge } : {}),
-      title: `${path}: run of ${run.sim === "scratch" ? "a scratch deck" : `sims/${run.sim}.cir`}, ${new Date(run.at).toLocaleString()} by ${run.by}${run.outOfDate ? " (the circuit or the sim changed since)" : ""}${run.error ? ` (failed: ${run.error})` : ""}`,
+      title: `${path}: run of ${run.sim === "scratch" ? "a scratch deck" : `sims/${run.sim}.cir`}, ${clockTime(run.at)} by ${run.by}${run.outOfDate ? " (the circuit or the sim changed since)" : ""}${run.error ? ` (failed: ${run.error})` : ""}`,
       ...(canEdit ? { menu: [{ label: "Remove this run", run: () => void client.call("sim.runs.remove", { dir: run.dir }).then(() => toast(`Removed ${run.dir}.`), (e: Error) => toast(e.message)) }] } : {}),
     };
   };

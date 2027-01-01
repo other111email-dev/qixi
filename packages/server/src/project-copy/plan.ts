@@ -10,7 +10,7 @@ import { checkEditorParams } from "../access/methods.ts";
 import { isChatId, readIndex } from "../chat-folder.ts";
 import { nameTaken } from "../workspace.ts";
 import { refuseFile, sameName } from "./archive.ts";
-import { withoutPlaces } from "./places.ts";
+import { withoutOwn, withoutPlaces } from "./places.ts";
 import { lookOf, thereIs } from "./swap.ts";
 import { mayHoldVerdicts, withoutMarks } from "./verdicts.ts";
 import { isLines, isPage, isPast, walk } from "./files.ts";
@@ -70,6 +70,21 @@ const isRecord = (line: string) => {
   }
 };
 
+/**
+ * What a copy inside one server says on its project's page (Q0142, after Q0111 "No surprises"): that it is one, and of what. Between
+ * these lines, so that the page still counts as the same as the original's, and a copy of a copy says both.
+ */
+const COPY_START = "<!-- qixi: a copy -->", COPY_END = "<!-- qixi: a copy, end -->";
+const COPY_NOTE = new RegExp(`\\n*${COPY_START}[\\s\\S]*?${COPY_END}\\n*`, "g");
+export const withoutCopyNote = (page: string): string => page.replace(COPY_NOTE, "\n\n");
+/** The page with the note under its title. */
+export function withCopyNote(page: string, line: string): string {
+  const before = new RegExp(`${COPY_START}\\n([\\s\\S]*?)\\n${COPY_END}`).exec(page)?.[1], rest = withoutCopyNote(page).trimEnd();
+  const block = `${COPY_START}\n${line}${before ? `\n${before}` : ""}\n${COPY_END}`, title = /^(?:---\n[\s\S]*?\n---\n+)?(?:# [^\n]*(?:\n|$))?/.exec(rest)![0];
+  const under = rest.slice(title.length).trimStart();
+  return `${title.trimEnd()}\n\n${block}\n${under ? `\n${under}\n` : ""}`.trimStart();
+}
+
 /** Digests of a cell's files. Left out: who may run its simulations (each Qixi's own), and the lines written when it was copied in. */
 async function digests(root: string, dir: string, own?: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
@@ -81,7 +96,8 @@ async function digests(root: string, dir: string, own?: string): Promise<Map<str
       if (!rest.length) continue;
       h.update(rest.join("\n"));
     } else {
-      const data = await readFile(join(root, dir, f.path));
+      const data = withoutOwn(`${dir}/${f.path}`, await readFile(join(root, dir, f.path)));
+      if (!data) continue;
       // As the file going out has it: verdicts without where they came from, runs without this computer's folders.
       if (f.size <= MAX_TEXT && mayHoldVerdicts(f.path) && !isPast(f.path)) h.update(withoutMarks(f.path, data.toString("utf8")));
       else h.update(own !== undefined ? withoutPlaces(`${dir}/${f.path}`, data, own) : data);
@@ -261,7 +277,7 @@ export async function planProject(kb: string, un: Unpacked, o: { id: string; sto
   const others = ok.filter((p) => p !== `${top}/README.md`).map((p) => plainWords(p.slice(top.length + 1)));
   const named = `${others.slice(0, 8).join(", ")}${others.length > 8 ? ` and ${others.length - 8} more` : ""}`;
   if (ok.length) {
-    const loose1 = async (p: string) => { const b = await readFile(p); return mayHoldVerdicts(p) && b.length <= MAX_TEXT ? withoutMarks(p, b.toString("utf8")) : b; };
+    const loose1 = async (p: string) => { const raw = await readFile(p), b = p.endsWith(`${top}/README.md`) && raw.length <= MAX_TEXT ? Buffer.from(withoutCopyNote(raw.toString("utf8")).replace(/\n{3,}/g, "\n\n").trimEnd()) : raw; return mayHoldVerdicts(p) && b.length <= MAX_TEXT ? withoutMarks(p, b.toString("utf8")) : b; };
     const read = async (root: string) => new Map(await Promise.all(ok.filter((p) => existsSync(join(root, p))).map(async (p) => [p.slice(top.length + 1), createHash("sha256").update(await loose1(join(root, p))).digest("hex")] as const)));
     const looks = new Map(ok.filter((p) => existsSync(join(kb, p))).map((p) => [p, lookOf(join(kb, p))]));
     const cmp = same ? compare(await read(un.kb), await read(kb)) : undefined;

@@ -11,19 +11,20 @@ import { type Actor, boardsOf, connectSession, type LiveState, parseIntelHex, qu
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { METHOD_ACCESS } from "../access/methods.ts";
 import { serve } from "../index.ts";
-import { asmRefusal, buildProgram, depsOf, findToolchain, readProblems, sketchToCpp } from "./build.ts";
+import { asmRefusal, buildProgram, depsOf, readProblems, sketchToCpp } from "./build.ts";
 import { readElf } from "./elf.ts";
 import { DetailChip } from "./detail-chip.ts";
 import { LiveEmulator } from "./live-emulator.ts";
 import { LiveRun } from "./live-run.ts";
 import { debugInfo, pinsInSource } from "./pins.ts";
+import { unoToolsForTests } from "./uno-tools-for-tests.ts";
 
 const kb = (process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-ws-")));
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
 const REPO = join(import.meta.dirname, "../../../..");
 const ben: Actor = { kind: "human", id: "Ben" };
 const sketch = readFileSync(join(REPO, "fixtures/firmware/knob-dimmer.ino"), "utf8");
-const tools = await findToolchain();
+const tools = await unoToolsForTests();
 const can = typeof tools !== "string";
 
 let c: SessionClient, url: string, close: () => void;

@@ -2,23 +2,25 @@
  * The Code view's and the live run's methods (core live-run.ts, D0528): a cell's programs, their builds, and the live
  * runs, one a person and cell (runs.ts, D0532), each followed by every window that sees it.
  */
+import { wifiWaitWords } from "./wifi-wait.ts";
 import { randomUUID } from "node:crypto";
 import { mayWriteRules } from "@zhinu/kb-host";
 import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import {
-  type Actor, type ArmsJob, boardsOf, boardThatOnlyWires, cameBuilt, isSource, type CodeTarget, CODE_TARGETS, type CodeEvents, type CodeJson, type CodeMethods, CODE_SCHEMA_VERSION, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, IMAGE_MAX, imageNameOk, isQuantity, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist, quickNets, sameCircuit, lineHunks, textLines, movedLine,
+  esp32camSays, type Actor, type ArmsJob, boardsOf, boardThatOnlyWires, cameBuilt, isSource, type CodeTarget, CODE_TARGETS, type CodeEvents, type CodeJson, type CodeMethods, CODE_SCHEMA_VERSION, type CodeProgram, type Engine, FIRMWARE_FIELD, firmwareHash, IMAGE_MAX, imageNameOk, isQuantity, type LiveDetail, type LiveState, plainNet, computeNetlist, quickNetlist, type QuickNetlist, quickNets, runsImage, esp32Lacks, esp32OtherCore, sameCircuit, lineHunks, textLines, movedLine,
 } from "@zhinu/core";
 import { writeHex } from "../sim/firmware.ts";
 import { simViewDir } from "../sim/view.ts";
 import { buildProgram, findToolchain, type Toolchain } from "./build.ts";
+import { findEsp32Toolchain } from "./build-esp32.ts";
 import { findPicoToolchain } from "./build-pico.ts";
 import { type DetailHost, runDetail } from "./detail.ts";
 import { LiveWorker } from "./live-host.ts";
 import { picoFlash } from "./live-pico-image.ts";
 import { asked } from "../access/limits.ts";
 import { personKey, samePerson } from "../access/store.ts";
-import { pinRows, pinsInSource, PROBE_S } from "./pins.ts";
+import { chipOf, pinRows, pinsInSource, PROBE_ESP32_S, PROBE_S } from "./pins.ts";
 import { type Run, type RunClient, Runs, type RunsEnv } from "./runs.ts";
 import { fenced } from "./tool-run.ts";
 import { checkFront, checkText, textHash, textOf } from "./text-files.ts";
@@ -67,26 +69,45 @@ export function fits(net: QuickNetlist): void {
   if (nets > NETS_MAX) throw new Error(`This circuit is too big for a live run: ${nets} nets, and it takes ${NETS_MAX}`);
 }
 
+/** Said with every run of an ESP32 (Q0114). */
+const ESP32_SAYS = ["An ESP32's program runs without breakpoints and line steps so far; its variables can be read while it is paused.", "A loop() without a delay runs much slower than real time here; one that waits with delay() keeps up better."];
+
+/** Most text sent to a run's Serial at once. */
+const SERIAL_IN_MAX = 256;
 /** What a program for this board is built for. */
 const isLoaded = (c: CodeJson, dir: string) => cameBuilt(c, sourceFiles(dir));
 const targetOf = (b: ReturnType<typeof boardsOf>[number] | undefined): CodeTarget | undefined => b?.pins.chip;
-const BOARDS = "Arduino Uno or Nano or Raspberry Pi Pico";
+const BOARDS = "Arduino Uno or Nano, Raspberry Pi Pico, ESP32-DevKitC or ESP32-CAM";
+/** The build tools a target needs, how they are called, and whether that is one thing. */
+const TOOLS = {
+  avr: { find: findToolchain, name: "Arduino tools", it: "them" },
+  pico: { find: findPicoToolchain, name: "compiler for the Pico", it: "it" },
+  esp32: { find: findEsp32Toolchain, name: "compiler for the ESP32", it: "it" },
+} as const;
+type ToolsFor = keyof typeof TOOLS;
 
 /**
  * Why somebody who isn't the owner can't build here, in words for them: building is the owner's (access/methods.ts), and
  * how the tools or the fence get there is the owner's business. For a program that never was built, which can't play then:
  * what else it needs, and an example that plays at once.
  */
-export function visitorSays(o: { server: boolean; fence: boolean; tools: boolean; pico: boolean }, unbuilt: { servo: boolean } | undefined): string {
+export function visitorSays(o: { server: boolean; fence: boolean; tools: boolean; chip: ToolsFor }, unbuilt: { servo: boolean } | undefined): string {
   const here = o.server ? "this server" : "this Qixi", This = o.server ? "This server" : "This Qixi";
   const missing = o.fence && !o.tools;
   const why = !o.fence ? `Programs can't be built on ${here} as it is set up. Its owner can change that`
-    : missing ? `${This} has no ${o.pico ? "compiler for the Pico" : "Arduino tools"}, so programs can't be built here. Its owner can add ${o.pico ? "it" : "them"}`
-    : `Only the owner of ${here} can build programs. Ask them to open this cell and press Build`;
+    : missing ? `${This} has no ${TOOLS[o.chip].name}, so programs can't be built here. Its owner can add ${TOOLS[o.chip].it}`
+    : `Only the server admin can build programs. Ask them to open this cell and press Build`;
   if (!unbuilt) return why;
   return `${why}${missing && unbuilt.servo ? "; this program also needs Arduino's Servo library" : ""}. The example Knob dimmer comes built and plays here right away`;
 }
 const usesServo = (dir: string) => sourceFiles(dir).some((x) => /^\s*#\s*include\s*<Servo\.h>/m.test(readFileSync(join(dir, x), "utf8")));
+
+/** What an ESP32's program will miss in a run, said before it is started. */
+const esp32Before = (sources: Record<string, string>, code: CodeJson): string[] => {
+  const waits = wifiWaitWords(sources);
+  // A program that waits for Wi-Fi without end is told so in more words.
+  return [...waits, ...esp32Lacks(sources, code.build?.tool).filter((l) => !waits.length || !l.startsWith("Wi-Fi")), ...(code.target === "esp32cam" ? esp32camSays(sources) : [])];
+};
 
 const NO_FENCE = "Programs aren't built on this server: people sign in here, and the compiler can't be fenced off from the server's files. The fence is bubblewrap, on Linux: install it, or allow it for the service Qixi runs as";
 
@@ -189,12 +210,12 @@ export class CodeHost {
   /** A program's hash and the pins its source names, kept until a file is another one, or has another size or time.
    * Not kept while a file is new: two changes within a few milliseconds can have the same times (third look, R2). */
   private readonly known = new Map<string, { files: string; sourceHash: string; named: ReturnType<typeof pinsInSource> }>();
-  private read(dir: string, pico = false): { sourceHash: string; named: ReturnType<typeof pinsInSource> } {
+  private read(dir: string, target: CodeTarget = "uno"): { sourceHash: string; named: ReturnType<typeof pinsInSource> } {
     const stats = sourceFiles(dir).map((f) => [f, lstatSync(join(dir, f), { bigint: true })] as const);
-    const files = JSON.stringify([pico, ...stats.map(([f, s]) => [f, `${s.ino}`, `${s.size}`, `${s.mtimeNs}`, `${s.ctimeNs}`])]);
+    const files = JSON.stringify([chipOf(target), ...stats.map(([f, s]) => [f, `${s.ino}`, `${s.size}`, `${s.mtimeNs}`, `${s.ctimeNs}`])]);
     const old = this.known.get(dir);
     if (old?.files === files) return old;
-    const sources = sourcesOf(dir), now = { files, sourceHash: sourceHashOf(sources), named: pinsInSource(sources, pico) };
+    const sources = sourcesOf(dir), now = { files, sourceHash: sourceHashOf(sources), named: pinsInSource(sources, chipOf(target)) };
     if (this.known.size > 500) this.known.clear();
     if (stats.every(([, s]) => Date.now() - Number(s.ctimeMs) > 1000)) this.known.set(dir, now);
     else this.known.delete(dir);
@@ -204,17 +225,19 @@ export class CodeHost {
   private program(name: string): CodeProgram {
     const { dir } = this.dirOf(name);
     const code = readCode(dir);
-    const { sourceHash, named } = this.read(dir, code.target === "pico");
+    const { sourceHash, named } = this.read(dir, code.target);
     const board = this.boardOf(code);
     const b = code.build;
-    const has = b?.ok && (code.target === "pico" ? b.image && existsSync(join(dir, b.image)) : b.hex && b.elf && existsSync(join(dir, b.hex)) && existsSync(join(dir, b.elf)));
+    const has = b?.ok && (runsImage(code.target) ? b.image && existsSync(join(dir, b.image)) : b.hex && b.elf && existsSync(join(dir, b.hex)) && existsSync(join(dir, b.elf)));
     const project = this.env.engine().state;
     const net = board && quickNetlist(project, board.symbol);
     const on = new Map(computeNetlist(project).nets.map((n) => [plainNet(n.name), n.nodes.filter((x) => x.ref !== board?.ref && !x.ref.startsWith("#")).map((x) => `${x.ref}.${x.pin}`)]));
+    const before = chipOf(code.target) === "esp32" ? esp32Before(sourcesOf(dir), code) : [];
     return {
       name, code, ...(board ? { ref: board.ref } : {}), files: sourceFiles(dir), sourceHash,
       buildState: !b ? "none" : !b.ok ? (b.sourceHash === sourceHash ? "failed" : "old") : !has ? "none" : b.sourceHash === sourceHash ? "current" : "old",
       pins: pinRows(named, net, (n) => on.get(n) ?? [], b?.ok && b.sourceHash === sourceHash ? b.pinsSeen : undefined, isLoaded(code, dir)),
+      ...(before.length ? { before } : {}),
       ...lastLogged(dir),
     };
   }
@@ -305,12 +328,14 @@ export class CodeHost {
       },
       "live.input": async ({ ref, input, run }, client) => {
         const sensed = isQuantity(input.kind);
-        if (!sensed && !["position", "pressed", "arm", "draw"].includes(input.kind)) throw new Error("An input is a knob's position, a button pressed, a servo's arm or draw, or what a sensor senses: its temperature, humidity or distance");
+        if (input.kind === "serial" && !(typeof input.value === "string" && input.value.length > 0 && input.value.length <= SERIAL_IN_MAX)) throw new Error(`What is sent over Serial is text of 1 to ${SERIAL_IN_MAX} characters`);
+        if (!sensed && !["position", "pressed", "arm", "draw", "serial"].includes(input.kind)) throw new Error("An input is a knob's position, a button pressed, a servo's arm or draw, or what a sensor senses: its temperature, humidity or distance");
         if (sensed && input.value !== null && !(Number.isFinite(input.value) && Math.abs(input.value as number) <= 1e6)) throw new Error("What a sensor senses is a number (°C, %RH or mm), or null to hand it back to its source");
         if (input.kind === "position" && !Number.isFinite(input.value)) throw new Error("A knob's position is a number from 0 to 1");
         if ((input.kind === "arm" || input.kind === "draw") && input.value !== null && !(Number.isFinite(input.value) && Math.abs(input.value) <= (input.kind === "arm" ? 3600 : 100) && (input.kind === "arm" || input.value >= 0))) throw new Error(input.kind === "arm" ? "A servo's arm is an angle in degrees, or null to hand it back" : "A servo's draw is a current in A, from 0 to 100, or null to hand it back");
         const r = this.worked(client, run);
-        if (input.kind === "arm" || input.kind === "draw") r.given?.set(`${ref} ${input.kind}`, { by: client, at: Date.now() });
+        // Only of a servo in this run's circuit: other names would stay here, and the worker refuses them.
+        if ((input.kind === "arm" || input.kind === "draw") && r.worker.job.net.parts.some((x) => x.kind === "servo" && x.ref === ref)) r.given?.set(`${ref} ${input.kind}`, { by: client, at: Date.now() });
         const s = await r.worker.ask({ ask: "input", ref, input });
         // Worked in the past: what was run after that moment is gone, and so are its stretches in full SPICE.
         if (this.dropDetails(r, s.reached)) return this.publish(client, r, s);
@@ -341,7 +366,7 @@ export class CodeHost {
   /** A stretch again in full SPICE (detail.ts, D0530). */
   private async detail(from: number, to: number, client: RunClient, id: string | undefined): Promise<LiveDetail> {
     const run = this.worked(client, id), { worker, details, cell } = run;
-    if (worker.job.net.chip === "rp2040") throw new Error("A stretch in full SPICE is for an Arduino Uno or Nano so far: a Pico's run has the quick circuit only");
+    if (worker.job.net.chip) throw new Error(`A stretch in full SPICE is for an Arduino Uno or Nano so far: ${worker.job.net.chip === "esp32" ? "an ESP32" : "a Pico"}'s run has the quick circuit only`);
     // `sim.run` simulates the open cell as it is now: that must be the circuit this run plays.
     const check = () => {
       if (this.env.cell() !== cell) throw new Error("Another cell is open now: open the one this program runs in, then simulate in detail");
@@ -409,7 +434,7 @@ export class CodeHost {
     if (p.ref !== undefined && !board) throw new Error(this.onlyWires(p.ref) ?? `${p.ref} isn't an ${BOARDS} in the open schematic`);
     const dir = programDir(codeDir(this.env.folder() ?? this.env.make()), p.program);
     const kb = this.env.kb();
-    if (kb && !/^projects[\\/]/.test(relative(kb, dir)) && !this.env.who(client).owner) throw new Error("Only the owner of this Qixi changes library cells");
+    if (kb && !/^projects[\\/]/.test(relative(kb, dir)) && !this.env.who(client).owner) throw new Error("Only the server admin changes library cells");
     const old = existsSync(dir) ? readCode(dir) : undefined;
     if (old && p.baseHash !== undefined && p.baseHash !== sourceHashOf(sourcesOf(dir))) throw new Error(`${p.program} was changed since you read it: read it again, then write`);
     if (!old && p.baseHash) throw new Error(`There is no program ${p.program} any more`);
@@ -464,11 +489,11 @@ export class CodeHost {
   }
 
   /** The compiler for this chip, else why nothing can be built, in words for the owner: only they build (others: `visitorSays`). */
-  private async toolchain(target: string): Promise<Toolchain | string> {
+  private async toolchain(target: CodeTarget): Promise<Toolchain | string> {
     if (this.env.signIn() && !fenced()) return NO_FENCE;
-    const t = target === "pico" ? await findPicoToolchain() : await findToolchain();
+    const kind = TOOLS[chipOf(target)], t = await kind.find();
     if (typeof t !== "string" || !this.env.signIn()) return t;
-    return `This server has no ${target === "pico" ? "compiler for the Pico" : "Arduino tools"}, so programs can't be built here. Whoever runs the server adds ${target === "pico" ? "it" : "them"} with one line in its terminal: sudo qixi-server arduino`;
+    return `This server has no ${kind.name}, so programs can't be built here. Whoever runs the server adds ${kind.it} with one line in its terminal: sudo qixi-server arduino${chipOf(target) === "esp32" ? " --esp32" : ""}`;
   }
 
   private async build(name: string, actor: Actor, why?: string): Promise<CodeProgram> {
@@ -492,10 +517,11 @@ export class CodeHost {
       const board = this.boardOf(readCode(dir));
       if (built.elf) {
         if (built.hex) writeFileWhole(join(dir, built.build.hex!), built.hex);
+        if (built.image) writeFileWhole(join(dir, built.build.image!), built.image);
         writeFileWhole(join(dir, built.build.elf!), built.elf);
         if (board) {
           try {
-            built.build.pinsSeen = await this.probe(name, board.symbol, { hex: built.hex ?? "", ...(built.build.image ? { image: { name: built.build.image, bytes: new Uint8Array(built.elf) } } : {}) });
+            built.build.pinsSeen = await this.probe(name, board.symbol, { hex: built.hex ?? "", ...(built.build.image ? { image: { name: built.build.image, bytes: new Uint8Array(built.image ?? built.elf) } } : {}) });
           } catch {
             // The pin check then goes by the source alone.
           }
@@ -521,7 +547,7 @@ export class CodeHost {
     fits(net);
     const w = new LiveWorker({ id: "probe", program: name, ...code, net, lines: [], vars: [], notes: [] });
     try {
-      return await w.ask({ ask: "probe", seconds: PROBE_S });
+      return await w.ask({ ask: "probe", seconds: net.chip === "esp32" ? PROBE_ESP32_S : PROBE_S });
     } finally {
       await w.stop();
     }
@@ -583,12 +609,12 @@ export class CodeHost {
   /** Why this person can't build here, if so; `programs`: those whose needs are said when they were never built. */
   private async whyNoBuild(client: RunClient, programs: readonly CodeProgram[]): Promise<string | undefined> {
     // Of the chip that is here; with both kinds, a build for the other says itself what is missing.
-    const boards = boardsOf(this.env.engine().state), pico = boards.length > 0 && boards.every((b) => b.pins.chip === "pico");
-    const t = await this.toolchain(pico ? "pico" : "uno");
+    const boards = boardsOf(this.env.engine().state), first = boards[0]?.pins.chip ?? "uno";
+    const target: CodeTarget = boards.every((b) => chipOf(b.pins.chip) === chipOf(first)) ? first : "uno", t = await this.toolchain(target);
     if (this.env.who(client).owner) return typeof t === "string" ? t : undefined;
     const f = this.env.folder(), server = this.env.signIn(), unbuilt = programs.filter((p) => p.buildState === "none" || p.buildState === "failed");
-    const tools = typeof (pico ? await findPicoToolchain() : await findToolchain()) !== "string";
-    return visitorSays({ server, fence: !server || fenced(), tools, pico }, f && unbuilt.length ? { servo: unbuilt.some((p) => usesServo(join(codeDir(f), p.name))) } : undefined);
+    const tools = typeof (await TOOLS[chipOf(target)].find()) !== "string";
+    return visitorSays({ server, fence: !server || fenced(), tools, chip: chipOf(target) }, f && unbuilt.length ? { servo: unbuilt.some((p) => usesServo(join(codeDir(f), p.name))) } : undefined);
   }
 
   // ---------- Starting and stopping ----------
@@ -603,10 +629,12 @@ export class CodeHost {
     }
     const board = this.boardOf(p.code);
     if (!board) throw new Error(this.onlyWires() ?? `${name} has no ${BOARDS} to run on in the open schematic${p.code.part ? " (its part is gone: choose another)" : ""}`);
-    const pico = board.pins.chip === "pico";
-    if (pico !== (p.code.target === "pico")) throw new Error(`${name} was made for ${CODE_TARGETS[p.code.target]}, and ${board.ref} is ${pico ? "a Raspberry Pi Pico" : "an Arduino"}`);
-    const hex = pico ? "" : readBuilt(dir, b.hex!)?.toString("latin1"), elf = b.elf ? readBuilt(dir, b.elf) : undefined, bytes = pico ? readBuilt(dir, b.image!) : undefined;
-    if (pico ? !bytes : !hex || !elf) throw new Error(`${name}'s build is gone: ${isLoaded(p.code, dir) ? "load" : "build"} it again`);
+    const { chip } = board.pins, image = runsImage(chip);
+    // The two ESP32 boards have another flash layout and other memory.
+    if ((chip === "esp32cam") !== (p.code.target === "esp32cam") && chipOf(chip) === chipOf(p.code.target)) throw new Error(`${name} was built for ${CODE_TARGETS[p.code.target]}, and ${board.ref} is ${CODE_TARGETS[chip]}: build it again`);
+    if (chipOf(chip) !== chipOf(p.code.target)) throw new Error(`${name} was made for ${CODE_TARGETS[p.code.target]}, and ${board.ref} is ${chip === "pico" ? "a Raspberry Pi Pico" : chip === "esp32" ? "an ESP32-DevKitC" : chip === "esp32cam" ? "an ESP32-CAM" : "an Arduino"}`);
+    const hex = image ? "" : readBuilt(dir, b.hex!)?.toString("latin1"), elf = b.elf ? readBuilt(dir, b.elf) : undefined, bytes = image ? readBuilt(dir, b.image!) : undefined;
+    if (image ? !bytes : !hex || !elf) throw new Error(`${name}'s build is gone: ${isLoaded(p.code, dir) ? "load" : "build"} it again`);
     const debug = elf && { elf: new Uint8Array(elf), sources: sourcesOf(dir) };
     const circuit = quickNetlist(this.env.engine().state, board.symbol), cell = this.env.cell();
     fits(circuit);
@@ -623,7 +651,7 @@ export class CodeHost {
     const worker = new LiveWorker(
       {
         id: randomUUID(), program: name, hex: hex!, net, ...(debug ? { debug } : {}), ...(bytes ? { image: { name: b.image!, bytes: new Uint8Array(bytes) } } : {}), lines: [], vars: [], ...(arms ? { arms } : {}),
-        notes: [...(p.buildState === "old" ? ["The source has changed since this was built: the run is of the old build, and lines may not fit."] : []), ...notes],
+        notes: [...(p.buildState === "old" ? ["The source has changed since this was built: the run is of the old build, and lines may not fit."] : []), ...(chip === "esp32" || chip === "esp32cam" ? [...wifiWaitWords(sourcesOf(dir)), ...ESP32_SAYS, ...(chip === "esp32cam" ? esp32camSays(sourcesOf(dir)) : []), esp32OtherCore(b.tool) ?? [], esp32Lacks(sourcesOf(dir), b.tool)].flat() : []), ...notes],
       },
       (s) => this.runs.list.includes(run) && this.runs.publish(run, s),
       (why) => void this.runs.end(run, true, run.last ? { ...run.last, status: "error", error: why } : undefined),

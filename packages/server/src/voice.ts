@@ -10,6 +10,10 @@
  * person's own key in `speech-keys.json` (0600, the OS keychain in the
  * desktop app, like distributor keys, D0101). Without speech.json the engine
  * is local Whisper when voice.json is there, else off.
+ *
+ * On a server (Qixi Q0520) QIXI_SPEECH names one such voice.json for every knowledge base; everybody may speak there
+ * while Whisper runs on the server itself, a cloud engine is its owner's alone. The worker ends when nobody has spoken for
+ * a while: each knowledge base has its own, of about 0.4 GB.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -41,6 +45,12 @@ const WORKER = fileURLToPath(new URL("../voice/whisper_worker.py", import.meta.u
 /** What a clip said, and each word's time when asked (D0165). */
 type Heard = { text: string; language: string; seconds: number; words?: SpokenWord[] };
 const MAX_BYTES = 4 * 1024 * 1024; // ~ a few minutes of compressed speech
+/** A local clip's length, how many wait at once, and how long the model stays loaded unused. Chosen, not measured. */
+const MOST_SECONDS = 180, MOST_WAITING = 8, IDLE_MS = 15 * 60_000;
+/** After it failed, others may try again: their next words start it anew. */
+const AGAIN_MS = 60_000;
+/** What the person who spoke can do something about; anything else is for whoever runs this Qixi. */
+class ForSpeaker extends Error {}
 
 export class VoiceHost {
   private config?: VoiceConfig;
@@ -58,7 +68,11 @@ export class VoiceHost {
     try {
       this.config = JSON.parse(readFileSync(join(configDir, "voice.json"), "utf8")) as VoiceConfig;
     } catch {
-      this.config = undefined;
+      try {
+        this.config = process.env["QIXI_SPEECH"] ? (JSON.parse(readFileSync(process.env["QIXI_SPEECH"], "utf8")) as VoiceConfig) : undefined;
+      } catch {
+        this.config = undefined;
+      }
     }
     this.settingsFile = join(configDir, "speech.json");
     try {
@@ -96,7 +110,7 @@ export class VoiceHost {
       const local = isLocalHost(host);
       return { where: local ? "local" : "cloud", label: SPEECH_PROVIDERS.find((p) => p.id === s.cloud!.provider)!.label, ...(local ? {} : { host }), allowed: true };
     }
-    if (s.engine === "local") return { where: "local", label: "Whisper on this computer", allowed: true };
+    if (s.engine === "local") return { where: "local", label: process.env["QIXI_SERVER"] === "1" ? "Whisper on this Qixi's own server" : "Whisper on this computer", allowed: true };
     return { where: "off", label: "off", allowed: true };
   }
 
@@ -120,6 +134,14 @@ export class VoiceHost {
     const needsKey = cloud && cloud.provider !== "openai-compatible" && !cloud.keySet;
     if (needsKey) return { ...base, available: false, error: `No API key for ${cloud!.provider} yet.`, hint: "Add your key in Model settings → Voice." };
     return { ...base, available: true, model: cloud!.model };
+  }
+
+  /** For somebody who isn't the owner: whether they can speak here, and nothing of how it is set up. */
+  statusForOthers(): VoiceStatus {
+    const s = this.settings();
+    if (s.engine !== "local" || !this.config) return { engine: "off", route: { where: "off", label: "off", allowed: true }, local: { configured: false, available: false }, providers: [], available: false };
+    const ok = !this.error || Date.now() - this.failedAt >= AGAIN_MS;
+    return { engine: "local", route: this.route(), local: { configured: true, available: ok }, providers: [], available: ok, ...(ok ? {} : { error: "Speech doesn't work on this Qixi at the moment.", hint: "Its admin can see why." }) };
   }
 
   /** What the session map shows (D0078): the settings that matter, not the Python path. */
@@ -147,7 +169,9 @@ export class VoiceHost {
       w.on("error", (e) => fail(`Couldn't start ${c.python}: ${e.message}`));
       w.on("exit", (code) => fail(`Voice worker stopped (code ${code})${stderr ? `: ${stderr.trim().split("\n").at(-1)}` : ""}`));
       const fail = (msg: string) => {
+        if (this.worker !== w) return; // ended because nobody spoke, or another runs already
         this.error = msg;
+        this.failedAt = Date.now();
         this.worker = undefined;
         this.ready = undefined;
         for (const p of this.pending.values()) p.reject(new Error(msg));
@@ -168,7 +192,7 @@ export class VoiceHost {
         else if (msg.id !== undefined) {
           const p = this.pending.get(msg.id);
           this.pending.delete(msg.id);
-          if (msg.error) p?.reject(new Error(msg.error));
+          if (msg.error) p?.reject(/^That was over \d+ seconds/.test(msg.error) ? new ForSpeaker(msg.error) : new Error(msg.error));
           else p?.resolve({ text: msg.text ?? "", language: msg.language ?? "", seconds: msg.seconds ?? 0, ...(msg.words ? { words: msg.words } : {}) });
         }
       });
@@ -178,12 +202,46 @@ export class VoiceHost {
 
   /** Warm up in the background (so the first phrase doesn't wait for the model). */
   warm(): void {
-    if (this.config && this.settings().engine === "local") this.start().catch(() => undefined);
+    if (this.config && this.settings().engine === "local") (this.used(), this.start().catch(() => undefined));
   }
 
-  async transcribe(audioBase64: string, mime: string, words = false): Promise<Heard> {
+  private failedAt = 0;
+  /** How many clips of each person are being written down or wait. */
+  private speaking = new Map<string, number>();
+  private idle?: ReturnType<typeof setTimeout>;
+  /** The model is given back when it isn't used; the next to speak loads it again. */
+  private used(): void {
+    clearTimeout(this.idle);
+    this.idle = setTimeout(() => {
+      if (this.pending.size) return this.used();
+      const w = this.worker;
+      this.worker = undefined;
+      this.ready = undefined;
+      w?.kill();
+    }, IDLE_MS);
+    this.idle.unref();
+  }
+
+  /** `who`: whose words; each has one clip written down and one that waits. `owner`: they may read what went wrong. */
+  async transcribe(audioBase64: string, mime: string, words = false, who?: string, owner = true): Promise<Heard> {
+    if (who === undefined) return this.hear(audioBase64, mime, words);
+    const mine = this.speaking.get(who) ?? 0;
+    if (mine >= 2) throw new Error("What you said before is still being written down: a moment, please");
+    if ([...this.speaking.values()].reduce((a, b) => a + b, 0) >= MOST_WAITING) throw new Error("Many people are speaking here just now: try again in a moment");
+    this.speaking.set(who, mine + 1);
+    try {
+      return await this.hear(audioBase64, mime, words);
+    } catch (e) {
+      throw owner || e instanceof ForSpeaker ? e : new Error("Speech doesn't work on this Qixi at the moment. Its admin can see why.");
+    } finally {
+      const left = this.speaking.get(who)! - 1;
+      if (left) this.speaking.set(who, left);
+      else this.speaking.delete(who);
+    }
+  }
+  private async hear(audioBase64: string, mime: string, words: boolean): Promise<Heard> {
     const audio = Buffer.from(audioBase64, "base64");
-    if (audio.length > MAX_BYTES) throw new Error("Recording too long");
+    if (audio.length > MAX_BYTES) throw new ForSpeaker("Recording too long");
     const s = this.settings();
     if (s.engine === "off") throw new Error(this.status().hint ?? "Voice is off");
     if (s.engine === "cloud" && s.cloud) {
@@ -198,6 +256,7 @@ export class VoiceHost {
         throw e;
       }
     }
+    this.used();
     await this.start();
     const dir = mkdtempSync(join(tmpdir(), "zhinu-voice-"));
     const ext = mime.includes("ogg") ? "ogg" : mime.includes("wav") ? "wav" : mime.includes("mp4") ? "m4a" : "webm";
@@ -206,7 +265,7 @@ export class VoiceHost {
     try {
       const id = this.nextId++;
       const result = new Promise<Heard>((resolve, reject) => this.pending.set(id, { resolve, reject }));
-      this.worker!.stdin!.write(`${JSON.stringify({ id, path, language: this.config?.language ?? null, ...(words ? { words } : {}) })}\n`);
+      this.worker!.stdin!.write(`${JSON.stringify({ id, path, language: this.config?.language ?? null, most: MOST_SECONDS, ...(words ? { words } : {}) })}\n`);
       return await result;
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -214,6 +273,7 @@ export class VoiceHost {
   }
 
   stop(): void {
+    clearTimeout(this.idle);
     this.worker?.kill();
   }
 }

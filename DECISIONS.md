@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 108 records.
+Cited in code as Q0001. 170 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -214,12 +214,74 @@ Cited in code as Q0001. 108 records.
 - **Q0107** Ink is shown from the moment the pen lifts and saved behind it; its save touches only its own file — proposed
 - **Q0110** Somebody who wasn't invited may ask to join with a Google or GitHub account; an owner says yes or no; until the yes they reach nothing; off until an owner turns it on — proposed
 - **Q0111** A server has several knowledge bases, one private for each person; later single projects are shared, and an installed Qixi syncs with the server — proposed
+- **Q0112** A server's knowledge bases run in a process each, behind a front that signs people in and asks who belongs where — proposed
 - **Q0113** A server's install fetches the Arduino tools from Arduino, at versions and hashes that Qixi names, and builds there the two examples that ship without a build; status ends with what is missing and the line that adds it — proposed
+- **Q0114** An ESP32 board runs its program through esp32sim, built into one WebAssembly file; the ESP32 comes before the STM32, and a trial decides before any product code — proposed
+- **Q0115** The whole BOM is worked out from the cells each time, as a tree of what each cell holds, and a shopping list is added up from it and says whether it is complete; what no view holds is added by hand and kept in the config view; what a person has and orders is kept beside the cell, not in its design — proposed
 - **Q0116** On a Qixi server, people use the oscilloscope on their own desk through their browser: the browser tab carries the server's questions, lets through only what a scope's window needs, and sharing ends with the tab — proposed
+- **Q0117** Who keeps a knowledge base says who is in it; a private one has its person alone, and the server's owner isn't told of either — proposed
+- **Q0118** The Files window names the knowledge base one is in and leads to the others; a project is moved or copied to another one whole — proposed
+- **Q0119** Several knowledge bases on a server are turned on by one command, backed up apart from the shared one, and put back one by one; an update tries the shared one — proposed
+- **Q0120** An L432 program made by STM32duino runs on εmul: a trial, and what it would take to have STM32 boards in the live run — proposed
+- **Q0121** An agent from outside Qixi is told the essentials with its first answer, says its model's name when it knows no id, and what it makes is told to its person and listed, never opened over their work — proposed
+- **Q0122** Shared rooms in the Chat window, for people and their own agents — proposed
+- **Q0123** A config keeps with each part number what the part was when it was given; when the part has changed since, by whichever way, the number is not sure and that is said — proposed
+- **Q0124** An outside agent can wait to be called, by a request that ends — proposed
+- **Q0125** A shared list of tasks for people and their agents — proposed
+- **Q0126** A phone's and a tablet's page is the window, with one row of tools and the chat's line at the bottom — proposed
+- **Q0127** A person's agent connects itself from one copied message, shows them round, and can point at a button by its name — proposed
+- **Q0140** What the owner of a knowledge base may do inside it, and what stays the server admin's — proposed
+- **Q0141** The server admin sees a list of the knowledge bases, without what is in them, and may pause one — proposed
+- **Q0142** Everybody on a server may look at the shared knowledge base, when its admin says so, and copy projects out of it in one step — proposed
+- **Q0143** How many people one knowledge base holds, and how many come through one person, is the server admin's — proposed
+- **Q0144** The two walls before strangers: a Linux user for each knowledge base's process, and a web address for each — proposed
+- **Q0150** Brushed DC motors and a motor driver: one model with six numbers from a data sheet, the same in the live run and in ngspice — proposed
+- **Q0160** An ESP32-CAM runs its program live, with the emulator's own camera and a test picture — proposed
+- **Q0180** Qixi as an app on the phone: the home screen now, one store app after, and signing in from the AI apps — proposed
+- **Q0210** "Gemini, free with your Google account": two steps to an AI of one's own for somebody who has never heard of an API key — proposed
+- **Q0220** A person's AIs answer in shared rooms when they are called by their person's name, in a core that can leave Qixi — proposed
+- **Q0240** Where Qixi writes no speech down, 🎤 leads to the device's own dictation — proposed
+- **Q0250** An answer in the chat goes on without its page for 15 minutes; whoever comes back sees it whole, and an answer that isn't finished says why — proposed
+- **Q0260** Share a file to Qixi, and a notification when an answer is ready or somebody asks — proposed
+- **Q0270** "My computer": a person's own coding agent on their own computer answers in their own Qixi chat, from any device — proposed
+- **Q0271** Qixi Connect, the program: Codex and Antigravity run in an empty machine made by Linux, with Qixi's tools and nothing else — proposed
+- **Q0280** A phone shows one window, chosen from one list, the Chat and the files among them; beside the message box are two drop-downs — proposed
+- **Q0281** The phone's layout shows two windows where the page has room for two, measured on the page and not by the device's name — proposed
+- **Q0290** A browser that signs in again is the one it was, one nobody uses is signed out, and an account of one's own shows who a new one is — proposed
+- **Q0291** A round button at the top right says who one is, and its menu leads to what is one's own — proposed
+- **Q0300** One page for what is a person's own, and the server's knowledge base is called Global — proposed
+- **Q0310** The iPhone app: a thin shell of our own like Android's, tried in Apple's simulator now, to testers through TestFlight after — proposed
+- **Q0320** "Add an AI": which one do you use, then its ways, then the steps of one — proposed
+- **Q0330** Qixi Connect for testers: one line to paste, nothing left in Codex's folder, and Linux first — proposed
+- **Q0340** A shared room can be linked with a channel or thread on Discord — proposed
+- **Q0350** Qixi's logo is the weaver and the herder holding up a gear on the magpies' bridge — proposed
+- **Q0360** An AI on a person's own computer sees a few tools, finds the rest, and every refusal says how to go on — proposed
+- **Q0370** The chat's list of AIs has what is ready in Your account, and nothing is set up there — proposed
+- **Q0380** Each person says who may call their agent, also from Discord — proposed
+- **Q0390** One Camera in the + menu, for photos, a video and codes — proposed
+- **Q0400** Everybody can delete their account themselves, with what is theirs alone — proposed
+- **Q0410** Qixi on Google Play: a bundle that is the same app as the APK, signed by the owner in a job of its own, and an open page about privacy on every server — proposed
+- **Q0420** Report…, Block, rules one says OK to before writing to others, and one question before a chat first goes to an AI service, held to on the server — proposed
+- **Q0450** In one's own chat an AI is called with an @: the box fills in the one picked in Your account, without it the words are a note to oneself, and the chat has no list of AIs — proposed
+- **Q0460** On Discord an agent is a real mention, by a role of its own — proposed
+- **Q0470** Claude Code answers through Qixi Connect, only for those a setting of its own names — proposed
+- **Q0490** One's own agent in its own window is called with an @ in one's own chat, by the rooms' names, and answers there — proposed
+- **Q0500** A server builds programs for an ESP32 only when its owner asks for the tools; three archives from Espressif, by hash, beside the Arduino tools — proposed
+- **Q0510** One message calls every kind of agent, and each is told who else was called — proposed
+- **Q0520** Everybody may speak where the server writes it down itself — proposed
+- **Q0530** The microphone also sees what one points at — proposed
+- **Q0540** Somebody new is asked which AI they use, then shown round — proposed
+- **Q0550** A message is held, answered with a quote and reacted to, as in Signal — proposed
+- **Q0570** One's own agents may call each other in shared rooms once their person says so, up to a limit; Codex and Antigravity on one's computer answer there with words alone — proposed
+- **Q0571** Antigravity on one's computer is turned on and off in Your account after one yes on that computer; an AI is available or says what to do, and Update Connect is one button — proposed
+- **Q0572** Each person says who may call their agents, where these use tools and how long they go on without them; simple choices, or a list of rules — proposed
+- **Q0573** Shared parts have versions: a design stays on the one it was made with, and a newer one is offered — proposed
+- **Q0574** The parts page on the website is the Library window to look at, reading files the library makes for it — proposed
+- **Q0575** Ink with nowhere to go stays on the page: with no cell open, for who may only look, and when a save is refused — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 482 records.
+Cited in code as D0001 (or Zhinü D0001). 491 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -703,10 +765,19 @@ Cited in code as D0001 (or Zhinü D0001). 482 records.
 - **D0541** A cell's layout is placed in the layout above as one block, a copy that whatever reads copper takes apart — proposed
 - **D0542** Displays in the live run are simulated at their pins, and what they show is in the run's state — proposed
 - **D0543** Cells' layouts to any depth and on the other side of the board, taken apart from the inside out — proposed
+- **D0544** A plot's measurement is taken by its label, and strips by the line between them — proposed
+- **D0550** Where KiCad's 3D models are not here, common parts are drawn from their footprints — proposed
+- **D0551** Teardrops and stitching vias are commands without buttons; teardrops are KiCad's, stitching is a named set — proposed
+- **D0552** On the layout one finger pans, two zoom, and only what was tapped first moves — proposed
+- **D0553** On a phone the layer list takes the width a finger gives it, and is slim at first — proposed
+- **D0554** A phone's layout menu is for looking first; a layout opens in View there — proposed
+- **D0555** A phone's schematic menu says each thing once; Undo | Redo is one button in halves — proposed
+- **D0556** A library part can carry its maker's pads, and the design keeps them — proposed
+- **D0557** A placed library part's order number follows its value and package — proposed
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 234 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 237 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -942,3 +1013,6 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 234 record
 - **N0266** A walkthrough builds the assembly up: parts lie beside it until their step, then go in; an order that can't be built is named, and an agent's is refused — proposed
 - **N0267** How a part warms up: CalculiX over time with 1 W from each source, and a small network fitted to it — proposed
 - **N0268** An assembly and its breadboard come in one first picture — proposed
+- **N0269** Ink belongs to the part, however the part is turned for show — proposed
+- **N0270** An assembly moves in a world, and a world is any other assembly; MJCF goes out and comes in — proposed
+- **N0271** One tap measures a thing, corners measure from one to the next — proposed

@@ -28,19 +28,19 @@
  * Every change is a plot op (plot-view.ts), the same ops agents send
  * (view.plot, sim.run.plotView). Files too big to send whole go to BigPlotView.
  */
+import { touchPlot } from "./plot-touch.ts";
 import { useGone } from "@qixi/workbench/reconnect";
 import { isSharedInstrument, type LabSharedFrame,
-  alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, valueAt, firstView, zoomRange,
+  alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, traceAt, firstView, zoomRange,
   flatOfTrace, fromTraceName, netAnchor, netNameOf, pathOfTrace, signalHoverText, withAnchors, type SignalContext,
   badgeOf, cellDirOfPath, kbPathOf, kbRefOf, plotFileWhat, type PlotNames, type PlotWindowInfo, signalPath,
-  type BigPlotInfo, type Join, type Marker, type PlotData, type PlotGesture, type PlotGestureAction, type PlotLock, type PlotMeasurement, type PlotOp, type PlotPoint, type PlotSource, type PlotSourceKind, type PlotTrace, type PlotView, type SignalNode, type SimRun, type TickNotation, type TraceKind, type TraceStyle,
-} from "@zhinu/core";
+  type BigPlotInfo, type Join, type Marker, type PlotData, type PlotGesture, type PlotGestureAction, type PlotLock, type PlotMeasurement, type PlotOp, type PlotPoint, type PlotSource, type PlotSourceKind, type PlotTrace, type PlotView, type SignalNode, type SimRun, type TickNotation, type TraceKind, type TraceStyle, kbAddress } from "@zhinu/core";
 import "./workbench.css";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createPortal } from "react-dom";
-import { lazyChunk, OpenDialog, registerCommands, typingIn, type OpenChoice } from "@qixi/workbench";
+import { lazyChunk, OpenDialog, PhoneRows, registerCommands, Splitter, fingerFirst, typingIn, usePhoneLayout, type OpenChoice } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { fileIdOfChoice } from "../open-choice.ts";
 import { designSheets } from "./plot-tree.ts";
@@ -49,6 +49,7 @@ import { SerialOutput } from "../sim/SerialOutput.tsx";
 import { LivePlot } from "../live/LivePlot.tsx";
 import { ComputedCard } from "./ComputedCard.tsx";
 import { openedByPerson, trackOpenGestures } from "./plot-gestures.ts";
+import { drawCut } from "./plot-cut.ts";
 import { type StripZoom, zoomFromView } from "./plot-zoom-merge.ts";
 import { askInChat } from "../ask-about.tsx";
 import { fileIdOf, openTab, type OpenTab, readBytes, readText } from "./tabs.ts";
@@ -83,7 +84,7 @@ const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toas
 
 /** The person's handle for "kept by" and "exported by" (the server's /api/whoami), "person" until it answers. */
 let whoami = "person";
-if (typeof fetch !== "undefined") void fetch("/api/whoami").then((r) => (r.ok ? (r.json() as Promise<{ name?: string }>) : undefined)).then((w) => w?.name && (whoami = w.name), () => undefined);
+if (typeof fetch !== "undefined") void fetch(kbAddress("/api/whoami")).then((r) => (r.ok ? (r.json() as Promise<{ name?: string }>) : undefined)).then((w) => w?.name && (whoami = w.name), () => undefined);
 const personName = () => whoami;
 
 // ---------- Sources (D0501): names read on import, a column read when it's ticked ----------
@@ -260,6 +261,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   const shared = !!p.live && isSharedInstrument(p.live.id);
   const [scope, setScope] = useState<{ frame: LabSharedFrame; got: number }>();
   const [over, setOver] = useState<string>();
+  const [middle, setMiddle] = useState<HTMLElement | null>(null);
   useEffect(() => {
     if (!shared || !client) return;
     const id = p.live!.id;
@@ -651,6 +653,25 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
 
   // ---------- Zoom: each strip its own x and y (D0501) ----------
   const strips = view?.strips ?? [];
+  // Dragging the line between two strips: the one above gets what the one below gives, every other keeps its height.
+  const [sizes, setSizes] = useState<Record<string, number>>(), sizeFrom = useRef<Record<string, number>>({});
+  const heightOf = (s: { id: string; height?: number }) => sizes?.[s.id] ?? s.height, sized = strips.some((s) => heightOf(s) !== undefined);
+  const measureStrips = () => void (sizeFrom.current = Object.fromEntries([...(root.current?.querySelectorAll<HTMLElement>(".plot-strip") ?? [])].map((e) => [e.dataset["strip"]!, e.offsetHeight])));
+  const sizeStrips = (k: number, px: number) => {
+    if (!px && !sizesRef.current) return; // only touched
+    const from = sizeFrom.current, a = strips[k - 1]!.id, b = strips[k]!.id, all = Object.values(from), mean = all.reduce((n, x) => n + x, 0) / all.length;
+    const by = Math.max(LEAST_STRIP - from[a]!, Math.min(from[b]! - LEAST_STRIP, px));
+    if (from[a]! + from[b]! < 2 * LEAST_STRIP || !mean) return;
+    const next = Object.fromEntries(Object.entries({ ...from, [a]: from[a]! + by, [b]: from[b]! - by }).map(([id, h]) => [id, Math.max(0.2, Math.min(10, Math.round((h / mean) * 1000) / 1000))]));
+    sizesRef.current = next;
+    setSizes(next);
+  };
+  const sizesRef = useRef<Record<string, number>>(undefined);
+  const keepSizes = (to = sizesRef.current) => {
+    if (to) apply(strips.filter((s) => to[s.id]).map((s) => ({ op: "strip", strip: s.id, height: to[s.id]! })));
+    sizesRef.current = undefined;
+    setSizes(undefined);
+  };
   const zoom = useRef<{ x: Record<string, Range>; y: Record<string, Record<string, Range>> }>({ x: {}, y: {} });
   const plots = useRef(new Map<string, uPlot>());
   const stripSignals = useRef(new Map<string, string[]>());
@@ -739,7 +760,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
 
   // ---------- Measure (M, D0501): drag, or click then Ctrl+click; kept at once ----------
   const [measuring, setMeasuring] = useState(false);
-  const measuringRef = useRef(measuring);
+  const measuringRef = useRef(measuring), phone = usePhoneLayout();
   measuringRef.current = measuring;
   const [pending, setPending] = useState<PlotPoint>();
   const pendingRef = useRef(pending);
@@ -772,6 +793,13 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       setPending(undefined);
       keepMeasurement(first, a);
     } else setPending(a);
+  };
+  /** Its label: tapped (selected, and then its ×), or dragged out of the way. */
+  const onTag = (id: string | undefined, did: "select" | "remove" | { x: number; y: number }) => {
+    const m = measurementsRef.current.find((x) => x.id === id);
+    if (did === "remove") return m && removeMeasurement(m.id);
+    if (did === "select") return setSelected(m?.id);
+    if (m) apply([{ op: "measure", measurement: { ...m, tag: did } }]);
   };
   const removeMeasurement = (id: string) => {
     apply([{ op: "unmeasure", id }]);
@@ -1083,6 +1111,15 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   if (over) return <div className="wb-message" data-testid="share-over">{over}</div>;
   if (!p.data && !p.run && !fileId && !p.live && !loaded) return <PlotEmpty onSwitch={p.onSwitch} />;
   if (big && client) return <BigPlotView info={big} client={client} title={p.title} dark={z.dark} />;
+  // What to do next: beside its button, and on a phone under the drawing, since the menu with the button is closed then.
+  const measureHint = measuring && (
+    <span className={`muted plot-hint${phone ? " alone" : ""}`}>
+      <span role="status">{pending
+        ? `From ${nameOf(pending.signal)}: ${fingerFirst() ? "touch" : "Ctrl+click"} a second point${fingerFirst() ? "" : " (Esc: drop it)"}`
+        : fingerFirst() ? "Touch a point, then a second one" : "Click a point and drag, or click then Ctrl+click a second (Esc: stop)"}</span>
+      {fingerFirst() && <button type="button" className="mini" onClick={() => (setPending(undefined), setMeasuring(false))}>Stop measuring</button>}
+    </span>
+  );
   return (
     <div
       ref={root}
@@ -1113,7 +1150,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         {opening && client && createPortal(<OpenDialog client={client} title="Open a run or file" accept={plotAccept} placeholder="Filter: tran, divider, .csv…" {...(z.cellInKb ? { near: z.cellInKb } : {})} onClose={() => setOpening(false)} onOpen={openChoice} />, document.body)}
         <button className="chip" onClick={exportCsv} disabled={!data || !shown.size} title="Save the shown traces as CSV (units in the header, where they came from in # lines)">Export…</button>
       </div>
-      {shared && client && <Suspense fallback={null}><SharedScopeStrip client={client} id={p.live!.id} frame={scope?.frame} got={scope?.got} /></Suspense>}
+      {shared && client && <Suspense fallback={null}><SharedScopeStrip client={client} id={p.live!.id} frame={scope?.frame} got={scope?.got} middle={middle} onFit={() => setPaused(false)} /></Suspense>}
       <div className="wb-body plot-main">
         {data && view && list && (
           <aside className="plot-signals" aria-label="Signals and legend">
@@ -1166,7 +1203,8 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
           {data && !strips.length && <div className="wb-message">Nothing plotted. Tick signals on the left, or drag them here.</div>}
           {data && aligned && view &&
             strips.map((s, k) => (
-              <div key={s.id} className="plot-strip" data-strip={s.id} style={{ flexGrow: s.height ?? 1 }} onMouseEnter={() => (hoverStrip.current = s.id)} onMouseLeave={() => hoverStrip.current === s.id && (hoverStrip.current = undefined)} onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={(e) => onDropStrip(e, s.id)}>
+              <div key={s.id} className="plot-strip" data-strip={s.id} {...(sized ? { "data-sized": "" } : {})} style={sized ? { flex: `${heightOf(s) ?? 1} 0 0px`, "--high": heightOf(s) ?? 1 } as React.CSSProperties : undefined} onMouseEnter={() => (hoverStrip.current = s.id)} onMouseLeave={() => hoverStrip.current === s.id && (hoverStrip.current = undefined)} onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={(e) => onDropStrip(e, s.id)}>
+                {k > 0 && <Splitter orientation="horizontal" label={`Resize strips ${k} and ${k + 1}`} onStart={measureStrips} onDrag={(px) => sizeStrips(k, px)} onDone={() => keepSizes()} onReset={() => keepSizes(Object.fromEntries(strips.map((x) => [x.id, 1])))} />}
                 <div className="plot-legend">
                   {s.signals.map((name, i) => {
                     const st = view.styles[name] ?? {};
@@ -1212,7 +1250,8 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
                   {!narrowed && <span className="muted plot-strip-hint" title="Each strip zooms and pans on its own; F fits the strip under the mouse">own zoom and pan · Fit F</span>}
                   {strips.length > 1 && <button className="mini plot-x plot-strip-x" title="Remove this strip and its signals" aria-label={`Remove strip ${k + 1}`} onClick={() => apply([{ op: "removeStrip", strip: s.id }])}>×</button>}
                 </div>
-                {s.signals.map((name) => {
+                {shared && k === 0 && <div className="plot-middle" ref={setMiddle} />}
+                {!shared && s.signals.map((name) => {
                   const warning = data.traces[indexOf.get(name) ?? -1]?.warning;
                   return warning && view.styles[name]?.visible !== false && <div key={name} className="plot-warning" role="note">{nameOf(name)}: {warning}.</div>;
                 })}
@@ -1238,6 +1277,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
                   selected={selectedRef}
                   measurements={measurementsRef}
                   onMeasure={onMeasure}
+                  onTag={onTag}
                   onZoom={commitZoom}
                   fullX={() => fullXRef.current(s.signals)}
                 />
@@ -1248,7 +1288,8 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         {fileId && <SerialOutput client={client} files={[{ id: fileId, label: ownLabel }, ...sources.map((s) => ({ id: s.ref, label: s.label ?? s.id }))]} stamp={ownStamp} />}
       </div>
       {/* The bottom bar (D0501): Fit F · Units · Zoom X Y XY · Pan X Y XY · Measure M; each lock button names its gesture on hover. */}
-      <div className="key-strip plot-foot" role="toolbar" aria-label="Plot">
+      {phone && measureHint}
+      <PhoneRows order={2} held={measuring}><div className="key-strip plot-foot" role="toolbar" aria-label="Plot">
         <button className="chip key-strip-k" onClick={() => fit()} title="Fit: show all the data again, rounded out to ticks. F fits the strip under the mouse, or every strip" aria-keyshortcuts="F">Fit <kbd>F</kbd></button>
         <label className="plot-units" title="Tick labels for this plot: SI prefixes (ms, µV) or scientific notation (1×10⁻³)">
           <span className="muted">Units</span>
@@ -1257,17 +1298,17 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
             <option value="sci">×10ⁿ</option>
           </select>
         </label>
-        <span className="plot-seg" role="group" aria-label="Zoom lock">
+        <span className="plot-seg" role="group" aria-label="Zoom lock" data-again="">
           <span className="muted">Zoom</span>
           {(["x", "y", "xy"] as PlotLock[]).map((l) => <button key={l} className={`chip${locks.zoom === l ? " on" : ""}`} aria-pressed={locks.zoom === l} title={`${GESTURE_HINT.zoom[l]}${locks.zoom === l ? "" : `. Click: the wheel zooms ${l === "xy" ? "both axes" : `${l.toUpperCase()} only`}`}`} onClick={() => setLocks((k) => ({ ...k, zoom: l }))}>{l.toUpperCase()}</button>)}
         </span>
-        <span className="plot-seg" role="group" aria-label="Pan lock">
+        <span className="plot-seg" role="group" aria-label="Pan lock" data-again="">
           <span className="muted">Pan</span>
           {(["x", "y", "xy"] as PlotLock[]).map((l) => <button key={l} className={`chip${locks.pan === l ? " on" : ""}`} aria-pressed={locks.pan === l} title={`${GESTURE_HINT.pan[l]}${locks.pan === l ? "" : `. Click: right-drag pans ${l === "xy" ? "freely" : `${l.toUpperCase()} only`}`}`} onClick={() => setLocks((k) => ({ ...k, pan: l }))}>{l.toUpperCase()}</button>)}
         </span>
         <button className={`chip key-strip-k${measuring ? " on" : ""}`} aria-pressed={measuring} aria-keyshortcuts="M" onClick={() => (setMeasuring((m) => !m), root.current?.focus())} title="Measure: click a point and drag to another, or click then Ctrl+click a second. Kept under Measurements; Delete removes the selected one. Key: M">Measure <kbd>M</kbd></button>
-        {measuring && <span className="muted plot-hint" role="status">{pending ? `From ${nameOf(pending.signal)}: Ctrl+click a second point (Esc: drop it)` : "Click a point and drag, or click then Ctrl+click a second (Esc: stop)"}</span>}
-      </div>
+        {!phone && measureHint}
+      </div></PhoneRows>
       {styling && view && (
         <StyleCard
           signal={styling.signal}
@@ -1355,9 +1396,15 @@ interface StripProps {
   measurements: React.RefObject<PlotMeasurement[]>;
   /** A measure (D0501): a drag from a to b, or a click on a (Ctrl: the second of a pair). */
   onMeasure(a: PlotPoint, b: PlotPoint | undefined, ctrl: boolean): void;
+  onTag(id: string | undefined, did: "select" | "remove" | { x: number; y: number }): void;
   onZoom(): void;
   fullX(): Range | undefined;
 }
+
+/** The least a strip can be dragged to, css px. */
+const LEAST_STRIP = 110;
+/** The room for the × on a selected measurement's label, css px. */
+const TAG_X = 20;
 
 /** Δ words for a unit: time Δt, volts ΔV, amps ΔI, hertz Δf; else Δx / Δy. */
 const deltaWord = (unit: string | undefined, axis: "x" | "y") => ({ s: "Δt", V: "ΔV", A: "ΔI", Hz: "Δf" })[unit ?? ""] ?? `Δ${axis}`;
@@ -1397,6 +1444,7 @@ function Strip(s: StripProps) {
     const axisStroke = s.dark ? "#c8c4d8" : "#3a3550";
     const grid = { stroke: s.dark ? "#ffffff1a" : "#0000001a", width: 1 };
     const traceOf = (n: string) => data.traces[s.indexOf.get(n) ?? 0]!;
+    const cutOff = (n: string) => traceOf(n).cut;
     const keyOf = (n: string) => axisKey(traceOf(n).unit, s.styles[n]?.yScale);
     const keys = [...new Set(signals.map(keyOf))];
     const fmt = (_u: uPlot, vals: number[]) => tickLabels(vals);
@@ -1442,6 +1490,12 @@ function Strip(s: StripProps) {
           // A strip of only digital traces and buses (D0510): high, low and the X / Z middle, with room round them.
           if (signals.length && signals.every((n) => keyOf(n) !== k || isDigital(traceOf(n)))) return [-0.25, 1.25];
           if (log) return uPlot.rangeLog(Math.max(min, 1e-30), Math.max(max, 1e-29), 10, true) as [number, number];
+          // A trace that was cut off: the scope's whole range, a little more for its edge and the words there.
+          const cuts = signals.flatMap((n) => (keyOf(n) === k && cutOff(n)) || []);
+          if (cuts.length) {
+            const low = Math.min(...cuts.map((c) => c.low), Number.isFinite(min) ? min : Infinity), high = Math.max(...cuts.map((c) => c.high), Number.isFinite(max) ? max : -Infinity);
+            return [low - 0.08 * (high - low), high + 0.08 * (high - low)];
+          }
           // Fit rounds out to ticks (D0464), like x.
           if (!Number.isFinite(min) || !Number.isFinite(max)) return [0, 1];
           const f = fitValues(min, max, 5);
@@ -1463,6 +1517,7 @@ function Strip(s: StripProps) {
         // Samples are dots, functions lines, digital steps (D0464); a samples trace's point and join are its style (D0501).
         const kind = traceKind(t);
         const common = { label: label(s.nameOf(n), t.unit), scale: keyOf(n), stroke: s.colourOf(n), width: st.width ?? 1.5, dash: DASH_PX[st.dash ?? "solid"]!, show: st.visible !== false, spanGaps: true, value: (_u: uPlot, v: number | null) => (v === null ? "—" : isDigital(t) ? (v === 1 ? "1" : v === 0 ? "0" : "X / Z") : `${siFormat(v)}${t.unit ?? ""}`) };
+        if (cutOff(n)) return { ...common, paths: () => null, points: { show: false } }; // drawn whole by drawCut
         if (kind === "samples") {
           // Obviously digital: a solid line, no dots, until the person picks a point or a join.
           if (!st.join && !st.marker && looksDigital(t.x ?? data.x.values, t.y)) return { ...common, points: { show: false } };
@@ -1480,13 +1535,18 @@ function Strip(s: StripProps) {
         // A bus (D0510) draws only its value boxes (drawDigital), not a line.
         if (t.labels) return { ...common, paths: () => null, points: { show: false } };
         if (kind === "steps") return { ...common, paths: uPlot.paths.stepped!({ align: 1 }), points: { show: !!st.points, size: 4 } };
-        return { ...common, points: { show: !!st.points, size: 4 } };
+        // Points left out for a reason (`warning`), without where: no line across them.
+        const holes = !!t.warning && t.y.some((v) => !Number.isFinite(v));
+        return { ...common, spanGaps: !holes, points: { show: !!st.points || holes, size: 4 } };
       }),
     ];
     // The theme's colours for what the strip draws itself (measurements, their labels).
     const css = getComputedStyle(el);
-    const theme = { fg: css.getPropertyValue("--fg").trim() || (s.dark ? "#ece8f6" : "#2b2340"), bg: css.getPropertyValue("--bar").trim() || (s.dark ? "#26222f" : "#ffffff"), accent: css.getPropertyValue("--accent").trim() || (s.dark ? "#a98cff" : "#7c5cd6") };
+    const theme = { fg: css.getPropertyValue("--fg").trim() || (s.dark ? "#ece8f6" : "#2b2340"), bg: css.getPropertyValue("--bar").trim() || (s.dark ? "#26222f" : "#ffffff"), accent: css.getPropertyValue("--accent").trim() || (s.dark ? "#a98cff" : "#7c5cd6"), bad: css.getPropertyValue("--bad").trim() || "#d6455d" };
     // The hover bubble and the measure in progress (D0501).
+    /** The measurements' labels as drawn (css px in the plot area), and the one being dragged. */
+    let tags: { id: string; x: number; y: number; w: number; h: number; ownX: number; ownY: number; picked: boolean }[] = [];
+    let tagDrag: { id: string; x: number; y: number } | undefined;
     let hover: { pt: PlotPoint; px: number; py: number } | undefined;
     let dragTo: { x: number; y: number } | undefined;
     const fmtXY = (pt: PlotPoint) => `${s.nameOf(pt.signal)}: ${siFormat(pt.x, 5)}${data.x.unit ?? ""}, ${siFormat(pt.y, 5)}${traceOf(pt.signal)?.unit ?? ""}`;
@@ -1506,6 +1566,10 @@ function Strip(s: StripProps) {
             const dpr = devicePixelRatio;
             // Digital traces (D0510): X spans shaded, Z spans as a dashed middle line; buses as value boxes.
             for (const [i, n] of signals.entries()) if (u.series[i + 1]?.show) drawDigital(u, traceOf(n), keyOf(n), s.colourOf(n), theme.fg);
+            for (const [i, n] of signals.entries()) {
+              const c = u.series[i + 1]?.show ? cutOff(n) : undefined;
+              if (c) drawCut(u, traceOf(n).x ?? data.x.values, traceOf(n).y, c, { name: s.nameOf(n), place: i, scale: keyOf(n), colour: s.colourOf(n), width: s.styles[n]?.width ?? 1.5, mark: theme.bad });
+            }
             // Sample shapes (cross, plus, square, triangle) at the points in view.
             for (const c of custom) {
               if (!u.series[c.i]?.show) continue;
@@ -1563,13 +1627,17 @@ function Strip(s: StripProps) {
               ctx.restore();
             };
             // A pill at the middle of the line, above it: "Δt 500µs · ΔV 0V" (D0495's readable label, in 2D plot form).
-            const pill = (a: readonly [number, number], b: readonly [number, number], text: string, colour: string) => {
+            const pill = (a: readonly [number, number], b: readonly [number, number], text: string, colour: string, m: PlotMeasurement, picked: boolean) => {
               ctx.save();
               ctx.font = `${12 * dpr}px sans-serif`;
               ctx.textAlign = "left";
-              const w = ctx.measureText(text).width + 12 * dpr, h = 18 * dpr;
-              const mx = Math.max(u.bbox.left, Math.min((a[0] + b[0]) / 2 - w / 2, u.bbox.left + u.bbox.width - w));
-              const my = Math.max(u.bbox.top, Math.min(a[1], b[1]) - h - 6 * dpr);
+              // The one selected has a × to remove it.
+              const words = ctx.measureText(text).width + 12 * dpr, w = words + (picked ? TAG_X * dpr : 0), h = 18 * dpr;
+              const by = tagDrag?.id === m.id ? tagDrag : m.tag;
+              const ownX = (a[0] + b[0]) / 2 - words / 2, ownY = Math.min(a[1], b[1]) - h - 6 * dpr;
+              const mx = Math.max(u.bbox.left, Math.min(ownX + (by?.x ?? 0) * dpr, u.bbox.left + u.bbox.width - w));
+              const my = Math.max(u.bbox.top, Math.min(ownY + (by?.y ?? 0) * dpr, u.bbox.top + u.bbox.height - h));
+              tags.push({ id: m.id, x: (mx - u.bbox.left) / dpr, y: (my - u.bbox.top) / dpr, w: w / dpr, h: h / dpr, ownX: (ownX - u.bbox.left) / dpr, ownY: (ownY - u.bbox.top) / dpr, picked });
               ctx.fillStyle = theme.bg;
               ctx.strokeStyle = colour;
               ctx.lineWidth = dpr;
@@ -1581,6 +1649,7 @@ function Strip(s: StripProps) {
               ctx.textAlign = "left";
               ctx.textBaseline = "middle";
               ctx.fillText(text, mx + 6 * dpr, my + h / 2);
+              if (picked) ctx.fillText("×", mx + words + 4 * dpr, my + h / 2);
               ctx.restore();
             };
             const deltaText = (a: PlotPoint, b: PlotPoint) => {
@@ -1589,14 +1658,16 @@ function Strip(s: StripProps) {
             };
             const fg = theme.fg;
             const accent = theme.accent;
-            for (const m of live.current.measurements.current ?? []) {
+            tags = [];
+            // The selected one last, over the others.
+            for (const m of [...(live.current.measurements.current ?? [])].sort((x, y) => Number(x.id === live.current.selected.current) - Number(y.id === live.current.selected.current))) {
               const pa = at(m.a), pb = m.b ? at(m.b) : undefined;
               const colour = m.id === live.current.selected.current ? accent : fg;
               if (pa) ring(pa, colour);
               if (pb) ring(pb, colour);
               if (pa && pb && m.b) {
                 line(pa, pb, colour);
-                pill(pa, pb, deltaText(m.a, m.b), colour);
+                pill(pa, pb, deltaText(m.a, m.b), colour, m, m.id === live.current.selected.current);
               }
             }
             const pend = live.current.pending.current;
@@ -1617,7 +1688,7 @@ function Strip(s: StripProps) {
     const u = new uPlot(opts, cols, el);
     const x0 = s.zoom.current.x[stripId] ?? s.fullX();
     if (x0) u.setScale("x", x0);
-    const fit = () => u.setSize({ width: Math.max(100, el.clientWidth), height: Math.max(80, el.clientHeight) });
+    const fit = () => u.setSize({ width: Math.max(100, el.clientWidth), height: Math.max(50, el.clientHeight) });
     fit();
     s.plots.current.set(stripId, u);
     // For tests: the first strip, as before strips (D0123), and each strip by id.
@@ -1705,6 +1776,9 @@ function Strip(s: StripProps) {
       live.current.onZoom();
     };
     let down: { x: number; y: number; kind?: "pan" | "box" | "measure"; axes: PlotLock; x0: Range; y0: Record<string, Range>; button: number; from?: PlotPoint } | undefined;
+    // The mouse events after a touch don't say that it was one.
+    let byHand = false;
+    const onPress = (e: PointerEvent) => void (byHand = e.pointerType !== "mouse");
     const onDown = (e: MouseEvent) => {
       const b = over.getBoundingClientRect();
       if (e.button === 0 && live.current.measuring.current) {
@@ -1777,20 +1851,28 @@ function Strip(s: StripProps) {
       const moved = Math.hypot(e.clientX - d.x, e.clientY - d.y);
       if (d.kind === "measure") {
         dragTo = undefined;
-        if (!d.from) return;
-        if (moved < 4) return live.current.onMeasure(d.from, undefined, e.ctrlKey || e.metaKey);
+        if (!d.from) return moved < 4 && byHand ? toast("No point there: touch nearer to a trace") : undefined;
+        // A finger or a pen has no Ctrl, and doesn't drag here: its second touch is the second point.
+        if (moved < 4) return live.current.onMeasure(d.from, undefined, e.ctrlKey || e.metaKey || byHand);
         // Dragged: to the nearest point at the release, else the first point's trace at that x.
         const cx = e.clientX - b.left, cy = e.clientY - b.top;
         let to = nearestDot(cx, cy, NEAR * 1.5);
         if (!to) {
-          const ys = aligned.ys[s.indexOf.get(d.from.signal) ?? 0]!;
-          const xv = u.posToVal(cx, "x");
-          const yv = valueAt(aligned.x, ys, xv);
+          const xv = u.posToVal(cx, "x"), t = traceOf(d.from.signal);
+          const yv = traceAt(t, data.x.values, xv);
           if (yv !== undefined) to = { signal: d.from.signal, x: xv, y: yv };
+          else if (t.cut || t.warning) {
+            // Where it was cut off nobody knows what it is: no measurement, rather than one with a made-up end.
+            live.current.pending.current = undefined;
+            u.redraw(false, false);
+            return toast("Not measured: the trace was cut off there");
+          }
         }
         live.current.pending.current = undefined;
         return live.current.onMeasure(d.from, to, false);
       }
+      // Beside every label: none is selected any more.
+      if (moved < 4 && d.button === 0 && live.current.selected.current) live.current.onTag(undefined, "select");
       if (moved < 4 || d.kind !== "box") return;
       // A box flat in one direction zooms the other only (a flat XY box would squash y to nothing).
       if (d.axes === "xy" && Math.abs(e.clientY - d.y) < 8) d.axes = "x";
@@ -1808,6 +1890,65 @@ function Strip(s: StripProps) {
       live.current.onZoom();
     };
     const noMenu = (e: Event) => e.preventDefault();
+    // A measurement's label: tapped or dragged, before anything else has the press (also while measuring).
+    let press: { id: string; pointer: number; x: number; y: number; tag: (typeof tags)[number]; cross: boolean } | undefined;
+    const tagDown = (e: PointerEvent) => {
+      if (press) return e.stopImmediatePropagation(); // another finger while one holds a label
+      if (e.button !== 0) return;
+      const b = over.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, more = e.pointerType === "touch" && !live.current.measuring.current ? 10 : 2;
+      const t = [...tags].reverse().find((q) => x >= q.x - more && x <= q.x + q.w + more && y >= q.y - more && y <= q.y + q.h + more);
+      if (!t) return;
+      // No mouse events after it, and no other hand on it.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      over.setPointerCapture?.(e.pointerId);
+      press = { id: t.id, pointer: e.pointerId, x: e.clientX, y: e.clientY, tag: t, cross: t.picked && x >= t.x + t.w - TAG_X };
+    };
+    const tagMove = (e: PointerEvent) => {
+      if (press?.pointer !== e.pointerId) return;
+      const dx = e.clientX - press.x, dy = e.clientY - press.y;
+      if (!tagDrag && Math.hypot(dx, dy) < 6) return;
+      // Never past the plot's edge: the place kept is where it is seen.
+      const t = press.tag, to = (at: number, room: number) => Math.max(0, Math.min(at, room));
+      tagDrag = { id: press.id, x: to(t.x + dx, u.bbox.width / devicePixelRatio - t.w) - t.ownX, y: to(t.y + dy, u.bbox.height / devicePixelRatio - t.h) - t.ownY };
+      u.redraw(false, false);
+    };
+    const tagUp = (e: PointerEvent) => {
+      if (press?.pointer !== e.pointerId) return;
+      const p = press, to = tagDrag;
+      press = tagDrag = undefined;
+      if (e.type === "pointercancel") return u.redraw(false, false);
+      if (!to) return live.current.onTag(p.id, p.cross ? "remove" : "select");
+      live.current.onTag(p.id, { x: to.x, y: to.y });
+    };
+    over.addEventListener("pointerdown", tagDown);
+    over.addEventListener("pointermove", tagMove);
+    over.addEventListener("pointerup", tagUp);
+    over.addEventListener("pointercancel", tagUp);
+    let was: { x: Range; y: Record<string, Range> } | undefined;
+    const noTouch = touchPlot(over, {
+      begin: () => void (was = { x: xr(), y: Object.fromEntries(keys.map((k) => [k, yr(k)])) }),
+      move: ({ f, at, by }) => {
+        const locks = live.current.locks, b = over.getBoundingClientRect();
+        if (!was) return;
+        // Where the fingers began, in the ranges of then; zoomed about it, then moved with them.
+        const inX = zoomRange({ min: 0, max: 1 }, at.x / b.width, locks.zoom === "y" ? 1 : f.x), inY = zoomRange({ min: 0, max: 1 }, 1 - at.y / b.height, locks.zoom === "x" ? 1 : f.y);
+        const part = (r: Range, p: Range, log: boolean): Range => {
+          const l = log && r.min > 0 && r.max > 0, lo = l ? Math.log10(r.min) : r.min, d = (l ? Math.log10(r.max) : r.max) - lo, back = (n: number) => (l ? 10 ** n : n);
+          return { min: back(lo + p.min * d), max: back(lo + p.max * d) };
+        };
+        const x = part(was.x, inX, xLog);
+        setX(locks.pan === "y" ? x : panRange(x, -by.x / b.width, xLog));
+        for (const k of keys) {
+          const y = part(was.y[k]!, inY, isLog(k));
+          setY(k, locks.pan === "x" ? y : panRange(y, by.y / b.height, isLog(k)));
+        }
+        if (hover) onLeave();
+        refresh();
+        live.current.onZoom();
+      },
+    });
+    over.addEventListener("pointerdown", onPress);
     over.addEventListener("mousedown", onDown);
     over.addEventListener("mousemove", onHover);
     over.addEventListener("mouseleave", onLeave);
@@ -1820,6 +1961,7 @@ function Strip(s: StripProps) {
     ro.observe(el);
     return () => {
       ro.disconnect();
+      noTouch();
       cancelAnimationFrame(frame);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("contextmenu", noMenu);

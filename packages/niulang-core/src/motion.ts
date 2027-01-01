@@ -16,7 +16,14 @@ import { z } from "zod";
 import { Provenance, type Transform } from "./format.ts";
 import { compose } from "./geom.ts";
 
-export const MOTION_SCHEMA_VERSION = 1;
+/**
+ * Version 2 (Niulang 0270): `world`, `floor`, `surfaces`, `camera`. A setup without any is still written as version
+ * 1, so an older Qixi goes on reading it; a version 1 is a version 2 without them.
+ */
+export const MOTION_SCHEMA_VERSION = 2;
+export const motionVersion = (s: { world?: unknown; floor?: unknown; surfaces?: readonly unknown[]; camera?: unknown }): 1 | 2 => (s.world || s.floor || s.surfaces?.length || s.camera ? 2 : 1);
+/** The answer's own format (0258): the same whatever the setup's is. */
+export const MOTION_RESULT_VERSION = 1;
 export const MOTION_FILE = "motion.json";
 export const motionId = (cell: string) => `motion-${cell}`;
 
@@ -25,6 +32,8 @@ export const MOTION_MAX_SECONDS = 60;
 export const MOTION_FPS = 50; // whole steps of 0.5 and 1 ms, so a run is as long as asked and both runs have the same frames
 /** The time step (s) when none is given: a choice; every run is checked against one of half the step. */
 export const MOTION_STEP = 0.0005;
+/** A choice: rubber on dry asphalt is about 1. */
+export const MOST_FRICTION = 10;
 
 const num = z.number().finite();
 const V3 = z.tuple([num, num, num]);
@@ -65,10 +74,22 @@ export const MotionTouch = z.object({
 });
 export type MotionTouch = z.infer<typeof MotionTouch>;
 
+export const MotionWorld = z.object({
+  /** The world's cell: any other assembly. What stands still, is loose, weighs and rubs there is in its own Motion. */
+  assembly: z.string().min(1),
+  /** Where this one's zero stands there (mm); along up it is its lowest point's height. */
+  at: V3.default([0, 0, 0]),
+  /** Which way its front looks there: ° from x, to the left. */
+  turn: num.default(0),
+  /** Which way is its front, as it is drawn. */
+  front: V3.default([1, 0, 0]),
+});
+export type MotionWorld = z.infer<typeof MotionWorld>;
+
 export const MotionSetup = z.object({
   id: z.string(),
   kind: z.literal("motion"),
-  schemaVersion: z.literal(MOTION_SCHEMA_VERSION),
+  schemaVersion: z.union([z.literal(1), z.literal(MOTION_SCHEMA_VERSION)]),
   assembly: z.string(),
   /** Which way is down (assembly directions); null: no gravity. */
   gravity: V3.nullable().default([0, 0, -1]),
@@ -88,13 +109,24 @@ export const MotionSetup = z.object({
   held: z.array(z.string()).default([]),
   /** Grams given for a part (instance id): it is taken as spread evenly through its shape. */
   masses: z.array(z.object({ part: z.string(), grams: num.positive(), from })).default([]),
+  /** A flat floor without end, square to gravity, this high above the assembly's zero (mm). */
+  floor: z.object({ height: num.default(0), friction: num.nonnegative().max(MOST_FRICTION).optional(), from }).optional(),
+  /**
+   * Parts, or placed assemblies with all their parts, that touch every other surface and the floor, and their friction.
+   * With a world every part touches everything there anyway; one here has a friction.
+   */
+  surfaces: z.array(z.object({ part: z.string(), friction: num.nonnegative().max(MOST_FRICTION).optional(), from })).default([]),
+  /** The assembly it moves in (Niulang 0270). Nothing holds it then: what stood still carries the others. */
+  world: MotionWorld.optional(),
+  /** A camera that goes along with a part: where it is and looks, as the assembly is drawn. `angle`: how much it sees from top to bottom (°); absent: not known. */
+  camera: z.object({ part: z.string(), at: V3, look: V3, angle: num.min(1).max(170).optional(), from }).optional(),
   about: z.array(z.record(z.string(), z.unknown())).default([]),
   provenance: Provenance.optional(),
 });
 export type MotionSetup = z.infer<typeof MotionSetup>;
 export function parseMotion(raw: unknown): MotionSetup {
   const v = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
-  if (v !== MOTION_SCHEMA_VERSION) throw new Error(`motion schemaVersion ${String(v)} isn't known here (this build reads ${MOTION_SCHEMA_VERSION})`);
+  if (v !== 1 && v !== MOTION_SCHEMA_VERSION) throw new Error(`motion schemaVersion ${String(v)} isn't known here (this build reads ${MOTION_SCHEMA_VERSION})`);
   return MotionSetup.parse(raw);
 }
 
@@ -150,6 +182,8 @@ export interface MotionView {
   blocked: string[];
   /** What the run leaves out or takes on trust, in words. */
   leftOut: string[];
+  /** The world it moves in: what each motor does when driven by hand, and why it can't be. */
+  world?: { assembly: string; title: string; does: string[]; blocked: string[] };
   result?: MotionSummary;
   /** Why the last answer is out of date. */
   stale?: string;
@@ -236,4 +270,32 @@ export function motionLines(r: MotionSummary, stale?: string): string[] {
     ...r.notes,
     MOTION_ESTIMATE,
   ];
+}
+
+/** What is around an assembly in its world, for the screen (Niulang 0270): every place is the assembly's own, as it is drawn. */
+export interface MotionScene {
+  assembly: string;
+  title: string;
+  /** From the assembly's places to the world's. */
+  stand: Transform;
+  /** By part, as frames name it: its skin where it stands at the start (mm, xyz after xyz). */
+  parts: { part: string; title: string; colour?: string; position: number[]; index: number[] }[];
+  /** An endless floor: a point of it, and up. */
+  floor?: { at: [number, number, number]; up: [number, number, number] };
+  up: [number, number, number];
+  /** Which way is its front, as it is drawn. */
+  front: [number, number, number];
+  /** Parts whose shape couldn't be read, in words. */
+  missing: string[];
+}
+/** A drive by hand, as whoever looks sees it. */
+export interface MotionDrive {
+  on: boolean;
+  assembly?: string; title?: string; world?: string; by?: string;
+  state?: import("./motion-world.ts").DriveState;
+  /** Simulated seconds in a second. */
+  pace?: number;
+  /** Why the last one ended by itself. */
+  ended?: string;
+  text: string;
 }

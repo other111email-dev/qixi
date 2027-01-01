@@ -24,13 +24,12 @@ test("at 1024 px: the left buttons fit, or the › shows; narrower, the › show
   console.log("zhinu 1024: left", JSON.stringify(fit));
   await expect(bar.getByRole("button", { name: "More buttons: scroll the bar" })).toHaveCount(fit.needs <= fit.gets + 1 ? 0 : 1);
 
-  // The theme in three words; the connection pill has no emoji.
+  // The theme in three words; the account button is a letter, no emoji.
   const theme = bar.getByRole("combobox", { name: "Theme" });
   await expect(theme.locator("option")).toHaveText(["System", "Light", "Dark"]);
   const conn = bar.locator(".conn-live");
   await expect(conn).toBeVisible();
   expect(await conn.textContent()).not.toMatch(/\p{Extended_Pictographic}/u);
-  if (addonsOn("session-map")) await expect(conn.locator(".conn-where")).toHaveText(/^(local|online)$/);
 
   // Narrower: the › says the bar scrolls, and a click scrolls it.
   await page.setViewportSize({ width: 760, height: 720 });

@@ -592,7 +592,8 @@ type InkInput = Overlay | InkInfo | (Overlay | InkInfo)[];
 export interface PlaceInfo {
   name?: string;
   size?: { w: number; h: number };
-  wordsIn?(box: Box): string[];
+  /** `not`: a CSS selector of what isn't to be read, where the place is part of a page. */
+  wordsIn?(box: Box, not?: string): string[];
   /** Someone else's drawn boxes and words under a box, already named (D0128: `agent …'s box "LDO"`). */
   inkIn?(box: Box): string[];
 }

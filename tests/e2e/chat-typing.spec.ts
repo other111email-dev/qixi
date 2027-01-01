@@ -7,6 +7,7 @@
  */
 import { expect, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
+import { holds } from "./ask.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -65,12 +66,15 @@ test("typing in the chat re-renders only the message box", async ({ page }) => {
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
   await expect(page.locator(".chat-model")).not.toHaveText("…");
   await page.waitForTimeout(1500);
+  // The first letter makes it a note, which the line over the box says (Q0450); from then on nothing but the box changes.
+  await box.pressSequentially("i");
+  await expect(page.getByRole("note", { name: "Who answers" })).toContainText("A note to yourself");
   await page.evaluate(() => {
     window.__renders = {};
     window.__counting = true;
   });
-  await box.pressSequentially("is the 10k right here?", { delay: 20 });
-  await expect(box).toHaveValue("is the 10k right here?");
+  await box.pressSequentially("s the 10k right here?", { delay: 20 });
+  await expect(box).toHaveValue(holds("is the 10k right here?"));
   const renders = await page.evaluate(() => window.__renders);
   expect(Object.keys(renders), JSON.stringify(renders)).toEqual(["ChatInput"]);
 });

@@ -11,9 +11,10 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type Actor, aliasToolCalls, type JoinOptions, type SessionClient } from "@zhinu/core";
 import { bridgeActor, ModelState, modelNotReportedNote } from "./actor.ts";
-import { MCP_INSTRUCTIONS } from "./instructions.ts";
+import { FEW_INSTRUCTIONS, fewTools } from "./few-tools.ts";
+import { FIRST_ANSWER, MCP_INSTRUCTIONS } from "./instructions.ts";
 import { registerSayModel } from "./say-model.ts";
-import { type Bridge, registerTools } from "./tools.ts";
+import { afterFeatures, type Bridge, registerTools } from "./tools.ts";
 
 /** Choices, not measurements: a few windows of one Claude Code; a session left over goes within hours. */
 const MAX_PER_KEY = 8;
@@ -30,6 +31,8 @@ export interface McpCaller {
   key: string;
   person: string;
   userAgent: string;
+  /** The AI on a person's own computer (Q0270): it is shown a few tools and finds the rest (Q0360). */
+  few?: boolean;
 }
 
 export interface McpHttpOptions<C extends McpCaller> {
@@ -75,15 +78,20 @@ export function mcpHttp<C extends McpCaller>(o: McpHttpOptions<C>): { handle(req
   sweep.unref();
 
   const start = async (caller: C): Promise<StreamableHTTPServerTransport> => {
-    const server = new McpServer({ name: "zhinu", version: "0.0.0" }, { instructions: MCP_INSTRUCTIONS });
+    const server = new McpServer({ name: "zhinu", version: "0.0.0" }, { instructions: caller.few ? FEW_INSTRUCTIONS : MCP_INSTRUCTIONS });
     const state = new ModelState(undefined), session = randomUUID().slice(0, 8);
-    const note = modelNotReportedNote(() => state.current()?.model, () => server.server.getClientVersion());
+    const note = modelNotReportedNote(() => state.current()?.model, () => server.server.getClientVersion(), true);
+    let first = true;
     const actor = () => {
       const m = state.current();
       return bridgeActor({ model: m?.model, modelFrom: m?.from, client: server.server.getClientVersion(), onBehalfOf: caller.person, session });
     };
     const bridge = registerTools(server, {
-      url: "this Qixi", actor, programs: false, connect: (a, join) => o.connect(caller, a, join), firstCallNote: () => note.take(),
+      url: "this Qixi", actor, programs: false, connect: (a, join) => o.connect(caller, a, join), firstCallNote: () => {
+        const n = note.take(), lines = [...(first ? [caller.few ? FEW_INSTRUCTIONS : FIRST_ANSWER] : []), ...(n ? [n] : [])];
+        first = false;
+        return lines;
+      },
       // Once the agent has said its model, the next call is recorded with it.
       beforeCall: async () => undefined,
     });
@@ -98,14 +106,10 @@ export function mcpHttp<C extends McpCaller>(o: McpHttpOptions<C>): { handle(req
     });
     transport.onclose = () => transport.sessionId && end(transport.sessionId);
     await server.connect(transport as never);
-    // The first list already has the add-ons' tools (as the stdio bridge waits for them, D0155).
-    const handle = transport.onmessage!;
-    let known: Promise<unknown> | undefined;
-    transport.onmessage = (msg, extra) => {
-      if ("method" in msg && msg.method === "tools/list") void (known ??= Promise.race([bridge.refresh(), new Promise((r) => setTimeout(r, 10_000).unref())])).then(() => handle(msg, extra));
-      else handle(msg, extra);
-    };
+    // The first list, and a call that comes before it, already have the add-ons' tools (as in the stdio bridge, D0155).
+    afterFeatures(transport as never, bridge, () => bridge.refresh());
     aliasToolCalls(transport as never);
+    if (caller.few) fewTools(transport as never);
     return transport;
   };
 

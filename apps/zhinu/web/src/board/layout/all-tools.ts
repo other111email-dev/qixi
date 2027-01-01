@@ -9,3 +9,4 @@ import "./measure-tool.tsx";
 import "./pour-tool.tsx";
 import "./route-tool.tsx";
 import "./ratsnest-tool.ts";
+import "./touchup-tools.ts";

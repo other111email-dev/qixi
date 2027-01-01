@@ -1,4 +1,5 @@
 /** The Qixi server with sign-in on (Q0058), as the installed Qixi runs it: both apps behind it, the bridge's token, Niulang's methods by level. */
+import { get } from "node:http";
 import { cpSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,7 @@ beforeAll(async () => {
     mkdirSync(join(d, "assets"), { recursive: true });
     writeFileSync(join(d, "index.html"), `<title>${app}</title>`);
     writeFileSync(join(d, "assets", "app-abc.js"), app);
+    for (const f of ["icon.svg", "manifest.webmanifest", "registerSW.js"]) writeFileSync(join(d, f), `public ${f}`);
     return d;
   };
   s = await startQixiServer({ port: 0, workspace: ws, pages: "built", dist: { zhinu: dist("zhinu"), niulang: dist("niulang") }, signIn: true });
@@ -51,13 +53,37 @@ const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
 
 describe("the installed Qixi's server", () => {
   it("shows only the sign-in page: no page, bundle, file of the knowledge base or API of either app", async () => {
-    for (const path of ["/", "/niulang/", "/assets/app-abc.js", "/niulang/assets/app-abc.js", "/kb-file/README.md", "/sw.js", "/manifest.webmanifest", "/api/about", "/api/whoami"]) {
+    for (const path of ["/", "/niulang/", "/assets/app-abc.js", "/niulang/assets/app-abc.js", "/kb-file/README.md", "/sw.js", "/registerSW.js", "/index.html", "/popout.html", "/icon.svg/", "/assets/icon.svg", "/niulang/icon.svg", "/niulang/manifest.webmanifest", "/api/about", "/api/whoami"]) {
       const r = await fetch(base + path);
       expect([401, 403], path).toContain(r.status);
       expect(r.headers.get("x-qixi-server"), path).toBe("1");
       expect(await r.text(), path).not.toMatch(/<title>(zhinu|niulang)/);
     }
     expect(await why(connectSession(`ws://127.0.0.1:${s.port}/rpc`, { kind: "human", id: "Ben" }, WebSocket as never, 2000))).not.toBe("");
+  });
+
+  it("can be put on a home screen from the sign-in page: the manifest and the icons, to be read only (Q0180)", async () => {
+    for (const f of ["manifest.webmanifest", "icon.svg"]) {
+      const r = await fetch(`${base}/${f}`);
+      expect([r.status, await r.text()], f).toEqual([200, `public ${f}`]);
+      expect((await fetch(`${base}/${f}`, { method: "POST" })).status, f).toBe(401);
+    }
+    const page = await fetch(`${base}/`, { headers: { accept: "text/html" } }), html = await page.text();
+    expect(page.headers.get("content-security-policy")).toContain("manifest-src 'self'");
+    expect(html).toContain('href="/manifest.webmanifest"');
+    expect(html).toContain('href="/icon-apple.png"');
+  });
+
+  it("a person who opened an address that refuses gets a way back, a program the plain words", async () => {
+    for (const path of ["/mcp", "/kb-file/README.md", "/connect.md"]) {
+      const person = await fetch(base + path, { headers: { accept: "text/html", "sec-fetch-dest": "document" } }), program = await fetch(base + path, { headers: { accept: "text/markdown, text/html, */*" } });
+      expect(person.status, path).toBe(program.status);
+      expect(await person.text(), path).toContain('<a href="/">Back to Qixi</a>');
+      expect(program.headers.get("content-type"), path).toMatch(/^text\/(plain|markdown)/);
+      // Through Qixi's worker Chromium names no document, only a visit; what a page fetches itself is none.
+      const via = (mode: string) => new Promise<string>((ok, no) => get(base + path, { headers: { "sec-fetch-dest": "empty", "sec-fetch-mode": mode } }, (r) => (r.resume(), ok(String(r.headers["content-type"])))).on("error", no));
+      expect([await via("navigate"), await via("cors")], path).toEqual([expect.stringMatching(/^text\/html/), expect.stringMatching(/^text\/(plain|markdown)/)]);
+    }
   });
 
   it("the app's own link signs its window in as the owner, for both apps", async () => {
@@ -113,8 +139,8 @@ describe("the installed Qixi's server", () => {
     expect(await why(v.call("niulang.items.list" as never, {} as never))).toBe("");
     for (const m of names) {
       const level = niulangAccess(m, {});
-      if (level !== "viewer") expect(await why(v.call(m as never, {} as never)), m).toMatch(/editor|owner/);
-      if (level === "owner") expect(await why(e.call(m as never, {} as never)), m).toMatch(/owner/);
+      if (level !== "viewer") expect(await why(v.call(m as never, {} as never)), m).toMatch(/editor|server admin/);
+      if (level === "owner") expect(await why(e.call(m as never, {} as never)), m).toMatch(/server admin/);
     }
     v.close();
     e.close();

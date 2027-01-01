@@ -13,7 +13,13 @@ export const BREAK = 1;
 export const STATEMENT = 2;
 
 /** Everything a chip and its circuit are at a moment; only the chip that made it looks inside. */
-export interface ChipSnapshot { cycles: number }
+export interface ChipSnapshot {
+  cycles: number;
+  /** About how many bytes it takes beside `pages`; rather too many than too few, since a run's budget goes by it. */
+  bytes: number;
+  /** A big memory in pages, by their place; one that didn't change since the snapshot before is that one's own object. */
+  pages?: readonly Uint8Array[];
+}
 
 export interface LiveChip {
   /** `cycles` a second. What a cycle is, is the chip's own (a Pico's are nanoseconds, since its clock changes). */
@@ -52,7 +58,9 @@ export interface LiveChip {
   /** Bring the circuit to the chip's own moment. */
   catchUp(): void;
   /** Something outside changed, at this very moment. */
-  work(ref: string, kind: LiveInput["kind"], value: number): boolean;
+  work(ref: string, kind: Exclude<LiveInput["kind"], "serial">, value: number): boolean;
+  /** Text sent to the program's Serial; not there where a run can't do it. */
+  serialIn?(text: string): void;
   /** Tell it where the core's delay() is, if it can skip through it. */
   setDelay(from: number, to: number): void;
   pinMode(i: number): "input" | "output" | "pullup";

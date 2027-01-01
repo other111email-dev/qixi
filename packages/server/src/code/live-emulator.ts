@@ -19,6 +19,7 @@ import { FIRMWARE_CLOCK_HZ, type FirmwareLayout, FW_VIH, FW_VIL, FW_VINT, type L
 import { type Circuit, FirmwareEmulator, LONGEST } from "../sim/firmware-emulator.ts";
 import { BREAK, type LiveChip, STATEMENT } from "./live-chip.ts";
 import { LiveTwi } from "./live-twi.ts";
+import { bytesOf } from "./live-snaps.ts";
 
 /** Clock cycles between looks at the circuit while the code watches a pin (10 µs). */
 const WATCH = 160;
@@ -73,6 +74,7 @@ class QuickSide implements Circuit {
 
 export interface LiveSnapshot {
   cycles: number;
+  bytes: number;
   chip: { at: object; own: [string, unknown][] }[];
   data: Uint8Array;
   pending: unknown[];
@@ -334,7 +336,7 @@ export class LiveEmulator extends FirmwareEmulator implements LiveChip {
   }
 
   /** Something outside changed (a knob, a button, a servo's load): at this very moment of the circuit. */
-  work(ref: string, kind: LiveInput["kind"], value: number): boolean {
+  work(ref: string, kind: Exclude<LiveInput["kind"], "serial">, value: number): boolean {
     this.sync();
     if (kind === "arm" || kind === "draw") return this.quick.servo(ref, kind, value ?? NaN); // handed back: NaN, which JSON writes as null
     if (kind !== "position" && kind !== "pressed") return this.quick.sense(ref, kind, value ?? NaN);
@@ -366,8 +368,11 @@ export class LiveEmulator extends FirmwareEmulator implements LiveChip {
     type E = { cycles: number; callback: () => void; next: E | null } | null;
     for (let e = (cpu as unknown as { nextClockEvent: E }).nextClockEvent; e; e = e.next) events.push({ cycles: e.cycles, callback: e.callback });
     const c = cpu as unknown as { pendingInterrupts: unknown[]; nextInterrupt: number; maxInterrupt: number };
+    const quick = this.quick.save();
     return {
       cycles: cpu.cycles,
+      // The data memory and the circuit, and about 6 KB for the timers' and pins' fields.
+      bytes: bytesOf(cpu.data) + bytesOf(quick) + 6000,
       chip: this.peripherals.map((at) => ({ at, own: Object.entries(at).filter(([, v]) => typeof v !== "function" && (typeof v !== "object" || v === null || v instanceof Uint8Array)).map(([k, v]) => [k, v instanceof Uint8Array ? v.slice() : v] as [string, unknown]) })),
       data: cpu.data.slice(), pending: [...c.pendingInterrupts], events,
       cpu: { pc: cpu.pc, nextInterrupt: c.nextInterrupt, maxInterrupt: c.maxInterrupt },
@@ -376,7 +381,7 @@ export class LiveEmulator extends FirmwareEmulator implements LiveChip {
         open: this.open && { t: this.open.t, bytes: [...this.open.bytes] }, sent: this.sent, baud: this.baud, statement: this.statement, look: this.look, delayEnd: this.delayEnd, delayNext: this.delayNext,
         ...(this.sampling ? { sampling: this.sampling } : {}),
       } as LiveSnapshot["emu"],
-      up: this.side.up.slice(), down: this.side.down.slice(), quick: this.quick.save(),
+      up: this.side.up.slice(), down: this.side.down.slice(), quick,
     };
   }
 

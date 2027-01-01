@@ -1,0 +1,27 @@
+{
+  "id": "toy-car-yard-deck-body",
+  "kind": "mechanical-body",
+  "schemaVersion": 1,
+  "is": {
+    "body": "toy-car-yard-deck-body"
+  },
+  "title": "Deck (Box)",
+  "units": "mm",
+  "stepHash": "231ce54acee85be1",
+  "about": [
+    {
+      "subject": "feature:toy-car-yard-deck-pad-1"
+    }
+  ],
+  "provenance": {
+    "origin": "ai",
+    "by": "claude-opus-5-6",
+    "model": "claude-opus-5-6",
+    "provider": "anthropic (cloud)",
+    "on_behalf_of": "Ben",
+    "date": "2026-12-31T07:53:05.753Z",
+    "verification": {
+      "level": "unverified"
+    }
+  }
+}

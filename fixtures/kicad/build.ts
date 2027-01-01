@@ -15,7 +15,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyTransform, type Point, type Rotation, symbolTransform } from "../../packages/core/src/index.ts";
+import { ESP32CAM_PINS, applyTransform, PLUGGED_BOARDS, type Point, type Rotation, symbolTransform } from "../../packages/core/src/index.ts";
 import { A, L, type SList, S, atom, child, children, parseSExpr, printSExpr } from "../../packages/kicad-io/src/index.ts";
 import { parseSheet } from "../../packages/kicad-io/src/schematic.ts";
 
@@ -30,7 +30,27 @@ const uuid = (seed: string) => {
 
 // ---------- Library symbols ----------
 const libCache = new Map<string, SList>();
+/** The two ESP32 boards, which KiCad's libraries don't have: a plain box with the board's pins, half of them left, half right. */
+const ESP32_BOARDS: Record<string, { about: string; pins: string[] }> = {
+  "Qixi:ESP32-DevKitC-V4": { about: "Espressif's development board with an ESP32-WROOM-32E module", pins: PLUGGED_BOARDS["esp32-devkitc-v4"].pins.map((p) => p.names[0]!) },
+  "Qixi:ESP32-CAM": { about: "AI-Thinker's board with an ESP32, a camera and PSRAM", pins: ESP32CAM_PINS.map((p) => p.name) },
+};
+function esp32Board(libId: string): SList {
+  const { about, pins } = ESP32_BOARDS[libId]!, half = pins.length / 2, top = Number(((half - 1) * 1.27).toFixed(2)), edge = Number((top + 2.54).toFixed(2));
+  const effects = () => L("effects", L("font", L("size", 1.27, 1.27)));
+  const text = (key: string, value: string, y: number, hide = false) => L("property", S(key), S(value), L("at", 0, y, 0), hide ? L("effects", L("font", L("size", 1.27, 1.27)), L("hide", "yes")) : effects());
+  const name = libId.split(":")[1]!;
+  return L("symbol", S(libId), L("exclude_from_sim", "no"), L("in_bom", "yes"), L("on_board", "yes"),
+    text("Reference", "A", edge + 2.54), text("Value", name, -edge - 2.54), text("Footprint", "", 0, true), text("Datasheet", "", 0, true), text("Description", about, 0, true),
+    L("symbol", S(`${name}_0_1`), L("rectangle", L("start", -10.16, edge), L("end", 10.16, -edge), L("stroke", L("width", 0.254), L("type", "default")), L("fill", L("type", "background")))),
+    L("symbol", S(`${name}_1_1`), ...pins.map((pin, i) => {
+      const right = i >= half, y = Number((top - (i % half) * 2.54).toFixed(2));
+      return L("pin", "passive", "line", L("at", right ? 15.24 : -15.24, y, right ? 180 : 0), L("length", 5.08), L("name", S(pin), effects()), L("number", S(String(i + 1)), effects()));
+    })));
+}
+
 function libSymbol(libId: string): SList {
+  if (ESP32_BOARDS[libId]) return esp32Board(libId);
   const [lib, name] = libId.split(":") as [string, string];
   if (!libCache.has(lib)) libCache.set(lib, parseSExpr(readFileSync(join(LIBDIR, `${lib}.kicad_sym`), "utf8")));
   const sym = children(libCache.get(lib)!, "symbol").find((s) => atom(s) === name);
@@ -599,6 +619,52 @@ const fixtures: Fixture[] = [
     expected: [["SW1.2", "A1.4"], ["A1.21", "R1.1"], ["R1.2", "D1.2"], ["SW1.1", "D1.1", ...[3, 8, 13, 18, 23, 28, 38].map((n) => `A1.${n}`)]],
   },
   {
+    name: "esp32_board",
+    description: "An ESP32-DevKitC V4 (batch 53, Q0114): an LED on IO4 through 330 Ω, a push button from IO23 to ground, a knob between 3.3 V and ground on IO34, and a hobby servo on IO18. The live run plays the sketches esp32-blink, esp32-knob and esp32-servo of fixtures/firmware on it. The servo's figures are those of knob_servo.",
+    sheets: [{
+      file: "esp32_board.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "Qixi:ESP32-DevKitC-V4", value: "ESP32-DevKitC-V4", at: [127, 101.6], text: { ref: [0, -27.94], value: [0, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 88.9], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.5" } },
+        { ref: "SW1", lib: "Switch:SW_Push", value: "SW_Push", at: [167.64, 81.28] },
+        { ref: "M1", lib: "Motor:Motor_Servo", value: "Servo", at: [180.34, 101.6], text: { ref: [7.62, -8.89], value: [7.62, 7.62] }, fields: { "Sim.Enable": "0", "Zhinu.Sim.Params": "pulse=620u:2420u angle=0:180 accept=500u:2530u limits=-10:190 speed=4.8:0.23,6:0.19 supply=4:6 rest=20m moving=100m", "Zhinu.Sim.Source": "Parallax Standard Servo (#900-00005) guide v3.0, 8/10/2022, pages 1, 3 and 4 (currents at 6 V, without load)" } },
+        { ref: "R1", lib: "Device:R", value: "330", at: [165.1, 119.38], rot: 90, text: { ref: [0, -2.54], value: [0, 2.54] } },
+        { ref: "D1", lib: "Device:LED", value: "LED", at: [181.61, 123.19], rot: 90, text: { ref: [5.08, -1.27], value: [5.08, 1.27] } },
+      ],
+      wires: [
+        ["RV1.2", "A1.5"], ["A1.1", [106.68, 78.74]], [[106.68, 78.74], [106.68, 73.66]], ["A1.19", [106.68, 124.46]], [[106.68, 124.46], [106.68, 120.65]], ["A1.14", [104.14, 111.76]], [[104.14, 111.76], [104.14, 114.3]],
+        ["A1.21", "SW1.1"], ["SW1.2", [172.72, 86.36]],
+        ["A1.28", "M1.1"], ["M1.2", [165.1, 101.6]], [[165.1, 101.6], [165.1, 95.25]], ["M1.3", [168.91, 104.14]], [[168.91, 104.14], [168.91, 106.68]],
+        ["A1.32", [149.86, 109.22]], [[149.86, 109.22], [149.86, 119.38]], [[149.86, 119.38], "R1.1"], ["R1.2", "D1.2"], ["D1.1", [181.61, 129.54]],
+      ],
+      noConnects: [2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 20, 22, 23, 24, 25, 26, 27, 29, 30, 31, 33, 34, 35, 36, 37, 38].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "KNOB", at: [96.52, 88.9] }, { kind: "label", text: "BUTTON", at: [149.86, 81.28] }, { kind: "label", text: "SERVO", at: [149.86, 99.06] }, { kind: "label", text: "LED", at: [152.4, 119.38] }],
+      power: [["power:+3V3", [86.36, 85.09]], ["power:GND", [86.36, 92.71]], ["power:+3V3", [106.68, 73.66]], ["power:+5V", [106.68, 120.65]], ["power:GND", [104.14, 114.3]], ["power:GND", [172.72, 86.36]], ["power:+5V", [165.1, 95.25]], ["power:GND", [168.91, 106.68]], ["power:GND", [181.61, 129.54]]],
+    }],
+    expected: [["RV1.2", "A1.5"], ["RV1.3", "A1.1"], ["A1.19", "M1.2"], ["A1.21", "SW1.1"], ["A1.28", "M1.1"], ["A1.32", "R1.1"], ["R1.2", "D1.2"], ["RV1.1", "A1.14", "SW1.2", "M1.3", "D1.1"]],
+  },
+  {
+    name: "esp32cam_drive",
+    description: "An AI-Thinker ESP32-CAM (batch 58, Q0160) with the four lines of a toy car's motor driver, each with 10 kΩ to ground in place of the driver: AIN1 on IO14, AIN2 on IO15, BIN1 on IO13, BIN2 on IO12. The live run plays the sketch esp32cam-car on it.",
+    sheets: [{
+      file: "esp32cam_drive.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "Qixi:ESP32-CAM", value: "ESP32-CAM", at: [127, 101.6], text: { ref: [0, -13.97], value: [0, 13.97] } },
+        { ref: "C1", lib: "Device:C", value: "100n", at: [76.2, 95.25] },
+        { ref: "R1", lib: "Device:R", value: "10k", at: [76.2, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+        { ref: "R2", lib: "Device:R", value: "10k", at: [88.9, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+        { ref: "R3", lib: "Device:R", value: "10k", at: [101.6, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+        { ref: "R4", lib: "Device:R", value: "10k", at: [114.3, 137.16], text: { ref: [3.81, -1.27], value: [3.81, 1.27] } },
+      ],
+      wires: [["A1.1", [106.68, 92.71]], [[106.68, 92.71], [106.68, 88.9]], ["A1.2", [104.14, 95.25]], [[104.14, 95.25], [101.6, 95.25]], [[101.6, 95.25], [101.6, 88.9]], [[101.6, 88.9], [93.98, 88.9]], [[93.98, 88.9], [93.98, 91.44]], ["A1.3", [99.06, 97.79]], ["A1.4", [99.06, 100.33]], ["A1.5", [99.06, 102.87]], ["A1.6", [99.06, 105.41]], ["R1.1", [76.2, 125.73]], ["R2.1", [88.9, 125.73]], ["R3.1", [101.6, 125.73]], ["R4.1", [114.3, 125.73]], ["A1.12", [149.86, 100.33]], [[149.86, 100.33], [149.86, 110.49]], ["A1.16", [149.86, 110.49]], [[149.86, 110.49], [149.86, 113.03]]],
+      junctions: [[149.86, 110.49]],
+      noConnects: [7, 8, 9, 10, 11, 13, 14, 15].map((n) => `A1.${n}`),
+      labels: [{ kind: "label", text: "AIN1", at: [99.06, 105.41] }, { kind: "label", text: "AIN1", at: [76.2, 125.73] }, { kind: "label", text: "AIN2", at: [99.06, 102.87] }, { kind: "label", text: "AIN2", at: [88.9, 125.73] }, { kind: "label", text: "BIN1", at: [99.06, 100.33] }, { kind: "label", text: "BIN1", at: [101.6, 125.73] }, { kind: "label", text: "BIN2", at: [99.06, 97.79] }, { kind: "label", text: "BIN2", at: [114.3, 125.73] }],
+      power: [["power:+5V", [106.68, 88.9]], ["power:+5V", "C1.1"], ["power:GND", "C1.2"], ["power:GND", [93.98, 91.44]], ["power:GND", [149.86, 113.03]], ["power:GND", "R1.2"], ["power:GND", "R2.2"], ["power:GND", "R3.2"], ["power:GND", "R4.2"]],
+    }],
+    expected: [["A1.6", "R1.1"], ["A1.5", "R2.1"], ["A1.4", "R3.1"], ["A1.3", "R4.1"], ["A1.1", "C1.1"], ["A1.2", "A1.12", "A1.16", "C1.2", "R1.2", "R2.2", "R3.2", "R4.2"]],
+  },
+  {
     name: "knob_servo",
     description: "The live run's second example (batch 46, D0532, D0533): a knob turns a hobby servo's arm through an Arduino Uno, and a buzzer plays a note that goes up with the angle. RV1's wiper goes to A0, D9 drives the servo M1's signal pin, D8 the buzzer BZ1. The sketch is fixtures/firmware/knob-servo.ino. M1's figures (pulse, angle, speed, supply, current) are those of the data sheet named in its Zhinu.Sim.Source. Neither M1 nor BZ1 has a SPICE model, so a full SPICE run leaves both out (Sim.Enable 0).",
     sheets: [{
@@ -824,6 +890,48 @@ const fixtures: Fixture[] = [
       power: [["power:+5V", [86.36, 95.25], 3.81], ["power:GND", [86.36, 107.95]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:GND", [168.91, 119.38]], ["power:GND", [210.82, 110.49]], ["power:PWR_FLAG", [124.46, 132.08], 3.81]],
     }],
     expected: [["RV1.2", "A1.9"], ["A1.24", "M1.1"], ["M1.2", "R1.1"], ["R1.2", "V1.1"], ["RV1.3", "A1.5"], ["RV1.1", "A1.6", "A1.7", "A1.29", "M1.3", "V1.2"]],
+  },
+  {
+    name: "knob_motor",
+    description: "The example with a DC motor (batch 58, Q0150): a knob sets the speed of a small gear motor through an Arduino Uno and a DRV8833. RV1's wiper goes to A0; D9 and D10 drive the chip's AIN1 and AIN2, and its bridge A turns M1 from a 6 V battery. The motor's numbers are those of Pololu's specification page for its item 1098 (50:1 Micro Metal Gearmotor LP 6V), read 2026-12-28; the capacitors are those of TI's pin table (SLVSAR1E, section 5). The sketch is fixtures/firmware/knob-motor.ino.",
+    sheets: [{
+      file: "knob_motor.kicad_sch",
+      parts: [
+        { ref: "A1", lib: "MCU_Module:Arduino_UNO_R3", value: "Arduino_UNO_R3", at: [127, 101.6], mirror: "y", text: { ref: [-12.7, 27.94], value: [17.78, 27.94] } },
+        { ref: "RV1", lib: "Device:R_Potentiometer", value: "10k", at: [86.36, 101.6], mirror: "x", text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] }, fields: { "Zhinu.Sim.StandIn": "pot", "Zhinu.Sim.Params": "r=10k position=0.5" } },
+        { ref: "U1", lib: "Driver_Motor:DRV8833PWP", value: "DRV8833PWP", at: [187.96, 111.76], text: { ref: [-10.16, 16.51], value: [10.16, 16.51] } },
+        { ref: "M1", lib: "Motor:Motor_DC", value: "50:1 Micro Metal Gearmotor LP 6V", at: [220.98, 114.3], text: { ref: [7.62, -1.27], value: [25.4, 1.27] }, fields: {
+          "Rated voltage": "6 V", "No-load speed": "270 rpm (typical ±20 %)", "No-load current": "0.04 A (typical ±50 %)", "Stall current": "0.36 A (theoretical)", "Stall torque": "0.44 kg·cm (theoretical)", "Gear ratio": "51.45:1",
+          "Figures from": "the maker's specification page for Pololu item 1098, pololu.com/product/1098/specs, read 2026-12-28",
+        } },
+        { ref: "C1", lib: "Device:C", value: "10n", at: [160.02, 100.33], text: { ref: [-5.08, -1.27], value: [-5.08, 1.27] } },
+        { ref: "C2", lib: "Device:C", value: "2.2u", at: [187.96, 85.09], rot: 90, text: { ref: [0, -5.08], value: [0, 5.08] } },
+        { ref: "C3", lib: "Device:C", value: "10u", at: [208.28, 95.25], text: { ref: [5.08, -1.27], value: [5.08, 1.27] } },
+        { ref: "BT1", lib: "Device:Battery", value: "6V", at: [241.3, 96.52], text: { ref: [6.35, -1.27], value: [6.35, 1.27] }, fields: { "Sim.Device": "V", "Sim.Type": "DC", "Sim.Pins": "1=+ 2=-", "Sim.Params": "dc=6" } },
+      ],
+      wires: [
+        ["RV1.2", "A1.9"],
+        ["A1.24", [160.02, 109.22]], [[160.02, 109.22], [160.02, 114.3]], [[160.02, 114.3], "U1.16"], ["A1.25", [154.94, 111.76]], [[154.94, 111.76], [154.94, 116.84]], [[154.94, 116.84], "U1.15"],
+        // Its sleep pin high, both sense pins on ground: no current limit.
+        ["U1.1", [170.18, 101.6]], ["U1.3", [172.72, 106.68]], [[172.72, 106.68], [172.72, 109.22]], ["U1.6", [172.72, 109.22]],
+        ["U1.11", "C1.2"], ["C1.1", [160.02, 91.44]], [[160.02, 91.44], [195.58, 91.44]], ["U1.12", [195.58, 91.44]],
+        [[195.58, 91.44], [208.28, 91.44]], [[208.28, 91.44], [241.3, 91.44]],
+        ["U1.14", [193.04, 85.09]], [[193.04, 85.09], "C2.2"], ["C2.1", [180.34, 85.09]],
+        ["U1.2", [208.28, 114.3]], [[208.28, 114.3], [208.28, 106.68]], [[208.28, 106.68], [220.98, 106.68]], [[220.98, 106.68], "M1.1"],
+        ["U1.4", [208.28, 116.84]], [[208.28, 116.84], [208.28, 124.46]], [[208.28, 124.46], [220.98, 124.46]], [[220.98, 124.46], "M1.2"],
+        ["A1.29", [129.54, 132.08]], ["A1.6", [127, 132.08]], ["A1.7", [124.46, 132.08]],
+        [[129.54, 132.08], [127, 132.08]], [[127, 132.08], [124.46, 132.08]], [[127, 132.08], [127, 134.62]],
+        ["RV1.3", [86.36, 95.25]], ["RV1.1", [86.36, 107.95]], ["A1.5", [121.92, 73.66]],
+      ],
+      junctions: [[127, 132.08], [195.58, 91.44], [208.28, 91.44]],
+      noConnects: [...[1, 2, 3, 4, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 26, 27, 28, 30, 31, 32].map((n) => `A1.${n}`), ...[5, 7, 8, 9, 10].map((n) => `U1.${n}`)],
+      labels: [
+        { kind: "label", text: "KNOB", at: [96.52, 101.6] }, { kind: "label", text: "DIR", at: [162.56, 114.3] }, { kind: "label", text: "PWM", at: [162.56, 116.84] },
+        { kind: "label", text: "VBAT", at: [215.9, 91.44] }, { kind: "label", text: "MOTOR_A", at: [210.82, 106.68] }, { kind: "label", text: "MOTOR_B", at: [210.82, 124.46] }, { kind: "label", text: "VCP", at: [163.83, 104.14] }, { kind: "label", text: "VINT", at: [193.04, 90.17] },
+      ],
+      power: [["power:+5V", [86.36, 95.25], 3.81], ["power:GND", [86.36, 107.95]], ["power:+5V", [121.92, 73.66], 3.81], ["power:GND", [127, 134.62]], ["power:+5V", [170.18, 101.6], 3.81], ["power:GND", [172.72, 109.22]], ["power:GND", [187.96, 127]], ["power:GND", [180.34, 85.09]], ["power:GND", [208.28, 99.06]], ["power:GND", [241.3, 101.6]]],
+    }],
+    expected: [["RV1.2", "A1.9"], ["A1.24", "U1.16"], ["A1.25", "U1.15"], ["U1.11", "C1.2"], ["U1.12", "C1.1", "C3.1", "BT1.1"], ["U1.14", "C2.2"], ["U1.2", "M1.1"], ["U1.4", "M1.2"], ["RV1.3", "A1.5", "U1.1"], ["RV1.1", "A1.6", "A1.7", "A1.29", "U1.3", "U1.6", "U1.13", "U1.17", "C2.1", "C3.2", "BT1.2"]],
   },
   {
     name: "sim_verilog",

@@ -16,6 +16,7 @@ import {
 import type { PartLibraries } from "./part-libraries.ts";
 import { type JlcRow, parseCsv } from "./parts/jlc-list.ts";
 import type { PartSearchHost } from "./parts/host.ts";
+import { cellFor } from "./shared-library/versions.ts";
 
 const actorName = (a: Actor) => actorLabel(a);
 
@@ -268,7 +269,8 @@ export function candidatesFor(lib: Library, cell: LibraryCell, inputs: Record<st
   return out.map((c) => {
     const e = enrich(c, parts);
     // The cell's own JLC class (D0179 field) when the list doesn't know it.
-    if (!e.jlc && c.source === "sourcing" && cell.sourcing?.jlc) e.jlc = { library: cell.sourcing.jlc, asOf: (cell.provenance as { date?: string }).date ?? "" };
+    const own = c.source === "row" ? id?.jlc : c.source === "sourcing" ? cell.sourcing?.jlc : undefined;
+    if (!e.jlc && own) e.jlc = { library: own, asOf: (cell.provenance as { date?: string }).date ?? "" };
     return e;
   });
 }
@@ -420,8 +422,7 @@ export class MaskHost {
         if (!b || !ref || ref.startsWith("#") || parts.some((x) => x.uuid === s.uuid)) continue;
         let lib: Library, cell: LibraryCell | undefined;
         try {
-          lib = this.d.libraries.get(b.library);
-          cell = lib.cells[b.cell];
+          ({ lib, cell } = cellFor(this.d.libraries, p, b.library, b.cell));
         } catch {
           continue;
         }

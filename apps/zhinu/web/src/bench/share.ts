@@ -7,7 +7,7 @@
 import type { LabWhoMay, LabAsk, LabScopeSettings, LabShared, SessionClient } from "@zhinu/core";
 import { useSyncExternalStore } from "react";
 import { scopeSharing } from "../scope-sharing.ts";
-import { isDso2000, mayChangeHere, mayPass, settingInWords } from "./bench-guard.ts";
+import { isDso2000, mayChangeHere, mayPass, changerInWords, settingInWords } from "./bench-guard.ts";
 import { BenchProblem, systemOf, TMC_FILTERS, type UsbDevice, usbHere, UsbTmc } from "./usb-tmc.ts";
 
 export interface Sharing {
@@ -119,9 +119,9 @@ class Holder {
     try {
       if (q.kind === "write") {
         await this.usb.write(q.cmd, ms);
-        if (q.who && (q.who.id !== this.you || q.who.agent)) {
-          const name = q.who.id === this.you ? "You" : q.who.name;
-          set({ ...now, changes: [{ who: q.who.agent ? `${name}, through the AI` : name, what: settingInWords(q.cmd), at: Date.now() }, ...(now.changes ?? [])].slice(0, 20) });
+        const who = changerInWords(q.who, this.you);
+        if (who) {
+          set({ ...now, changes: [{ who, what: settingInWords(q.cmd), at: Date.now() }, ...(now.changes ?? [])].slice(0, 20) });
         }
         say({});
       } else {

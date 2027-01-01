@@ -9,7 +9,7 @@ import { extname, join, normalize } from "node:path";
 import { type DesignRoots, listDesigns } from "./designs.ts";
 import { gitUserName } from "./git-user.ts";
 import { requestAccess } from "./access/gate.ts";
-import { APP_POLICY } from "./access/page.ts";
+import { pagesPolicy } from "./access/page.ts";
 import { attachSession, type HostOptions } from "./index.ts";
 import { handleBackup } from "./backups/download.ts";
 import { handleAbout } from "./about.ts";
@@ -79,7 +79,7 @@ export function serveApp(port: number, distDir: string, roots: DesignRoots, opts
     let file = normalize(join(distDir, path));
     if (!file.startsWith(distDir) || !existsSync(file) || statSync(file).isDirectory()) file = join(distDir, "index.html"); // single-page app
     res.setHeader("content-type", TYPES[extname(file)] ?? "application/octet-stream");
-    res.setHeader("content-security-policy", APP_POLICY);
+    res.setHeader("content-security-policy", pagesPolicy(req.headers["user-agent"]));
     res.end(readFileSync(file));
   });
   attachSession(http, roots, opts);

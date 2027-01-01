@@ -91,6 +91,15 @@ describe("every read once (batch 41 v1)", () => {
     await read();
   });
 
+  it("keeps the answers when the chat box asks which of the person's own agents are there (batch 58)", async () => {
+    const f = fake(), client = wrapCalls(f.client).client;
+    await client.call("niulang.measurements.get", { item: "x" });
+    await Promise.all([client.call("rooms.own.programs", {}), client.call("rooms.own.programs", {})]);
+    await client.call("niulang.measurements.get", { item: "x" });
+    expect(f.sent.filter((x) => x.method === "niulang.measurements.get")).toHaveLength(1);
+    expect(f.sent.filter((x) => x.method === "rooms.own.programs")).toHaveLength(1);
+  });
+
   it("asks again after any change: a kbChanged or kbInk event, or a change this page sends", async () => {
     const f = fake();
     const w = wrapCalls(f.client);

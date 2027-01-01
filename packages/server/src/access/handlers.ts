@@ -5,6 +5,7 @@
 import { type AccessMe, type AccessMethods, AccessRefusal, accessRefusal, type Actor, qrSvg } from "@zhinu/core";
 import type { Access, Gate, Standing } from "./gate.ts";
 import { hasBackups } from "../backups/folder.ts";
+import { PICTURE_PATH } from "./pictures.ts";
 import { samePerson } from "./store.ts";
 
 export interface AccessCaller {
@@ -24,9 +25,13 @@ export interface AccessHandlerHost {
 const NO_LAN = "Only this computer reaches this Qixi now. For phones and computers on the same Wi-Fi, start it with ZHINU_LAN=1 (e.g. ZHINU_LAN=1 pnpm --filter @zhinu/web dev), then make the link.";
 
 export function accessMe(c: AccessCaller, standing: Standing | undefined, gate: Gate | undefined): AccessMe {
+  const id = c.actor.kind === "human" ? gate?.store.personId(c.actor.id) : undefined;
   return {
+    ...(id !== undefined ? { id } : {}),
     person: c.actor.kind === "human" ? c.actor.id : (c.actor.onBehalfOf ?? c.actor.id),
     level: standing?.level ?? "viewer", via: c.access?.via ?? "open", signIn: !!gate?.signIn, ...(c.access?.device ? { device: c.access.device } : {}),
+    ...(standing?.keeps ? { keeps: true as const } : {}),
+    ...(gate?.server?.rulesLater ? { rulesLater: true as const } : {}),
     ...(hasBackups(!!gate?.signIn) ? { backups: true } : {}),
     ...(standing?.level === "owner" && gate?.waiting() ? { asking: gate.waiting() } : {}),
   };
@@ -43,12 +48,23 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
     "access.me": (_p, c) => {
       const me = accessMe(c, host.standing(c), host.gate()), services = host.gate()?.services() ?? [];
       if (c.actor.kind !== "human" || me.via !== "device") return me;
-      const accounts = host.gate()!.accounts().filter((a) => samePerson(a.person, me.person));
-      return { ...me, ...(services.length ? { services } : {}), ...(accounts.length ? { accounts } : {}) };
+      const store = host.gate()!.store, on = host.connected(), devices = store.own(me.device!).map((d) => (on.has(d.id) ? { ...d, connected: true as const } : d)), accounts = host.gate()!.accounts().filter((a) => samePerson(a.person, me.person)), picture = me.id === undefined ? undefined : store.picture(me.id);
+      return { ...me, ...(services.length ? { services } : {}), ...(accounts.length ? { accounts } : {}), ...(devices.length ? { devices } : {}), ...(picture ? { picture: `${PICTURE_PATH}${me.id}?${picture.tag}` } : {}) };
+    },
+    "access.signOutOwn": ({ id }, c) => {
+      gate(c).store.removeOwn(c.access?.device ?? "", String(id));
+      return null;
+    },
+    "access.accountMine": ({ id }, c) => {
+      gate(c).store.accountMine(c.access?.device ?? "", String(id));
+      return null;
     },
     "access.unlink": ({ id }, c) => {
-      const g = gate(c), s = host.standing(c), a = g.accounts().find((x) => x.id === String(id));
+      const g = gate(c), s = host.standing(c), a = g.accounts(s?.level === "owner").find((x) => x.id === String(id));
       if (!a || (s?.level !== "owner" && !(s?.person && samePerson(a.person, s.person)))) throw a ? new AccessRefusal(accessRefusal(s?.level ?? "viewer", "owner")) : new Error("That account isn't used here any more");
+      // It would sign the person's own browsers out, for one that nobody has said is theirs (Q0117).
+      const why = s?.level !== "owner" && c.access?.device ? g.store.mayNotEnd(c.access.device, a.id) : undefined;
+      if (why) throw new AccessRefusal(why);
       g.store.unlinkAccount(a.id, c.access?.device);
       return null;
     },
@@ -59,7 +75,7 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       // After the answer: ending the device closes this connection.
       setTimeout(() => {
         try {
-          g.store.removeDevice(device);
+          g.store.removeDevice(device, true);
         } catch (e) {
           console.error(`Qixi sign-in: couldn't sign a device out: ${(e as Error).message}`);
         }
@@ -67,10 +83,10 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       return null;
     },
     "access.list": (_p, c) => {
-      const g = gate(c), l = g.store.list(), on = host.connected(), accounts = g.accounts(), asking = g.asking();
+      const g = gate(c), l = g.store.everybody(), on = host.connected(), accounts = g.accounts(true), asking = g.asking();
       return {
         people: l.people, invites: l.invites, devices: l.devices.map((d) => ({ ...d, connected: on.has(d.id), current: d.id === c.access?.device })),
-        ...(accounts.length ? { accounts } : {}), ...(asking ? { asking } : {}),
+        ...(accounts.length ? { accounts } : {}), ...(asking ? { asking } : {}), ...(g.store.several ? { bringing: g.store.bringing() } : {}),
         signIn: g.signIn, lan: g.addresses(), ...(!g.signIn && !g.lan ? { hint: NO_LAN } : {}),
       };
     },
@@ -78,7 +94,7 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       const g = gate(c);
       const i = g.store.invite({ person, level, by: c.actor.id });
       const path = `/sign-in#${i.code}`;
-      return { id: i.id, person: i.person, level: i.level, expires: i.expires, path, urls: g.addresses().map((a) => a + path) };
+      return { id: i.id, person: i.person, level: i.level, expires: i.expires, path, urls: g.signInAddresses().map((a) => a + path) };
     },
     "access.cancelInvite": ({ id }, c) => {
       if (!gate(c).store.cancelInvite(String(id))) throw new Error("That link is used, ended or cancelled already");
@@ -91,19 +107,19 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
     "access.setLevel": ({ person, level }, c) => {
       const g = gate(c);
       // Signed in themselves: the last owner can't lock everyone out by a slip.
-      if (c.access?.device && level !== "owner" && samePerson(host.standing(c)?.person ?? "", String(person))) throw new Error("You can't take your own rights away: another owner can");
+      if (c.access?.device && level !== "owner" && samePerson(host.standing(c)?.person ?? "", String(person))) throw new Error("You can't take your own rights away: another server admin can");
       g.store.setLevel(String(person), level);
       return null;
     },
     "access.removePerson": ({ person }, c) => {
       const g = gate(c);
-      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't remove yourself: another owner can");
+      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't remove yourself: another server admin can");
       if (!g.store.removePerson(String(person))) throw new Error(`Nobody called ${person} is here`);
       return null;
     },
     "access.signOutPerson": ({ person }, c) => {
       const g = gate(c);
-      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't sign yourself out everywhere here: another owner can, or the server's terminal (people sign-out)");
+      if (samePerson(host.standing(c)?.person ?? c.actor.id, String(person))) throw new Error("You can't sign yourself out everywhere here: another server admin can, or the server's terminal (people sign-out)");
       if (!g.store.signOutPerson(String(person))) throw new Error(`Nobody called ${person} is here`);
       return null;
     },
@@ -111,19 +127,27 @@ export function accessHandlers(host: AccessHandlerHost): Handlers {
       gate(c).store.setAsking(!!on);
       return null;
     },
+    "access.bringing": ({ on }, c) => {
+      gate(c).store.setBringing(!!on);
+      return null;
+    },
     "access.stopAnyone": (_p, c) => {
       gate(c).store.stopAnyone();
       return null;
     },
     "access.letIn": ({ id, person, level }, c) => gate(c).store.letIn({ id: String(id), person, level, by: c.actor.id }),
+    "access.linkAsked": ({ id }, c) => {
+      gate(c).store.linkAsked(c.access?.device ?? "", String(id));
+      return null;
+    },
     "access.refuse": ({ id }, c) => {
       gate(c).store.refuseAsk(String(id), c.actor.id);
       return null;
     },
     "access.phone": (_p, c) => {
-      const g = gate(c), at = g.addresses()[0];
+      const g = gate(c), at = g.signInAddresses()[0];
       if (!at) return { enabled: false, hint: g.lan ? "This computer has no address on a network now: connect it to the Wi-Fi, then type /phone again." : NO_LAN.replace("then make the link", "then type /phone again") };
-      const i = g.store.invite({ person: c.actor.id, level: "owner", by: c.actor.id, phone: true });
+      const i = g.store.invite({ person: c.actor.id, level: "owner", by: c.actor.id, phone: true, ...(c.access?.device ? { via: c.access.device } : {}) });
       const url = `${at}/sign-in#${i.code}`;
       return { enabled: true, url, qrSvg: qrSvg(url, 5), ...(g.server ? {} : { fingerprint: g.lan!.fingerprint }), expires: i.expires };
     },

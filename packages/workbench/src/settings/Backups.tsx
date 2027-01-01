@@ -2,14 +2,15 @@
  * Settings, Backups (Qixi Q0065), in both apps, for the owners of a Qixi on a server: which backups there are, whether
  * the last one worked, one now, and a download to keep somewhere else. Says what is in the file before it is fetched.
  */
+import { clockTime } from "./clock.ts";
 import { useCallback, useEffect, useState } from "react";
-import type { BackupFile, BackupKind, BackupsState } from "@zhinu/core";
+import { type BackupFile, type BackupKind, type BackupsState, kbPrefix } from "@zhinu/core";
 import { useGone } from "../reconnect.ts";
 import type { SettingsClient } from "./sections.tsx";
 
 const REFRESH_MS = 5000;
 const KIND: Record<BackupKind, string> = { nightly: "nightly", asked: "asked for here", hand: "made on the server", update: "before an update" };
-const time = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => clockTime(iso, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 export function size(bytes: number): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let n = bytes, i = 0;
@@ -37,7 +38,7 @@ export function BackupsSection({ client }: { client: SettingsClient }) {
     client.call("backups.download", { name: b.name, ...(designsOnly ? { designsOnly } : {}) }).then((l) => {
       setError("");
       const a = document.createElement("a");
-      a.href = l.path;
+      a.href = l.path; // on a server with several knowledge bases the front has it (Q0144): no knowledge base in the address
       a.download = l.file;
       a.click();
       setTimeout(() => void load(), 1000);
@@ -70,6 +71,7 @@ export function BackupsSection({ client }: { client: SettingsClient }) {
       <h4>What is in a download</h4>
       <p><strong>Everything, with keys:</strong> all designs with their history and chats, and Qixi's settings: the people, their sign-in data, and the AI keys entered here. It isn't encrypted, so whoever has the file has all of that. Keep it where only you get to it, and don't send it to anyone. A new server can be set up from it.</p>
       <p><strong>Designs only:</strong> the same designs, history and chats, without the settings: no AI keys, no sign-in data. The names of who did what stay in the history, and so does anything secret that somebody typed into a design or a chat.</p>
+      {kbPrefix() && <p><strong>Not in a download:</strong> the knowledge bases that people here have of their own or with others. The server backs them up too, in files that only whoever runs it can read, and copy to another machine.</p>}
       <h4>Backups on the server</h4>
       {!s.backups.length && <p className="muted">None yet.</p>}
       <ul className="people-list" aria-label="Backups">

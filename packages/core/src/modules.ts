@@ -160,6 +160,13 @@ export const ADDON_MODULES: ModuleManifest[] = [
     knowledge: { kinds: [], paths: [] },
   },
   {
+    id: "rooms", name: "Shared rooms", description: "In the Chat window, beside your own chats: a room for everybody on this server and threads in the knowledge base, where people and their own agents write to each other and pass files on; and the knowledge base's list of tasks, for both.",
+    depends: [], decisions: ["Q0122", "Q0125", "Q0340"],
+    why: "For Qixis with several people, or people with agents of their own; somebody alone needs none of it, and sees none of it until somebody writes.",
+    methods: ["rooms.", "tasks."], events: ["rooms", "tasks"], cli: [], panels: ["chat:rooms"],
+    knowledge: { kinds: [], paths: ["chat/rooms/", "chat/tasks/"] },
+  },
+  {
     id: "companion", name: "Companion", description: "An 8-bit Zhinü with her magpie who lives in the whole app: she walks, hops and flies over it, goes to what Zhinü points at, suggests breaks and sleeps at night, under a sky behind the app that follows the time of day, the weather and the seasons.",
     depends: [], decisions: ["0131", "0147"],
     why: "For fun and for breaks, not for designing circuits. Plain code in the page: no server methods, nothing on the network; settings are per person (prefs). She and her sky stay off the drawing (D0032, D0147).",

@@ -55,7 +55,7 @@ export function takeSharedLink(): string | undefined {
   if (!keys.some((k) => q.has(k))) return undefined;
   const text = keys.map((k) => q.get(k) ?? "").join(" ");
   for (const k of keys) q.delete(k);
-  history.replaceState(null, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
+  history.replaceState(history.state, "", `${location.pathname}${q.size ? `?${q}` : ""}${location.hash}`);
   // A product page gets its part bar (the Parts panel on the web, D0146); any other shared address opens too.
   return findProductLink(text)?.url ?? text.match(/https?:\/\/\S+/)?.[0];
 }
@@ -97,6 +97,7 @@ export const isDesignBom = (fileId?: string) => !!fileId && /^disk:design:export
 export function tableKeyOf(r: OpenTab): string {
   switch (r.table) {
     case "bom":
+      return r.cell ? `bom:${r.cell}` : "design";
     case "parts":
       return "design";
     case "datasheet-pins":

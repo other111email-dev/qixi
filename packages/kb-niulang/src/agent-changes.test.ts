@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type NiulangSessionMethods, rectangleSketch } from "@niulang/core";
 import { serverEngine } from "@niulang/engine";
+import { runTool, type ToolContext } from "@zhinu/agent";
 import { type Actor, connectSession, type Methods } from "@zhinu/core";
 import { newKbFiles, readProjectReadme } from "@zhinu/kb";
 import { serve } from "@zhinu/server";
@@ -69,6 +70,55 @@ describe("agent changes through the session", () => {
     expect(existsSync(join(dir, "projects/scissor-test/scissor-blade-b/README.md"))).toBe(true);
     await b.call("prefs.set", { prefs: { agentEdits: "direct" } });
     b.close();
+    g.close();
+  });
+
+  it("make_box (Qixi Q0210): the same record of who, for whom and why as niulang_pad called by itself; a name that is taken gives the next one and says so", { timeout: 120_000 }, async () => {
+    const g = await join_(url, agent), ctx: ToolContext = { call: ((m: never, p: never) => g.call(m, p)) as ToolContext["call"], project: async () => undefined };
+    const text = async (name: string, args: object) => {
+      const r = await runTool(name, args, ctx);
+      expect(r.isError, r.text).toBeFalsy();
+      return r.text;
+    };
+    const made = (item: string) => Object.values(readNodeMap(dir, `projects/boxes/${item}/views/3d/3d.jsonl`)).find((x) => x.feature === "pad")!;
+    const said = await text("make_box", { name: "Small box", width: 60, depth: 40, height: 20, project: "boxes", why: "to hold screws" });
+    expect(said).toMatch(/volume 48000\.000 mm³/);
+    expect(said).toMatch(/NOT checked: whether it fits, holds or can be made as wanted/);
+    expect(said).not.toMatch(/Note:|already/); // today's argument names, nothing to say about them
+    expect(await text("make_box", { name: "Small box", width: 10, depth: 10, height: 10, project: "boxes" })).toMatch(/There was a "Small box" already, untouched; this one is called "Small box 2"/);
+    expect(made("small-box-2")).toBeDefined();
+    // It joins the person's Workspace list, also when a program outside the page made it.
+    const person = await join_(url, { kind: "human", id: "Ben" } as Actor);
+    expect((await person.call("prefs.get", {})).workspace?.cells).toEqual(expect.arrayContaining(["small-box", "small-box-2"]));
+    person.close();
+    // It has no schematic: opening it shows its 3D view (Ben, 2026-12-31); one that isn't there is still refused.
+    expect(await text("open_cell", { id: "small-box-2" })).toMatch(/small-box-2 has no schematic\. (Its 3D view is opened|Nobody has a Qixi window)/);
+    expect((await runTool("open_cell", { id: "not-there" }, ctx)).text).toMatch(/No design not-there/);
+    expect(said).not.toMatch(/waits as a proposal/);
+    // Any cell can have a 3D, one with a schematic too (Q0006): in it, beside what is there; one that isn't there makes nothing.
+    await g.call("cell.create", { name: "Lamp board", project: "boxes" });
+    expect(await text("make_box", { name: "Cube", width: 20, depth: 20, height: 20, holes: [{ x: 0, y: 0, diameter: 5 }], cell: "lamp-board" })).toMatch(/volume 7607\.301 mm³/);
+    expect(await text("make_box", { name: "Second", width: 10, depth: 10, height: 10, cell: "lamp-board" })).toMatch(/volume 1000\.000 mm³/);
+    expect(await text("niulang_cells", {}).catch(() => (g.call("addons.tool.run", { name: "niulang_cells", args: {} }) as Promise<{ text: string }>).then((r) => r.text))).toMatch(/lamp-board: Lamp board \(.*has .*3d/);
+    expect((await runTool("make_box", { name: "Nowhere", width: 1, depth: 1, height: 1, cell: "not-there" }, ctx)).text).toMatch(/no cell "not-there": nothing was made/);
+    expect(await text("make_box", { name: "By its folder", width: 5, depth: 5, height: 5, cell: "projects/boxes/lamp-board" })).toMatch(/volume 125\.000 mm³/);
+    // A folder that is no cell stands before it in the project: no block goes into its neighbour.
+    mkdirSync(join(dir, "projects/boxes/datasheets"), { recursive: true });
+    writeFileSync(join(dir, "projects/boxes/datasheets/a.txt"), "x");
+    // A project's name is no cell, nor is a folder of another's.
+    for (const cell of ["boxes", "projects", "projects/nowhere/lamp-board", "projects/boxes/datasheets"]) expect((await runTool("make_box", { name: "Nowhere", width: 1, depth: 1, height: 1, cell }, ctx)).text).toMatch(/nothing was made/);
+    const b = await join_(url, ben);
+    await b.call("prefs.set", { prefs: { agentEdits: "propose" } });
+    expect(await text("make_box", { name: "Looked through", width: 10, depth: 10, height: 10, project: "boxes" })).toMatch(/waits as a proposal/);
+    expect(made("looked-through").proposal).toMatchObject({ action: "add" });
+    await b.call("prefs.set", { prefs: { agentEdits: "direct" } });
+    b.close();
+    const pad = await g.call("addons.tool.run", { name: "niulang_pad", args: { cell: "by-pad", project: "boxes", rectangle: { width: 60, height: 40 }, length: 20, reason: "to hold screws" } });
+    expect(pad.isError, pad.text).toBe(false);
+    const [box, own] = [made("small-box"), made("by-pad")];
+    expect(box.provenance).toEqual({ ...own.provenance, date: box.provenance.date });
+    expect(box.provenance).toMatchObject({ by: "claude-opus-5-5" });
+    expect(box.reasons).toMatchObject([{ text: "to hold screws", by: "claude-opus-5-5" }]);
     g.close();
   });
 

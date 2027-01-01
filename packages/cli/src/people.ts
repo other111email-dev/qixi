@@ -6,7 +6,7 @@
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 import { type AccessLevel, SERVICE_NAME } from "@zhinu/core";
-import { AccessStore, ANYONE_HOURS, ANYONE_MOST } from "@zhinu/server/access";
+import { AccessStore, ANYONE_HOURS, ANYONE_MOST, ANYONE_NOT_HERE } from "@zhinu/server/access";
 import { forgetPerson } from "@zhinu/server/forget";
 import { isService, returnAddress, ServiceSettings } from "@zhinu/server/sign-in-with";
 import { peopleUsage } from "./usage.ts";
@@ -25,8 +25,8 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
     if (values.json) return console.log(JSON.stringify({ ...l, ...(accounts.length ? { accounts } : {}), ...(asks.length ? { asks } : {}) }, null, 2)), 0;
     if (!l.people.length) console.log("Nobody is here yet. Make a link: zhinu people invite <name>");
     for (const p of l.people) {
-      console.log(`${p.name}  ${p.level}`);
-      for (const d of l.devices.filter((x) => x.person === p.name)) console.log(`  device ${d.id}  ${d.label}, since ${d.at.slice(0, 10)}, until ${d.expires.slice(0, 10)}`);
+      console.log(`${p.name}  ${p.guest ? "not in the shared knowledge base, only in others" : p.level}`);
+      for (const d of l.devices.filter((x) => x.person === p.name)) console.log(`  device ${d.id}  ${d.label}, since ${d.at.slice(0, 10)}, until ${d.expires.slice(0, 10)}${d.idle ? `, idle since ${d.lastSeen.slice(0, 10)}: signs nobody in` : ""}`);
       for (const a of accounts.filter((x) => x.person === p.name)) console.log(`  account ${a.id}  ${SERVICE_NAME[a.service]}${a.name ? ` (${a.name})` : ""}, since ${a.at.slice(0, 10)}`);
       for (const i of l.invites.filter((x) => x.person === p.name)) console.log(`  link   ${i.id}  unused, until ${i.expires.slice(0, 16).replace("T", " ")} UTC`);
     }
@@ -109,6 +109,7 @@ export async function runPeople(args: string[], values: { as?: string; url?: str
 /** For a throwaway server (Q0110, point 11): only here, and only after a typed yes. */
 async function letAnyoneIn(store: AccessStore, rest: string[], values: { yes?: boolean; "at-most"?: string }, who: () => string): Promise<number> {
   if (rest.length === 1 && rest[0] === "off") return console.log(store.stopAnyone() ? "Ended: nobody new comes in without a yes or a link. Who is in stays; see: zhinu people list" : "It wasn't on. Nothing was changed."), 0;
+  if (store.several) throw new Error(ANYONE_NOT_HERE);
   const how = "zhinu people let-anyone-in viewer|editor --at-most <number>";
   if (rest.length !== 1) throw new Error(`Say what strangers may do, viewer or editor, or off: ${how}`);
   const to = rest[0]!;

@@ -4,14 +4,14 @@
  * show the same live design.
  */
 import { onCellRenamed } from "./cell-renames.ts";
-import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, prefsNow, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
+import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, checksLine, configChecks, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, prefsNow, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
 import { mergeDockLayouts } from "./dock-memory.ts";
 import { cellRows } from "./cell-rows.ts";
 import { darkTheme, lightTheme, type Theme } from "@zhinu/render";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { signalOutcome } from "@qixi/workbench/companion";
 import { type FileEntry, KB_ROOT_NAME, kbRootDetail, savingPrefs, useWalkthroughKeys } from "@qixi/workbench";
-import { cellLoaded, type DesignSource, useDesignSource } from "./live.ts";
+import { cellLoaded, noCellOpen, type DesignSource, useDesignSource } from "./live.ts";
 import { countPageMade } from "./cell-loaded.ts";
 import { type OverlayColors, overlayColors } from "./overlays.ts";
 import { type ThemeChoice, useTheme } from "@qixi/ui";
@@ -225,7 +225,8 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
   const [diskText, setDiskText] = useState<Map<string, string>>(new Map());
   // Once the cell has loaded (batch 41 z1): listed when the page moved to another cell but before its state came, it
   // was asked twice per open (on the switch and on "opened") and waited in front of the cell's state.
-  const filesFor = src.client && cellLoaded(src) ? src.designId : undefined;
+  // With no cell open the knowledge base is the listing ("" here): Files showed the stand-in's three groups on a new server.
+  const filesFor = src.client && (cellLoaded(src) || noCellOpen(src)) ? src.designId : undefined;
   const loadedNow = useRef(filesFor);
   loadedNow.current = filesFor;
   // The session has answered files.list at least once on this connection (batch 41 fx7). Until then a live page has
@@ -604,6 +605,8 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
         : { key: "source", name: "KiCad original", hint: home(s.dir), detail: `${home(s.dir)}. Unlinked: Zhinü doesn't read it; its copy stands on its own.`, action: { label: "Link", title: "Allow bringing in changes made in KiCad (Ctrl+Alt+I)", run: () => setLinked(true) } };
   // The roots in the order the person chose (D0139); a root with nothing to show here is left out.
   const groups = useMemo((): ExplorerGroup[] => {
+    // The listing is on its way: the knowledge base, not the stand-in for a page without a server.
+    if (listingDue) return [{ key: "kb", name: KB_ROOT_NAME, hint: "" }];
     if (!disk) return [...GROUPS, ...folders.map((dir) => ({ key: folderGroup(dir), name: `📁 ${baseName(dir)}`, hint: `${home(dir)} (read-only)` }))];
     const designGroup = (label?: string): ExplorerGroup => ({
       key: "design",
@@ -637,7 +640,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
       else if (r.kind === "folder") out.push({ key: folderGroup(r.dir), name: r.label ?? `📁 ${baseName(r.dir)}`, hint: home(r.dir), detail: `${home(r.dir)} (read-only)`, action: { label: "Close", title: "Remove this folder from the explorer (nothing is deleted)", run: () => closeFolder(r.dir) } });
     }
     return out;
-  }, [disk, src.client, eff, designInWorkspace, folders, product?.dir]);
+  }, [disk, listingDue, src.client, eff, designInWorkspace, folders, product?.dir]);
 
   const value: Zhinu = {
     src,
@@ -703,7 +706,8 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
       const a = Object.assign(document.createElement("a"), { href: url, download: `${project.name} BOM${config ? ` ${config}` : ""}.csv` });
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      toast(`Bill of materials downloaded (${project.name} BOM.csv)${src.client ? "; also kept in the cell's exports folder as bom.csv" : ""}.`);
+      const check = configChecks(project, t, config);
+      toast(`Bill of materials downloaded (${project.name} BOM.csv)${check.length ? `. ${checksLine(check)}` : ""}${src.client ? "; also kept in the cell's exports folder as bom.csv" : ""}.`);
     },
     helpOpen,
     setHelpOpen,

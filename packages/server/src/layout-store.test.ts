@@ -7,7 +7,8 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clockAmpBoard, fillZones, gf180DemoLayout, orderKeyBetween, orderKeysBetween, LAYOUT_JSONL_SPEC, type Layout, layoutToLines, opampBoard, opampPlane, resolveRules, testLedBoard, topCell } from "@zhinu/board";
+import { fillZones, orderKeyBetween, orderKeysBetween, LAYOUT_JSONL_SPEC, type Layout, layoutToLines, resolveRules, topCell } from "@zhinu/board";
+import { clockAmpBoard, gf180DemoLayout, opampBoard, opampPlane, testLedBoard } from "@zhinu/board/testing";
 import { JSONL_FORMATS, jsonlSpecFor, mergeJsonl, readJsonl } from "@zhinu/kb";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -261,8 +262,8 @@ describe("layout.jsonl (D0483)", () => {
     const text = read(f);
     writeFileSync(f, text.replace('"unit":"nm"', '"unit":"pm"'));
     expect(() => readLayoutView(view)).toThrow(/unit "pm".*refused rather than misread/);
-    writeFileSync(f, text.replace('"schemaVersion":10', '"schemaVersion":11'));
-    expect(() => readLayoutView(view)).toThrow(/schema version 11/);
+    writeFileSync(f, text.replace('"schemaVersion":10', '"schemaVersion":12'));
+    expect(() => readLayoutView(view)).toThrow(/schema version 12/);
     // Version 8 (before blocks, D0541) reads as it is.
     writeFileSync(f, text.replace('"schemaVersion":10', '"schemaVersion":8'));
     expect(() => readLayoutView(view)).not.toThrow();

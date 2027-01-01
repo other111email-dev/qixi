@@ -24,12 +24,13 @@
  * pointer position over it or its centre, whatever has the focus (except a text field), Draw on or not;
  * pasted text becomes a sticky note.
  */
+import { pictureOf } from "./picture-of.ts";
 import { bbox, describeInk, findSymbols, findWhiteboard, freeWhiteboardName, type InkSpace, type Project, sheetInstances, type SketchShape, type Stroke, strokeOutline, type Overlay, whiteboards } from "@zhinu/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { fromBase64 } from "../board/open-files.ts";
 import { distinctFiles, useZhinu } from "../context.tsx";
-import { designTarget } from "@qixi/workbench";
+import { designTarget, lostWords } from "@qixi/workbench";
 import { distanceToStroke, drawStroke, inkColor, thin } from "@qixi/workbench";
 import { drawMode, useDrawTarget, useDrawing } from "@qixi/workbench";
 import { drawInk, type InkMapping, inkIn } from "@qixi/workbench";
@@ -66,27 +67,6 @@ let frontBoard: string | undefined;
 
 /** Where a paste is typed rather than put on a whiteboard. */
 const typing = (t: EventTarget | null) => t instanceof Element && !t.closest("[data-paste-catcher]") && !!t.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])");
-
-/** A picture as a data URL, scaled down so whiteboard files stay small (longest side 1600 px). */
-async function pictureOf(file: Blob): Promise<{ src: string; w: number; h: number }> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((ok, fail) => {
-      const i = new Image();
-      i.onload = () => ok(i);
-      i.onerror = () => fail(new Error("Not a picture this browser can read"));
-      i.src = url;
-    });
-    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(img.naturalWidth * k));
-    c.height = Math.max(1, Math.round(img.naturalHeight * k));
-    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return { src: c.toDataURL(file.type === "image/jpeg" ? "image/jpeg" : "image/png", 0.9), w: img.naturalWidth, h: img.naturalHeight };
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 
 export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: string; page?: string | undefined; onTitle?: (t: string) => void }) {
   const z = useZhinu();
@@ -198,7 +178,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
   // made on purpose (Add a view… › Whiteboard, ＋ Whiteboard here, or the agent's sketch tools).
   const rename = (name: string) => {
     setNaming(undefined);
-    if (wb && name.trim() && name.trim() !== wb.name) void dispatch([{ type: "sketch.rename", args: { sketch: wb.id, name: name.trim() } }], "renamed a whiteboard");
+    if (wb && name.trim() && name.trim() !== wb.name && client) void ask([{ type: "sketch.rename", args: { sketch: wb.id, name: name.trim() } }], "renamed a whiteboard").catch((e: Error) => lostWords(name, `The whiteboard is still called “${wb.name}”: ${e.message}`));
   };
   const remove = (k = wb) => {
     if (k && window.confirm(`Delete the whiteboard "${k.name}" and everything on it? (Undo brings it back.)`)) void dispatch([{ type: "sketch.remove", args: { sketch: k.id } }], "deleted a whiteboard");

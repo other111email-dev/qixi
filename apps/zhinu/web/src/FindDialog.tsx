@@ -20,6 +20,7 @@ import { highlightStrings } from "./board/link-viewer.ts";
 import { useZhinu } from "./context.tsx";
 import { findIndexOf, hitsIn, type Hit } from "./find.ts";
 import { goOnSchematic } from "./show.ts";
+import { phoneLayout } from "@qixi/workbench";
 
 /**
  * Ctrl+F, the strip's Find: the find field in the bar of the window in front takes it (D0458, WindowBar.tsx); with no
@@ -56,10 +57,19 @@ function findBarTop(): number {
  */
 export function showFindOnBoard(project: Project, anchor: Anchor, designId: string, client: SessionClient | undefined, timers: ReturnType<typeof setTimeout>[]): void {
   const later = (f: () => void, ms: number) => timers.push(setTimeout(f, ms));
+  // A phone shows one window: the one they searched in stays (Ben, 2026-12-30: "it first brought me to the empty layout window").
+  // A layout that is seen beside it marks the part through the shared selection.
+  if (phoneLayout()) {
+    if (anchor.type === "pin") markPinPick(anchor.id);
+    if (client) void schematicSelection(client, project, [anchor]);
+    return;
+  }
   const toBoard = () => {
     const b = boardViewer.get();
     if (!b.board || b.designId !== designId) return false;
     const board = b.board;
+    // An empty layout has nothing to show: it isn't brought to the front.
+    if (!board.footprints.length) return true;
     // Open the board first: its link to the schematic connects with its window.
     boardViewer.reveal();
     later(() => {

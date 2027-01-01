@@ -13,7 +13,7 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, type FaceFit, fitFace, followFaces, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
+import { type BodyColours, type BodyMoves, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, compose, type FaceFit, fitFace, flatSize, followFaces, inverse, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
 import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
@@ -243,6 +243,7 @@ export class Viewer {
   private sketchLines = new THREE.Group();
   /** Ink embedded in 3D (Niulang D0220): strokes of other cameras drawn in the model (on faces, symbols, hung notes). */
   private ink3d = new THREE.Group();
+  private inkAccent: string | undefined;
   /** Bodies in the view's frame for the ink reader, per loaded body (a new show() makes new ones). */
   /** Keyed on the body and its pose: setPose (a joint driven, Play) moves bodies in place, so a moved body is read anew. */
   private inkBodyCache = new WeakMap<LoadedBody, { m: THREE.Matrix4; ib: InkBody }>();
@@ -275,6 +276,7 @@ export class Viewer {
   /** Measure's snap dots (batch 17 item 5). */
   private snapDots = new THREE.Group();
   private pickMode: PickMode = "faces";
+  private cornersFirst = false;
   /** Corners picked outside Measure (batch 18 item 5); off while Fillet / Chamfer or a direct edit takes the clicks. */
   private cornerPick = true;
   private lastEdgeMarks: EdgeMark[] = [];
@@ -292,6 +294,8 @@ export class Viewer {
   onFaceMenu?: (hit: Extract<Hit, { kind: "face" }>, client: { x: number; y: number }) => boolean;
   /** Is there ink under this point (Niulang 0222): a right-click there is the ink's (its menu), not a face pick. */
   inkAt?: (at: { x: number; y: number }) => boolean;
+  /** Parts were moved for show, or put back (`setPose`): for the ink on them. */
+  onPose?: () => void;
   /** The camera moved (orbit, zoom, Fit view, a restored view): for the view's ink (Niulang D0019). */
   onCamera?: () => void;
   /** The view cube's target under the pointer (batch 18 item 12): for the view's foot ("Front · Right · Top corner"). */
@@ -474,6 +478,7 @@ export class Viewer {
     this.root.clear();
     this.overlay.clear();
     this.bodies.clear();
+    this.moves = undefined;
     this.holes.clear();
     this.plates.clear();
     this.ghost.clear();
@@ -541,6 +546,7 @@ export class Viewer {
         return mesh;
       });
       this.root.add(group);
+      this.moves = undefined;
       this.bodies.set(spec.key, { spec, group, step, faces, info, refFaces: rf, meshes });
       // How many colours each body shows (its model's own, Zhinü D0391, and Niulang's, D0227), for tests and tools.
       const own = new Set(painted.flatMap((m) => colourRuns(m).flatMap((r) => (r.color ? [r.color.map((x) => x.toFixed(3)).join(",")] : []))));
@@ -809,8 +815,15 @@ export class Viewer {
     const box = new THREE.Box3();
     for (const b of this.bodies.values()) if (b.group.visible) box.expandByObject(b.group);
     for (const p of this.plates.values()) box.expandByObject(p.mesh);
-    if (this.extra.children.length) box.expandByObject(this.extra);
+    for (const o of this.extra.children) if (!o.userData["endless"]) box.expandByObject(o);
     return box;
+  }
+  /** The middle of the parts as they are drawn now and how large they are together (mm), without what stands around them. */
+  ofParts(): { middle: Vec3; size: number } | undefined {
+    const box = new THREE.Box3();
+    for (const b of this.bodies.values()) box.expandByObject(b.group);
+    for (const p of this.plates.values()) box.expandByObject(p.mesh);
+    return box.isEmpty() ? undefined : { middle: box.getCenter(new THREE.Vector3()).toArray() as Vec3, size: box.getSize(new THREE.Vector3()).length() };
   }
   private shown(): { c: THREE.Vector3; size: number; box: THREE.Box3 } | undefined {
     const box = this.shownBox();
@@ -820,10 +833,12 @@ export class Viewer {
   /**
    * How far away Fit looks from. In a low view (ViewCube.LOW) no further than it takes to have the box's corners in
    * sight with a little room round them: the usual distance leaves the parts a third of the height, too small to aim at.
+   * In a view that is taller than wide (a phone) no nearer than that: the usual distance cuts the sides off (Q0210). Low and taller than wide: what the corners need.
    */
   private fitDist(s: { c: THREE.Vector3; size: number; box: THREE.Box3 }, dir: THREE.Vector3): number {
     const usual = s.size * 1.25 * new THREE.Vector3(...Viewer.HOME).length();
-    if (this.el.clientHeight >= ViewCube.LOW) return usual;
+    const low = this.el.clientHeight < ViewCube.LOW, tall = this.camera.aspect < 1;
+    if (!low && !tall) return usual;
     const away = dir.clone().normalize(), right = new THREE.Vector3(0, 0, 1).cross(away).normalize(), up = away.clone().cross(right);
     const v = 0.85 * Math.tan((this.camera.fov * Math.PI) / 360), h = v * this.camera.aspect, at = new THREE.Vector3();
     let need = 0;
@@ -831,7 +846,7 @@ export class Viewer {
       at.set(x, y, z).sub(s.c);
       need = Math.max(need, at.dot(away) + Math.max(Math.abs(at.dot(up)) / v, Math.abs(at.dot(right)) / h));
     }
-    return Math.min(usual, need);
+    return low && tall ? need : low ? Math.min(usual, need) : Math.max(usual, need);
   }
 
   /** Fit's direction (front-right-top, a little from the front): the home view. */
@@ -1080,7 +1095,15 @@ export class Viewer {
     this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
   }
 
-  private pick(e: PointerEvent): Hit | undefined {
+  /** What is at a screen point, without anything being picked by it (what one points at while talking, Q0530). */
+  hitAt(clientX: number, clientY: number): Hit | undefined {
+    const was = this.lastFacePoint;
+    const hit = this.pick({ clientX, clientY, shiftKey: false });
+    this.lastFacePoint = was;
+    return hit;
+  }
+
+  private pick(e: Pick<PointerEvent, "clientX" | "clientY" | "shiftKey">): Hit | undefined {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
@@ -1091,7 +1114,7 @@ export class Viewer {
     // Measure snaps first, from every visible body's points (not just the face under the pointer), batch 17 item 5.
     const px = { x: e.clientX - r.left, y: e.clientY - r.top };
     if (this.pickMode === "measure") {
-      const snap = this.snapAt(px, targets);
+      const snap = this.snapAt(px, targets, this.cornersFirst && !e.shiftKey);
       if (snap) return snap;
       const dim = this.dimAt(px);
       if (dim) return dim;
@@ -1103,7 +1126,8 @@ export class Viewer {
       const dim = this.dimAt(px);
       if (dim) return dim;
     }
-    if (hh && (!hit || hh.distance <= hit.distance + 0.5)) return { kind: "hole", hole: this.holes.get(hh.object.userData.hole as string)!.spec };
+    // Measure asks the part itself, not a mark on it.
+    if (this.pickMode !== "measure" && hh && (!hit || hh.distance <= hit.distance + 0.5)) return { kind: "hole", hole: this.holes.get(hh.object.userData.hole as string)!.spec };
     if (!hit || hit.faceIndex == null) return undefined;
     const b = this.bodies.get(hit.object.userData.body as string)!;
     const f = faceOfTriangle(b.faces, hit.object.userData.mesh as number, hit.faceIndex);
@@ -1121,6 +1145,11 @@ export class Viewer {
   setPickMode(m: PickMode) {
     this.pickMode = m;
     if (m !== "measure") { this.setSnapDot("hover", undefined); this.setSnapDot("picked", undefined); }
+  }
+
+  /** Measure with nothing picked yet: corners only, so that a tap on an edge or a rim is the edge, also at its middle. With Shift (a distance from the last thing) everything snaps. */
+  setCornersFirst(on: boolean) {
+    this.cornersFirst = on;
   }
 
   /** Corners picked outside Measure on or off (off while a tool that wants faces or edges is on). */
@@ -1167,7 +1196,7 @@ export class Viewer {
       if (s && (!best || s.d < best.d)) {
         const v = toWorld(s.at);
         // Its corner (faces, edges) only outside Measure: Measure takes a point and stays as it was.
-        const corner = cornersOnly && s.what === "corner" ? geo.corners.find((c) => c.at === s.at || c.at.every((x, i) => Math.abs(x - s.at[i]!) < 1e-6)) : undefined;
+        const corner = cornersOnly && this.pickMode !== "measure" && s.what === "corner" ? geo.corners.find((c) => c.at === s.at || c.at.every((x, i) => Math.abs(x - s.at[i]!) < 1e-6)) : undefined;
         best = { d: s.d, hit: { kind: "vertex", body: b.spec.key, at: [v.x, v.y, v.z], what: s.what, ...(corner ? { corner } : {}) } };
       }
     }
@@ -1265,7 +1294,8 @@ export class Viewer {
     if (!b) return undefined;
     const t = b.spec.transform;
     if (hit.kind === "edge") return placeTarget({ kind: "edge", edge: hit.edge, ...(hit.refs[0] && hit.refs[1] ? { label: `the edge between ${hit.refs[0].name} and ${hit.refs[1].name}` } : {}) }, t);
-    return placeTarget({ kind: "face", face: this.geoOf(b).fits[hit.face]!, ...(hit.ref ? { label: hit.ref.name } : {}) }, t);
+    const f = this.geoOf(b).fits[hit.face]!, size = f.surface === "plane" ? flatSize(hit.face, f.normal, this.geoOf(b).edges) : undefined;
+    return placeTarget({ kind: "face", face: f, ...(size ? { size } : {}), ...(hit.ref ? { label: hit.ref.name } : {}) }, t);
   }
 
   /** A body's overall box in assembly mm (its vertices where it is). */
@@ -1479,8 +1509,27 @@ export class Viewer {
       }
       ring.matrix.decompose(h.mesh.position, h.mesh.quaternion, new THREE.Vector3());
     }
+    this.moves = undefined;
     this.render();
+    this.onPose?.();
   }
+
+  /**
+   * The bodies drawn somewhere else than the assembly has them, by ink body id: from there to where they are drawn. The
+   * same map until something moves. A body at the assembly's own numbers hasn't moved, however those are rounded.
+   */
+  inkMoves(): BodyMoves {
+    if (this.moves) return this.moves;
+    const out = new Map<string, Transform>();
+    for (const [key, b] of this.bodies) {
+      const own = b.spec.transform, now: Transform = { translate: b.group.position.toArray() as Vec3, rotate: b.group.quaternion.toArray() as Transform["rotate"] };
+      // To 1e-5 mm and 1e-6 of the rotation (FITTED: what a mate's solution at rest differs by).
+      if (now.translate.every((v, i) => Math.abs(v - own.translate[i]!) < 1e-5) && now.rotate.every((v, i) => Math.abs(v - own.rotate[i]!) < 1e-6)) continue;
+      out.set(key, compose(now, inverse(own)));
+    }
+    return (this.moves = out);
+  }
+  private moves: BodyMoves | undefined;
 
   /** What `setPose` was last given, for bodies that come after it. */
   private posed: Record<string, Transform> | undefined;
@@ -1914,16 +1963,21 @@ export class Viewer {
    * towards the camera so it isn't lost in the face it lies on. Ghosts (alpha < 1) are drawn through the part.
    */
   setInk3d(lines: Ink3dLine[]) {
-    for (const c of this.ink3d.children) {
+    const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
+    const accent = css(this.el, "--accent");
+    // A line given again (the same object) stays as it is: only what moved is made anew (a slider with much ink about).
+    const stay = new Set(this.inkAccent === accent ? lines : []);
+    this.inkAccent = accent;
+    for (const c of [...this.ink3d.children]) {
+      if (stay.has(c.userData.line as Ink3dLine)) continue;
       const o = c as THREE.Mesh;
       o.geometry.dispose();
       const m = o.material as THREE.Material & { map?: THREE.Texture | null };
       m.map?.dispose();
       m.dispose();
+      this.ink3d.remove(c);
     }
-    this.ink3d.clear();
-    const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
-    const accent = css(this.el, "--accent");
+    const there = new Set(this.ink3d.children.map((c) => c.userData.line as Ink3dLine));
     // Show through (Niulang 0222): a see-through copy at the hung notes' strength, so it reads as behind the part.
     const THROUGH_ALPHA = 0.35;
     const addLine = (pts0: readonly (readonly number[])[], color: string, width: number, alpha: number, seeThrough: boolean, tag: Record<string, unknown>) => {
@@ -1964,8 +2018,8 @@ export class Viewer {
       }
     };
     for (const l of lines) {
-      if (l.points.length < 1 && !l.text) continue;
-      const tag = { mark: l.mark, stroke: l.stroke };
+      if (there.has(l) || (l.points.length < 1 && !l.text)) continue;
+      const tag = { mark: l.mark, stroke: l.stroke, line: l };
       const ghost = l.alpha < 1 && !l.lost && !l.hot;
       if (l.text) {
         addText(l, l.text, l.alpha, ghost, tag);
@@ -2010,9 +2064,40 @@ export class Viewer {
     this.onCamera?.();
   }
 
+  /**
+   * Look from somewhere for now, along with a part that moves (Niulang 0270); nothing: back to where the person looked from.
+   * `near`, `far`: what is seen, mm from the eye.
+   */
+  lookAlong(v?: ViewerCamera & { near: number; far: number }) {
+    if (v) this.before ??= { at: this.getCamera(), planes: [this.camera.near, this.camera.far] };
+    const back = this.before;
+    if (!back) return;
+    if (!v) this.before = undefined;
+    else if (this.easing) { this.win.cancelAnimationFrame(this.easing); this.easing = 0; }
+    [this.camera.near, this.camera.far] = v ? [v.near, v.far] : back.planes;
+    this.setCamera(v ? { fov: back.at.fov, ...v } : back.at);
+  }
+  private before: { at: ViewerCamera; planes: [number, number] } | undefined;
+
   /** The canvas (for the picture "Show the chat" takes of the view's ink). */
   get canvas(): HTMLCanvasElement {
     return this.renderer.domElement;
+  }
+
+  /** The slicer's layers are shown in place of the parts and what is drawn on them. */
+  get layers(): boolean {
+    return !!this.sliced;
+  }
+  /** Is there something in front of this point that hides it: a part or a board, not one that is clear, nor what a section cut away? The slicer's layers take the place of it all. */
+  isHidden(p: Vec3): boolean {
+    if (this.sliced) return true;
+    const cam = this.camera.position, dir = new THREE.Vector3(...p).sub(cam), far = dir.length();
+    this.raycaster.set(cam, dir.normalize());
+    const solid = [...[...this.bodies.values()].filter((b) => b.group.visible).flatMap((b) => b.meshes), ...[...this.plates.values()].map((x) => x.mesh)];
+    const mat = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; return (Array.isArray(m) ? m[0] : m) as THREE.Material | undefined; };
+    const first = this.raycaster.intersectObjects(solid.filter((o) => mat(o)?.depthWrite !== false), false)
+      .find((h) => !mat(h.object)?.clippingPlanes?.some((c) => c.distanceToPoint(h.point) < 0));
+    return !!first && first.distance < far - Math.max(0.02, far * 1e-3);
   }
 
   /** Where a point in assembly coordinates is on screen (for labels), or undefined behind the camera. */

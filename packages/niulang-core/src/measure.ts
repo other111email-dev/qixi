@@ -159,11 +159,13 @@ function fitEdgeCircle(pts: Vec3[], closed: boolean): MeshEdge["circle"] {
 export type MeasureTarget =
   | { kind: "point"; at: Vec3; label?: string }
   | { kind: "edge"; edge: MeshEdge; label?: string }
-  | { kind: "face"; face: FaceFit; label?: string }
+  | { kind: "face"; face: FaceFit; size?: [number, number]; label?: string }
   /** A kept measurement's line (batch 17 item 9.3, Niulang D0123): from → to, measured from like an edge. */
   | { kind: "line"; from: Vec3; to: Vec3; label?: string };
 
 export interface Measurement {
+  /** A flat face with a straight edge: how long it is along its longest one, and across. */
+  size?: [number, number];
   /** distance (point to point, edge to edge…), gap (parallel faces), axes (between two axes), angle, diameter, length, area, size. */
   kind: "distance" | "gap" | "axes" | "angle" | "diameter" | "length" | "area" | "size";
   value: number;
@@ -181,6 +183,23 @@ export interface Measurement {
   delta?: Vec3;
   /** Two round things (holes, pins, circles) side by side: centre to centre, and the nearest and farthest their rims come. */
   round?: { centres: number; min: number; max: number };
+}
+
+/** A flat face along its longest straight edge, and across it: a side's width and height. None for one without a straight edge. */
+export function flatSize(face: number, normal: Vec3 | undefined, edges: readonly MeshEdge[]): [number, number] | undefined {
+  const own = edges.filter((e) => e.faces.includes(face)), long = own.filter((e) => e.straight && e.ends.length > 1).sort((a, b) => b.length - a.length)[0];
+  if (!long || !normal) return undefined;
+  const d = scale(sub(long.ends.at(-1)!, long.ends[0]!), 1 / dist(long.ends[0]!, long.ends.at(-1)!));
+  const w: Vec3 = [normal[1] * d[2] - normal[2] * d[1], normal[2] * d[0] - normal[0] * d[2], normal[0] * d[1] - normal[1] * d[0]];
+  // An arc's outermost place is seldom one of its points: its circle's own, where the arc comes by there.
+  const outermost = (e: MeshEdge, u: Vec3): number[] => {
+    const c = e.circle;
+    // Between two neighbouring points of the arc, not beyond its end.
+    const passes = (q: Vec3) => e.chains.some((ch) => ch.slice(1).some((p, i) => { const l = dist(p, ch[i]!) * (1 + 1e-6); return dist(p, q) <= l && dist(ch[i]!, q) <= l; }));
+    return !c ? [] : [1, -1].flatMap((s) => { const q = add(c.center, scale(u, s * c.radius)); return c.full || passes(q) ? [dot(q, u)] : []; });
+  };
+  const across = (u: Vec3) => { const at = own.flatMap((e) => [...e.chains.flat().map((p) => dot(p, u)), ...outermost(e, u)]); return Math.max(...at) - Math.min(...at); };
+  return [across(d), across(w)];
 }
 
 /** A target moved by a transform (a part's place in an assembly, a body's group in the viewer). */
@@ -237,7 +256,7 @@ export function measureOne(t: MeasureTarget): Measurement {
     const long = f.span ? ` · ${mm(f.span[1] - f.span[0])} mm long` : "";
     return { kind: "diameter", value: 2 * f.radius, unit: "mm", text: `${name}Ø${mm(2 * f.radius)} mm cylinder${long}`, from: add(c, scale(r, -f.radius)), to: add(c, scale(r, f.radius)) };
   }
-  return { kind: "area", value: f.area, unit: "mm²", text: `${name}${f.surface === "plane" ? "flat face" : "face"}, ${f.area.toFixed(1)} mm²`, from: f.centroid, to: f.centroid };
+  return { kind: "area", value: f.area, unit: "mm²", text: `${name}${f.surface === "plane" ? "flat face" : "face"}, ${f.area.toFixed(1)} mm²${t.size ? `, ${mm(t.size[0])} × ${mm(t.size[1])} mm` : ""}`, from: f.centroid, to: f.centroid, ...(t.size ? { size: t.size } : {}) };
 }
 
 /** Between two targets: the gap of parallel faces, the distance between axes, the angle of faces that aren't parallel, else the shortest distance. */
@@ -343,6 +362,13 @@ export function measureTwo(a: MeasureTarget, b: MeasureTarget): Measurement {
     const deg = (Math.acos(Math.min(1, Math.abs(dot(A.line.d, B.line.d)))) * 180) / Math.PI;
     const [p, q] = closest(A.points, B.points);
     return { kind: "angle", value: deg, unit: "°", text: `${deg.toFixed(1)}°${between} (${mm(dist(p, q))} mm apart at the closest)`, from: A.line.mid, to: B.line.mid };
+  }
+  // A straight edge and a point: the nearest place along the edge, not its nearer end.
+  const ends = A.line && B.points.length === 1 ? A.points : B.line && A.points.length === 1 ? B.points : undefined;
+  if (ends) {
+    const p = (A.line ? B : A).points[0]!, a = ends[0]!, d = sub(ends.at(-1)!, a);
+    const foot = add(a, scale(d, Math.max(0, Math.min(1, dot(sub(p, a), d) / dot(d, d)))));
+    return A.line ? distance(foot, p) : distance(p, foot);
   }
   // Otherwise the shortest distance between their points.
   const [p, q] = closest(A.points, B.points);

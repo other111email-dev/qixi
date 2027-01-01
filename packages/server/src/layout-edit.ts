@@ -15,12 +15,14 @@ import { runKicadCli } from "./kicad-cli.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  BLOCK_CELL, blocksOf, type Cell, cellNets, flatCell, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, ensureLayoutIds, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
-  type LayoutCommand, type LayoutProvenance, LAYOUT_JSONL, LAYOUT_SCHEMA_VERSION, layoutFromBoard, migrateLayout, outlineBox, type PlaceOp, ratsnest, ratsnestLength, TECHNOLOGIES, timeIdBase, topCell, validateLayout,
+  BLOCK_CELL, footprintLibId, blocksOf, type Cell, cellNets, flatCell, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, ensureLayoutIds, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
+  type LayoutCommand, type LayoutProvenance, LAYOUT_JSONL, LAYOUT_SCHEMA_VERSION, layoutFromBoard, migrateLayout, outlineBox, type PlaceOp, resolveRules, type RuleSet, ratsnest, ratsnestLength, TECHNOLOGIES, timeIdBase, topCell, validateLayout,
 } from "@zhinu/board";
-import { type Actor, type CellLayoutPart, type LayoutEditResult, type LayoutHistoryEntry, type LayoutProposal, type LayoutProposalPart, type LayoutState, type Methods, type NetlistResult, type Project, sketchParts, boardSketches, boardSketchMm } from "@zhinu/core";
-import { type BoardFile, druWithTechnology, importBoardFiles, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
+import { type Actor, actorKey, type CellLayoutPart, type LayoutEditResult, type LayoutHistoryEntry, type LayoutProposal, type LayoutProposalPart, type LayoutState, type Methods, type NetlistResult, type Project, isPartFootprint, sketchParts, boardSketches, boardSketchMm } from "@zhinu/core";
+import { druWithTechnology, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
+import { type BoardFile, importBoardFiles } from "@zhinu/kicad-io/board-files";
 import { exportsDirOf, layoutDirOf } from "./cell-views.ts";
+import { type PartFootprintFinder, writePartFootprints } from "./part-footprints.ts";
 import { appendLayoutHistory, defaultCellSource, readLayoutHistory, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView, writePourStates } from "./layout-store.ts";
 import { blockNets, blockOps, cellLayoutParts, cellLayoutsText, cellParts, type OtherCells, sameNets, goneWhy, NO_PART } from "./layout-blocks.ts";
 import { pourProblems, poursRead, poursText, pourStates } from "./pour-state.ts";
@@ -31,6 +33,9 @@ export const LAYOUT_FOLDER = "layout";
 export const LAYOUT_HISTORY_FILE = "history/YYYY-MM.jsonl";
 
 interface Batch {
+  /** Who made it (`actorKey`), and its number among the changes: what an agent in a shared room may take back (Qixi Q0572). */
+  by: string;
+  n: number;
   label: string;
   forward: LayoutCommand[];
   inverse: LayoutCommand[];
@@ -48,6 +53,8 @@ interface DesignLayout {
   history: LayoutHistoryEntry[];
   undo: Batch[];
   redo: Batch[];
+  /** The newest change of each who changed the board, undoing too: its number. */
+  last: Map<string, number>;
   rev: number;
   boardText?: { rev: number; text: string };
   /** What reading an older file corrected or doubts (`LayoutState.flips`), until the next save. */
@@ -68,8 +75,12 @@ export interface LayoutEditHost {
   boardFiles(): BoardFile[] | undefined;
   /** `.kicad_mod` text of a KiCad library footprint ("Lib:Name"). */
   footprint(libId: string): string | undefined;
+  /** A library part's own footprint (D0556), for the KiCad export. */
+  partFootprint?: PartFootprintFinder;
   /** Whether this agent may edit directly (its person's agentEdits = "direct"); people always may. */
   direct(actor: Actor): boolean;
+  /** Asked right before the board is changed: throws when whoever asked may not any more (an answer in a shared room that was stopped). */
+  still?(): void;
   /** The design's board changed: `board` when it now is (or stops being) Zhinü's own board. */
   changed(designId: string, rev: number, board: boolean): void;
   /**
@@ -81,6 +92,8 @@ export interface LayoutEditHost {
   untrashBoard?(id: string, actor: Actor, files: boolean): void;
   newId(): string;
   now(): string;
+  /** The rules the design check uses for this layout (drc-host.ts): for teardrops made again after an edit (D0551) and a drag. Default: the layout's own. */
+  rules?(db: Layout): RuleSet;
   /**
    * The board's technology changed (D0322): write what it says about the stackup (layer count, inner copper,
    * dielectric to the plane) into the design's layout settings, off the undo stack, as `actor`. Optional (tests).
@@ -92,9 +105,21 @@ export interface LayoutEditHost {
   cells?(): OtherCells;
 }
 
+type Made = (db: Layout) => void;
+
+/** Only the session says so of an actor (`askedBy`, session.ts). */
+const askedInRoom = (a: Actor) => a.kind === "agent" && a.askedBy !== undefined;
 const who = (a: Actor) => (a.kind === "human" ? a.id : a.model);
 /** An edit's lines (placement.ts text) as one history line. */
 const summarize = (lines: string[]) => (lines.length <= 2 ? lines.join(" ") : `${lines.slice(0, 2).join(" ")} … ${lines.length - 2} more`);
+
+/** Teardrops or stitching vias, put on or taken off as one change (D0551), in words. */
+function touchup(ops: PlaceOp[] | undefined): string | undefined {
+  const cmds = (ops ?? []).flatMap((o) => (o.op === "command" ? [o.command] : []));
+  const drops = cmds.filter((c) => c.op === "add_zone" && c.zone.teardrop).length, vias = cmds.reduce((n, c) => n + (c.op === "add_vias" ? c.vias.length : 0), 0);
+  if (drops) return `${drops} teardrop${drops === 1 ? "" : "s"}`;
+  return vias ? `${vias} stitching via${vias === 1 ? "" : "s"}` : undefined;
+}
 
 /** A proposal in words for the history: "a route of +5V, GND (12 tracks, 3 vias)", "R1, C3 moved", "4 edits". */
 export function describeProposal(p: LayoutProposal): string {
@@ -104,6 +129,7 @@ export function describeProposal(p: LayoutProposal): string {
   const bits: string[] = [];
   if (p.parts.length) bits.push(`placement of ${p.parts.map((x) => x.name).slice(0, 8).join(", ")}${p.parts.length > 8 ? ` +${p.parts.length - 8}` : ""}`);
   if (tracks || vias) bits.push(`a route of ${(p.nets ?? []).join(", ") || "no net"} (${tracks} track${tracks === 1 ? "" : "s"}, ${vias} via${vias === 1 ? "" : "s"}${removed ? `, ${removed} old taken off` : ""})`);
+  else if (touchup(p.ops)) bits.push(touchup(p.ops)!);
   else if (p.ops?.length) bits.push(`${p.ops.length} edit${p.ops.length === 1 ? "" : "s"}`);
   return `${bits.join(" and ") || "a proposal"} [${p.id.slice(0, 8)}]`;
 }
@@ -127,12 +153,29 @@ export class LayoutEditor {
     return this.host.technologies?.() ?? TECHNOLOGIES;
   }
 
+  private rules = (db: Layout): RuleSet => this.host.rules?.(db) ?? resolveRules(db);
+
+  /**
+   * Take hold of the open cell's layout before long work on it: what comes back says, when asked, why its result doesn't
+   * fit any more (another cell is open now, or this one's layout changed), or nothing. The layout itself is compared, not
+   * only its counter: each cell's starts at 0.
+   */
+  pin(): () => { cell: boolean; text: string } | undefined {
+    const s = this.state(), rev = s?.rev, db = s?.db;
+    return () => {
+      this.host.still?.();
+      const now = this.state();
+      if (now !== s) return { cell: true, text: "Another cell is open now" };
+      return now?.rev !== rev || now?.db !== db ? { cell: false, text: "The layout changed meanwhile" } : undefined;
+    };
+  }
+
   private state(): DesignLayout | undefined {
     const id = this.host.designId();
     if (!id) return undefined;
     let s = this.designs.get(id);
     if (!s) {
-      s = { db: null, proposals: [], history: [], undo: [], redo: [], rev: 0 };
+      s = { db: null, proposals: [], history: [], undo: [], redo: [], last: new Map(), rev: 0 };
       const f = (this.host.folderIfAny ?? this.host.folder)();
       const dir = f ? layoutDirOf(f) : undefined;
       if (dir) {
@@ -392,15 +435,17 @@ export class LayoutEditor {
   }
 
   /** Apply ops as one undo step (no proposal check: callers decide). */
-  private apply(s: DesignLayout & { db: Layout }, ops: PlaceOp[], p: LayoutProvenance, force = false, logAs?: { actor: Actor; kind?: LayoutHistoryEntry["kind"] }): LayoutEditResult {
-    let r = applyPlaceOps(s.db, ops, p, { force });
+  private apply(s: DesignLayout & { db: Layout }, ops: PlaceOp[], p: LayoutProvenance, force = false, logAs?: { actor: Actor; kind?: LayoutHistoryEntry["kind"]; made?: Made | undefined }): LayoutEditResult {
+    let r = applyPlaceOps(s.db, ops, p, { force, rules: this.rules });
     const unused = this.unusedCopies(r.db);
-    if (unused.length) r = applyPlaceOps(s.db, [...ops, ...unused], p, { force });
+    if (unused.length) r = applyPlaceOps(s.db, [...ops, ...unused], p, { force, rules: this.rules });
     const problems = validateLayout(r.db);
     if (problems.length) throw new Error(`That would leave the layout broken: ${problems.slice(0, 3).join("; ")}`);
+    logAs?.made?.(r.db);
+    const mark = r.commands.length ? this.change(s, logAs?.actor) : undefined;
     s.db = r.db;
-    if (r.commands.length) {
-      s.undo.push({ label: r.text.join(" ").slice(0, 120), forward: r.commands, inverse: r.inverse });
+    if (mark) {
+      s.undo.push({ ...mark, label: r.text.join(" ").slice(0, 120), forward: r.commands, inverse: r.inverse });
       s.redo = [];
       if (logAs?.kind) this.log(s, logAs.actor, logAs.kind, summarize(r.text), p.why ? { why: p.why } : {});
     }
@@ -447,12 +492,13 @@ export class LayoutEditor {
     const old = s.db ? { db: s.db, proposals: s.proposals } : undefined;
     const oldParts = old ? topCell(old.db).instances.length : 0;
     const trash = old ? this.host.trashBoard?.(actor, `replaced by layout.start from ${from}`, { layoutOnly: true, copy: true }) : undefined;
+    const mark = this.change(s, actor);
     s.db = db;
     // A board just read in: whether its pours are newer than its last change isn't known.
     poursRead(this.host.designId()!, db);
     s.proposals = [];
     if (old) {
-      s.undo.push({ label: `start the board over from ${from} (replaced one with ${oldParts} parts)`, forward: [], inverse: [], swap: { ...old, ...(trash ? { trash } : {}) } });
+      s.undo.push({ ...mark, label: `start the board over from ${from} (replaced one with ${oldParts} parts)`, forward: [], inverse: [], swap: { ...old, ...(trash ? { trash } : {}) } });
     } else s.undo = [];
     s.redo = [];
     for (const p of dropped) this.log(s, actor, "dropped", `Dropped ${describeProposal(p)} (${who(p.by)}'s): the board was started over`, { proposal: p.id });
@@ -774,10 +820,11 @@ export class LayoutEditor {
     return { rev: r.rev, text: `Placed ${list.length} part${list.length === 1 ? "" : "s"} beside the outline in rows, grouped by sheet (${[...bySheet.keys()].join(", ")}). Drag them in, or ask for a placement proposal (propose_placement).` };
   }
 
-  edit(ops: PlaceOp[], actor: Actor, why?: string, force = false): LayoutEditResult {
+  /** `made`: told the layout the ops give, before it is saved or proposed (which pours are filled for it, say). */
+  edit(ops: PlaceOp[], actor: Actor, why?: string, force = false, made?: Made): LayoutEditResult {
     const s = this.need();
-    if (actor.kind === "agent" && !this.host.direct(actor)) return this.proposeOps(s, ops, actor, why ?? "");
-    return this.apply(s, ops, prov(actor, this.host.now(), why), force && actor.kind === "human", { actor, kind: "edit" });
+    if (actor.kind === "agent" && !this.host.direct(actor)) return this.proposeOps(s, ops, actor, why ?? "", made);
+    return this.apply(s, ops, prov(actor, this.host.now(), why), force && actor.kind === "human", { actor, kind: "edit", made });
   }
 
   /**
@@ -788,13 +835,13 @@ export class LayoutEditor {
     const s = this.state();
     if (!s) throw new Error("Open a cell first");
     const old = { db: s.db, proposals: s.proposals };
-    const parts = s.db ? topCell(s.db).instances.length : 0;
+    const parts = s.db ? topCell(s.db).instances.length : 0, mark = this.change(s, actor);
     s.db = null;
     s.proposals = [];
     s.boardText = undefined;
     const trash = moveFiles();
     if (old.db) {
-      s.undo.push({ label: `remove the board (${parts} parts)`, forward: [], inverse: [], swap: { ...old, ...(trash ? { trash, files: true } : {}) } });
+      s.undo.push({ ...mark, label: `remove the board (${parts} parts)`, forward: [], inverse: [], swap: { ...old, ...(trash ? { trash, files: true } : {}) } });
       s.redo = [];
     }
     s.rev++;
@@ -817,6 +864,7 @@ export class LayoutEditor {
 
   /** Undo or redo a whole-board step: swap the board with the one it replaced (D0327). */
   private unswap(s: DesignLayout, actor: Actor, redo: boolean): LayoutEditResult {
+    this.change(s, actor);
     const b = (redo ? s.redo : s.undo).pop()!;
     const back = b.swap!;
     const cur = { db: s.db, proposals: s.proposals };
@@ -836,15 +884,32 @@ export class LayoutEditor {
     return { rev: s.rev, text: `${redo ? "Redid" : "Undid"}: ${b.label}` };
   }
 
-  undo(actor: Actor, redo = false): LayoutEditResult {
+  /** A change of the board by this actor begins: its number, for whoever takes it back. */
+  private change(s: DesignLayout, actor: Actor | undefined): Pick<Batch, "by" | "n"> {
+    this.host.still?.();
+    const by = actor ? actorKey(actor) : "", n = Math.max(0, ...s.last.values()) + 1;
+    s.last.set(by, n);
+    return { by, n };
+  }
+
+  /** `own`: only a change of this very actor with nobody else's after it (an agent in a shared room, Qixi Q0572): the steps are everybody's. */
+  undo(actor: Actor, redo = false, own = false): LayoutEditResult {
     const s0 = this.state();
     if (!s0) throw new Error("Open a cell first");
     const top = (redo ? s0.redo : s0.undo).at(-1);
+    if (own) {
+      const me = actorKey(actor), word = redo ? "redo" : "undo";
+      if (!top) throw new Error(`There is nothing of yours to ${word} in this layout`);
+      if (top.by !== me) throw new Error(`The last change to this layout isn't yours to ${word}: ${top.label}. Somebody else made it. Nothing was changed`);
+      if ([...s0.last].some(([by, n]) => by !== me && n > top.n)) throw new Error(`Somebody else has changed this layout since your change (${top.label}), so it can't be ${redo ? "done again" : "taken back"} from here. Nothing was changed`);
+    }
     if (top?.swap) return this.unswap(s0, actor, redo);
     const s = this.need();
-    const b = (redo ? s.redo : s.undo).pop();
+    const b = (redo ? s.redo : s.undo).at(-1);
     if (!b) return { rev: s.rev, text: `Nothing to ${redo ? "redo" : "undo"}.` };
     const r = applyCommands(s.db, redo ? b.forward : b.inverse, prov(actor, this.host.now(), `${redo ? "redo" : "undo"}: ${b.label}`));
+    this.change(s, actor);
+    (redo ? s.redo : s.undo).pop();
     s.db = r.db;
     (redo ? s.undo : s.redo).push(b);
     this.log(s, actor, redo ? "redo" : "undo", `${redo ? "Redid" : "Undid"}: ${b.label}`);
@@ -860,7 +925,7 @@ export class LayoutEditor {
     const s = this.need();
     // An agent in Auto (D0380, D0407): its route is kept as made, labelled AI and unverified; undoable.
     if (this.keeps(actor)) return this.keepAgent(s, ops, actor, why);
-    const r = applyPlaceOps(s.db, ops, prov(actor, this.host.now(), why));
+    const r = applyPlaceOps(s.db, ops, prov(actor, this.host.now(), why), { rules: this.rules });
     const problems = validateLayout(r.db);
     if (problems.length) throw new Error(`That would leave the layout broken: ${problems.slice(0, 3).join("; ")}`);
     // A whole route (the autorouter's, a Specctra session) replaces pending routes of its nets unless asked to stack (D0318).
@@ -894,8 +959,9 @@ export class LayoutEditor {
   }
 
   /** An agent's ops as a proposal: placement ops become per-part ghosts, anything else is kept or dropped whole. */
-  private proposeOps(s: DesignLayout & { db: Layout }, ops: PlaceOp[], actor: Actor, why: string): LayoutEditResult {
-    const r = applyPlaceOps(s.db, ops, prov(actor, this.host.now(), why));
+  private proposeOps(s: DesignLayout & { db: Layout }, ops: PlaceOp[], actor: Actor, why: string, made?: Made): LayoutEditResult {
+    const r = applyPlaceOps(s.db, ops, prov(actor, this.host.now(), why), { rules: this.rules });
+    made?.(r.db);
     const placement = ops.every((o) => PLACEMENT_OPS.has(o.op));
     const id = this.host.newId();
     const at = this.host.now();
@@ -1080,7 +1146,7 @@ export class LayoutEditor {
     const all: PlaceOp[] = [];
     const step = (ops: PlaceOp[]) => {
       if (!ops.length) return;
-      cur = applyPlaceOps(cur, ops, p0).db;
+      cur = applyPlaceOps(cur, ops, p0, { rules: this.rules }).db;
       all.push(...ops);
     };
     const moves: PlaceOp[] = [];
@@ -1150,6 +1216,8 @@ export class LayoutEditor {
     const { text, warnings } = writeKicadPcb(s.db, { title: name });
     const file = join(out, name);
     writeFileSync(file, text);
+    // Library parts' own footprints go beside the board, so KiCad finds them by their library (D0556).
+    writePartFootprints(out, [...new Set(s.db.cells.flatMap((c) => footprintLibId(c) ?? []).filter(isPartFootprint))], (id) => this.host.partFootprint?.(id));
     // KiCad fills zones itself, but what it opens has the copper as it stands here.
     const { bad, unsure, changed, placed } = pourProblems(s.db, pourStates(s.db, this.host.designId()!));
     if (bad.length || unsure.length || changed.length) warnings.push([...bad, ...unsure, ...changed, "The file has the pours as they are: fill the zones in KiCad (B there), or refill them here and export again."].join(" "));
@@ -1195,8 +1263,8 @@ export function layoutEditHandlers(ed: LayoutEditor): Handlers {
     "layout.syncNets": ({ why, keepRemoved }, c) => ed.syncNets(c.actor, why, keepRemoved),
     "layout.placeCells": (p, c) => ed.placeCells(c.actor, p),
     "layout.updateCells": (p, c) => ed.updateCells(c.actor, p),
-    "layout.undo": (_p, c) => ed.undo(c.actor),
-    "layout.redo": (_p, c) => ed.undo(c.actor, true),
+    "layout.undo": (_p, c) => ed.undo(c.actor, false, askedInRoom(c.actor)),
+    "layout.redo": (_p, c) => ed.undo(c.actor, true, askedInRoom(c.actor)),
     "layout.autoplace": ({ names, why }, c) => ed.autoplace(c.actor, names, why),
     "layout.propose": ({ parts, why }, c) => ed.propose(parts, c.actor, why),
     "layout.decide": ({ proposal, names, decision, quote, replace, stack }, c) => ed.decide(c.actor, names, decision, { ...(proposal ? { proposal } : {}), ...(quote ? { quote } : {}), ...(replace ? { replace } : {}), ...(stack ? { stack } : {}) }),

@@ -10,7 +10,7 @@ import { computeNetlist, FIRMWARE_DIR, type QuickNetlist } from "@zhinu/core";
 import { BREADBOARD_VIEW } from "@zhinu/kb";
 import { importKicadSchematic } from "@zhinu/kicad-io";
 import { afterAll, describe, expect, it } from "vitest";
-import { asmRefusal, type BuildOptions, buildProgram, findToolchain, readProblems, sketchToCpp, textRefusal, type Toolchain } from "./build.ts";
+import { asmRefusal, type BuildOptions, buildProgram, readProblems, sketchToCpp, textRefusal, type Toolchain } from "./build.ts";
 import { readElf } from "./elf.ts";
 import { CodeHost, visitorSays, fits } from "./handlers.ts";
 import { LiveWorker } from "./live-host.ts";
@@ -21,8 +21,9 @@ import { writeHex } from "../sim/firmware.ts";
 import { simViewDir } from "../sim/view.ts";
 import { wiringHandlers } from "./wiring-host.ts";
 import { libraryShapes } from "./wiring-shapes.ts";
+import { unoToolsForTests } from "./uno-tools-for-tests.ts";
 
-const tools = await findToolchain();
+const tools = await unoToolsForTests();
 const can = typeof tools !== "string";
 const home = realpathSync(mkdtempSync(join(tmpdir(), "zhinu-secret-")));
 const key = join(home, "key.h");
@@ -195,12 +196,15 @@ describe("where people sign in", () => {
 
 describe("no Arduino tools", () => {
   it("a visitor reads what is true for them, never the owner's advice", () => {
-    const at = { server: true, fence: true, tools: true, pico: false };
-    expect(visitorSays(at, undefined)).toBe("Only the owner of this server can build programs. Ask them to open this cell and press Build");
+    const at = { server: true, fence: true, tools: true, chip: "avr" as const };
+    expect(visitorSays(at, undefined)).toBe("Only the server admin can build programs. Ask them to open this cell and press Build");
     expect(visitorSays(at, { servo: true })).toMatch(/press Build\. The example Knob dimmer comes built/);
     expect(visitorSays({ ...at, tools: false }, { servo: true })).toMatch(/has no Arduino tools.*Its owner can add them; this program also needs Arduino's Servo library\. The example Knob dimmer/);
+    // Nobody is sent to an owner who can't help: a server's install doesn't bring the ESP32's compiler yet.
+    expect(visitorSays({ ...at, tools: false, chip: "esp32" }, undefined)).toBe("This server has no compiler for the ESP32, so programs can't be built here. Its owner can add it");
+    expect(visitorSays({ ...at, server: false, tools: false, chip: "esp32" }, undefined)).toMatch(/Its owner can add it$/);
     expect(visitorSays({ ...at, fence: false }, undefined)).toMatch(/can't be built on this server as it is set up/);
-    for (const server of [true, false]) for (const fence of [true, false]) for (const tools of [true, false]) for (const pico of [true, false]) expect(visitorSays({ server, fence, tools, pico }, { servo: true })).not.toMatch(/bubblewrap|IDE|computer/);
+    for (const server of [true, false]) for (const fence of [true, false]) for (const tools of [true, false]) for (const chip of ["avr", "pico", "esp32"] as const) expect(visitorSays({ server, fence, tools, chip }, { servo: true })).not.toMatch(/bubblewrap|IDE|computer/);
   });
   it("someone on a server isn't told to install the Arduino IDE on their computer; at one's own computer they are", async () => {
     const none = mkdtempSync(join(home, "no-tools-")), was = process.env["ARDUINO_PACKAGES"];

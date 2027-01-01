@@ -39,6 +39,10 @@ export const MOTION_TOOLS: NiulangTool[] = [
       hold: z.array(z.string()).optional().describe("Parts held still"),
       free: z.array(z.string()).optional().describe("Parts not held still any more"),
       change: z.object({ id: z.string(), drive: z.enum(["angle", "speed", "torque"]).optional(), value: COURSE.optional(), limit: z.number().nullable().optional(), top: z.number().nullable().optional(), stiffness: z.number().optional(), rest: z.number().optional(), damping: z.number().nullable().optional(), friction: z.number().nullable().optional(), from: z.string().nullable().optional() }).optional().describe("Other values for a motor, spring, damper or touching pair, by id"),
+      world: z.object({ assembly: z.string().optional().describe("Any other assembly, by id or title"), at: V3.optional().describe("Where this one's zero stands there, mm; along up: how high its lowest point is"), turn: z.number().optional().describe("Which way its front looks there, ° from x to the left"), front: V3.optional().describe("Which way is its front as it is drawn; default [1, 0, 0]") }).nullable().optional().describe("The assembly this one moves in (a floor with ramps and boxes); then nothing holds it, and it touches everything there. What stands still, is loose, weighs and rubs in a world is set on the world itself. null: none"),
+      floor: z.object({ height: z.number().optional().describe("mm along up; default 0"), friction: z.number().nullable().optional(), from: FROM }).nullable().optional().describe("An endless floor; for a world, set it on the world"),
+      surface: z.object({ part: z.string(), friction: z.number().nullable().optional().describe("Coefficient; of two things that both have one the smaller counts"), from: FROM, off: z.boolean().optional().describe("No longer one") }).optional().describe("A part, or a placed assembly with its parts, that touches everything, and its friction (a tyre)"),
+      camera: z.object({ part: z.string(), at: V3.describe("Where, mm of the design"), look: V3.describe("Which way it looks"), angle: z.number().optional().describe("How much it sees up and down, °, from its data sheet"), from: FROM }).nullable().optional().describe("A camera that goes along with a part"),
       remove: z.array(z.string()).optional().describe("Motors, springs, dampers, touching pairs to take away, by id"),
     },
     run: async (a, call) => (await call("motion.set", a as never)).text,
@@ -57,6 +61,32 @@ export const MOTION_TOOLS: NiulangTool[] = [
         r = await call("motion.get", at);
       }
       return r.text;
+    },
+  },
+  {
+    name: "niulang_motion_export",
+    method: "motion.export",
+    description: "Write an assembly, with the world it is in, as MJCF for MuJoCo and other simulators (Niulang 0270): bodies, shapes, masses, friction, joints, motors, camera, in one file in the knowledge base's exports. Says what is only approximated.",
+    input: { item: ASM },
+    run: async (a, call) => (await call("motion.export", { item: String(a.item) } as never)).text,
+  },
+  {
+    name: "niulang_world_import",
+    method: "motion.import",
+    description: "Bring in a world from an MJCF file as an ordinary assembly (Niulang 0270): a part for each thing, its friction, what is loose and its mass, the floor. Only the file's own folder is read. Tell the person what the answer says isn't taken. Then name it as an assembly's world with niulang_motion_setup.",
+    input: { path: z.string().describe("The .xml file on this computer"), title: z.string().optional(), project: z.string().optional() },
+    run: async (a, call) => (await call("motion.import", a as never)).text,
+  },
+  {
+    name: "niulang_motion_drive",
+    method: "motion.steer",
+    description: "Drive an assembly by hand in its world (Niulang 0270) and learn where it went and what it ran into. Starts the drive if none is on, steers for seconds of simulated time (at most 10), then lets go. The person sees it move. Full speed is what its motors are told in the setup. One drive at a time; stop: true ends it. niulang_motion says whether it can be driven and what is missing.",
+    input: { item: ASM, forward: z.number().min(-1).max(1).optional().describe("1 full speed to its front, −1 back"), turn: z.number().min(-1).max(1).optional().describe("1 to the right, −1 to the left"), seconds: z.number().positive().max(10).optional().describe("Default 1"), stop: z.boolean().optional() },
+    run: async (a, call) => {
+      if (a.stop) return (await call("motion.park", {})).text;
+      const item = String(a.item), now = await call("motion.driving", { item });
+      if (!now.on) await call("motion.drive", { item } as never);
+      return (await call("motion.steer", { item, forward: Number(a.forward ?? 0), turn: Number(a.turn ?? 0), seconds: Number(a.seconds ?? 1), wait: true } as never)).text;
     },
   },
 ];

@@ -104,7 +104,7 @@ test("names with badges, colours that stay, Alias, chips above the strip at 400 
   await expect(chip.locator(".plot-alias")).toHaveText("feedback");
   await expect(chip).not.toContainText("/amp/FB");
   await expect(chip).toHaveAttribute("title", /^feedback\n\/amp\/FB\n/);
-  await expect.poll(() => (existsSync(viewFile) ? (JSON.parse(readFileSync(viewFile, "utf8")) as { schemaVersion: number; aliases?: Record<string, string> }) : undefined), { timeout: 10_000 }).toMatchObject({ schemaVersion: 6, aliases: { "V(/amp/FB)": "feedback" } });
+  await expect.poll(() => (existsSync(viewFile) ? (JSON.parse(readFileSync(viewFile, "utf8")) as { schemaVersion: number; aliases?: Record<string, string> }) : undefined), { timeout: 10_000 }).toMatchObject({ schemaVersion: 7, aliases: { "V(/amp/FB)": "feedback" } });
 
   // f1: the window is reported; view.plot by its id reaches it, no second window opens.
   const bot = await connectSession(RPC, agent, WebSocket as never);
@@ -136,7 +136,9 @@ test("names with badges, colours that stay, Alias, chips above the strip at 400 
   if ((await max.getAttribute("aria-pressed")) !== "true") await max.click();
   await expect(max).toHaveAttribute("aria-pressed", "true");
   await page.setViewportSize({ width: 400, height: 800 });
-  await expect(max).toHaveAttribute("aria-pressed", "true");
+  // The window in front fills a page this narrow: there is no title and no Maximise any more (Qixi Q0126).
+  await expect(page.locator(".phone-foot")).toBeVisible();
+  await expect(plot).toBeVisible();
   await expect(plot).toHaveAttribute("data-strips", "2");
   const overlaps = await plot.evaluate((el) => {
     const out: string[] = [];

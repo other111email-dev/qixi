@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type InstrumentSnapshot, type LabReading, looksDigital, type PlotData, siFormat, unitSubject, waveFeatures } from "@zhinu/core";
+import { cutLine, type InstrumentSnapshot, type LabReading, looksDigital, type PlotData, siFormat, type TraceCut, unitSubject, waveFeatures } from "@zhinu/core";
 import { UNITS_DIR, type Writer } from "@zhinu/kb";
 import { writeNode } from "@zhinu/kb-host";
 import { loadUnits, logUnitEvent } from "@zhinu/kb-zhinu";
@@ -358,10 +358,21 @@ export function describeWaves(waves: Waveform[], labels: ChannelLabel[] = [], un
     return `${traceName(w, labels)}: low ${siFormat(m.low, 3)}V, high ${siFormat(m.high, 3)}V${m.frequency !== undefined ? `, ${siFormat(m.frequency, 4)}Hz` : ""}${m.duty !== undefined ? `, high ${Math.round(m.duty * 100)} % of the time` : ""}.`;
   });
   const notes = [...new Set(waves.flatMap((w) => w.notes ?? []))];
-  if (notes.length) out.push(`Not checked on a real instrument: ${notes.join("; ")}.`);
+  if (notes.length) out.push(`${notes.join("; ").replace(/^./, (c) => c.toUpperCase())}; that isn't checked yet.`);
   if (unread.length) out.push(`The scope gave no answer for: ${unread.join(", ")}.`);
   return out.join(" ");
 }
+
+const sidesOf = (s: Int8Array) => Array.from(s, (v) => (v > 0 ? "^" : v < 0 ? "_" : ".")).join("");
+
+/** How to draw a trace that was cut off as the scope's own screen does (`sides` from thinWave, or of every point); undefined when it wasn't, or the driver doesn't say at which end. */
+export function cutOf(w: Waveform, sides = w.cut && sidesOf(w.cut.sides)): TraceCut | undefined {
+  if (!w.clipped || !w.cut || sides === undefined) return undefined;
+  const { low, high } = w.cut;
+  return { low: Number(low.toPrecision(5)), high: Number(high.toPrecision(5)), sides };
+}
+
+const cutAs = (w: Waveform) => { const cut = cutOf(w); return cut ? { cut } : {}; };
 
 /** Waveforms as Plot tab data (each with its own time axis). */
 export function wavesToPlot(waves: Waveform[], labels: ChannelLabel[], title: string): PlotData {
@@ -371,7 +382,7 @@ export function wavesToPlot(waves: Waveform[], labels: ChannelLabel[], title: st
     schemaVersion: 1,
     title,
     x: { name: "time", unit: "s", values: first ? xs(first) : [] },
-    traces: waves.map((w, i) => ({ name: traceName(w, labels), unit: w.unit, y: w.y, ...(i > 0 ? { x: xs(w) } : {}), ...(w.clipped ? { warning: clipWarning(w)! } : {}) })),
+    traces: waves.map((w, i) => ({ name: traceName(w, labels), unit: w.unit, y: w.y, ...(i > 0 ? { x: xs(w) } : {}), ...(w.clipped ? { warning: clipWarning(w)! } : {}), ...cutAs(w) })),
   };
 }
 
@@ -379,6 +390,7 @@ function csv(waves: Waveform[], labels: ChannelLabel[]): string {
   const n = Math.max(0, ...waves.map((w) => w.y.length));
   const sameAxis = waves.every((w) => w.t0 === waves[0]!.t0 && w.dt === waves[0]!.dt && w.y.length === n);
   const warnings = waves.filter((w) => w.clipped).map((w) => `# warning: ${traceName(w, labels)} = ${clipWarning(w)}`);
+  for (const w of waves) { const { cut } = cutAs(w); if (cut && w.y.length === n) warnings.push(cutLine(traceName(w, labels), cut)); }
   const fmt = (v: number) => (Number.isFinite(v) ? Number(v.toPrecision(7)).toString() : "");
   if (sameAxis) {
     const rows = [...warnings, `time (s),${waves.map((w) => `${traceName(w, labels)} (${w.unit})`).join(",")}`];

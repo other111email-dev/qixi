@@ -14,11 +14,11 @@
  */
 import { ViewBarChips } from "./view-bar.tsx";
 import { PROBE_BLACK } from "@zhinu/render";
-import { useLibraryCells } from "./library-cells.ts";
+import { useKbCells, useLibraryCells } from "./library-cells.ts";
 import { type Anchor, agoWords, type PageEntry, PageTree, pageSummary, pagesAtPath, resolveTarget } from "@zhinu/core";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { cellName, paletteAt } from "@qixi/workbench";
+import { cellName, paletteAt, PhoneRows, useKbHere } from "@qixi/workbench";
 import { askInChat } from "./ask-about.tsx";
 import { pagesCache, refreshPages } from "./cell-pages.ts";
 import { openWindows } from "./cell-scope.tsx";
@@ -69,12 +69,17 @@ function Dropdown({ anchor, children, label, wide, className, role = "listbox", 
   const width = Math.max(wide ? 360 : 280, rect.width);
   const left = Math.max(8, Math.min(rect.left, (doc.defaultView?.innerWidth ?? 1000) - width - 8));
   // Never past the page's bottom (batch 30 e5: with Recent and All the list is long): the rows scroll inside it.
-  const below = (doc.defaultView?.innerHeight ?? 800) - rect.bottom - 12;
-  const maxHeight = Math.max(160, Math.min(420, (doc.defaultView?.innerHeight ?? 800) * 0.6, below));
+  const high = doc.defaultView?.innerHeight ?? 800, phone = doc.documentElement.hasAttribute("data-phone");
+  // What can be seen: a phone's keyboard lies over the rest of the page.
+  const v = phone ? doc.defaultView?.visualViewport : undefined, seen = v ? Math.min(high, v.height + v.offsetTop) : high;
+  const below = seen - rect.bottom - 12;
+  // A phone has this row at the bottom of the page (Qixi Q0126): the list stands above it where nothing fits under it.
+  const up = phone && below < 160 && rect.top - 12 > below;
+  const maxHeight = Math.max(160, Math.min(420, seen * 0.6, up ? rect.top - 12 : below));
   return createPortal(
     // A click on a row doesn't take the focus from the field (the field stays where typing goes); the field inside the
     // list takes clicks as any field does.
-    <div id={id} className={`bar-drop${className ? ` ${className}` : ""}`} data-palette={paletteAt(anchor)} role={role} aria-label={label} style={{ left, top: rect.bottom + 4, width, maxHeight }} onPointerDown={(e) => !(e.target as HTMLElement).closest("input") && e.preventDefault()}>
+    <div id={id} className={`bar-drop${className ? ` ${className}` : ""}`} data-palette={paletteAt(anchor)} role={role} aria-label={label} style={{ left, ...(up ? { bottom: high - rect.top + 4 } : { top: rect.bottom + 4 }), width, maxHeight }} onPointerDown={(e) => !(e.target as HTMLElement).closest("input") && e.preventDefault()}>
       {children}
     </div>,
     doc.body,
@@ -88,7 +93,9 @@ export function cellPillWords(cellName: string, page?: { number: number; name: s
 }
 
 export function WindowBar(p: WindowBarProps & { children?: ReactNode; className?: string }) {
+  const { src } = useZhinu(), cellShown = src.designs.find((d) => d.id === p.cell);
   return (
+    <PhoneRows order={1} inPlace={!p.cell} about={cellShown ? cellName(cellShown).name : p.cell || undefined}>
     <div className={`win-bar win-row${p.className ? ` ${p.className}` : ""}`} onPointerDownCapture={() => p.onActivate?.()} data-cell={p.cell} data-kind={p.kind} data-panel={p.panelId}>
       <CellPill {...p} />
       {p.children}
@@ -96,6 +103,7 @@ export function WindowBar(p: WindowBarProps & { children?: ReactNode; className?
       {p.cell && <ViewBarChips kind={p.kind} cell={p.cell} />}
       {p.cell && <FindField {...p} />}
     </div>
+    </PhoneRows>
   );
 }
 
@@ -195,6 +203,10 @@ function useCellSearch(p: SearchModelProps, q: string) {
   const wsCells = useMemo(() => [...new Set([...(mine ?? []), ...openWindows.get().map((w) => w.cell), z.src.designId].filter(Boolean))], [mine, z.src.designId]);
   const [otherPages, setOtherPages] = useState<Record<string, PageEntry[]>>(() => Object.fromEntries(pagesCache));
   const libCells = useLibraryCells(z.src.client, !!p.libraries && p.active);
+  // Cells of a project with no schematic, such as a part in 3D: the Workspace lists them too (Q0084), so it finds them. Read each time the list opens.
+  const [kbRev, setKbRev] = useState(0);
+  useEffect(() => { if (p.libraries && p.active) setKbRev((n) => n + 1); }, [p.libraries, p.active]);
+  const kbCells = useKbCells(p.libraries && kbRev ? z.src.client : undefined, kbRev);
   useEffect(() => {
     const client = z.src.client;
     if (!client || p.kind !== "schematic" || !p.active) return;
@@ -238,6 +250,11 @@ function useCellSearch(p: SearchModelProps, q: string) {
       const usedAt = used.get(id);
       out.push({ key: `cell:${id}`, kind: "cell", cell: id, label: c.name, hint: `Library cell · ${c.library} / ${c.name}${c.description ? ` · ${c.description}` : ""}`, words: [c.library, ...(c.description ? [c.description] : [])], group: inWs.has(id) ? "workspace" : usedAt ? "recent" : "all", note: `library · ${c.library}`, ...(usedAt ? { at: usedAt } : {}) });
     }
+    if (p.libraries) for (const c of kbCells ?? []) {
+      if (!c.dir.startsWith("projects/") || designs.some((d) => d.id === c.id)) continue;
+      const usedAt = used.get(c.id);
+      out.push({ key: `cell:${c.id}`, kind: "cell", cell: c.id, label: c.title, hint: `Mechanical cell · ${c.title}`, words: [c.id, c.dir.split("/")[1]!], group: inWs.has(c.id) ? "workspace" : usedAt ? "recent" : "all", note: "3D", ...(usedAt ? { at: usedAt } : {}) });
+    }
     // Pages (schematic windows; a layout window opens cells): the page's cell first, then the Workspace's others.
     if (p.kind === "schematic") {
       const id = z.src.designId;
@@ -252,7 +269,7 @@ function useCellSearch(p: SearchModelProps, q: string) {
       for (const c of wsCells) if (c !== id && (otherPages[c]?.length ?? 0) > 1) out.push(...pageItems({ id: c, label: labelOf(c), group: "workspace" }, otherPages[c]!));
     }
     return out;
-  }, [z.src.designs, ownSummary, typedPath, otherPages, wsCells.join("|"), used, p.cell, p.kind, libCells, hides]);
+  }, [z.src.designs, ownSummary, typedPath, otherPages, wsCells.join("|"), used, p.cell, p.kind, libCells, kbCells, hides]);
   // With nothing typed: this window's cell shows the page it is on and the pages above it, then the first few.
   const shown = useMemo(() => {
     if (q.trim() || !own || !p.path) return items;
@@ -435,6 +452,7 @@ function CellSearch(p: WindowBarProps & { anchor: HTMLElement | null; close(refo
  * isn't filtered.
  */
 export function FindACell({ actions, onPick }: { actions: WindowBarProps["actions"]; onPick(item: SearchItem): void }) {
+  const kb = useKbHere();
   const z = useZhinu();
   const [q, setQ] = useState("");
   const [focused, setFocused] = useState(false);
@@ -457,7 +475,7 @@ export function FindACell({ actions, onPick }: { actions: WindowBarProps["action
           const el = e.currentTarget;
           setTimeout(() => el.ownerDocument.activeElement !== el && setFocused(false), 150);
         }}
-        placeholder="Find a cell…"
+        placeholder={kb ? `Find a cell in ${kb.name}…` : "Find a cell…"}
         aria-label="Find a cell"
         {...m.field}
       />

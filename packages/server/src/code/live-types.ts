@@ -2,14 +2,17 @@
 import type { ArmsJob, LiveInput, LiveState, LiveTrace, QuickNetlist } from "@zhinu/core";
 
 export interface LiveVar { name: string; address: number; type: string; bytes: number; count: number }
+export interface Esp32Files { wasm: Uint8Array; rom: Uint8Array }
 export interface LiveJob {
   id: string;
   program: string;
   /** The .hex text. */
   hex: string;
   net: QuickNetlist;
-  /** A Pico's program (.uf2, .elf or .bin), instead of `hex`. */
+  /** A Pico's program (.uf2, .elf or .bin) or an ESP32's flash (.bin), instead of `hex`. */
   image?: { name: string; bytes: Uint8Array };
+  /** For an ESP32: its emulator and boot ROM, read by the server, since the worker opens no file. */
+  esp32?: Esp32Files;
   /** Its .elf and sources: the worker reads the next four from them, since a build may come from someone else. */
   debug?: { elf: Uint8Array; sources: Record<string, string> };
   /** Statement starts in the program's own files: address (bytes), file, line. `end` of the function it is in. */
@@ -23,6 +26,8 @@ export interface LiveJob {
   seekMs?: number;
   /** What moves its servos' arms (Q0066). */
   arms?: ArmsJob;
+  /** Most that the run's kept states may take (bytes); the server says so again when others start or end. */
+  room?: number;
   /** Said in `notes` beside the circuit's own. */
   notes: string[];
 }
@@ -32,6 +37,8 @@ export type LiveAsk =
   /** On to a moment not run yet, flat out. */
   | { ask: "ahead"; t: number }
   | { ask: "breaks"; breaks: Record<string, number[]> }
+  /** Most that the run's kept states may take from now on. */
+  | { ask: "room"; bytes: number }
   | { ask: "input"; ref: string; input: LiveInput; /** Only where the run is at its newest moment: in the past it would drop what came after. */ newest?: boolean }
   | { ask: "traces"; from: number; to: number; names: string[]; points: number }
   /** The circuit and the inputs at a moment already run, for a stretch in full SPICE. */
@@ -47,9 +54,11 @@ export interface LiveStart {
   cycles: number;
   quickNet: QuickNetlist;
   /** What was turned or pressed since reset, up to `cycles`. */
-  works: [cycle: number, ref: string, kind: LiveInput["kind"], value: number][];
+  works: [cycle: number, ref: string, kind: Exclude<LiveInput["kind"], "serial">, value: number][];
   /** Volts at that very moment, by net name. */
   nets: Record<string, number>;
+  /** How fast its DC motors turned then (rad/s), by reference. */
+  motors: Record<string, number>;
   /** Every knob and button then. */
   turned: Record<string, LiveInput>;
   /** Times (s) of all changes in the run, later ones too. */

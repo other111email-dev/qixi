@@ -6,6 +6,7 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { boxes, type Kept } from "./boxes.ts";
 import { plainError } from "./plain-error.ts";
+import { useStayWhile } from "./reconnect.ts";
 import { lostWords } from "./settings/not-saved.ts";
 
 /**
@@ -88,6 +89,7 @@ export function useBox<T extends { text: string }>(page: string | undefined, abo
   const all = useRef<ReturnType<typeof boxes<T>>>(undefined);
   all.current ??= boxes<T>(about, kept, () => draw((n) => n + 1));
   const b = all.current, box = page === undefined ? undefined : b.shown(page);
+  useStayWhile(b.elsewhere(page));
   const now = useRef(page);
   now.current = page;
   return {

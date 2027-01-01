@@ -15,16 +15,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DockviewReact, type DockviewApi, type IDockviewPanelProps, themeAbyssSpaced, themeLightSpaced } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
+import { clockWords, setClockChoice, drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { useTheme } from "@qixi/ui";
-import { type Actor, keymapOf, showCombo } from "@zhinu/core";
-import { niulangChatInk } from "./chat.ts";
+import { type Actor, keymapOf, showCombo, kbAddress } from "@zhinu/core";
+import { chatStore, niulangDrawInk } from "./chat.ts";
 import { NIULANG_CALL_EVENT, NiulangCompanion, useCompanionOn } from "./companion.tsx";
 import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
 import type { SketchSupport } from "@niulang/core";
 import { ChatPanel, ExplorerPanel, FilePanel, ViewWindow, WhiteboardPanel } from "./panels.tsx";
 import { WorkspacePanel } from "./workspace-panel.tsx";
 import { connect, type NiulangClient } from "./session.ts";
+import { useAddons } from "./use-addons.ts";
 import { EngineNote } from "./engine-note.tsx";
 import { OnItsPart } from "./sketch-part.tsx";
 import { NiulangCtx, SlotsCtx, useAppState, useCellState, useNiulang } from "./state.tsx";
@@ -33,7 +34,7 @@ import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap,
 import { tabInkKeep } from "./ink-unsaved.ts";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { applyViewCube, connectionLost, looksOnly, setDrawLooksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, useConnectionLost, usePeopleHere, watchLine, watchTyping } from "@qixi/workbench";
+import { useOpenReports, ACCOUNT_TITLE, AccountPage, useAccountWindow, applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneDock, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping, beginNotices, AddAiHost } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -52,7 +53,8 @@ const say = (text: string) => window.dispatchEvent(new CustomEvent(NIULANG_SAY, 
  * Zhinü's window buttons (batch 11 item 8, Niulang D0025, Zhinü D0255): Pop out, Maximise / Restore and
  * Close on every window; Dock and Close in a pop-out (the OS × docks it back too).
  */
-const WindowActions = windowActions({ popoutUrl: "/popout.html", toast: say });
+const POPOUTS = { popoutUrl: kbAddress("/popout.html"), toast: say };
+const WindowActions = windowActions(POPOUTS);
 /** Every Niulang window, main and pop-outs: zoom on its own, the theme and Niulang's root class. */
 // Minimum widths (batch 36 M, Q0034): a 3D window needs room for its bar and feature pane; the rest take the shared ones.
 const WINDOWS: WindowSetup = { app: "niulang", rootClass: "niulang", each: niulangKeys.install, minWidth: (id) => (isViewId(id) ? 320 : undefined) };
@@ -78,7 +80,7 @@ export function App() {
         <ShellBar
           brand="牛郎 Niulang"
           files={{ on: false, toggle: () => undefined, title: "The knowledge base's files" }}
-          draw={{ on: false, toggle: () => undefined, title: "Draw: once connected" }}
+          draw={{ on: false, toggle: () => undefined, title: "Draw: once connected", waits: true }}
           chat={{ on: false, toggle: () => undefined }}
           theme={{ choice: theme.choice, set: theme.setChoice }}
           conn={{ mode: conn ? "offline" : "", label: conn ? "Not connected" : "…", title: conn ? "No session server" : "" }}
@@ -95,7 +97,10 @@ export function App() {
 type Theme = ReturnType<typeof useTheme>;
 
 function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; theme: Theme }) {
-  const app = useAppState(client, me, theme.dark);
+  const app = useAppState(client, me, theme.dark), phone = usePhoneLayout();
+  // The page loaded itself again: what waited in the chat is there still (Zhinü D0534).
+  useEffect(() => chatStore.kept.bringBack(client.hello.access?.id ?? me.id, "niulang"), [client, me.id]);
+  useEffect(() => void beginNotices(client.hello.access?.id), [client]); // Q0260
   // Up to four 3D windows, each on its own cell (batch 26 N3, Niulang 0221): one cell state per window, fixed in number
   // (hooks can't be made per window as they open), idle until its window opens. The one in front is `state`: the keys,
   // the chat, the Workspace, the bar and every window that isn't a 3D window follow it.
@@ -144,7 +149,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   const api = useRef<DockviewApi>(undefined);
   useWalkPlay(state);
   const companion = useCompanionOn(client);
-  const features = useFeatures(client);
+  const features = useAddons(client);
   useWindowAddons(features);
   // Which windows are open, for the bar's pressed buttons (as Zhinü's togglePanel).
   // The keys (batch 11 item 9, keys.tsx): set on every render so they use the newest state.
@@ -184,18 +189,21 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   // if picked on the Settings page, with a note saying who changed it. Niulang keeps its own theme choice; the agent's goes to both.
   const setTheme = useRef(theme.setChoice);
   setTheme.current = theme.setChoice;
-  useEffect(() => client.on("local", ({ by, theme: t, keyStrip, viewCube }) => {
+  useEffect(() => client.on("local", ({ by, theme: t, keyStrip, clock, viewCube }) => {
     if (t) setTheme.current(t);
     if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
+    if (clock) setClockChoice(clock);
     const who = by.kind === "agent" ? by.model : by.id;
-    say(`${who} set ${[t ? `the theme to ${t === "system" ? "follow the system" : t}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ")}.`);
+    say(`${who} set ${[t ? `the theme to ${t === "system" ? "follow the system" : t}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", clock ? `the clock to ${clockWords(clock)}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ")}.`);
   }), [client]);
+  useEffect(() => followPointing(client, "niulang"), [client]);
   // Settings from an agent (open_tab "settings", or "features", its old name) and from find a command (Niulang D0047).
   useEffect(() => client.on("tab", (t) => {
     if (t.tab !== "settings" || !api.current) return;
     settingsSection.ask(t.section);
     addWindow(api.current, "settings");
   }), [client]);
+  useAccountWindow((id) => api.current && addWindow(api.current, id));
   useEffect(() => registerCommands(settingsCommands(() => api.current && addWindow(api.current, "settings"))), []);
   // The library opens from ? (Shift+?, type "library"), not a bar button: one more button wraps the bar onto a second line at 1360 px (batch-17 merge).
   // The open part's drawing (Niulang D0174): in the 3D view's strip and the hotkey index.
@@ -281,6 +289,8 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
       const a = api.current;
       if (!a) return;
       const cell = (e as CustomEvent<string | undefined>).detail;
+      // A phone has no Close: the one not seen for longest makes room.
+      if (narrowWindow() && VIEW_IDS.every((v) => a.getPanel(v))) phoneDock.oldest(isViewId)?.api.close();
       const i = VIEW_IDS.findIndex((v) => !a.getPanel(v));
       if (i < 0) return slotsRef.current[0]!.setError("Four 3D windows are open: close one first (or pick another cell in a window's cell pill).");
       const slot = slotsRef.current[i]!;
@@ -319,6 +329,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
     explorer: () => <FilesWindow workspace={<WorkspacePanel />} files={<ExplorerPanel />} />,
     // Settings (Niulang D0047): the shared window with Niulang's sections.
     settings: () => <SettingsPanel />,
+    account: () => <AccountPage client={client as never} person={me.id} toast={say} openSettings={() => api.current && addWindow(api.current, "settings")} />,
     // The library (Niulang D0130): standard hardware and other parts with a 3D view, placed into the open assembly.
     library: () => <LibraryPanel />,
     // The Knowledge window (Qixi Q0043, batch 38 b6): a cell's wiki, shared with Zhinü.
@@ -354,18 +365,20 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
         {state.error && <div className="nl-error" role="alert"><span className="level-fail">✕</span> {state.error} <button type="button" className="mini" onClick={() => state.setError(undefined)}>×</button></div>}
         <EngineNote client={client} />
         <PhoneNote />
+        <AddAiHost client={client as never} showChat={() => api.current && addWindow(api.current, "chat")} showSettings={() => api.current && addWindow(api.current, "settings")} />
         <div className="body">
           <div className="dock">
             <DockviewReact
               className="zh-dock"
-              theme={{ ...(theme.dark ? themeAbyssSpaced : themeLightSpaced), gap: 10 }}
+              theme={{ ...(theme.dark ? themeAbyssSpaced : themeLightSpaced), gap: phone ? 0 : 10 }}
               components={components}
               singleTabMode="fullwidth"
               defaultTabComponent={WindowTab}
               rightHeaderActionsComponent={WindowActions}
-              popoutUrl="/popout.html"
+              popoutUrl={kbAddress("/popout.html")}
               onReady={(e) => {
                 api.current = e.api;
+                phoneSide.asWindow = (id) => { if ((id === "chat" || id === "explorer") && !e.api.getPanel(id)) addWindow(e.api, id); };
                 setUpWindows(e.api, WINDOWS);
                 const sync = () => {
                   const open = Object.fromEntries(e.api.panels.map((p) => [p.id, true]));
@@ -374,6 +387,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
                 };
                 e.api.onDidAddPanel(sync);
                 e.api.onDidRemovePanel(sync);
+                e.api.onDidLayoutFromJSON(sync); // a phone's page grown to a computer's: its windows are put back without being added
                 // The 3D window in front (batch 26 N3): the last one focused.
                 e.api.onDidActivePanelChange((ev) => {
                   const i = (VIEW_IDS as readonly string[]).indexOf(ev.panel?.id ?? "");
@@ -402,7 +416,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
                 // it"; Ben, 2026-12-12: "can you have the side workspace tab open by default just like in zhinu"). Zhinü
                 // opens it on every start wider than 900 px and remembers no closed state (no saved layout), so neither
                 // does Niulang. It starts on the Workspace.
-                const filesOpen = window.innerWidth > 900;
+                const filesOpen = !narrowWindow() && window.innerWidth > 900;
                 if (filesOpen) {
                   e.api.addPanel({ id: "explorer", component: "explorer", title: "Files", position: { referencePanel: "view", direction: "left" }, inactive: true });
                 }
@@ -430,7 +444,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
           drawKeys={drawKeys}
           keysOff={helpOpen !== false}
           storageKey="niulang.ink"
-          chat={niulangChatInk}
+          chat={niulangDrawInk}
           toast={(t) => state.setError(t)}
           whiteboards={{ open: () => window.dispatchEvent(new CustomEvent("niulang-panel", { detail: "whiteboard" })) }}
         />
@@ -477,13 +491,14 @@ function viewGroupRef(a: DockviewApi) {
   return g ? { referenceGroup: g } : undefined;
 }
 
-const NARROW_TABS: Record<string, string> = { chat: "Chat", whiteboard: "Whiteboard", explorer: "Files", library: "Library", settings: "Settings" };
+const NARROW_TABS: Record<string, string> = { chat: "Chat", whiteboard: "Whiteboard", explorer: "Files", library: "Library", settings: "Settings", account: ACCOUNT_TITLE };
 
 /** Where each window opens when asked for (the bar, the chat's "Show the chat", the explorer). */
 function addWindow(a: DockviewApi, asked: string) {
   // The workspace is a tab of the Files window (batch 25 c16, Niulang 0219): "items" (its old window) opens it there.
   if (asked === "items") filesWindow.set("workspace");
   const id = asked === "items" ? "explorer" : asked;
+  if (phoneSide.took(id, "show")) return;
   if (a.getPanel(id)) return a.getPanel(id)!.api.setActive();
   // On a phone every window is a tab of the one there is (D0050): side by side none could be read.
   if (narrowWindow() && a.panels.length) {
@@ -510,12 +525,15 @@ function addWindow(a: DockviewApi, asked: string) {
     fitWindows(a);
   }
   if (id === "library") a.addPanel({ id: "library", component: "library", title: "Library", position: viewRef(a) ? { referencePanel: viewRef(a)!, direction: "below" } : { direction: "right" } });
-  if (id === "settings") a.addPanel({ id: "settings", component: "settings", title: "Settings", position: { direction: "right" }, initialWidth: 560 });
+  // Your account is opened from Settings: a tab beside it (Qixi Q0300).
+  if (id === "account" && a.getPanel("settings")) a.addPanel({ id, component: id, title: ACCOUNT_TITLE, position: { referencePanel: "settings", direction: "within" } });
+  else if (id === "settings" || id === "account") a.addPanel({ id, component: id, title: NARROW_TABS[id]!, position: { direction: "right" }, initialWidth: 560 });
 }
 
 /** A bar button or an Items row (the 3D view, Niulang D0215): open the window, or close it when it's open and in front (as Zhinü's togglePanel). */
 function toggleWindow(a: DockviewApi | undefined, asked: string) {
   if (!a) return;
+  if (asked !== "items" && phoneSide.took(asked, "toggle")) return;
   // The workspace's key (was its window's): the Files window on the Workspace tab, else closed when it is showing it.
   if (asked === "items") {
     const p = a.getPanel("explorer");
@@ -545,34 +563,18 @@ function PhoneNote() {
   return <div className="file-note" role="note" data-testid="phone-note">On a phone, Niulang is mainly for looking: turn the picture, play a run, read. To build, use a larger screen. <button type="button" className="mini" onClick={close}>OK</button></div>;
 }
 
-/** The add-ons on in the session (features.list), live. */
-function useFeatures(client: NiulangClient): string[] {
-  const [on, setOn] = useState<string[]>([]);
-  useEffect(() => {
-    let live = true;
-    client.call("features.list", {}).then((f) => live && setOn(f.on), () => undefined);
-    const off = client.on("features", (f) => setOn(f.on));
-    return () => { live = false; off(); };
-  }, [client]);
-  return on;
-}
-
 function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; companion?: boolean; api: { current: DockviewApi | undefined }; shown: Record<string, boolean>; sessionMap: boolean }) {
   const s = useNiulang();
   const keymap = useKeymap();
   const drawing = useDrawing();
-  useEffect(() => setDrawLooksOnly(looksOnly(s.client as never))); // the level can change while connected
-  const asks = useSharedAsks(s.client as never) + useJoinAsks(s.client as never);
+  const asks = useSharedAsks(s.client as never) + useJoinAsks(s.client as never) + useOpenReports(s.client as never);
   const pending = (useFeaturesState(s.client as never)?.pending.length ?? 0) + asks;
-  const people = usePeopleHere(s.client), lost = useConnectionLost();
+  const people = usePeopleHere(s.client), lost = useConnectionLost(), tasksOn = useAddons(s.client).includes("rooms");
   const leavesMarker = useLeavesMarker(s.client as never, true, s.me.id, sessionMap);
   // New cells not seen yet (batch 25 review: with the Files window closed or on Files, they'd show nowhere): a count on
   // Files while the workspace isn't in sight. Seeing the workspace takes them off (workspace-panel.tsx).
   const tab = useFilesTab();
   const waiting = shown.explorer && tab === "workspace" ? 0 : s.arrived.length;
-  const win = (id: string, label: string, title: string) => (
-    <button key={id} type="button" className={`icon${shown[id] ? " on" : ""}`} onClick={() => toggleWindow(api.current, id)} aria-pressed={!!shown[id]} title={title}>{label}</button>
-  );
   return (
     <ShellBar
       brand="牛郎 Niulang"
@@ -587,20 +589,23 @@ function Bar({ theme, companion, api, shown, sessionMap }: { theme: Theme; compa
       // 3D (batch 26 d14; Ben: "make sure niulang overall top bar gets 3D button (since zhinu has schematic and layout button
       // so this keeps consistent)"): a new, empty 3D window with its cell pill's search focused. No cell dropdown here
       // any more: Find a cell… in the Workspace, or a window's cell pill.
-      afterBrand={<button type="button" className="icon" data-testid="new-3d" onClick={() => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT))} title="A new 3D window: pick its cell in its cell pill (each 3D window shows its own cell)">3D</button>}
+      views={[{ label: "3D", title: "A new 3D window: pick its cell in its cell pill (each 3D window shows its own cell)", testid: "new-3d", press: () => window.dispatchEvent(new CustomEvent(NEW_VIEW_EVENT)), is: isViewId }]}
       draw={{ on: drawing, toggle: () => drawMode.toggle(), title: `Draw anywhere: on the 3D view, the lists, a whiteboard; then show it to the chat (${keymap.ink.map(showCombo).join(" / ")})` }}
-      tools={<>
-        {/* 3D and Whiteboards are in Items now (batch 24 items 2 and 5, Niulang D0215): one item's views, as Zhinü D0440. */}
-        {win("library", "Library", "Standard hardware (ISO screws, nuts, washers, standoffs): pick the size, Place into the open assembly (Niulang D0130, D0134)")}
-        {/* The busy text sits in the spacer (Niulang D0134): it takes the room left and never pushes the buttons or wraps the bar. */}
-        <span className="nl-spacer nl-busy muted" data-testid="busy" title={s.busy || undefined}>{s.busy}</span>
-      </>}
+      // 3D and Whiteboards are in Items now (batch 24 items 2 and 5, Niulang D0215): one item's views, as Zhinü D0440.
+      tools={[{ label: "Library", title: "Standard hardware (ISO screws, nuts, washers, standoffs): pick the size, Place into the open assembly (Niulang D0130, D0134)", on: !!shown["library"], press: () => toggleWindow(api.current, "library"), is: (id) => id === "library" }]}
+      // The busy text sits in the spacer (Niulang D0134): it takes the room left and never pushes the buttons or wraps the bar.
+      toolsMore={<span className="nl-spacer nl-busy muted" data-testid="busy" title={s.busy || undefined}>{s.busy}</span>}
+      chatBody={<ChatPanel />}
+      filesBody={<FilesWindow workspace={<WorkspacePanel />} files={<ExplorerPanel />} />}
+      here={s.selected ?? ""}
+      popOut={(p) => api.current && popOut(api.current, p.group, POPOUTS)}
       {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => { settingsSection.ask("session-map"); if (api.current) addWindow(api.current, "settings"); } } } : {})}
       settings={{ on: !!shown.settings, toggle: () => toggleWindow(api.current, "settings"), pending }}
       chat={{ on: !!shown.chat, toggle: () => toggleWindow(api.current, "chat") }}
       theme={{ choice: theme.choice, set: theme.setChoice }}
+      account={{ client: s.client as never }}
       conn={lost ? { mode: "offline", label: "Offline", title: lost.words } : { mode: "live", label: s.me.id, title: "Connected to the session: changes are recorded as yours, and agents can join" }}
-      afterConn={<PeopleHere people={people} />}
+      afterConn={<><PeopleHere people={people} />{tasksOn && <TaskHere client={s.client} cell={s.model?.id} />}</>}
     />
   );
 }

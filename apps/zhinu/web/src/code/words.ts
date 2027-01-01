@@ -52,3 +52,8 @@ export function valuesBeside(lines: readonly string[], from: number, at: number,
   }
   return out;
 }
+
+/** Nothing can be built here (`why`): what that means for this program, before and after its sketch is changed. */
+export const cantBuildWords = (p: Pick<CodeProgram, "buildState" | "code">, why: string, unsaved: boolean): string =>
+  `${why}.${p.buildState === "current" && !unsaved ? " This program is built already, so it runs. A change to its sketch can't be built here: Run would go on playing it without the change."
+    : p.code.build?.ok && p.buildState !== "none" ? " Run plays the program as it was last built, without the change." : ""}`;

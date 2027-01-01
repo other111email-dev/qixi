@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { scan } from "./scan.ts";
+import { ask, EMPTY } from "./ask.ts";
 
 const ben: Actor = { kind: "human", id: "Ben" };
 const FIX = join(import.meta.dirname, "../../fixtures/unit");
@@ -89,13 +90,13 @@ test("a wedge scan fills the unit chip; the panel shows sources and warnings; ho
   await box.press("Enter");
   await expect(chip).toContainText("U-1001 rev C");
   await expect(page.locator(".chat .msg-info").last()).toContainText("Unit on the bench: U-1001");
-  await expect(box).toHaveValue("");
+  await expect(box).toHaveValue(EMPTY);
   // A traveler's data typed into the chat.
   await box.fill("SN=U-2002;PN=AMP-2;REV=A;STEP=FCT");
   await box.press("Enter");
   await expect(chip).toContainText("U-2002 rev A · FCT");
   // An ordinary message is not taken for a code.
-  await box.fill("what is the unit's revision?");
+  await box.fill(ask("what is the unit's revision?"));
   await box.press("Enter");
   await expect(chip).toContainText("U-2002");
   const d = await connectSession(RPC, ben, WebSocket as never);

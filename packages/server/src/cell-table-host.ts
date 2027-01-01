@@ -7,13 +7,13 @@
  */
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
-import { type Actor, applyRow, cellTableText, checkCellTable, type ConfigUse, emptyTable, type CellRowsTable, type CellTableInfo, type Methods, parseCellTable, type Project, pickRow, removeRow, schematicRefs, setRow, type SimModelEntry } from "@zhinu/core";
+import { type Actor, type AppliedRow, applyRow, cellTableText, checkCellTable, type ConfigUse, effectiveRow, emptyTable, keepGivenFor, type CellRowsTable, type CellTableInfo, type Methods, parseCellTable, type Project, pickRow, removeRow, schematicRefs, setRow, type SimModelEntry } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, CONFIG_VIEW, knowledgeFileOf, shortNodeId, TESTBENCHES_DIR, testbenchTests } from "@zhinu/kb";
-import { isInside, cellFrontMatter, cellIndex, cellToWrite, isLibraryPartId, moveCell, openKb, readCellTableText, readKnowledgeDir, writeCellTableText, writeNode } from "@zhinu/kb-host";
+import { type CellEntry, isInside, cellFrontMatter, cellIndex, cellToWrite, resolveCell, isLibraryPartId, moveCell, openKb, readCellTableText, readKnowledgeDir, writeCellTableText, writeNode } from "@zhinu/kb-host";
 import { loadDesignAt, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { madeBy } from "./whose.ts";
 import { writeCellMeta } from "./workspace.ts";
-import { loadModels } from "./sim/models.ts";
+import { modelsFor } from "./shared-library/versions.ts";
 
 type TableMethod = "cell.table" | "cell.setRow" | "cell.removeRow" | "cell.move" | "cell.configUses";
 type Handlers = { [M in TableMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
@@ -62,6 +62,12 @@ function openCellOf(h: CellTableHost, kb: string): string | undefined {
   return open ? cellOfDesignDir(relative(kb, open).replace(/\\/g, "/")) : undefined;
 }
 
+/** Which cell a name is, for core's rule; the cells are read when first asked for. */
+const cellsIn = (kb: string) => {
+  let index: CellEntry[] | undefined;
+  return (name: string) => resolveCell(kb, name, (index ??= cellIndex(kb)))?.dir;
+};
+
 /** The cell a request names (`cell`), or the open one. */
 function cellOf(h: CellTableHost, cell: string | undefined): { kb: string; id: string; dir: string; project?: Project } {
   const kb = h.workspace();
@@ -90,7 +96,7 @@ function info(kb: string, id: string, dir: string, table: CellRowsTable | undefi
  * The open design as a config of its cell builds it (none asked and no configs: as it is). `models`: the model
  * entries, so each part's model is picked by the config's rule (the simulation, Q0021).
  */
-export function projectForRow(kb: string | undefined, designDir: string | undefined, state: Project, row: string | undefined, opts: { dropUnfitted?: boolean; models?: Pick<SimModelEntry, "doc" | "text">[] } = {}): { project: Project; row?: string; /** The parts the row leaves unfitted. */ notFitted?: string[]; simulation?: true; applied: string[]; uses?: ConfigUse[]; warnings?: string[] } {
+export function projectForRow(kb: string | undefined, designDir: string | undefined, state: Project, row: string | undefined, opts: { dropUnfitted?: boolean; models?: Pick<SimModelEntry, "doc" | "text">[] } = {}): { project: Project; row?: string; /** The parts the row leaves unfitted. */ notFitted?: string[]; simulation?: true; applied: string[]; uses?: ConfigUse[]; warnings?: string[]; /** What to check before ordering, in words. */ checks?: string[]; /** All that `applyRow` says: what each changed part is ordered as. */ by?: AppliedRow } {
   if (!kb || !designDir) {
     if (row) throw new Error("Rows come from the cell's table, in a knowledge base; this design has none");
     return { project: state, applied: [] };
@@ -105,8 +111,8 @@ export function projectForRow(kb: string | undefined, designDir: string | undefi
     return { project: state, applied: [] };
   }
   if (row && !table) throw new Error(`This cell has no configs (${cell}/views/config/), so no config "${row}"`);
-  const r = applyRow(state, table, row, opts);
-  return { project: r.project, ...(r.row ? { row: r.row.row } : {}), ...(r.row?.notFitted?.length ? { notFitted: r.row.notFitted } : {}), ...(r.row?.kind === "simulation" ? { simulation: true as const } : {}), applied: r.applied, ...(r.uses.length ? { uses: r.uses } : {}), ...(r.warnings.length ? { warnings: r.warnings } : {}) };
+  const r = applyRow(state, table, row, { ...opts, cellOf: cellsIn(kb) });
+  return { project: r.project, ...(r.row ? { row: r.row.row } : {}), ...(r.row?.notFitted?.length ? { notFitted: r.row.notFitted } : {}), ...(r.row?.kind === "simulation" ? { simulation: true as const } : {}), applied: r.applied, ...(r.uses.length ? { uses: r.uses } : {}), ...(r.warnings.length ? { warnings: r.warnings } : {}), ...(r.checks.length ? { checks: r.checks } : {}), ...(r.row ? { by: r } : {}) };
 }
 
 export function cellTableHandlers(h: CellTableHost): Handlers {
@@ -132,14 +138,19 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
         return { cell: c.id, dir: c.dir, table: null, findings: [{ level: "error" as const, message: (e as Error).message }] };
       }
     },
-    "cell.setRow": async ({ cell, row, options, default: makeDefault, note }, client) => {
+    "cell.setRow": async ({ cell, row, options, default: makeDefault, note, confirm }, client) => {
       const c = cellOf(h, cell);
       if (!row?.row || typeof row.row !== "string") throw new Error("A config needs its name (`row`)");
-      let t = readTable(c.kb, c.dir) ?? emptyTable();
+      const before = readTable(c.kb, c.dir);
+      let t = before ?? emptyTable();
       if (options) t = { ...t, options };
       t = setRow(t, row);
       if (makeDefault) t = { ...t, default: row.row };
-      const res = write(c.kb, c.id, c.dir, t, c.project);
+      const cellAt = cellsIn(c.kb);
+      const who = client.actor, vouch = { by: who.kind === "human" ? who.id : who.model, kind: who.kind === "human" ? "person" as const : "agent" as const, at: new Date().toISOString() };
+      t = keepGivenFor(c.project, before, t, row.row, { cellOf: cellAt, given: vouch, ...(confirm?.length ? { checked: { refs: confirm, ...vouch } } : {}) });
+      const checks = c.project && effectiveRow(t, row.row).kind !== "simulation" ? applyRow(c.project, t, row.row, { cellOf: cellAt }).checks : [];
+      const res = { ...write(c.kb, c.id, c.dir, t, c.project), ...(checks.length ? { checks } : {}) };
       if (!note?.trim()) return res;
       // Why this config (Q0021): a node of the config view's knowledge, through the knowledge base engine (provenance, D0111).
       const path = configKnowledgePath(c.dir);
@@ -163,7 +174,7 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
       const state = h.state();
       if (!state) throw new Error("Open a cell first");
       const kb = h.workspace();
-      const r = projectForRow(kb, h.openDesignDir(), state, config, { dropUnfitted: true, models: loadModels(kb) });
+      const r = projectForRow(kb, h.openDesignDir(), state, config, { dropUnfitted: true, models: modelsFor(kb, state) });
       return { ...(r.row ? { config: r.row } : {}), uses: r.uses ?? [], warnings: r.warnings ?? [] };
     },
     "cell.move": ({ cell, project, library, folder, testbenchFor, dryRun }, client) => {

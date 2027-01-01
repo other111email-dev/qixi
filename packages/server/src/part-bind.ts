@@ -7,11 +7,12 @@
  * session forces it, as for symbol.usePart: sourcing the person hasn't seen).
  */
 import {
-  type Actor, type BindResult, bindPinCheck, GENERIC_LIBRARY, genericVariant, parametricCell, type LibSymbol, type Methods, placeCell, type Project, type ReleaseCells, type SymbolInstance,
+  type Actor, type BindResult, bindPinCheck, GENERIC_LIBRARY, genericVariant, parametricCell, type LibSymbol, type Methods, mistakesOf, placeCell, type Project, type ReleaseCells, type SymbolInstance,
 } from "@zhinu/core";
 import { isTestbench, testbenchTests } from "@zhinu/kb";
 import { libSymbolKicad } from "@zhinu/kicad-io";
 import type { PartLibraries } from "./part-libraries.ts";
+import { cellFor } from "./shared-library/versions.ts";
 
 export interface PartBindHost {
   libraries: PartLibraries;
@@ -41,8 +42,7 @@ export function partBindHandlers(host: PartBindHost): { "part.bind": (p: Methods
       if (!project) throw new Error("No cell is open");
       const { sym, lib: oldLib } = findPart(project, p.part);
       if (!oldLib) throw new Error(`${p.part}: its library symbol ${sym.libId} is missing`);
-      const lib = host.libraries.get(p.library);
-      const cell = lib.cells[p.cell];
+      const { lib, cell } = cellFor(host.libraries, project, p.library, p.cell); // a shared part: the version this design has (Q0573)
       if (!cell) throw new Error(`No cell ${p.cell} in library ${p.library}`);
       // As libraries.place (M review fix 4): a proposal or a testbench is never bound to a part.
       if (cell.proposal) throw new Error(`${p.cell} is a proposal by ${cell.proposal.by}: keep it in the library view first (only a person can, D0386)`);
@@ -52,6 +52,7 @@ export function partBindHandlers(host: PartBindHost): { "part.bind": (p: Methods
       const placed = placeCell(lib, p.library === GENERIC_LIBRARY ? parametricCell(cell, p.parameters) : cell, {
         ...(p.package ? { package: p.package } : {}),
         ...(p.parameters ? { parameters: p.parameters } : {}),
+        ...(p.footprint ? { footprint: p.footprint } : {}),
         ...(cell.kind === "connector" && cell.parameters["pins"] && !cell.parameters["pins"].fixed ? { pins } : {}),
       }, genericVariant);
       const check = bindPinCheck(oldLib, placed.symbol, p.pinMap ?? {});
@@ -61,7 +62,7 @@ export function partBindHandlers(host: PartBindHost): { "part.bind": (p: Methods
       let oldFields: string[] = [];
       if (old) {
         try {
-          const oc = host.libraries.get(old.library).cells[old.cell];
+          const oc = cellFor(host.libraries, project, old.library, old.cell).cell;
           if (oc) oldFields = cellFieldNames(placeCell({ name: old.library }, oc, { ...(old.package ? { package: old.package } : {}) }, genericVariant).fields);
         } catch {
           // the old library is gone: drop nothing
@@ -80,7 +81,7 @@ export function partBindHandlers(host: PartBindHost): { "part.bind": (p: Methods
       const drop = [...new Set([...oldFields, ...Object.keys(sym.fields).filter((k) => /^Sim\./.test(k) || SOURCING.includes(k) || DESCRIBING.includes(k))])].filter((k) => !(k in fields));
       const reference = sym.fields["Reference"] ?? sym.annotations[0]?.reference ?? p.part;
       // Never change what kind of part it is without saying so (D0206 rule 9): an n-port block may become anything.
-      const oldCell = old ? (() => { try { return host.libraries.get(old.library).cells[old.cell]; } catch { return undefined; } })() : undefined;
+      const oldCell = old ? (() => { try { return cellFor(host.libraries, project, old.library, old.cell).cell; } catch { return undefined; } })() : undefined;
       if (oldCell && oldCell.kind !== "nport" && oldCell.kind !== cell.kind && !["ic", "module", "other"].includes(cell.kind)) {
         throw new Error(`${reference} is a ${oldCell.kind} (${old!.library}:${old!.cell}); ${p.library}:${p.cell} is a ${cell.kind}. Delete it and place the other part instead`);
       }
@@ -94,7 +95,7 @@ export function partBindHandlers(host: PartBindHost): { "part.bind": (p: Methods
       if (p.check) return base;
       const r = host.dispatch([{
         type: "libraries.bindPart",
-        args: { uuid: sym.uuid, libSymbol: placed.symbol, kicad: libSymbolKicad(placed.symbol), fields, drop, pinMap: check.map, binding: { ...placed.binding, ...(p.why ? { why: p.why } : {}) } },
+        args: { uuid: sym.uuid, libSymbol: placed.symbol, kicad: libSymbolKicad(placed.symbol), fields, drop, pinMap: check.map, binding: { ...placed.binding, ...(p.why ? { why: p.why } : {}) }, ...(placed.footprint ? { footprint: placed.footprint } : {}) },
       }], p.why ?? `bind ${reference} to ${p.library}:${p.cell}`, client);
       return { ...base, applied: true, seq: r.seq };
     },
@@ -105,7 +106,7 @@ export function partBindHandlers(host: PartBindHost): { "part.bind": (p: Methods
 export const releaseCells = (libs: PartLibraries): ReleaseCells => (library, cell) => {
   try {
     const c = libs.get(library).cells[cell];
-    return c ? { kind: c.kind, buyable: !!c.sourcing?.mpn, verification: c.provenance.verification.level } : undefined;
+    return c ? { kind: c.kind, buyable: !!c.sourcing?.mpn, verification: c.provenance.verification.level, ...mistakesOf(c.revisions) } : undefined;
   } catch {
     return undefined;
   }

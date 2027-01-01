@@ -9,6 +9,7 @@
  * People only: an agent, whoever it works for, neither gives anyone an AI nor changes a limit or a key.
  */
 import type { AccessLevel } from "./access-protocol.ts";
+import type { ConnectAi, ConnectAiState } from "./connect-protocol.ts";
 
 /** Where a model runs: Anthropic's API, another service with an OpenAI-compatible API, or a computer of the owner's. */
 export type AiWhere = "anthropic" | "compat" | "local";
@@ -116,7 +117,8 @@ export interface AiState {
 }
 
 /** How a person's own AI is reached. */
-export type AiOwnKind = "anthropic" | "compat";
+/** `gemini`: Google's Gemini with a key of the person's Google account; Qixi knows its address and picks the model (Q0210). */
+export type AiOwnKind = "anthropic" | "compat" | "gemini";
 
 export interface AiOwn {
   kind: AiOwnKind;
@@ -126,15 +128,49 @@ export interface AiOwn {
   baseUrl?: string;
   /** The service gave no way to check the key, and it hasn't answered yet. */
   unchecked?: boolean;
+  /** Gemini: today's free use of this model is over, until then. */
+  over?: string;
   /** Saved on the server (else in memory until they sign out or the server restarts). */
   kept: boolean;
 }
 
 /**
- * What a chat uses: `server:<id>`, their own (`own:anthropic`, `own:compat`), `program` (their Claude Code or another
+ * What a chat uses: `server:<id>`, their own (`own:anthropic`, `own:compat`, `own:gemini`), `program` (their Claude Code or another
  * MCP program, which answers on their own computer), `none`, or (owners) `computer`: this computer's choice (chat.json).
+ * `connect`: the coding agent on their own computer answers here (Q0270), whichever is ready there, or the one named.
  */
-export type AiChoice = `server:${string}` | "own:anthropic" | "own:compat" | "program" | "none" | "computer";
+export type AiChoice = `server:${string}` | `own:${AiOwnKind}` | "program" | "none" | "computer" | "connect" | `connect:${ConnectAi}`;
+
+/** The AIs on a person's own computer (Q0270), as their page shows it. */
+export interface ConnectMine {
+  /** They have connected one, whether or not it is on. */
+  has: boolean;
+  /** It asked for work within the last moments. */
+  connected: boolean;
+  /** Claude Code too is offered to them that way (Q0470). */
+  claude?: true;
+  /** What is on it, as it last said. */
+  ais: { ai: ConnectAi; state: ConnectAiState; model?: string }[];
+  /** Of each computer that is there now, by its program's id: what is on it. */
+  computers?: ConnectComputer[];
+  /** Why the one they chose can't answer now, in words. */
+  why?: string;
+  /** Computers whose Qixi Connect is too old to work here (Q0330), by their program's id, while none is there that isn't. */
+  old?: string[];
+}
+
+export interface ConnectComputer {
+  id: string;
+  ais: ConnectMine["ais"];
+  /** The switch for Antigravity (Q0571). `asks`: it is there, and its person hasn't said yes on that computer yet. Absent: none is there, or the program doesn't say. */
+  antigravity?: "on" | "off" | "asks";
+  /** Of its ready AIs, those this Qixi Connect is too old for in a shared room (the check that refuses the call): they aren't called available. */
+  notInRooms?: ConnectAi[];
+  /** Its Qixi Connect is older than the one this Qixi hands out, and these need the newer one, in words: "Antigravity". */
+  newer?: string;
+  /** Its Qixi Connect is from before the switch for Antigravity: nothing to install there helps. Said also where this Qixi has no newer one to hand out. */
+  before?: true;
+}
 
 export interface AiMine {
   choice: AiChoice;
@@ -145,10 +181,22 @@ export interface AiMine {
   own: Partial<Record<AiOwnKind, AiOwn>>;
   /** This window may use this computer's own choice (an owner's). */
   computer: boolean;
+  /** This Qixi is a server (Q0059): "this computer" is the server's, not the one its owner sits at. */
+  hosted?: true;
+  /** This window's person may make keys for programs of their own (Q0081): signed in, and not Qixi's own window on its own computer. */
+  programs?: true;
+  /** Only where this Qixi offers it to them. */
+  connect?: ConnectMine;
+  /** Instead of `connect`: it is offered to them, but not in this browser, which is new (Q0117). */
+  connectNew?: true;
+  /** With `connectNew`: they have connected a computer. */
+  connectNewHas?: true;
   /** A question sent now would go to a model. */
   ready: boolean;
   /** Where Anthropic keys are sent when the server sends them somewhere else than to Anthropic (ANTHROPIC_BASE_URL). */
   anthropicAt?: string;
+  /** The same for Gemini keys (QIXI_GEMINI_URL). */
+  geminiAt?: string;
 }
 
 /** A program of a person's own (Claude Code, another MCP program) that may connect as them. */
@@ -156,7 +204,10 @@ export interface AiProgram {
   id: string;
   name: string;
   at: string;
+  /** When it last called; none: it never did. */
   lastSeen?: string;
+  /** Its AI answers in this person's chat (Q0270). */
+  computer?: true;
 }
 
 export interface AiMethods {
@@ -197,9 +248,16 @@ export interface AiMethods {
 
 export interface AiProgramMethods {
   /** Programs of the person's own that may connect as them. */
-  "ai.programs": { params: Record<string, never>; result: { programs: AiProgram[]; url?: string } };
-  /** A key for one: said once, for the command that connects Claude Code. */
+  "ai.programs": { params: Record<string, never>; result: { programs: AiProgram[]; url?: string; /** The person's newest one-time code, by its id: any earlier one is dead. None: not known (none made since this Qixi started). */ code?: string } };
+  /** A key for one: said once, for what connects it. */
   "ai.program.add": { params: { name: string }; result: { program: AiProgram; key: string; url?: string } };
+  /**
+   * A one-time code for a message that the person's agent sets itself up from (Q0127): it gets a key for it at `/connect`. The key's
+   * `id` in the list is the code's then. `url`: as in the others, without it the page's own address.
+   */
+  "ai.program.code": { params: { /** For Qixi Connect (Q0270), exchanged at `/computer/pair`. */ computer?: true }; result: { id: string; code: string; expires: string; url?: string; /** The SHA-256 of the program that this Qixi hands out, for `setupLine` (Q0330); none: it has none to hand out. */ setup?: string } };
+  /** Antigravity on or off on a computer of the person's own (Q0571). On starts nothing that wasn't said yes to there. */
+  "ai.program.antigravity": { params: { id: string; on: boolean }; result: { programs: AiProgram[]; url?: string } };
   "ai.program.end": { params: { id: string }; result: { programs: AiProgram[]; url?: string } };
 }
 

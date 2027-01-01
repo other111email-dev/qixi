@@ -54,6 +54,14 @@ export class ChatWindowLog {
     return this.logs.get(connection);
   }
 
+  /** Its person came back with another page (Qixi Q0250). */
+  move(from: string, to: string) {
+    const w = this.logs.get(from);
+    if (!w) return;
+    this.logs.delete(from);
+    this.logs.set(to, w);
+  }
+
   drop(connection: string) {
     this.logs.delete(connection);
   }

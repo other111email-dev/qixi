@@ -61,7 +61,7 @@ describe("library format v2 (D0368)", () => {
     const c = loadLibrary(v1Folder()).cells["RC0603FR-07330RL"]!;
     const a = placeCell({ name: "mine" }, c);
     expect(a.fields["Footprint"]).toBe("Resistor_SMD:R_0603_1608Metric");
-    expect(a.binding).toEqual({ library: "mine", cell: "RC0603FR-07330RL", package: "0603", parameters: { value: "330", tolerance: "1%" }, revision: 1 });
+    expect(a.binding).toEqual({ library: "mine", cell: "RC0603FR-07330RL", package: "0603", parameters: { value: "330", tolerance: "1%" }, revision: 1, gave: expect.objectContaining({ Footprint: a.fields["Footprint"] }) });
     const b = placeCell({ name: "mine" }, c, { package: "0805" });
     expect(b.fields["Footprint"]).toBe("Resistor_SMD:R_0805_2012Metric");
     expect(b.symbol.libId).toBe("Mine:RC0603FR-07330RL_0805");
@@ -103,6 +103,29 @@ describe("typed domains (D0347 point 3)", () => {
   it("placing checks the domain", () => {
     expect(() => placeCell({ name: "y" }, family, { parameters: { value: "47M" } })).toThrow(/at most 10M/);
     expect(placeCell({ name: "y" }, family, { parameters: { value: "47k", size: "0603", power: "0.1" } }).fields["Value"]).toBe("47k");
+  });
+
+  it("a placed part carries its own row's LCSC number, part number and maker; a row without a number has none, not the cell's", () => {
+    const c = LibraryCell.parse({
+      ...family, sourcing: { manufacturer: "The maker", lcsc: "C1" },
+      table: { columns: ["size", "power"], rows: [{ values: { size: "0402", power: "0.0625" }, identity: { lcsc: "C25077", mpn: "RC0402", manufacturer: "Another" } }, { values: { size: "0603", power: "0.1" }, identity: { mpn: "RC0603" } }] },
+    });
+    const at = (size: string, power: string, pkg: string) => placeCell({ name: "y" }, c, { package: pkg, parameters: { size, power } }).fields;
+    expect(at("0402", "0.0625", "0402")).toMatchObject({ LCSC: "C25077", MPN: "RC0402", Manufacturer: "Another" });
+    expect(at("0603", "0.1", "0603")).toMatchObject({ MPN: "RC0603", Manufacturer: "The maker" });
+    expect(at("0603", "0.1", "0603")["LCSC"]).toBeUndefined();
+    // JLC's class likewise: the row's, and the cell's only when no row says one. An unknown word is none.
+    const jlc = (a?: string, b?: string) => LibraryCell.parse({ ...c, sourcing: { ...c.sourcing, jlc: "basic" }, table: { columns: ["size", "power"], rows: c.table!.rows.map((r, i) => ({ ...r, identity: { ...r.identity, ...([a, b][i] ? { jlc: [a, b][i] } : {}) } })) } });
+    const cls = (x: LibraryCell) => [["0402", "0.0625"], ["0603", "0.1"]].map(([size, power]) => placeCell({ name: "y" }, x, { package: size!, parameters: { size: size!, power: power! } }).fields["JLC Class"]);
+    expect(cls(jlc("preferred"))).toEqual(["preferred", undefined]);
+    expect(cls(jlc())).toEqual(["basic", "basic"]);
+    // Kept in the library's own table.
+    const files = saveLibrary({ name: "y", title: "", description: "", cells: { [c.name]: jlc("preferred") } });
+    expect(Object.entries(files).find(([f]) => f.endsWith("ordering.csv"))![1]).toContain("identity.jlc");
+    expect(loadLibrary(files).cells[c.name]!.table!.rows[0]!.identity).toMatchObject({ lcsc: "C25077", jlc: "preferred" });
+    expect(cls(jlc("Basic?"))).toEqual(["basic", "basic"]);
+    // No numbers by row: the cell's own, as before.
+    expect(placeCell({ name: "y" }, { ...family, sourcing: c.sourcing }).fields["LCSC"]).toBe("C1");
   });
 
   it("reads constraint expressions: values with SI suffixes, arithmetic, and says when it can't", () => {

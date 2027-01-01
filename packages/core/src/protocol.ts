@@ -40,6 +40,10 @@ import type { JlcListStatus, OnlineProviderId, PartProviderInfo, PartResult, Par
 import type { Actor } from "./provenance.ts";
 import type { Role } from "./roles.ts";
 import type { SimMethods } from "./sim-protocol.ts";
+import type { BomViewRequest } from "./bom-view.ts";
+import type { BomLinesChange } from "./bom-lines.ts";
+import type { BuyPlan, BuyPlanChange } from "./buy-list.ts";
+import type { WholeBom } from "./whole-bom.ts";
 import type { CodeEvents, CodeMethods } from "./live-run.ts";
 import type { ArduinoMethods } from "./arduino-libraries.ts";
 import type { TextEditMethods } from "./text-edit.ts";
@@ -49,13 +53,14 @@ import type { Models3dEvents, Models3dMethods } from "./model-records-protocol.t
 import type { LayoutEditEvents, LayoutEditMethods } from "./layout-edit-protocol.ts";
 import type { AccessMe, AccessMethods } from "./access-protocol.ts";
 import type { BackupMethods } from "./backup-protocol.ts";
-import type { AiMethods, AiMine, AiProgramMethods } from "./ai-protocol.ts";
+import type { AiChoice, AiMethods, AiMine, AiProgramMethods } from "./ai-protocol.ts";
 import type { ServerMethods } from "./server-protocol.ts";
 import type { PeopleEvents, PeopleMethods } from "./people-protocol.ts";
 import type { TrashEvents, TrashMethods } from "./trash-protocol.ts";
 import type { ProjectCopyMethods } from "./project-copy.ts";
 import type { OpenDialogMethods } from "./open-protocol.ts";
 import type { PourMethods } from "./pour-protocol.ts";
+import type { TouchupMethods } from "./touchup-protocol.ts";
 import type { ParasiticsEvents, ParasiticsMethods } from "./parasitics-protocol.ts";
 import type { LayoutMeasureEvents, LayoutMeasureMethods } from "./layout-measure-protocol.ts";
 import type { RouteMethods } from "./route-protocol.ts";
@@ -69,6 +74,10 @@ import type { AnswersMethods } from "./answers-protocol.ts";
 import type { UnitsMethods } from "./units-protocol.ts";
 import type { LabMethods, LabPending, LabTermLine } from "./lab-protocol.ts";
 import type { LabAsk, LabShared, LabSharedMethods } from "./lab-shared-protocol.ts";
+import type { FromProgram, OwnCallsMethods, OwnCallState, ToProgram } from "./own-calls-protocol.ts";
+import type { RoomsMethods } from "./rooms-protocol.ts";
+import type { AiAsk, SafetyMethods } from "./safety-protocol.ts";
+import type { TasksEvents, TasksMethods } from "./tasks-protocol.ts";
 import type { BigPlotInfo, PlotBigMethods } from "./plot-big.ts";
 import type { DiagnosisMethods } from "./diagnosis-protocol.ts";
 import type { KbInkMethods, KbKeepMethods, KbWhiteboardMethods } from "./kb-ink-protocol.ts";
@@ -77,7 +86,7 @@ import type { ActivityPulse, DeviceKind, SessionMap } from "./session-map.ts";
 import type { JobInfo, WorkerInfo } from "./jobs.ts";
 import type { TraceOptions, TraceResult } from "./trace.ts";
 import type { CellRowsTable, CellRowFinding, CellOption, CellRow, ConfigUse } from "./cell-table.ts";
-import type { ExplodeRequest, FileRequest, LocalSetting, TabRequest } from "./workbench.ts";
+import type { ExplodeRequest, FileRequest, LocalSetting, PointAnswer, PointRequest, TabRequest } from "./workbench.ts";
 import type { PlotOp, PlotRequest, PlotView, PlotWindowInfo } from "./plot-view.ts";
 import type { PlotNames } from "./plot-files.ts";
 import type { PersonInfo, Symbology, UnitContext, UnitContextConfig, UnitCorrection } from "./unit-context.ts";
@@ -101,7 +110,7 @@ export const PROTOCOL = "zhinu/v6";
 
 /** What an undo or redo did, or why it didn't (D0362). `who`: "you", a person's name, "Claude" or a model id. */
 export type UndoReply =
-  | { seq: number; note: string; undone: { seq: number; who: string; changes: string[] }[]; refused?: undefined }
+  | { seq: number; /** One of the caller's `runs` went whole: the numbers of the undos (redos) that did it. */ run?: { first: number; last: number }; note: string; undone: { seq: number; who: string; changes: string[] }[]; refused?: undefined }
   | { seq?: undefined; refused: string; blocking: { seq: number; who: string; changes: string[] }[] };
 /**
  * Older protocols the server still accepts (D0013): zhinu/v1 clients get v2's per-connection designs (D0189), which are
@@ -134,6 +143,17 @@ export interface JoinOptions {
    * and its opens don't change the session's recent design. Optional and additive (old servers ignore it).
    */
   scoped?: boolean;
+}
+
+/**
+ * For an agent that opened or made a cell (batch 55 item 7): whether its person sees it. `window`: one of their windows is
+ * on it now, in either app; else it is open for the agent alone, `windows` says how many windows of theirs there are, and
+ * `line` whether one of them says what an agent made (`agentMade`): Niulang's own page doesn't.
+ */
+export interface ShownTo {
+  window: boolean;
+  windows: number;
+  line: boolean;
 }
 
 /** What kind of client a connection is (D0078). */
@@ -284,6 +304,8 @@ export interface VoiceStatus {
 
 export interface ChatStatus {
   config: ChatConfig;
+  /** Qixi runs on a server (Q0059): its Claude Code is the server's, not the one of the computer its owner sits at. */
+  onServer?: true;
   /** Credentials in the environment ("env"); otherwise only an `ant auth login` profile can work. */
   anthropic: { credentials: "env" | "profile-or-none" };
   /**
@@ -299,6 +321,8 @@ export interface ChatStatus {
   images?: DataRoute & { via: ImageModelConfig["via"] };
   /** What `ai.mine` says, for the asking person as this was asked, so an opening page asks once. Optional, additive; not with `computer`, nor for agents. */
   mine?: AiMine;
+  /** Services that the asking person's messages or pictures would go to, and that they haven't said OK to yet (Q0420). Optional, additive. */
+  asks?: AiAsk[];
 }
 
 /**
@@ -319,6 +343,8 @@ export interface ChatAttachment {
   title?: string;
   /** base64 PNG or JPEG (in a request); kept as a file in the design's chat folder, not in the transcript. */
   image?: { mediaType: "image/png" | "image/jpeg"; data: string };
+  /** The video whose pictures `image` has (Qixi Q0390, base64). It is kept with the chat for the person; no model gets it. */
+  video?: { mediaType: "video/mp4" | "video/webm"; data: string };
   /** What it shows, in words (the ink description). */
   text?: string;
   /** What the ink points at, so the agent can select or answer about exactly that. */
@@ -345,6 +371,8 @@ export interface SavedAttachment {
   title?: string;
   /** Path of the image in the design's chat folder, e.g. "attachments/2026-11-16T10-00-00-0.png". */
   image?: string;
+  /** Path of the video whose pictures it has (Q0390), beside it. */
+  video?: string;
   text?: string;
   anchors?: Anchor[];
   kind?: "image" | "file";
@@ -357,7 +385,10 @@ export interface SavedAttachment {
 
 /** One question and its answer in a design's saved chat (D0057). */
 export interface ChatExchange {
+  /** When it was saved: of an answer, when that was over. */
   at: string;
+  /** When the question was asked (optional, additive): older exchanges don't say. */
+  askedAt?: string;
   /** The person who asked. */
   by: string;
   /** The model that answered. */
@@ -386,7 +417,30 @@ export interface ChatExchange {
   item?: string;
   place?: string;
   window?: string;
+  /** Why the answer isn't whole, as its person reads it (Qixi Q0250; optional, additive): stopped, a limit, the server started again. */
+  ended?: string;
+  /** What the page called this question (a hash of it, Qixi Q0250; optional, additive): a page that lost its connection asks whether it arrived. */
+  asked?: string;
+  /** The AI that was called with an @, as it was called ("Gemini"; Qixi Q0450; optional, additive). */
+  called?: string;
+  /** Which AI that is (optional, additive): after one is removed its name can be another's. */
+  calledAi?: AiChoice;
+  /** The same message called several AIs, and so many answered before this one (Qixi Q0450; optional, additive): its question isn't a new one. */
+  follows?: number;
+  /**
+   * A note to oneself (Qixi Q0450; optional, additive): no AI got it, and none is told of it later. Its words stand here
+   * and not in `question`, which is empty: a Qixi from before it would give a question to the next AI. `answer` says to that one what this is.
+   */
+  note?: string;
+  /** What was kept with a note, not in `attachments`: an older Qixi tells the next AI the words of those. */
+  noteAttachments?: SavedAttachment[];
+  /** This note went to a program of the person's own (Qixi Q0490; optional, additive). */
+  toProgram?: ToProgram;
+  /** This note is that program's answer, in its words. */
+  fromProgram?: FromProgram;
 }
+/** What stands where a note's answer would (`ChatExchange.note`). */
+export const NOTE_ANSWER = "(A note to yourself, which no AI got. A newer Qixi shows its words.)";
 
 /**
  * Where the person is as they send a chat message (batch 24 item 6, D0447): filled in by a client with a UI, none from
@@ -535,14 +589,27 @@ export type ChatEvent =
   | { type: "tool_call"; id: string; name: string; args: unknown }
   | { type: "tool_result"; id: string; text: string; isError: boolean }
   /** `actions` (e12, D0494; optional, additive): buttons under the line, e.g. Make steps, each asking the agent `ask`. */
-  | { type: "info"; text: string; actions?: { label: string; ask: string }[] }
-  | { type: "error"; text: string }
+  /** `short` (Qixi Q0250; additive): why the answer isn't whole, from what runs the model: too many steps, too long, declined. The server says it at the end, as an error. */
+  | { type: "info"; text: string; actions?: { label: string; ask: string }[]; short?: true }
+  /** `goOn` (Qixi Q0210, additive): this AI's day is over; the same chat goes on with this model of the person's own key, at one tap. */
+  | { type: "error"; text: string; goOn?: { model: string; name: string } }
   /** Claude Code asks (Qixi Q0015; additive): a card with the answers; to every window of the person in this chat. */
   | { type: "permission"; request: PermissionRequest }
   /** A card was answered (or Claude Code took the question back: "cancelled"); every window drops its buttons. */
   | { type: "permission_done"; id: string; answer: PermissionAnswer | "cancelled"; by?: string }
   /** Claude Code's mode for this window's chat was set from somewhere else, the session map (Qixi Q0087; additive): the chat reads `chat.agent` again. */
   | { type: "mode"; mode: ClaudeCodeMode }
+  /**
+   * An answer that this page didn't see from its start (Qixi Q0250; additive), to a page that asked (`chat.now`): the question and all that was
+   * said and done so far. `id`: the same answer sent again takes the place of the one before. `running`: more events follow. `instead`: it is the saved chat's last exchange, shown with its steps. `ended`: why it isn't whole.
+   */
+  | { type: "resume"; id: string; question: string; at?: string; /** When it was over, of one that is. */ over?: string; /** As in `ChatExchange`. */ called?: string; calledAi?: AiChoice; follows?: number; attachments?: ChatAttachment[]; saved?: SavedAttachment[]; events: ChatEvent[]; running: boolean; instead?: true; ended?: string }
+  /** What became of a message to a program of the person's own (Qixi Q0490; additive), to the pages that show its chat. `back`: it was taken back. */
+  /** The message went to these programs of the person's own as well (Qixi Q0510). */
+  | { type: "called"; to: ToProgram[] }
+  | { type: "program"; call: string; state: OwnCallState | "back"; answer?: { name: string; text: string } }
+  /** Who wrote the text just said (Qixi Q0360; additive): the words that `ChatExchange.model` keeps. */
+  | { type: "by"; model: string }
   | { type: "done" };
 
 /**
@@ -641,7 +708,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, TouchupMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, OwnCallsMethods, SafetyMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -717,7 +784,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** `open: false` (batch 30 e6, D0500): made and saved, not opened on this connection (Add a cell… in the Workspace only adds). Additive. */
   /** `library` (Zhinü D0514): made inside that knowledge base library (`libraries/<library>/<folder>`) instead of a project, e.g. a part's bench beside it (Qixi Q0023). Additive. */
   /** Refused when a cell of the same project has the name (Qixi Q0101): the error's `there` says which and whose. One elsewhere: made, and `also` names it. */
-  "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string; also?: CellThere } };
+  "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string; also?: CellThere; shown?: ShownTo } };
   /** The cells a name means for something new in this project or library (Qixi Q0101), so a form can ask before it goes on: `there` has the name in the same place, `also` elsewhere. Additive. */
   "cell.named": { params: { name: string; project?: string; library?: string; /** What is to be made, when it is only a part or only an assembly. */ as?: "part" | "assembly" }; result: { there?: CellThere; also?: CellThere } };
   /** The examples that come with Qixi (Q0062); `cell`: already in the knowledge base, as this cell. Additive. */
@@ -741,18 +808,18 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * This and the imports below (Qixi Q0101, additive): files imported before open the cell that is there, which `there`
    * names, unless `another` asks for one of its own. A cell that only has the name is a refusal, as `cell.create`'s.
    */
-  "cell.importNetlist": { params: { name?: string; text?: string; path?: string; another?: boolean; /** A person typed the name: a file that is here already is said (`error.there`, why "file") and not opened. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; format: string; parts: number; nets: number; warnings: string[] } };
+  "cell.importNetlist": { params: { name?: string; text?: string; path?: string; another?: boolean; /** A person typed the name: a file that is here already is said (`error.there`, why "file") and not opened. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; format: string; parts: number; nets: number; warnings: string[] } };
   /**
    * A design read in the page from another tool's files (e.g. Altium .SchDoc,
    * D0059), saved as a new design and opened; marked imported from `ref`.
    */
-  "cell.importProject": { params: { /** Empty: Qixi names it, with a number when that is taken. */ name: string; project: Project; ref: string; /** `filesHash` of the files it was read from. */ hash?: string; another?: boolean; /** As `cell.importNetlist`'s. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere } };
+  "cell.importProject": { params: { /** Empty: Qixi names it, with a number when that is taken. */ name: string; project: Project; ref: string; /** `filesHash` of the files it was read from. */ hash?: string; another?: boolean; /** As `cell.importNetlist`'s. */ named?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo } };
   /** Altium .SchDoc files on this computer as a new design (D0059). */
-  "cell.importAltium": { params: { paths: string[]; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
+  "cell.importAltium": { params: { paths: string[]; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; warnings: string[]; parts: number } };
   /** A PADS Logic ASCII schematic export (.txt) on this computer as a new design (D0062). */
-  "cell.importPads": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
+  "cell.importPads": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; warnings: string[]; parts: number } };
   /** An OrCAD Capture .DSN (Capture 16 and later) on this computer as a new design; experimental (D0061). */
-  "cell.importOrcad": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; warnings: string[]; parts: number } };
+  "cell.importOrcad": { params: { path: string; name?: string; another?: boolean }; result: { designId: string; there?: CellThere; also?: CellThere; shown?: ShownTo; warnings: string[]; parts: number } };
   /** The open design as a netlist for another tool, written to exports/<format>/ (D0054). */
   "cell.exportNetlist": { params: { format: "orcadpcb2" | "pads" | "cadstar" | "cdl" | "protel" | "allegro" | "edif"; /** A row of the cell's table (Q0007): its unfitted parts are left out. */ row?: string }; result: { file: string; text: string } };
   /**
@@ -766,7 +833,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * Written to the cell's config view (Q0021). `default`: make it the default config. `note`: why this config exists,
    * a node of the config view's knowledge.
    */
-  "cell.setRow": { params: { cell?: string; row: CellRow; options?: CellOption[]; default?: boolean; note?: string }; result: CellTableInfo };
+  "cell.setRow": { params: { cell?: string; row: CellRow; options?: CellOption[]; default?: boolean; note?: string; /** Designators whose numbers in this config the caller has checked: they are right for the part as it is now. Kept with who said so; an agent's check is said in the lists. */ confirm?: string[] }; result: CellTableInfo & { /** What to check before ordering by this config, in words. */ checks?: string[] } };
   "cell.removeRow": { params: { cell?: string; row: string }; result: CellTableInfo };
   /**
    * BOM & configs (Qixi Q0022): the model each part of the open cell uses in a config (the window's Uses column), by
@@ -774,6 +841,21 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * the default. Additive (zhinu/v3).
    */
   "cell.configUses": { params: { config?: string }; result: { config?: string; uses: ConfigUse[]; warnings: string[] } };
+  /**
+   * The whole BOM of a cell (Qixi Q0115): everything it is made of, through all levels, in every variant. A graph: each
+   * cell once per config (whole-bom.ts unfolds it, buy-list.ts adds it up). `cell`: an id; none: the open one.
+   */
+  "bom.whole": { params: { cell?: string }; result: WholeBom };
+  /** The cell's buying file (Q0115): how many, I have, ordered, boards, makers. `kept` false: the cell has no folder to keep one in. */
+  "bom.plan": { params: { cell?: string }; result: { cell: string; kept: boolean; plan: BuyPlan } };
+  /** Change it: only what is named changes; null takes an entry away. */
+  "bom.setPlan": { params: { cell?: string; change: BuyPlanChange }; result: { cell: string; kept: boolean; plan: BuyPlan } };
+  /**
+   * What no view of a cell holds (Q0115, bom-lines.ts): lines added to its BOM by hand, whether it is bought or made, and
+   * that nothing need be bought to power it. Part of the design: in the cell's config view, with a history. `undo` is the
+   * change that takes this one back; `ids`: the lines set, in order.
+   */
+  "bom.setLines": { params: { cell?: string; change: BomLinesChange }; result: { cell: string; undo: BomLinesChange; ids: string[] } };
   /** Move a cell into another project (Q0007): its id stays, links by id keep working, path mentions are rewritten. */
   /**
    * `library` (Zhinü D0514, additive): into that knowledge base library instead of a project, `project` then ignored;
@@ -785,9 +867,9 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** Link a KiCad copy to its original (re-import allowed) or cut it loose (D0058). */
   "cell.setLinked": { params: { linked: boolean }; result: { linked: boolean } };
   /** Bring edits made in KiCad into the open design (D0052). */
-  "cell.reimport": { params: Record<string, never>; result: { from: string; seq: number; summary: string[]; keptFromZhinu: number } };
+  "cell.reimport": { params: Record<string, never>; result: { from: string; seq: number; summary: string[]; keptFromZhinu: number; /** What happened to parts' order numbers (D0557). */ notes?: string[] } };
   /** `force`: a person exports although the release rules stop exports while there are blockers (D0087); agents can't. */
-  "cell.export": { params: { force?: boolean; /** A row of the cell's table (Q0007): its unfitted parts DNP, its changed values written; to `exports/kicad-<row>/`. */ row?: string; /** Symbols with a schematic behind them (D0166): KiCad sheet boxes (default) or flattened onto their parent sheet. */ symbolViews?: "sheet" | "flatten"; /** Notes to write as sheet text (Qixi Q0026): ids; default the KiCad pick remembered in the cell (`note.pick`), else none. */ notes?: string[] }; result: { dir: string; files: string[]; /** The notes written (Q0026): "2 notes: “…”, “…”" or "no notes". */ notes?: string; check?: { ok: boolean; nets: number; /** Parts whose footprint KiCad reads the same (D0176). */ footprints?: number; message: string }; /** Symbols KiCad can't take as drawn, and what the export made of each (D0166). */ changed?: { reference: string; sheet: string; libId: string; file: string; how: "sheet" | "flatten"; message: string }[]; /** Multi-page cells, and how their pages became KiCad sub-sheets (D0461): one message per cell. */ pages?: string[]; /** The starter board from a board sketch (D0076), when the design has one. */ board?: { file: string; written: boolean; message: string; warnings: string[] }; /** Layout rules from knowledge written into the project (D0093). */ rules?: { netclasses: number; dru: number; message: string } } };
+  "cell.export": { params: { force?: boolean; /** A row of the cell's table (Q0007): its unfitted parts DNP, its changed values written; to `exports/kicad-<row>/`. */ row?: string; /** Symbols with a schematic behind them (D0166): KiCad sheet boxes (default) or flattened onto their parent sheet. */ symbolViews?: "sheet" | "flatten"; /** Notes to write as sheet text (Qixi Q0026): ids; default the KiCad pick remembered in the cell (`note.pick`), else none. */ notes?: string[] }; result: { dir: string; files: string[]; /** The notes written (Q0026): "2 notes: “…”, “…”" or "no notes". */ notes?: string; /** With a config: what to check before ordering by the files, in words. */ checks?: string[]; check?: { ok: boolean; nets: number; /** Parts whose footprint KiCad reads the same (D0176). */ footprints?: number; message: string }; /** Symbols KiCad can't take as drawn, and what the export made of each (D0166). */ changed?: { reference: string; sheet: string; libId: string; file: string; how: "sheet" | "flatten"; message: string }[]; /** Multi-page cells, and how their pages became KiCad sub-sheets (D0461): one message per cell. */ pages?: string[]; /** Library parts' own footprints (D0556) that are nowhere here, so KiCad won't find them. */ footprintsMissing?: string[]; /** The starter board from a board sketch (D0076), when the design has one. */ board?: { file: string; written: boolean; message: string; warnings: string[] }; /** Layout rules from knowledge written into the project (D0093). */ rules?: { netclasses: number; dru: number; message: string } } };
   /** The open design's folders on disk, for the explorer (D0040): its workspace folder and, for KiCad designs, the original folder. */
   "files.list": { params: Record<string, never>; result: FolderListing };
   /** Read a text file from one of those folders. */
@@ -868,24 +950,29 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   "files.openInKicad": { params: { path: string }; result: { opened: string; with: "kicad" | "folder" } };
   /** Open a design for everyone in the session. */
   /** Open a design on this connection (D0189); on one that follows a window, in that window (it and its followers switch). */
-  "cell.open": { params: { id: string }; result: { designId: string; /** `id` was an old link, found by its folder's name only. */ guess?: true; /** As the event `saveProblem`: what to know about saving it. */ saveProblem?: string } };
+  "cell.open": { params: { id: string }; result: { designId: string; /** `id` was an old link, found by its folder's name only. */ guess?: true; /** As the event `saveProblem`: what to know about saving it. */ saveProblem?: string; shown?: ShownTo } };
   /** zhinu/v3: `project` is lean (no `SheetDoc.kicad`, D0204); `lean` says so. */
   /**
    * `shareLibSymbols`: the sheets' library symbols come once, in `libSymbols` (batch-6 B), and the project's sheets
    * have only those that differ from it: `unshareLibSymbols(project, libSymbols)` makes it whole. Patches in `txn`
    * are for the whole project, as always.
    */
-  "state.get": { params: { shareLibSymbols?: boolean }; result: { designId: string; /** As the event `saveProblem`. */ saveProblem?: string; project: Project; seq: number; lean?: boolean; libSymbols?: SharedLibSymbols } | null };
+  "state.get": { params: { shareLibSymbols?: boolean; /** An error with the reason, instead of null, where Qixi has one why this connection has no cell (Qixi Q0250). */ why?: boolean }; result: { designId: string; /** As the event `saveProblem`. */ saveProblem?: string; project: Project; seq: number; /** This opening of the cell: change numbers start again when it was closed and is opened anew. */ opening?: string; lean?: boolean; libSymbols?: SharedLibSymbols } | null };
   /** KiCad source text of a sheet file, for the under-the-hood explorer. */
   "source.get": { params: { file: string }; result: { text: string } };
-  dispatch: { params: { commands: CommandCall | CommandCall[]; why?: string }; result: Pick<DispatchResult, "created"> & { seq: number } };
+  /** `notes`: what else changed with it, in words (a part's order number followed its value, D0557; additive). */
+  dispatch: { params: { commands: CommandCall | CommandCall[]; why?: string }; result: Pick<DispatchResult, "created"> & { seq: number; notes?: string[] } };
   /**
    * Undo / redo the caller's own newest change (D0362). `note`: what it undid ("Undid: moved R3 (you)").
    * `refused`: a later change by someone else sits on it, in words, with `blocking`; call again with
    * `anyway` to take those too, in one step. Additive in zhinu/v3 (`seq` as before; null: nothing to undo).
+   * `runs`: own changes that belong together, by their numbers; when the newest is in one, it goes whole or not at all (Qixi Q0210, additive).
+   * `opening`: as `state.get` said it when the numbers were taken; numbers of another opening count for nothing.
    */
-  undo: { params: { anyway?: boolean }; result: UndoReply | null };
-  redo: { params: { anyway?: boolean }; result: UndoReply | null };
+  undo: { params: { anyway?: boolean; runs?: { opening: string; first: number; last: number }[] }; result: UndoReply | null };
+  redo: { params: { anyway?: boolean; runs?: { opening: string; first: number; last: number }[] }; result: UndoReply | null };
+  /** Whether the caller has a change of their own to undo or redo in the open cell, so a button can be greyed (D0555, additive). */
+  "query.undoable": { params: Record<string, never>; result: { undo: boolean; redo: boolean } };
   "query.netlist": { params: Record<string, never>; result: { nets: NetInfo[]; itemNets: [string, string][] } };
   "query.resolve": { params: { target: string }; result: { anchors: Anchor[]; description: string } };
   "query.trace": { params: { from: string; to: string; options?: TraceOptions }; result: TraceResult | null };
@@ -945,7 +1032,11 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * the server once) in `mesh` instead of the STEP in `base64`, so the page never reads a STEP (occt-import-js). A
    * model that couldn't be meshed (not a STEP, unreadable) still comes as `base64`.
    */
-  "footprint.model": { params: { path: string; mesh?: boolean }; result: { found: true; file: string; base64?: string; mesh?: string; record?: { id: string; footprint: string; line: string; level: string } } | { found: false; reason: string; tried: string[]; fetchable?: { library: string; name: string; tag: string } } };
+  /**
+   * `value` (additive): the part's value, for an LED's colour. `drawn` (additive): KiCad's file isn't here, so Qixi drew
+   * the part from its footprint (0550); `fetchable` then still says KiCad's own can be fetched.
+   */
+  "footprint.model": { params: { path: string; mesh?: boolean; value?: string }; result: { found: true; file: string; base64?: string; mesh?: string; drawn?: true; fetchable?: { library: string; name: string; tag: string }; record?: { id: string; footprint: string; line: string; level: string } } | { found: false; reason: string; tried: string[]; fetchable?: { library: string; name: string; tag: string } } };
   "footprint.check": { params: { refs?: string[] }; result: { available: boolean; parts: FootprintCheck[] } };
   /** Voice input on this machine (D0036): is it set up? */
   "voice.status": { params: Record<string, never>; result: VoiceStatus };
@@ -996,12 +1087,21 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * browser, a table (CSV, BOM, parts) or a plot. Delivered like view.show:
    * to the person an agent acts for. Nothing is fetched until the page opens it.
    */
+  /** Set up the BOM & configs window of the person the asker acts for (Qixi Q0115): it says who did, and Undo puts back what was there. */
+  "view.bom": { params: BomViewRequest; result: { delivered: number; cell: string } };
   "view.openTab": { params: TabRequest; result: { delivered: number } };
   /**
    * A browser-kept setting (theme, key strip) for the person the asker acts for (batch 29 f3, Zhinü D0498): every window
    * of theirs, in Zhinü and Niulang, gets a `local` event and applies it. Additive in zhinu/v4. `delivered`: windows reached.
    */
   "view.setLocal": { params: LocalSetting; result: { delivered: number } };
+  /**
+   * Ring a button, menu or field of the page by its name (Qixi Q0127), in every page of the person the asker acts for; answers when
+   * they have looked. `delivered`: pages asked; `pages`: what those said that answered in time. Additive in zhinu/v6.
+   */
+  "view.point": { params: PointRequest; result: { delivered: number; pages: PointAnswer[] } };
+  /** A page's answer to a `point` event, from the connection that was asked. */
+  "view.pointed": { params: { ask: string; answer: PointAnswer }; result: null };
   /** Open a text file in the person's file viewer at a line, lines highlighted (D0142): to the person the asker acts for. */
   "view.openFile": { params: FileRequest; result: { delivered: number } };
   /**
@@ -1082,9 +1182,9 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   "cell.exportPdf": { params: { notes?: string[] }; result: { dir: string; files: string[]; /** The notes drawn, in words. */ notes: string } };
   "fab.jlc": {
     /** `writer`: "zhinu" (default, D0276) plots with Zhinü's own writers from the layout database; "kicad" with kicad-cli. */
-    params: { /** Leave parts marked "do not populate" out; not given: the one rule in @zhinu/board fab/jlc.ts (they are). */ excludeDnp?: boolean; writer?: "zhinu" | "kicad"; /** A config of the cell (Qixi Q0022): its values, its parts not fitted (or taken out) left out, written to `exports/jlc-<row>/`. A Simulation only config is refused. */ row?: string; /** Notes for the package's notes.txt (Qixi Q0026): ids; default the fab pick remembered in the cell, else none. */ notes?: string[] };
+    params: { /** Leave parts marked "do not populate" out; not given: the one rule in @zhinu/board fab/jlc.ts (they are). */ excludeDnp?: boolean; writer?: "zhinu" | "kicad"; /** A config of the cell (Qixi Q0022): its values, its parts not fitted (or taken out) left out, written to `exports/jlc-<row>/`. A Simulation only config is refused. */ row?: string; /** Go on though the board has another cell's layout in a block's place than the config (or the drawing) has there, so JLC places that other cell's parts (refused otherwise, beginning with `JLC_DRAWN_IN_PLACE`). A person's yes: from an agent the server asks its person in the chat. */ placeAsDrawn?: boolean; /** Notes for the package's notes.txt (Qixi Q0026): ids; default the fab pick remembered in the cell, else none. */ notes?: string[] };
     result: {
-      dir: string; files: string[]; text: string; /** The notes written to notes.txt (Q0026), in words. */ notes?: string; ok: boolean; problems: string[]; placements: number; bomLines: number; noLcsc: string[]; /** Marked "do not populate": in neither the parts list nor the placement file. */ unfitted: string[]; /** Left out by the config: not fitted in it, or replaced with none. */ notInConfig: string[]; /** Marked on the board but not in the schematic, which decides: ordered. */ markedOnBoardOnly: string[]; /** In words, the cells' layouts placed here that are out of date. */ cellsOld?: string; /** In words, the parts in placed cells whose mark is as it was when they were placed: their schematic can't be read, or which part is which can't be told. */ marksUnsure?: string; corrected: string[];
+      dir: string; files: string[]; text: string; /** The notes written to notes.txt (Q0026), in words. */ notes?: string; ok: boolean; problems: string[]; placements: number; bomLines: number; noLcsc: string[]; /** Marked "do not populate": in neither the parts list nor the placement file. */ unfitted: string[]; /** Left out by the config: not fitted in it, or replaced with none. */ notInConfig: string[]; /** Marked on the board but not in the schematic, which decides: ordered. */ markedOnBoardOnly: string[]; /** With a config: part numbers to check before ordering, in words. */ numbers?: string[]; /** In words, the cells' layouts placed here that are out of date. */ cellsOld?: string; /** In words, the parts in placed cells whose mark is as it was when they were placed: their schematic can't be read, or which part is which can't be told. */ marksUnsure?: string; corrected: string[];
       library?: { basic: string[]; preferred: string[]; extended: string[]; unknown: string[]; noStock: string[] };
     };
   };
@@ -1148,7 +1248,11 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   "chat.configure": { params: { config: ChatConfig }; result: ChatStatus };
   /** Start answering; the answer arrives as "chat" events to this client only. */
   /** `focus`: where the person is (D0447), optional and additive. */
-  "chat.send": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus }; result: null };
+  /** `ask`: the page's own name for this question (20 to 64 letters nobody can guess; Qixi Q0250, additive). It goes on without the page for a while; `chat.now` with it says whether it arrived. */
+  "chat.send": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; /** For this message only (Qixi Q0450); absent: the one that they chose for their chat. */ ai?: AiChoice; /** Its name, as it was called. */ called?: string; /** The others that the message calls, who answer after it in this order. */ next?: { ai: AiChoice; called: string }[]; /** The person's own programs that it calls as well (Qixi Q0510): each gets the words at once. */ programs?: { id: string; called: string }[] }; result: null };
+  /** A note to oneself, kept in the chat (Qixi Q0450): no AI gets it. Answers with it as it was saved. */
+  /** `program`: it goes to this program of the person's own (`rooms.own.programs`), and to no other AI (Qixi Q0490). */
+  "chat.note": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; program?: { id: string; called: string }; /** More of them, called in the same message (Qixi Q0510). */ programs?: { id: string; called: string }[] }; result: ChatExchange & { /** What became of those. */ beside?: ToProgram[] } };
   /**
    * An old paper or scanned schematic (an image sent with a chat message, by its id, or given here) read by the
    * image model into a proposed schematic: plain code checks it (symbols, connections, ERC) and marks what's
@@ -1168,7 +1272,13 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** An image saved with the design's chat (D0074), base64, for showing an earlier message's thumbnail. */
   "chat.attachment": { params: { path: string }; result: { mediaType: string; data: string } };
   /** The open design's saved chat (D0057): earlier questions and answers, oldest first. */
-  "chat.history": { params: Record<string, never>; result: ChatExchange[] };
+  /** `ask` (Qixi Q0250, additive): the last question this page sent; a window that has chosen no chat yet is put in the one that is being answered. */
+  "chat.history": { params: { ask?: string }; result: ChatExchange[] };
+  /**
+   * After `chat.history` (Qixi Q0250; additive): an answer being given in this window's chat, or one that ended while no page was
+   * there, comes as a `resume` event, and its next steps as the others. `have`: the `at` of the last exchange shown. `arrived`: whether the question `ask` reached Qixi.
+   */
+  "chat.now": { params: { ask?: string; have?: string }; result: { arrived?: boolean; /** How long an answer goes on without its page (ms); 0: it ends with it. */ goesOnMs?: number } };
   /**
    * The person's chats (D0315; Qixi Q0019): one list, newest first, the same in every window and app; `query` filters by
    * title, text and the names of the cells a chat touched. `chatIndex`: the list version the client reads
@@ -1224,7 +1334,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * built-in chat and the MCP bridge list them from here and run them with addons.tool.run (the session
    * runs the tool as the caller). `prompts`: their system-prompt sections.
    */
-  "addons.tools": { params: Record<string, never>; result: { tools: HostToolInfo[]; prompts: { module: string; text: string }[] } };
+  "addons.tools": { params: Record<string, never>; result: { /** The one that asks may use no tools in its chat (Qixi Q0572). */ words?: true; tools: HostToolInfo[]; prompts: { module: string; text: string }[] } };
   "addons.tool.run": { params: { name: string; args?: unknown }; result: { text: string; isError: boolean } };
   /**
    * How often each "/" chat command was used on this machine (D0148): local only, never sent anywhere.
@@ -1316,9 +1426,16 @@ export interface KbCellInfo {
   name?: string;
 }
 
-export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, ParasiticsEvents, PeopleEvents, CodeEvents {
+export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvents, TrashEvents, LayoutMeasureEvents, ParasiticsEvents, PeopleEvents, CodeEvents, TasksEvents {
   /** A design was opened (clients reload state). */
   opened: { designId: string; /** Read again because another program changed its files (Qixi Q0102): what to tell the person. */ note?: string };
+  /** A cell's buying file changed (Qixi Q0115). */
+  buying: { cell: string; plan: BuyPlan };
+  /** Set up the BOM & configs window (Qixi Q0115), as asked by `by`; `here`: the cell is the one this window has open. */
+  bomView: BomViewRequest & { cell: string; here: boolean; by: Actor };
+  /** The person's agent made a cell that none of their windows shows (batch 55 item 7; additive in zhinu/v6): said there, with a way to it. To that person's windows. */
+  /** `threeD`: it has no schematic, so it is shown in 3D. */
+  agentMade: { cell: string; title: string; by: Actor; threeD?: boolean };
   /** An open cell's id changed (Qixi Q0084; additive in zhinu/v6): a KiCad file kept as a cell for the first time, or its README's id changed. The same cell stays open. `note`: another cell has the KiCad file's name, so there are two now (Q0101). */
   cellId: { from: string; to: string; note?: string };
   /** An open cell's changes can't be saved in its folder (Qixi Q0084; additive in zhinu/v6): `text` says why and where they are kept; none: they are saved again. */
@@ -1358,6 +1475,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   tab: TabRequest & { by: Actor };
   /** A browser-kept setting changed by an agent (view.setLocal, D0498); to every window of the person it acts for. */
   local: LocalSetting & { by: Actor };
+  /** Look for a control and ring it (view.point, Q0127); to every page of the person it acts for, which answers with `view.pointed`. `from`: the same for all of one agent's, so that none clears another's. */
+  point: PointRequest & { ask: string; from: string; by: Actor };
   openFile: FileRequest & { by: Actor };
   /** Explode sub-sheets in the schematic view (D0091); sent to the person the asker acts for. */
   explode: ExplodeRequest & { by: Actor };
@@ -1379,6 +1498,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   labShared: { shares: LabShared[]; ended?: { id: string; text: string } };
   /** A question for the instrument this page shares; only ever sent to the connection that shares it. */
   labAsk: LabAsk;
+  /** Something in a shared room changed (Qixi Q0122): never what, so nothing is told to who may not read it. */
+  rooms: { room: string };
   /** A big plot's summaries moved on, finished or failed (D0464); to the connection that opened it. */
   plotBig: BigPlotInfo;
   /** The simulation model library changed (D0122). */

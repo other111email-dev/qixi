@@ -15,7 +15,7 @@ import type { OcctResult } from "@qixi/step";
 import { readStepOrMesh } from "./step.ts";
 
 /** `record`: the model's record line when it is a recorded model (D0425); `fetchable`: missing, but in KiCad's library (D0426). */
-export type ModelRead = { result: OcctResult; file: string; ms: number; record?: string } | { missing: string; fetchable?: { library: string; name: string; tag: string } };
+export type ModelRead = { result: OcctResult; file: string; ms: number; record?: string; drawn?: true; fetchable?: { library: string; name: string; tag: string } } | { missing: string; fetchable?: { library: string; name: string; tag: string } };
 
 const models = new Map<string, Promise<ModelRead>>();
 const queue: { path: string; run: () => Promise<void>; urgent: boolean }[] = [];
@@ -38,24 +38,28 @@ async function pump() {
   }
 }
 
-/** Read one model file (cached by path). */
-export function loadModel(client: SessionClient, path: string, opts: { urgent?: boolean } = {}): Promise<ModelRead> {
-  let p = models.get(path);
+/** What a model is kept under: its path, and an LED's value too, whose colour a drawn one takes (0550). */
+export const modelKey = (path: string, value?: string) => (value && /\/LED_[^/]*$/.test(path) ? `${path}\n${value}` : path);
+
+/** Read one model file (cached by its key). */
+export function loadModel(client: SessionClient, key: string, opts: { urgent?: boolean } = {}): Promise<ModelRead> {
+  const [path = key, value] = key.split("\n");
+  let p = models.get(key);
   if (!p) {
     p = new Promise<ModelRead>((resolve, reject) => {
       queue.push({
-        path,
+        path: key,
         urgent: !!opts.urgent,
         run: async () => {
           try {
             // The model's mesh, made on the server (batch 41 m1): the page reads no STEP unless the server sends one.
-            const r = await client.call("footprint.model", { path, mesh: true });
+            const r = await client.call("footprint.model", { path, mesh: true, ...(value ? { value } : {}) });
             if (!r.found) return resolve({ missing: r.reason, ...(r.fetchable ? { fetchable: r.fetchable } : {}) });
             const t0 = performance.now();
             const bin = atob(r.mesh ?? r.base64 ?? "");
             const bytes = new Uint8Array(bin.length);
             for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            resolve({ result: await readStepOrMesh(bytes), file: r.file, ms: performance.now() - t0, ...(r.record ? { record: r.record.line } : {}) });
+            resolve({ result: await readStepOrMesh(bytes), file: r.file, ms: performance.now() - t0, ...(r.record ? { record: r.record.line } : {}), ...(r.drawn ? { drawn: true as const, ...(r.fetchable ? { fetchable: r.fetchable } : {}) } : {}) });
           } catch (e) {
             reject(e);
           }
@@ -63,11 +67,11 @@ export function loadModel(client: SessionClient, path: string, opts: { urgent?: 
       });
       void pump();
     });
-    p.catch(() => models.delete(path));
-    models.set(path, p);
+    p.catch(() => models.delete(key));
+    models.set(key, p);
   } else if (opts.urgent) {
     // Already queued for the board: move it to the front.
-    for (const q of queue) if (q.path === path) q.urgent = true;
+    for (const q of queue) if (q.path === key) q.urgent = true;
   }
   return p;
 }
@@ -75,10 +79,10 @@ export function loadModel(client: SessionClient, path: string, opts: { urgent?: 
 /** Forget what was read for these paths (a model was fetched into the workspace, D0426): the next view asks again. */
 export function forgetModels(paths?: string[]): void {
   if (!paths) {
-    for (const [k, v] of models) void v.then((r) => "missing" in r && models.delete(k));
+    for (const [k, v] of models) void v.then((r) => ("missing" in r || r.drawn) && models.delete(k));
     return;
   }
-  for (const p of paths) models.delete(p);
+  for (const p of paths) for (const k of [...models.keys()]) if (k === p || k.startsWith(`${p}\n`)) models.delete(k);
 }
 
 /** Already read (or known missing) without waiting? */
@@ -96,6 +100,8 @@ export interface ModelsState {
   files: number;
   /** Boxes because the footprint names no 3D model. */
   noModel: string[];
+  /** Parts Qixi drew from their footprint, KiCad's own model not being here (0550). */
+  drawn: number;
   /** Boxes because no named file is on this computer (or it couldn't be read). */
   missing: string[];
   /** Time spent reading STEP files, ms (for the report of a big board). */
@@ -108,9 +114,10 @@ export function modelsNote(m: ModelsState | undefined): string {
   const parts = (n: number) => `${n} part${n === 1 ? "" : "s"}`;
   if (m.reading) return `reading 3D models ${m.files - m.reading}/${m.files}…`;
   const boxed = m.noModel.length + m.missing.length;
-  if (!boxed) return m.shown ? "every part with its 3D model" : "";
+  const made = m.drawn ? `${m.drawn === m.shown ? "3D models" : `${m.drawn} of the 3D models`} drawn by Qixi from the footprints` : "";
+  if (!boxed) return made || (m.shown ? "every part with its 3D model" : "");
   const why = m.noModel.length && m.missing.length ? `${m.noModel.length} name none, ${m.missing.length} whose model file isn't here` : m.noModel.length ? "none named" : "model file not here";
-  return `${boxed === 1 ? "1 part" : parts(boxed)} without a 3D model (${why}): pads only, or a see-through box where the height is known`;
+  return `${boxed === 1 ? "1 part" : parts(boxed)} without a 3D model (${why}): pads only, or a see-through box where the height is known${made ? `; ${made}` : ""}`;
 }
 
 /** The part numbers a board part carries in its fields (MPN, LCSC, …), for per-part model choices (D0427). */

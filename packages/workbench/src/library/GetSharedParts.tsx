@@ -30,10 +30,12 @@ const GROUPS: [SharedPartChange["change"], string][] = [
 const size = (bytes: number) => (bytes < 1e6 ? `${Math.ceil(bytes / 1e3)} kB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
 function Part({ p, back, onBack }: { p: SharedPartChange; back: boolean; onBack(on: boolean): void }) {
-  const detail = p.change === "changed" ? p.what?.join(", ") : p.change === "yours" || p.change === "refused" ? p.why : p.description;
+  const detail = p.change === "changed" ? [p.version === undefined ? "" : p.from === undefined ? `version ${p.version}` : `version ${p.from} → ${p.version}`, p.what?.join(", ")].filter(Boolean).join(": ") : p.change === "yours" || p.change === "refused" ? p.why : p.description;
   return (
     <li data-part={p.name} data-change={p.change}>
       <b>{p.name}</b>{detail ? <> <span className="muted">{detail}</span></> : null}
+      {p.mistake && <div className="fp-warn">Version {p.from} has a known mistake: {p.mistake}</div>}
+      {p.changes?.map((c) => c.note && <div key={c.version}>{p.changes!.length > 1 ? `${c.version}: ` : ""}{c.note}</div>)}
       {p.change !== "refused" && p.change !== "same" && p.notes?.map((n) => <div key={n} className="fp-warn">{n}</div>)}
       {p.change === "deleted" && <label><input type="checkbox" checked={back} onChange={(e) => onBack(e.target.checked)} /> Bring back</label>}
     </li>
@@ -86,6 +88,7 @@ export function GetSharedParts({ client, onClose, onShow, toast }: { client: Ses
             return parts.length ? (
               <div key={change} role="group" aria-label={title}>
                 <div className="libview-head">{title} ({parts.length})</div>
+                {change === "changed" && <div className="muted">Cells that use them keep the version they have. The Library view offers the new one there.</div>}
                 <ul className="shared-parts">{parts.map((p) => <Part key={p.name} p={p} back={back.includes(p.name)} onBack={(on) => setBack((b) => (on ? [...b, p.name] : b.filter((x) => x !== p.name)))} />)}</ul>
               </div>
             ) : null;

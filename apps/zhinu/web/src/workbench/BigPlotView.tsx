@@ -12,7 +12,8 @@
  * X only, Ctrl+wheel Y only; right-drag pans, a drag draws the zoom box
  * (D0531); Fit (Home) shows it all, rounded out to ticks. Ticks are round exact values (plot-ticks.ts).
  */
-import { type BigPlotInfo, type BigPlotSlice, fitRange, fitValues, niceTicks, type SessionClient, siFormat, type TickNotation, zoomRange } from "@zhinu/core";
+import { touchMove } from "./plot-touch.ts";
+import { type BigPlotInfo, type BigPlotSlice, fitRange, fitValues, niceTicks, panRange, type SessionClient, siFormat, type TickNotation, zoomRange } from "@zhinu/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const COLOURS = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00", "#F0E442", "#999999"];
@@ -213,12 +214,29 @@ export function BigPlotView({ info: first, client, title, dark }: { info: BigPlo
     drag.current = undefined;
     setZoomBox(undefined);
   };
+  // Fingers: one moves it, two zoom it.
+  const fingers = useRef<Map<number, { x: number; y: number }>>(new Map()), held = useRef<{ from: { x: number; y: number }[]; x: Range; y: Range } | undefined>(undefined);
+  const hold = () => void (held.current = fingers.current.size && x && y ? { from: [...fingers.current.values()], x, y } : undefined);
+  const finger = (e: React.PointerEvent) => { const b = canvas.current!.getBoundingClientRect(); fingers.current.set(e.pointerId, { x: e.clientX - b.left, y: e.clientY - b.top }); };
+  const lift = (e: React.PointerEvent) => void (fingers.current.delete(e.pointerId) && hold());
   const onDown = (e: React.PointerEvent) => {
-    if (!x || !y || drag.current) return;
+    if (e.pointerType === "touch" && x && y && fingers.current.size < 2) {
+      (e.target as Element).setPointerCapture?.(e.pointerId);
+      return finger(e), hold();
+    }
+    if (e.pointerType === "touch" || !x || !y || drag.current) return;
     (e.target as Element).setPointerCapture?.(e.pointerId);
-    drag.current = { cx: e.clientX, cy: e.clientY, x, y, pan: e.button !== 0 || e.pointerType === "touch" };
+    drag.current = { cx: e.clientX, cy: e.clientY, x, y, pan: e.button !== 0 };
   };
   const onMove = (e: React.PointerEvent) => {
+    const h = held.current;
+    if (h && fingers.current.has(e.pointerId)) {
+      finger(e);
+      const { f, at, by } = touchMove(h.from, [...fingers.current.values()]);
+      const rx = zoomRange(h.x, h.x.min + ((at.x - area.l) / area.w) * (h.x.max - h.x.min), f.x), ry = zoomRange(h.y, h.y.max - ((at.y - area.t) / area.h) * (h.y.max - h.y.min), f.y);
+      setX(panRange(rx, -by.x / area.w));
+      return setY(panRange(ry, by.y / area.h));
+    }
     const d = drag.current;
     if (!d) return;
     if (!d.pan) return setZoomBox(Math.hypot(e.clientX - d.cx, e.clientY - d.cy) < 4 ? undefined : boxAt(e));
@@ -252,7 +270,7 @@ export function BigPlotView({ info: first, client, title, dark }: { info: BigPlo
             </div>
           )}
           {(info.error || error) && <div className="wb-message error" role="alert">{info.error ?? error}</div>}
-          <canvas ref={canvas} style={{ width: size.w, height: size.h, touchAction: "none" }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => (drag.current = undefined, setZoomBox(undefined))} onContextMenu={(e) => e.preventDefault()} aria-label="Plot" />
+          <canvas ref={canvas} style={{ width: size.w, height: size.h, touchAction: "none" }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={(e) => (lift(e), onUp(e))} onPointerCancel={(e) => (lift(e), drag.current = undefined, setZoomBox(undefined))} onContextMenu={(e) => e.preventDefault()} aria-label="Plot" />
           {zoomBox && <div className="plot-boxzoom" style={{ display: "block", ...zoomBox }} />}
         </div>
         <aside className="plot-side-legend" aria-label="Legend">

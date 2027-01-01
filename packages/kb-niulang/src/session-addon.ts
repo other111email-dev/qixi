@@ -10,6 +10,7 @@
  *    so the session's gating and the caller's provenance apply.
  *  - A prompt section for the chat agent while the add-on is on.
  */
+import { asDoer } from "./undo.ts";
 import type { Server } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type Engine, featuresOn, legacyCellFields, type Method, type Methods, MODULES as NIULANG_MODULES, NIULANG_SESSION_API_VERSION, NIULANG_SESSION_METHODS, type NiulangView } from "@niulang/core";
@@ -24,6 +25,7 @@ import { MAIN_STATE_READS, MAIN_THREAD_READS, NiulangReadWorker, offThread, read
 import type { ReadOpts } from "./read-worker.ts";
 import { InUse } from "./in-use.ts";
 import { kbFile, sendKbFile } from "./server.ts";
+import { calculating } from "./strength.ts";
 import { NIULANG_INSTRUCTIONS, NIULANG_TOOLS } from "./tools.ts";
 
 export const NIULANG_ADDON_ID = "niulang";
@@ -76,11 +78,14 @@ export const NIULANG_ADDON_MANIFEST: ModuleManifest = {
 };
 
 /** What the chat agent is told while the add-on is on. */
-export const NIULANG_PROMPT = `You are also helping with mechanical cells (牛郎 Niulang): enclosures, the boards in them, and whether they fit. ${NIULANG_INSTRUCTIONS} niulang_cells lists the cells (parts, boards, assemblies); niulang_show on a board cell counts its holes by kind and size (mounting, plated pad, non-plated, via) and gives its outline and tallest parts, read from its KiCad board. There may be no schematic open, and the person may not use Zhinü at all: that's normal here. For a question about a Niulang item (its holes, size, parts, fit), use the niulang_* tools, never Zhinü's schematic tools (get_layout, list_cells, open_cell), and don't ask for a cell to be opened in Zhinü.`;
+export const NIULANG_PROMPT = `You are also helping with mechanical cells (牛郎 Niulang): enclosures, the boards in them, and whether they fit. ${NIULANG_INSTRUCTIONS} niulang_cells lists the cells (parts, boards, assemblies); niulang_show on a board cell counts its holes by kind and size (mounting, plated pad, non-plated, via) and gives its outline and tallest parts, read from its KiCad board. There may be no schematic open, and the person may not use Zhinü at all: that's normal here. For a question about a Niulang item (its holes, size, parts, fit), use the niulang_* tools, never Zhinü's schematic tools (get_layout, list_cells, open_cell), and don't ask for a cell to be opened in Zhinü. A new part you make opens in the person's 3D window by itself, and the tool's answer says so; to show one that is there already, use open_tab with tab "3d" and its cell id.`;
 
 /** The writer a session caller is (Zhinü D0016): a person by their handle, an agent by its model, for its person. */
 const byOf = (a: Actor) => (a.kind === "human" ? a.id : a.model);
 
+/** Who holds the wheel (Niulang 0270): a person, in whichever window, or one of their agents; two people's agents of one model are two. */
+const DRIVES = new Set(["motion.drive", "motion.steer"]);
+const driverOf = ({ actor: a, whose, connection }: Pick<Parameters<HostAddonHandler>[1], "actor" | "whose" | "connection">) => ({ id: whose ?? connection, name: a.kind === "human" ? a.id : a.onBehalfOf ? `${a.model} for ${a.onBehalfOf}` : a.model });
 /** What each person has open in Niulang's app (Niulang D0027): the context line their chat agent gets, by handle. */
 export type NiulangViews = Map<string, string>;
 
@@ -151,8 +156,10 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
   // One handler set per kind of writer (makeHandlers takes it at construction; building one is cheap).
   const sets = new Map<string, Handlers>();
   // An agent's set also carries its person's "Agent changes" mode (Zhinü D0380), read from the session on each call.
-  const keyOf = (a: Actor, agentEdits: "propose" | "direct") => (a.kind === "human" ? "human" : `agent:${a.onBehalfOf ?? ""}:${agentEdits}:${a.provider}`);
-  const optsOf = (a: Actor, agentEdits: "propose" | "direct"): ReadOpts => ({ writerKind: a.kind === "human" ? "human" : "agent", agentEdits, ...(a.kind === "agent" && a.onBehalfOf ? { onBehalfOf: a.onBehalfOf } : {}), ...(a.kind === "agent" ? { provider: a.provider } : {}) });
+  // Its records keep a writer's provider as text: who asked for it in a shared room stands there (Q0572).
+  const from = (a: Actor & { kind: "agent" }) => (a.askedBy ? `${a.provider}, asked by ${a.askedBy.name}` : a.provider);
+  const keyOf = (a: Actor, agentEdits: "propose" | "direct") => (a.kind === "human" ? "human" : `agent:${a.onBehalfOf ?? ""}:${agentEdits}:${from(a)}`);
+  const optsOf = (a: Actor, agentEdits: "propose" | "direct"): ReadOpts => ({ writerKind: a.kind === "human" ? "human" : "agent", agentEdits, ...(a.kind === "agent" && a.onBehalfOf ? { onBehalfOf: a.onBehalfOf } : {}), ...(a.kind === "agent" ? { provider: from(a) } : {}) });
   const forActor = (a: Actor, agentEdits: "propose" | "direct" = "direct"): Handlers => {
     const key = keyOf(a, agentEdits);
     let h = sets.get(key);
@@ -173,7 +180,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
   let mainState = false;
   /** The item last warmed in the engine for a page (one value: nothing to grow). */
   let lastWarmed: string | undefined;
-  const run = async (a: Actor, agentEdits: "propose" | "direct" | undefined, m: string, params: unknown): Promise<unknown> => {
+  const run = async (a: Actor, agentEdits: "propose" | "direct" | undefined, m: string, params: unknown, doer?: Parameters<typeof asDoer>[0]): Promise<unknown> => {
     const edits = agentEdits ?? "direct";
     if (reads?.usable && offThread(m, params) && writing === 0 && !(mainState && MAIN_STATE_READS.has(m))) {
       const on = NIULANG_MODULES.filter((x) => features.has(x.id)).map((x) => x.id);
@@ -192,7 +199,8 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
     }
     if (MAIN_THREAD_READS.has(m) && !m.startsWith("strength.") && !m.startsWith("motion.") && !m.startsWith("vibration.") && !m.startsWith("heat.") && !m.startsWith("slicer.") && m !== "engine.get") mainState = true;
     try {
-      return await (forActor(a, edits)[m as Method] as (p: unknown) => Promise<unknown>)(params);
+      // Whose undo it is on: this person's, or this agent's of theirs, whatever its model.
+      return await asDoer(doer, () => (forActor(a, edits)[m as Method] as (p: unknown) => Promise<unknown>)(params));
     } finally {
       if (w) {
         writing--;
@@ -245,7 +253,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
     const m = name.slice("niulang.".length) as Method;
     out[name] = (async (params: Record<string, unknown> | undefined, ctx) => {
       // Who wrote it is the caller (from hello), whatever `by` a client sends.
-      const { by: _ignored, ...rest } = params ?? {};
+      const { by: _ignored, who: _nor, ...rest } = params ?? {};
       if (m === "engine.get") await theEngine();
       // route.get reads only, except its `sweep`: that runs the engine and writes the STEP, so it needs what writing a
       // route does (edit_design, Zhinü D0069; batch 33 review fix 2). The session checks methods; this checks the flag.
@@ -254,7 +262,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
         if (!roleAllows(role, "edit_design")) throw new Error(refusalMessage(role, "niulang.route.get with sweep", "edit_design"));
       }
       // The old cell field names beside the new ones for one version (session API 34, D0467).
-      return legacyCellFields(m, await run(ctx.actor, ctx.agentEdits, m, { ...rest, by: byOf(ctx.actor) }) as never);
+      return legacyCellFields(m, await run(ctx.actor, ctx.agentEdits, m, { ...rest, by: byOf(ctx.actor), ...(DRIVES.has(m) ? { who: driverOf(ctx) } : {}) }, { id: ctx.whose ?? ctx.connection, writes: ctx.writes }) as never);
     }) as HostAddonHandler;
   }
   return out;
@@ -263,7 +271,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
 /** Shared by every design, or brought in from outside, or running a program of this computer (Qixi Q0094): the owner's (Qixi Q0058). */
 const OWNERS = new Set(["library.add", "slicer.get", "slicer.set", "slicer.slice", "slicer.open", "slicer.stop", "slicer.now", "slicer.save"]);
 /** Long work in the engine that writes nothing: not for someone who only looks. */
-const HEAVY = new Set(["clash.sweep", "draw.check", "mesh.look", "body.exact", "make.check", "strength.stop", "motion.stop"]);
+const HEAVY = new Set(["clash.sweep", "draw.check", "mesh.look", "body.exact", "make.check", "strength.stop", "motion.stop", "motion.drive", "motion.steer", "motion.park"]);
 
 /**
  * What a signed-in person needs for each command (Qixi Q0058), from the list of what writes (kept.ts): reads for a
@@ -275,7 +283,7 @@ export function niulangAccess(method: string, params: unknown): AccessLevel | un
   const m = method.replace(/^niulang\./, "");
   if (!(m in NIULANG_WRITERS) && !NIULANG_READS.has(m)) return undefined;
   const p = (params ?? {}) as Record<string, unknown>;
-  if (OWNERS.has(m) || p["out"] !== undefined || (m === "step.import" && p["path"] !== undefined)) return "owner";
+  if (OWNERS.has(m) || p["out"] !== undefined || ((m === "step.import" || m === "motion.import") && p["path"] !== undefined)) return "owner";
   return writes(m, params) || HEAVY.has(m) ? "editor" : "viewer";
 }
 
@@ -414,13 +422,14 @@ export function niulangAddon(): HostAddon & { warm(): void; inUse: InUse } {
       const it = windows.get(connection)?.item;
       return it ? { dir: `${it.dir.replace(/\/+$/, "")}/mechanical/chat`, id: it.id, label: it.title } : undefined;
     },
+    working: calculating,
     closed: (connection) => {
       windows.delete(connection);
       inUse.closed(connection);
     },
     access: niulangAccess,
     // Naming refs and keeping interfaces change the knowledge base's mechanical records (Zhinü D0069).
-    capabilities: { "niulang.ref.name": "edit_design", "niulang.ref.rename": "edit_design", "niulang.interface.add": "edit_design", "niulang.pad": "edit_design", "niulang.mate.add": "edit_design", "niulang.mate.edit": "edit_design", "niulang.mate.decide": "edit_design", "niulang.mate.remove": "edit_design", "niulang.walkthrough.set": "annotate", ...Object.fromEntries(["feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "body.recompute", "body.import", "body.exact", "step.import", "direct", "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "intent.add", "library.place", "library.add", "colour.set", "tolerance.set", "route.set", "route.remove", "route.decide", "route.length", "route.lengthDecide"].map((m) => [`niulang.${m}`, "edit_design"])) },
+    capabilities: { "niulang.ref.name": "edit_design", "niulang.ref.rename": "edit_design", "niulang.interface.add": "edit_design", "niulang.pad": "edit_design", "niulang.mate.add": "edit_design", "niulang.mate.edit": "edit_design", "niulang.mate.decide": "edit_design", "niulang.mate.remove": "edit_design", "niulang.walkthrough.set": "annotate", ...Object.fromEntries(["feature.add", "feature.edit", "feature.rename", "feature.suppress", "feature.delete", "feature.move", "body.rollback", "feature.decide", "body.recompute", "body.import", "body.exact", "step.import", "direct", "assembly.create", "assembly.add", "assembly.remove", "assembly.supplied", "assembly.mirror", "assembly.place", "assembly.shape", "intent.add", "library.place", "library.add", "colour.set", "tolerance.set", "route.set", "route.remove", "route.decide", "route.length", "route.lengthDecide"].map((m) => [`niulang.${m}`, "edit_design"])) },
   };
 }
 

@@ -55,4 +55,15 @@ describe("ink with a 3D window open", () => {
     const flat = withViewInk(z, { ...v, flat: () => true });
     expect([flat.flat!(both.marks()[0]!, "s"), flat.flat!({ ...both.marks()[0]!, space: sheet }, "s")]).toEqual([true, false]);
   });
+  it("over the 3D ink is shown and kept as the 3D's store says, for the window asked about (Niulang 0269); a sheet's never asks it", () => {
+    const onPart = [{ id: "s", points: [{ x: 9, y: 9 }] }] as never, kept = { space: v3d, stroke: onPart[0] };
+    const shown = vi.fn(() => onPart), asKept = vi.fn(() => kept as never);
+    const both = withViewInk(fake("z"), { ...fake("v"), shown, asKept });
+    const over = { space: v3d, strokes: st } as never, sheets = { space: sheet, strokes: st } as never;
+    expect(both.shown!(over, "view:1:lid")).toBe(onPart);
+    expect(shown).toHaveBeenCalledWith(over, "view:1:lid");
+    expect(both.asKept!(over, "s")).toBe(kept);
+    expect([both.shown!(sheets), both.asKept!(sheets, "s")]).toEqual([st, undefined]);
+    expect([shown.mock.calls.length, asKept.mock.calls.length]).toEqual([1, 1]);
+  });
 });

@@ -162,8 +162,8 @@ export function useReviewLens(): LensState {
     if (!front) return;
     const S = () => sNow.current;
     const defs: CommandDef[] = [
-      { id: "view.review", title: "What did the agent just do: its new and changed faces tinted, in words on the strip", short: "Review", where: "3D view", kind: "view", words: ["review", "agent", "changes", "what changed", "diff", "inspect", "claude"], ...(k("review") ? { key: k("review") } : {}), strip: ["niulang.idle", "niulang.assembly"], hidden: () => !hasChanges() && !hasClash(), active: () => st.on, run: () => toggleReview(S()) },
-      { id: "view.reviewBefore", title: "Review: before / after the agent's changes", get short() { return st.before ? "After" : "Before"; }, where: "3D view", kind: "view", words: ["before", "after", "compare", "diff"], ...(k("reviewBefore") ? { key: k("reviewBefore") } : {}), strip: ["niulang.review"], disabled: () => (canBefore() ? false : "Nothing changed shape or place"), active: () => st.before, run: () => toggleBefore(S()) },
+      { id: "view.review", title: "What did the agent just do: its new and changed faces tinted, in words on the strip", short: "Review", notOnPhone: true, where: "3D view", kind: "view", words: ["review", "agent", "changes", "what changed", "diff", "inspect", "claude"], ...(k("review") ? { key: k("review") } : {}), strip: ["niulang.idle", "niulang.assembly"], hidden: () => !hasChanges() && !hasClash(), active: () => st.on, run: () => toggleReview(S()) },
+      { id: "view.reviewBefore", again: true, title: "Review: before / after the agent's changes", get short() { return st.before ? "After" : "Before"; }, where: "3D view", kind: "view", words: ["before", "after", "compare", "diff"], ...(k("reviewBefore") ? { key: k("reviewBefore") } : {}), strip: ["niulang.review"], disabled: () => (canBefore() ? false : "Nothing changed shape or place"), active: () => st.before, run: () => toggleBefore(S()) },
       { id: "view.reviewDone", title: "Done: leave the review", short: "Done", where: "3D view", kind: "view", key: "escape", strip: ["niulang.review"], run: () => set({ on: false, before: false }) },
     ];
     return registerCommands(defs);

@@ -94,7 +94,7 @@ const HELP_END = [
   "The `#id`s are the short ones the other commands show. With a model, you can also just ask in your own words.",
   NOT_A_COMMAND,
 ];
-const help = (extra: string[] = []) => [...HELP, ...extra, ...HELP_END].join("\n");
+export const help = (extra: string[] = []) => [...HELP, ...extra, ...HELP_END].join("\n");
 
 const err = (reply: string): ChatCommandResult => ({ reply, error: true });
 

@@ -455,4 +455,6 @@ export { sizeUp } from "./mesh-mend.ts";
 
 export { loadMujoco } from "./motion-load.ts";
 export { MotionStopped, openMotion, runMotion } from "./motion.ts";
+export { readWorld, type SceneIn, type WorldIn, writeWorld } from "./scene.ts";
+export { Drive, type DriveNow, type DrivePlan } from "./drive.ts";
 export { type ArmsOrder, openArms, SERVO_ARMS_MODULE } from "./servo-arms.ts";

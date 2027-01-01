@@ -17,12 +17,12 @@ import { type CSSProperties, type RefObject, useCallback, useEffect, useMemo, us
 import { createPortal } from "react-dom";
 import { KeyStrip, LiveSoundControls, registerCommands, setSituation, stopWord, WhoseRun } from "@qixi/workbench";
 import { type Anchor, plainNet, wiredAnchors, WiredNets, wiredPicked, wiredWords } from "@zhinu/core";
-import type { BreadboardPlace, CodeProgram, LiveDo, LiveServo, LiveState, WiringPart, WiringView } from "@zhinu/core";
+import type { BreadboardPlace, CodeProgram, LiveDo, LiveMotor, LiveServo, LiveState, WiringPart, WiringView } from "@zhinu/core";
 import { isNarrow } from "../pane-state.ts";
 import { RunRow, type Timeline } from "../run-row.tsx";
 import { useNiulang } from "../state.tsx";
 import { builtForPlay } from "./play.ts";
-import { cannotPlay, type Change, newer, sameBuild, wrongWith } from "@qixi/view3d/wired/change";
+import { cannotPlay, type Change, newer, sameBuild, sameDrawing, wrongWith } from "@qixi/view3d/wired/change";
 import type { FirstPicture } from "./first-picture.ts";
 import { joinCell, schematicOf, type Z } from "./open.ts";
 import { DeviceCard } from "./DeviceCard.tsx";
@@ -61,6 +61,9 @@ const servoWords = (x: LiveServo): string[] => [
   ...(x.set?.length ? [`${x.set.map((k) => (k === "arm" ? "Arm" : "Current")).join(" and ")} set by another simulation`] : []),
   ...(x.why ? [x.why[0]!.toUpperCase() + x.why.slice(1)] : []),
 ];
+
+/** What a motor in the run does. */
+const motorWords = (x: LiveMotor): string[] => (x.why ? [`Doesn't turn: ${x.why}`] : [x.stands ? "Stands still: too little current for its friction and load" : `${Math.abs(x.rpm!).toFixed(0)} turns a minute${x.rpm! < -0.5 ? ", backwards" : ""}`, `Takes ${(Math.abs(x.amps ?? 0) * 1000).toFixed(0)} mA`]);
 
 /** `built`: changes when the window's viewer is made anew (popped out). `host`: the picture's box, for what lies over it. */
 export function BreadboardLayer({ host, built, width, inside: first }: { host: RefObject<HTMLDivElement | null>; built: number; width: number; inside?: FirstPicture }) {
@@ -123,6 +126,7 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
       void c.closed.then(() => {
         if (!live || conn !== c) return;
         clearTimeout(wait);
+        begun.current = undefined;
         offs.splice(0).forEach((f) => f());
         setZ(undefined);
         setRun(null);
@@ -172,7 +176,7 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
       if (live) await join(id);
     })().catch((e) => { if (live) setErr(words(e)); });
     // Another cell, or an error next: nothing of this one stays (batch 45 finding 3).
-    return () => { live = false; clearTimeout(wait); clearTimeout(back); offs.forEach((f) => f()); if (conn) letGo.current.add(conn); conn?.close(); setZ(undefined); setView(undefined); setChange(undefined); setSure(false); setRun(null); setInputs({}); setCard(undefined); setHover(undefined); setAnchors([]); setPrograms({ list: [] }); };
+    return () => { live = false; begun.current = undefined; inputsNow.current = {}; clearTimeout(wait); clearTimeout(back); offs.forEach((f) => f()); if (conn) letGo.current.add(conn); conn?.close(); setZ(undefined); setView(undefined); setChange(undefined); setSure(false); setRun(null); setInputs({}); setCard(undefined); setHover(undefined); setAnchors([]); setPrograms({ list: [] }); };
   }, [cell, folders, again, s.me.id]);
   const relaid = useRef<(v: WiringView) => void>(() => undefined);
   const update = () => act(async () => {
@@ -217,6 +221,12 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
     const v = s.viewer.current;
     const w = scene.current, old = last.current;
     if (!view || (inside && !stand)) return void ((last.current = undefined), w?.show(NOTHING), v?.setDrawnElsewhere([]));
+    // Only moved: the shapes that are drawn go along.
+    if (old?.real && w && old.w === w && stand && old.stand !== stand && sameDrawing(old.view, view) && w.move(stand)) {
+      last.current = { w, view, real: true, stand };
+      v?.setDrawnElsewhere(drawnByScene(w, view));
+      return setDrawn((n) => n + 1);
+    }
     let live = true;
     // The same build with newer names and values: the camera stays, and real shapes stay until they are read again.
     const same = !!old && old.w === w && old.stand === stand && sameBuild(old.view, view), shapes = view.parts.some((p) => p.shape);
@@ -333,18 +343,31 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
   }, []);
   /** One send at a time, the newest value last: a slow answer never makes the knob lag. */
   const send = useRef<{ busy: boolean; next?: { ref: string; input: ReturnType<typeof inputOf>; run: string }; answered?: () => void }>({ busy: false });
+  /**
+   * What was turned here, at once and not only when it is drawn; and the run started here until its first state is drawn.
+   * Without them a knob turned in the moments after Play was turned for nobody: no run to send it to yet, and too late for
+   * what Play takes along.
+   */
+  const inputsNow = useRef<Record<string, number>>({}), begun = useRef<string>(undefined), drawnRun = useRef<string>(undefined);
+  useEffect(() => { drawnRun.current = mine?.id; if (mine) begun.current = undefined; }, [mine?.id]);
+  /** A run that takes no input (it ended before it was drawn) isn't the one to turn for any more. */
+  const tell = useCallback(async (c: Z, i: { ref: string; input: ReturnType<typeof inputOf>; run: string }) => {
+    try { await c.call("live.input", i); } catch (e) { if (begun.current === i.run) begun.current = undefined; throw e; }
+  }, []);
   const setInput = useCallback((ref: string, kind: "turn" | "slide", v: number) => {
     if (mine?.may === "watch") return setErr(`This is ${mine.by}'s run: you can watch it, or start your own`);
     const x = Math.min(1, Math.max(0, v));
     // The hand leads until the run has answered, however long that takes, and a moment more for its next state.
-    const hold = (held.current = { ref, until: z && mine ? Infinity : performance.now() + 400 });
+    const hold = (held.current = { ref, until: z && (mine || begun.current) ? Infinity : performance.now() + 400 });
     const answered = () => { hold.until = performance.now() + 150; };
     setInputs((i) => ({ ...i, [ref]: x }));
-    if (!z || !mine) return;
+    inputsNow.current[ref] = x;
+    const run = begun.current ?? mine?.id;
+    if (!z || run === undefined) return;
     // A press and its release both count; a knob's older positions don't.
     const input = inputOf(kind, x);
-    if (kind === "slide") return void act(() => z.call("live.input", { ref, input, run: mine.id })).finally(answered);
-    send.current.next = { ref, input, run: mine.id };
+    if (kind === "slide") return void act(() => tell(z, { ref, input, run })).finally(answered);
+    send.current.next = { ref, input, run };
     send.current.answered = answered;
     if (send.current.busy) return;
     send.current.busy = true;
@@ -352,7 +375,7 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
       while (send.current.next) {
         const n = send.current.next, done = send.current.answered;
         delete send.current.next;
-        await act(() => z.call("live.input", n));
+        await act(() => tell(z, n));
         done?.();
         await new Promise((r) => setTimeout(r, SEND_MS));
       }
@@ -368,8 +391,10 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
       await builtForPlay(program, { list: () => z.call("code.list", {}), build: (p) => z.call("code.build", { program: p, why: "Play" }) }, () => setBusy("Building the program"));
       setBusy("Starting");
       const { id: run } = await z.call("live.start", { program }); // the state comes with the "live" event, as every change does
+      if (zNow.current !== z) return; // another cell by now, or the server went
+      if (drawnRun.current !== run) begun.current = run;
       // Knobs turned before the run began.
-      for (const p of inputParts) if (inputs[p.ref] !== undefined && inputKind(p) === "turn") await z.call("live.input", { ref: p.ref, input: inputOf("turn", inputs[p.ref]!), run });
+      for (const p of inputParts) if (inputsNow.current[p.ref] !== undefined && inputKind(p) === "turn") await tell(z, { ref: p.ref, input: inputOf("turn", inputsNow.current[p.ref]!), run });
     } finally { setBusy(undefined); }
   });
   const go = (d: LiveDo) => act(async () => { if (z) await z.call("live.do", { ...d, ...(mine ? { run: mine.id } : {}) }); });
@@ -475,7 +500,7 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
   useEffect(() => {
     if (inside) return;
     const off = () => (does.current.mine ? false : "Press Play first");
-    const def = (id: string, title: string, short: string, key: string, run: () => void, disabled: () => string | false | undefined = off) => ({ id: `wired.${id}`, title, short, key, where: "Breadboard", kind: "view" as const, strip: id === "fit" ? [RUNS, STILL] : [RUNS], disabled, run });
+    const def = (id: string, title: string, short: string, key: string, run: () => void, disabled: () => string | false | undefined = off) => ({ id: `wired.${id}`, title, short, key, where: "Breadboard", kind: "view" as const, again: id === "step" || id === "back", strip: id === "fit" ? [RUNS, STILL] : [RUNS], disabled, run });
     return registerCommands([
       def("play", "Play or pause the run, in every window", "Play / Pause", "space", () => void does.current.play(), () => does.current.why),
       def("step", "To the next line of the program", "Step", "s", () => void does.current.go({ do: "step" })),
@@ -576,6 +601,8 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
               {kind === "turn" && <span className="nl-small">turned to {Math.round(valueOf(shownCard.ref) * 100)} %</span>}
               {kind === "slide" && <button type="button" className={`chip${valueOf(shownCard.ref) > 0.5 ? " on" : ""}`} aria-pressed={valueOf(shownCard.ref) > 0.5} onClick={() => setInput(shownCard.ref, "slide", valueOf(shownCard.ref) > 0.5 ? 0 : 1)}>{valueOf(shownCard.ref) > 0.5 ? "Let go" : "Hold down"}</button>}
               {kind && !reading && <span className="nl-small muted">{!shownCard.shape ? "Drawn plain: how far it moves here is only for show" : !joint ? "Its library part doesn't say how it moves, so it stays still here" : joint.source ? `Moves as in: ${joint.source}` : "How far it moves here has no source yet"}</span>}
+              {st?.motor && <span className="nl-small" data-testid="wired-motor">{motorWords(st.motor).join(" · ")}</span>}
+              {st?.driver?.why && <span className="nl-small">{`Does nothing: ${st.driver.why}`}</span>}
               {st?.servo && <span className="nl-small" data-testid="wired-servo">{servoWords(st.servo).join(" · ")}</span>}
               {(shownCard.kind === "sensor" || shownCard.kind === "display") && z && <DeviceCard key={shownCard.ref} z={z} part={shownCard} {...(st?.device ? { look: st.device } : {})} {...(mine && !over ? { run: mine.id } : {})} watch={theirs} act={act} />}
               {!mine && runs && !noRun && shownCard.kind === "servo" && <span className="nl-small muted">Press Play to see its arm turn</span>}
@@ -623,7 +650,7 @@ export function BreadboardLayer({ host, built, width, inside: first }: { host: R
           {programs.list.length > 1 && <select className="field-input" value={program ?? ""} aria-label="Program" onChange={(e) => setProgram(e.target.value)}>{programs.list.map((p) => <option key={p.name} value={p.name}>{p.code.title}</option>)}</select>}
         </RunRow>
       )}
-      {!inside && <div className="nl-key-strip"><KeyStrip situation={situation} label={kind === "turn" && (joint || !shownCard?.shape) ? "Drag a knob to turn it" : "Click a part, a pin, a hole or a wire"} /></div>}
+      {!inside && <div className="nl-key-strip"><KeyStrip situation={situation} held={kind === "turn"} label={kind === "turn" && (joint || !shownCard?.shape) ? "Drag a knob to turn it" : "Click a part, a pin, a hole or a wire"} /></div>}
     </>
   );
 }

@@ -60,7 +60,7 @@ it("two additions at once make one cell (review 14)", { timeout: 60_000 }, async
 it("the knob dimmer is added whole, opens, and a second time gives back the same cell with the person's changes", { timeout: 60_000 }, async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   try {
-    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "blink", title: "Blink", from: "fixture/blink" }, { id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }, { id: "knob-arm", title: "Knob arm", from: "fixture/knob_arm" }, { id: "thermometer", from: "fixture/uno_tmp36" }, { id: "distance-meter", from: "fixture/uno_hcsr04" }, { id: "room-climate", from: "fixture/uno_dht22" }, { id: "display", title: "Display", from: "fixture/uno_lcd" }, { id: "oled", title: "OLED", from: "fixture/uno_oled" }, { id: "pico-button", title: "Pico button", from: "fixture/pico_button" }]);
+    expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "blink", title: "Blink", from: "fixture/blink" }, { id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }, { id: "knob-arm", title: "Knob arm", from: "fixture/knob_arm" }, { id: "knob-motor", title: "Knob motor", from: "fixture/knob_motor" }, { id: "thermometer", from: "fixture/uno_tmp36" }, { id: "distance-meter", from: "fixture/uno_hcsr04" }, { id: "room-climate", from: "fixture/uno_dht22" }, { id: "display", title: "Display", from: "fixture/uno_lcd" }, { id: "oled", title: "OLED", from: "fixture/uno_oled" }, { id: "pico-button", title: "Pico button", from: "fixture/pico_button" }]);
     const r = await s.call("examples.add", { id: "knob-dimmer" });
     expect(r).toEqual({ designId: "knob-dimmer", made: true });
     const cell = join(WS, "projects/knob-dimmer/knob-dimmer");
@@ -70,7 +70,7 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
     // The program, with the part it runs on.
     expect(readFileSync(at("views/code/knob-dimmer/knob-dimmer.ino"), "utf8")).toBe(readFileSync(join(FIXTURES, "firmware/knob-dimmer.ino"), "utf8"));
     const code = JSON.parse(readFileSync(at("views/code/knob-dimmer/code.json"), "utf8")) as CodeJson;
-    expect(code).toMatchObject({ schemaVersion: 2, target: "uno", main: "knob-dimmer.ino" });
+    expect(code).toMatchObject({ schemaVersion: 3, target: "uno", main: "knob-dimmer.ino" });
     expect(existsSync(at("views/simulation/firmware/knob-dimmer.hex"))).toBe(true);
 
     // It opens from the knowledge base alone, and the firmware is on A1.
@@ -367,6 +367,10 @@ it("the arm on a motor is offered in Niulang only, copied whole, once, and never
     // The one with a walkthrough (Niulang 0260).
     expect(await s.call("examples.add", { id: "box-with-pins" })).toEqual({ designId: "", made: true, item: "box-with-pins" });
     expect(readFileSync(join(WS, "projects/box-with-pins/box-with-pins/knowledge/answers.jsonl"), "utf8")).toContain('"kind":"assembly-walkthrough"');
+    // One that moves in another assembly brings that one with it (Niulang 0270).
+    expect(await s.call("examples.add", { id: "toy-car" })).toEqual({ designId: "", made: true, item: "toy-car" });
+    expect(JSON.parse(readFileSync(join(WS, "projects/toy-car/toy-car/views/assembly/motion.json"), "utf8"))).toMatchObject({ "motion-toy-car": { world: { assembly: "toy-car-yard" } } });
+    expect(existsSync(join(WS, "projects/toy-car/toy-car-yard/views/assembly/assembly.jsonl"))).toBe(true);
     expect(await s.call("examples.add", { id: "swing-arm" })).toEqual({ designId: "", made: true, item: "swing-arm" });
     const cell = join(WS, "projects/swing-arm/swing-arm"), motion = join(cell, "views/assembly/motion.json");
     expect(JSON.parse(readFileSync(motion, "utf8"))).toMatchObject({ "motion-swing-arm": { kind: "motion", motors: [{ limit: 200 }] } });

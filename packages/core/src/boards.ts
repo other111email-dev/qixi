@@ -135,11 +135,11 @@ export function netVolts(name: string): number | undefined {
   return !m || (m[3] && m[4]) ? undefined : (m[1] === "-" ? -1 : 1) * Number(`${m[2]}.${m[3] ?? m[4] ?? 0}`);
 }
 export const boardTitle = (id: BoardId): string => (id === "uno" ? "Arduino Uno" : PLUGGED_BOARDS[id].title);
-/** The boards a live run plays (D0528): two with the ATmega328P, and the Pico with its RP2040 (D0538). */
-export const RUNS_LIVE: readonly BoardId[] = ["uno", "nano", "pico"];
+/** The boards a live run plays (D0528): two with the ATmega328P, the Pico with its RP2040 (D0538), and the ESP32-DevKitC (Q0114). */
+export const RUNS_LIVE: readonly BoardId[] = ["uno", "nano", "pico", "esp32-devkitc-v4"];
 /** Why Play can't run a program on this board, in words. */
 export const wiringOnly = (id: BoardId): string | undefined =>
-  RUNS_LIVE.includes(id) ? undefined : `Qixi can't run a program on ${boardTitle(id)} yet: it is here for wiring only. Programs run on an Arduino Uno or Nano, or a Raspberry Pi Pico.`;
+  RUNS_LIVE.includes(id) ? undefined : `Qixi can't run a program on ${boardTitle(id)} yet: it is here for wiring only. Programs run on an Arduino Uno or Nano, a Raspberry Pi Pico, an ESP32-DevKitC or an ESP32-CAM.`;
 
 /** The outer edges of the usual names, and of others that look like them but are other boards. */
 function pluggedId(all: string): PluggedBoardId | undefined {
