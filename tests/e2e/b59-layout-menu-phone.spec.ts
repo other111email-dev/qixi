@@ -290,25 +290,27 @@ test("a cell with no layout of its own, and a board file: no buttons that do not
   await expect(page.locator(".board-start")).toContainText("start Zhinü's own layout from it");
 });
 
-test("a window set to View only on a computer, then a board file on a phone: its layout can still be started", async ({ browser }) => {
+test("a window set to View only, then narrow as a phone and with only a board file: its layout can still be started", async ({ browser }) => {
   test.skip(!HAS_KICAD_DEMOS, NO_KICAD_DEMOS);
   test.setTimeout(120_000);
-  const other = ecc83("layout-menu-phone-file");
   me = await connectSession(RPC, ben, WebSocket as never, 20_000);
   await me.call("cell.open", { id: DESIGN });
   await me.call("layout.start", { from: "board", replace: true });
   const page = await (await browser.newContext({ viewport: { width: 1360, height: 850 }, hasTouch: false, isMobile: false })).newPage();
   await page.goto(`/?design=${encodeURIComponent(DESIGN)}`);
   await expect(page.locator(".app[data-design]")).toBeVisible({ timeout: 30_000 });
-  await page.locator(".bar").getByRole("button", { name: "Layout", exact: true }).click();
+  await page.locator(".files-window").getByRole("treeitem", { name: /^Layout/ }).first().click(); // the window a phone shows too
   await expect(canvas(page)).toBeVisible({ timeout: 60_000 });
   await page.locator(".board-panel").getByRole("button", { name: /^View only/ }).first().click();
   await expect(page.locator(".board-panel").first()).toHaveAttribute("data-view-only", "");
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto(`/?design=${encodeURIComponent(other)}`);
-  await expect(page.locator(".app[data-design]")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".phone-foot")).toBeVisible();
+  // No reload, which would forget the setting; the KiCad board file is what is left.
+  expect((await me.call("layout.remove", { confirm: true })).status).toBe("trashed");
   await goTo(page, "Layout");
   await expect(canvas(page)).toBeVisible({ timeout: 60_000 });
+  await shot(page, "kept-phone");
+  await expect(page.locator(".board-panel").first()).toHaveAttribute("data-view-only", "");
   await expect(page.locator(".board-start")).toContainText("start Zhinü's own layout from it");
   await page.context().close();
 });

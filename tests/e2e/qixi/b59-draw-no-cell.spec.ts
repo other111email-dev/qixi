@@ -458,10 +458,10 @@ test("who may only look clears their own drawing where others' ink shows: theirs
   await addExamples();
   const api = await q.session(owner);
   await api.call("cell.open", { id: "my/blink" });
-  const { project } = (await api.call("state.get", {}))!, r1 = Object.values(project.sheets).flatMap((x) => Object.values(x.symbols)).find((x) => x.fields["Reference"] === "R1")!.at;
+  const { project } = (await api.call("state.get", {}))!, r1 = Object.values(project.sheets).flatMap((x) => Object.values(x.symbols)).find((x) => x.fields["Reference"] === "R1")!.at, root = `/${project.sheets[project.rootFile]!.uuid}`;
   await api.call("dispatch", { commands: [
     ...Object.values(project.overlays).filter((o) => o.ink).map((o) => ({ type: "overlay.remove", args: { uuid: o.uuid } })),
-    { type: "overlay.add", args: { kind: "ink", anchor: { type: "region", a: { x: r1.x - 10, y: r1.y - 30 }, b: { x: r1.x + 10, y: r1.y - 20 }, path: "/" }, lifetime: "persisted", group: "ink", ink: { space: { type: "sheet", path: "/" }, strokes: [{ id: "others", points: [{ x: r1.x - 10, y: r1.y - 30 }, { x: r1.x + 10, y: r1.y - 20 }], width: 1, color: "blue", tool: "pen" }] } } },
+    { type: "overlay.add", args: { kind: "ink", anchor: { type: "region", a: { x: r1.x - 10, y: r1.y - 30 }, b: { x: r1.x + 10, y: r1.y - 20 }, path: root }, lifetime: "persisted", group: "ink", ink: { space: { type: "sheet", path: root }, strokes: [{ id: "others", points: [{ x: r1.x - 10, y: r1.y - 30 }, { x: r1.x + 10, y: r1.y - 20 }], width: 1, color: "blue", tool: "pen" }] } } },
   ] as never, why: "ink" });
   const p = await (await browser.newContext({ viewport: { width: 1360, height: 850 } })).newPage();
   await p.goto(await q.invite(owner, "Vic", "viewer"));
