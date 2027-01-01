@@ -7,6 +7,7 @@
 import type { ChatConfig, ChatStatus, ImageModelConfig, SessionClient, VoiceSettings, VoiceStatus } from "@zhinu/core";
 import { useEffect, useState } from "react";
 import { ClaudeCodeModeField } from "../chat/claude-code-mode.tsx";
+import { ownModelSaved } from "../chat/own-status.ts";
 
 const PROVIDERS: { id: ChatConfig["provider"]; label: string }[] = [
   { id: "claude-code", label: "Claude Code (your Claude login)" },
@@ -64,6 +65,7 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
       setDraft(s.config);
       setError(undefined);
       setSaved("Saved.");
+      ownModelSaved();
       onSaved?.(s, v);
     } catch (e) {
       setError((e as Error).message);
@@ -126,7 +128,7 @@ export function ModelSettingsForm({ client, onSaved, onCancel, canChange = true 
               ? "Checking Claude Code…"
               : !status.claudeCode.installed
               ? status.onServer
-                ? 'Claude Code isn\'t installed on this server (npm install -g @anthropic-ai/claude-code there). The one on your own computer is "My own coding agent" in the chat\'s AI list.'
+                ? 'Claude Code isn\'t installed on this server (npm install -g @anthropic-ai/claude-code there). You add the one on your own computer in "Your account", with "Add an AI…".'
                 : "Claude Code isn't installed where Zhinü runs (npm install -g @anthropic-ai/claude-code)."
               : status.claudeCode.loggedIn
                 ? `Claude Code ${status.claudeCode.version ?? ""} · signed in.`

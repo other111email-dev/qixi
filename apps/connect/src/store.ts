@@ -1,7 +1,7 @@
 /** Qixi Connect's own folder: what connects it, readable by this account only. */
 import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { CONNECT_LINK } from "../../../packages/core/src/connect-protocol.ts";
+import { CONNECT_LATER, CONNECT_LINK, CONNECT_SWITCHED, CONNECT_YES, type ConnectAi } from "../../../packages/core/src/connect-protocol.ts";
 
 export interface Link {
   qixi: string;
@@ -10,7 +10,14 @@ export interface Link {
   mcp: string;
   person: string;
   level: "edit" | "look";
+  /** Of the AIs that came later (Q0470), those that this Qixi offered last. The others aren't even looked for. */
+  more?: ConnectAi[];
+  /** Those that its person turned off in Qixi (Q0571), as last heard. */
+  off?: ConnectAi[];
 }
+/** Of what a Qixi says, only what is known here. */
+export const laterOnes = (more: unknown): ConnectAi[] => CONNECT_LATER.filter((a) => Array.isArray(more) && more.includes(a));
+export const offOnes = (off: unknown): ConnectAi[] => CONNECT_SWITCHED.filter((a) => Array.isArray(off) && off.includes(a));
 
 export function ownFolder(): string {
   const config = process.env["XDG_CONFIG_HOME"];
@@ -61,6 +68,28 @@ export function forgetLink(dir: string, link: string): void {
 export function loadLink(dir: string): Link | undefined {
   const l = read(dir, "link.json") as Link | undefined;
   return l && CONNECT_LINK.test(l.link) && typeof l.key === "string" && l.key && sameQixi(l.qixi, l.mcp) ? l : undefined;
+}
+
+/** One Qixi, whichever of its knowledge bases the line came from: whoever runs it is the same. */
+export const sameServer = (a: string, b: string): boolean => a.replace(/\/k\/[^/]+$/, "") === b.replace(/\/k\/[^/]+$/, "");
+/**
+ * Those of `CONNECT_YES` that the person said yes to at this computer, for the Qixi at this address: a server alone can't have one started
+ * (Q0470, Q0571). In a file of its own, so that a yes in a terminal reaches the one that runs, and a new connection or an update keeps it.
+ * Codex needs none: the question at pairing names it.
+ */
+export function saidYes(dir: string, qixi: string, ai: ConnectAi): boolean {
+  return !CONNECT_YES.includes(ai) || Object.entries(yesses(dir)).some(([to, ais]) => sameServer(to, qixi) && Array.isArray(ais) && ais.includes(ai));
+}
+export function sayYes(dir: string, qixi: string, ai: ConnectAi): void {
+  if (!saidYes(dir, qixi, ai)) write(dir, "yes.json", { ...yesses(dir), [qixi]: [...CONNECT_YES.filter((a) => saidYes(dir, qixi, a)), ai] });
+}
+/** Takes it back. */
+export function sayNo(dir: string, qixi: string, ai: ConnectAi): void {
+  if (saidYes(dir, qixi, ai)) write(dir, "yes.json", Object.fromEntries(Object.entries(yesses(dir)).map(([to, ais]) => [to, sameServer(to, qixi) && Array.isArray(ais) ? ais.filter((a) => a !== ai) : ais])));
+}
+function yesses(dir: string): Record<string, unknown> {
+  const y = read(dir, "yes.json");
+  return y && typeof y === "object" && !Array.isArray(y) ? (y as Record<string, unknown>) : {};
 }
 
 /**

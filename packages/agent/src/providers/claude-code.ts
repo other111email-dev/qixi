@@ -41,12 +41,12 @@ export interface ClaudeCodeOptions {
 }
 
 /** On a server its owner may have meant the Claude Code of the computer they sit at (Ben, 2026-12-27). */
-const NOT_YOURS = 'To use the one on your own computer, click the model under the chat\'s box and pick "My own coding agent".';
+const NOT_YOURS = 'To use the one on your own computer, open "Your account" and press "Add an AI…".';
 
 /** Why Claude Code didn't start. */
 export function cantStart(why: string, onServer = false): string {
   return onServer
-    ? `Couldn't start Claude Code on this server (${why}). "This server's own" runs on the server, not on your computer. ${NOT_YOURS} To have it on the server too, install it there: npm install -g @anthropic-ai/claude-code`
+    ? `Couldn't start Claude Code on this server (${why}). "AI on server" runs on the server, not on your computer. ${NOT_YOURS} To have it on the server too, install it there: npm install -g @anthropic-ai/claude-code`
     : `Couldn't start Claude Code (${why}). Is it installed? npm install -g @anthropic-ai/claude-code`;
 }
 

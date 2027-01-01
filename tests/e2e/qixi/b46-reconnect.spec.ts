@@ -4,10 +4,10 @@
  * (port QIXI_E2E_PORT + 1) over a throwaway knowledge base; the settings folder stays over the restarts.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { type Actor, connectSession } from "@zhinu/core";
+import { type Actor, connectSession, RULES_VERSION } from "@zhinu/core";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
@@ -40,6 +40,87 @@ test.beforeAll(() => {
 });
 test.afterAll(() => endServer(server));
 
+/** Vite's dev pages would load themselves again when their server is back, which built pages (QIXI_PAGES=built) don't. */
+const noVite = () => {
+  const Real = window.WebSocket;
+  window.WebSocket = class extends Real {
+    constructor(url: string | URL, protocols?: string | string[]) {
+      super(String(protocols).startsWith("vite-") ? "ws://127.0.0.1:9/" : url, protocols);
+    }
+  };
+};
+
+test("a name that was typed and saved holds no page back; a half-written one does, and the open room says so with its button", async ({ page }) => {
+  test.setTimeout(240_000);
+  page.setDefaultTimeout(20_000);
+  const code = await start(true);
+  await page.context().addInitScript(noVite);
+  await page.goto(`${BASE}/sign-in#${code}`);
+  await page.getByRole("button", { name: /^Sign in/ }).click();
+  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  const rpc = await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" } as Actor, class extends WebSocket {
+    constructor(url: string) {
+      super(url, { headers: { cookie, origin: BASE } } as never);
+    }
+  } as never, 20_000);
+  await rpc.call("safety.rules", { version: RULES_VERSION });
+  await rpc.call("rooms.write", { room: "general", text: "Written before the restart" });
+  const { id } = await rpc.call("rooms.start", { title: "A thread" });
+  await rpc.call("rooms.write", { room: id, text: "Its first message" });
+  rpc.close();
+  await page.reload();
+
+  const chats = page.getByRole("complementary", { name: "Chats" }), title = chats.getByLabel("Thread title"), room = page.getByTestId("room"), says = page.getByTestId("connection-note");
+  const list = async () => {
+    await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+    if (!(await chats.isVisible())) await page.locator(".chat-chats-button").first().click();
+    await chats.getByRole("button", { name: /^Shared/ }).click();
+  };
+  const rename = async (from: string) => {
+    await list();
+    await chats.locator(".chat-chats-row", { hasText: from }).hover();
+    await chats.getByRole("button", { name: `More for ${from}` }).click();
+    await chats.getByRole("menuitem", { name: "Rename" }).click();
+  };
+  const mark = () => page.evaluate(() => void ((window as { before?: boolean }).before = true));
+  const before = () => page.evaluate(() => (window as { before?: boolean }).before ?? false).catch(() => true);
+
+  // Typed and saved: its field is gone. Ben's page stayed for it, 2026-12-31.
+  await rename("A thread");
+  await title.fill("Saved name");
+  await chats.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(chats.getByText("Saved name", { exact: true })).toBeVisible();
+  await mark();
+  await endServer(server);
+  await start();
+  await expect.poll(before, { timeout: 60_000 }).toBe(false);
+
+  // Half written: the page stays with it, and the room says what to do.
+  await list();
+  await chats.getByRole("button", { name: /^General/ }).first().click();
+  await expect(room.getByText("Written before the restart")).toBeVisible();
+  await rename("Saved name");
+  await title.fill("Half a na");
+  await mark();
+  await endServer(server);
+  await start();
+  const line = page.getByTestId("room-lost");
+  await expect(line).toContainText("Qixi is back. Something was typed on this page", { timeout: 60_000 });
+  await expect(line).toContainText("Thread title");
+  await expect(line.getByRole("button", { name: "Reload" })).toBeInViewport({ ratio: 1 });
+  await expect(says).toContainText("Qixi is back.");
+  await page.waitForTimeout(3_000);
+  await expect(title).toHaveValue("Half a na");
+  expect(await before()).toBe(true);
+  // Given up: nothing holds the page any more, and it goes by itself.
+  await title.press("Escape");
+  await expect.poll(before, { timeout: 30_000 }).toBe(false);
+  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await endServer(server);
+  rmSync(join(tmp, "config"), { recursive: true, force: true }); // the next test signs in as the first owner of its own
+});
+
 test("pages come back after a restart, with what was typed; signed out, to the sign-in page", async ({ page }) => {
   test.setTimeout(300_000);
   const code = await start(true);
@@ -57,16 +138,8 @@ test("pages come back after a restart, with what was typed; signed out, to the s
   await rpc.call("examples.add", { id: "knob-dimmer" });
   rpc.close();
 
-  // Vite's dev pages would load themselves again when their server is back, which built pages (QIXI_PAGES=built) don't:
-  // without its socket Vite never notices, and what is seen here is Qixi's own doing.
-  await page.context().addInitScript(() => {
-    const Real = window.WebSocket;
-    window.WebSocket = class extends Real {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        super(String(protocols).startsWith("vite-") ? "ws://127.0.0.1:9/" : url, protocols);
-      }
-    };
-  });
+  // Without its socket Vite never notices, and what is seen here is Qixi's own doing.
+  await page.context().addInitScript(noVite);
   const asked: string[] = [];
   page.on("dialog", (d) => (asked.push(d.type()), void d.accept()));
   const niu = await page.context().newPage();

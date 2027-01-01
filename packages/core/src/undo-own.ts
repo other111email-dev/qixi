@@ -207,9 +207,9 @@ export interface Blame {
   seqs: number[];
 }
 
-/** The table as a part's first line made it: the default one, with that line. */
+/** The table as a part's first line made it: the default one, with that line, its footprint or its numbers to check. */
 function broughtTable(v: unknown): v is Record<string, unknown> {
-  return isObj(v) && isObj(v.bindings) && Object.keys(v.bindings).length > 0 && equal({ ...v, bindings: {} }, defaultLibraries());
+  return isObj(v) && [v.bindings, v.footprints, v.orderFor].some((x) => isObj(x) && Object.keys(x).length > 0) && equal({ ...v, bindings: {}, footprints: undefined, orderFor: undefined }, { ...defaultLibraries(), footprints: undefined, orderFor: undefined });
 }
 
 /**
@@ -220,7 +220,11 @@ function broughtTable(v: unknown): v is Record<string, unknown> {
 function shared(units: Unit[], current: Project): Unit[] {
   return units.flatMap((u) => {
     const [a, sheet] = u.path;
-    if (a === "libraries" && u.path.length === 1 && u.before === undefined && broughtTable(u.after) && current.libraries && !equal(current.libraries, u.after)) return diff({ ...u.after, bindings: {} }, u.after, u.path);
+    if (a === "libraries" && u.path.length === 1 && u.before === undefined && broughtTable(u.after) && current.libraries && !equal(current.libraries, u.after)) return diff({ ...u.after, bindings: {}, ...(u.after.orderFor ? { orderFor: {} } : {}) }, u.after, u.path);
+    // The first number to check brought the list along; others may have theirs in it by now.
+    if (a === "libraries" && sheet === "orderFor" && u.path.length === 2 && u.before === undefined && isObj(u.after)) return diff({}, u.after, u.path);
+    // A footprint the placing brought stays: another part may have it by now, and one nobody uses does nothing (D0556).
+    if (a === "libraries" && sheet === "footprints" && u.before === undefined) return [];
     if (a !== "sheets" || typeof sheet !== "string" || u.before !== undefined || u.path.at(-2) !== "libSymbols") return [u];
     const id = u.path.at(-1), going = new Set(units.flatMap((x) => (x.path.length === 4 && x.path[1] === sheet && x.path[2] === "symbols" && x.after !== undefined && x.before === undefined ? [segText(x.path[3]!)] : [])));
     return current.sheets[sheet]?.symbols.some((s) => s.libId === id && !going.has(keyOf(s))) ? [] : [u];

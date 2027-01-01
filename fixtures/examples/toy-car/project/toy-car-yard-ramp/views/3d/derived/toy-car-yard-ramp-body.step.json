@@ -1,0 +1,27 @@
+{
+  "id": "toy-car-yard-ramp-body",
+  "kind": "mechanical-body",
+  "schemaVersion": 1,
+  "is": {
+    "body": "toy-car-yard-ramp-body"
+  },
+  "title": "Ramp (Ramp)",
+  "units": "mm",
+  "stepHash": "66184ddfd6c92a37",
+  "about": [
+    {
+      "subject": "feature:toy-car-yard-ramp-pad-1"
+    }
+  ],
+  "provenance": {
+    "origin": "ai",
+    "by": "claude-opus-5-6",
+    "model": "claude-opus-5-6",
+    "provider": "anthropic (cloud)",
+    "on_behalf_of": "Ben",
+    "date": "2026-12-31T07:53:05.058Z",
+    "verification": {
+      "level": "unverified"
+    }
+  }
+}

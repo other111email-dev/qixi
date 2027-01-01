@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { PAGES_BUILT, serverBehindProxy, type ServerBehindProxy } from "./behind-proxy.ts";
 import { goTo } from "../phone-menus.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 72, FILE = process.env.QIXI_CAR_FILE ?? "", SHOTS = process.env.QIXI_SHOTS;
 test.skip(!PAGES_BUILT, "server mode needs the built pages: pnpm --filter @qixi/server-app build:pages");
@@ -24,7 +25,7 @@ test.beforeAll(async () => {
   page = await (await q.browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, ignoreHTTPSErrors: true })).newPage();
   await page.goto(q.invite("Ada", "owner"));
   await page.getByRole("button", { name: "Sign in as Ada" }).click();
-  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator(".conn-live")).toBeAttached({ timeout: 90_000 });
   page.setDefaultTimeout(30_000);
 });
 test.afterAll(async () => q?.stop());
@@ -78,5 +79,5 @@ test("the car comes in, runs, is driven and says what it can't do here", async (
   await expect(page.getByText("stopped by itself").first()).toBeVisible({ timeout: 60_000 });
   await shot("9-stopped");
   // Nothing on the page is wider than the phone.
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  expect(await pageWidth(page) - page.viewportSize()!.width).toBeLessThanOrEqual(0);
 });

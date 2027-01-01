@@ -8,6 +8,7 @@ export type { ChatEvent };
 const SHORT = {
   steps: (n: number) => `This answer isn't finished: Qixi stops the AI after ${n} steps for one message. Write "Go on" and it goes on from here.`,
   long: () => 'This answer isn\'t finished: it became longer than this AI may write at once. Write "Go on" and it goes on from here.',
+  tokens: (n: number) => `This answer isn't finished: one answer may write at most ${n.toLocaleString("en")} tokens.`,
   declined: () => "The AI declined to answer this.",
 };
 export const cutShort = (why: keyof typeof SHORT, steps = 0): ChatEvent => ({ type: "info", text: SHORT[why](steps), short: true });
@@ -53,6 +54,8 @@ export interface TurnContext {
   signal: AbortSignal;
   /** Most model round trips per user message (tool loops stop here). */
   maxSteps: number;
+  /** Most tokens that the model may write for this message, in all its steps together, its thinking among them (Qixi Q0572). Then there are no steps beyond `maxSteps` either. */
+  tokens?: number;
   /**
    * A tool of the provider's own wants the person's yes (Claude Code's permission prompts, Qixi Q0015): the host shows a
    * card and resolves with the answer. `signal` aborts when the provider takes the question back. Absent: refused.
@@ -62,7 +65,34 @@ export interface TurnContext {
   usage?(u: { input: number; output: number }): void;
 }
 
+/** What is left of `TurnContext.tokens`; a service that doesn't say what an answer took counts by its length, rather too much than too little. */
+export class WrittenTokens {
+  left: number;
+  constructor(most: number | undefined) {
+    this.left = most ?? Number.POSITIVE_INFINITY;
+  }
+  wrote(said: number | undefined, answer: unknown): void {
+    this.left -= said ?? Math.ceil((JSON.stringify(answer) ?? "").length / 3);
+  }
+}
+
 /** A conversation with one model. Each provider keeps its own native history. */
+/**
+ * An AI's address that answers "ask over there instead" isn't followed: people said OK to where it is (Qixi Q0420), and an address on this
+ * computer could pass their words on to the internet. Ask with `redirect: "manual"`.
+ */
+export function sentOn(status: number | undefined, to?: string | null, from?: string): Error | undefined {
+  if (status === undefined || status < 300 || status >= 400) return undefined;
+  let where = "";
+  try {
+    // The address alone: the rest may hold a key.
+    if (to) where = ` (${new URL(to, from).origin})`;
+  } catch {
+    // not an address: without it
+  }
+  return new Error(`Nothing was answered: the address of this AI sends messages on to another one${where}, and Qixi doesn't follow it there. In the AI's settings, enter the address that it sends to`);
+}
+
 export interface ChatModel {
   /** The same conversation with another model of the same service; not there: a new one is begun. */
   goOnWith?(model: string, fetcher: typeof fetch | undefined): void;

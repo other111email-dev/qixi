@@ -27,9 +27,10 @@ import {
 } from "@zhinu/board";
 import { CHAT_LAYOUT_PROPOSALS_DIR, KB_CONFIG_PATH, readHistory, type HistoryEntry } from "@zhinu/kb";
 import { type CellEntry, relKey, appendHistoryFile, cellIdentity, cellIndexOnce, findCellByRef, readJsonlFile, setLayoutFootprintSource, writeJsonlFile } from "@zhinu/kb-host";
+import { isPartFootprint, type PartFootprint, SCHEMATIC_FILE } from "@zhinu/core";
 import { kicadFootprintReader } from "./export.ts";
 import { poursAfterReading, type PourStates, zoneKey } from "./pour-state.ts";
-import { importKicadLayout, writeStarterPcb } from "@zhinu/kicad-io";
+import { importKicadLayout, writeFootprint, writeStarterPcb } from "@zhinu/kicad-io";
 
 /** The old (v7) files. */
 export const LEGACY_LAYOUT_JSON = "layout.json";
@@ -178,10 +179,24 @@ export function installLayoutFootprintSource(): void {
   setLayoutFootprintSource(read ? (libId, technology) => kicadFootprintCell(libId, read, technology) : undefined);
 }
 
+/** A library part's own footprint (D0556) as the cell's schematic carries it, beside its layout view. */
+function cellFootprintText(viewDir: string, libId: string): string | undefined {
+  const file = join(dirname(viewDir), "schematic", SCHEMATIC_FILE);
+  if (!existsSync(file)) return undefined;
+  const id = `~fp:${libId}`, line = readFileSync(file, "utf8").split("\n").find((l) => l.includes(id) && l.includes('"kind":"footprint"'));
+  try {
+    const l = line && (JSON.parse(line) as PartFootprint & { id: string });
+    return l && l.id === id ? writeFootprint(l) : undefined;
+  } catch {
+    return undefined; // not readable as it stands: the next source, or drawn empty and said
+  }
+}
+
 /** The default source: the knowledge base's cells by id, then KiCad's library (when the host can read it). For one read or write of a layout: it looks at the cells once. */
 export function defaultCellSource(viewDir: string, footprint?: (libId: string) => string | undefined): CellSource {
   const kb = kbRootOf(viewDir), index = kb ? cellIndexOnce(kb) : undefined;
-  return (name, technology) => (kb ? kbLayoutCell(kb, name, technology, index!()) : undefined) ?? (footprint && name.includes(":") ? kicadFootprintCell(name, footprint, technology) : undefined);
+  const read = (libId: string) => (isPartFootprint(libId) ? cellFootprintText(viewDir, libId) : undefined) ?? footprint?.(libId);
+  return (name, technology) => (kb ? kbLayoutCell(kb, name, technology, index!()) : undefined) ?? ((footprint || isPartFootprint(name)) && name.includes(":") ? kicadFootprintCell(name, read, technology) : undefined);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

@@ -4,6 +4,7 @@
  */
 import type { RoomAbout, TaskKind, TaskState } from "@zhinu/core";
 import { useSyncExternalStore } from "react";
+import { holder } from "../../reconnect.ts";
 
 /** The kind a person says when adding: for whom, or what an agent does for it. */
 export type For = TaskKind | "person" | undefined;
@@ -21,10 +22,13 @@ export interface TaskPlace {
 const newForm = (): TaskForm => ({ title: "", where: "", until: "", wish: Math.random().toString(36).slice(2) + Date.now().toString(36) });
 let place: TaskPlace = { tab: "open", adding: false, form: newForm() };
 const fns = new Set<() => void>();
+/** Half a task holds the page back also while the window shows something else. */
+const holds = holder(), any = (...t: (string | undefined)[]) => t.some((x) => x?.trim());
 export const taskPlace = {
   get: (): TaskPlace => place,
   set(p: Partial<TaskPlace>): void {
     place = { ...place, ...p };
+    holds(any(place.form.title, place.form.where, place.form.until, place.back?.text));
     for (const f of [...fns]) f();
   },
   write: (p: Partial<TaskForm>): void => taskPlace.set({ form: { ...place.form, ...p } }),

@@ -298,7 +298,7 @@ export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitl
         {note ?? a?.text}
         {lost.length > 0 && <span className="level-warn"> Lost: {lost.map((d) => `${d.id} (${d.why})`).join("; ")}</span>}
       </div>
-      <div className="nl-key-strip" data-testid="drawing-strip"><KeyStrip situation={situation} label={tool === "dimension" ? `Dimension${picks.length ? `: ${picks.length} picked` : ""}` : tool ? { section: "Section", detail: "Detail", cutaway: "Cut away" }[tool] : view ? (viewOf()?.title ?? "Cut-away") : "Drawing"} /></div>
+      <div className="nl-key-strip" data-testid="drawing-strip"><KeyStrip situation={situation} held={!!tool} label={tool === "dimension" ? `Dimension${picks.length ? `: ${picks.length} picked` : ""}` : tool ? { section: "Section", detail: "Detail", cutaway: "Cut away" }[tool] : view ? (viewOf()?.title ?? "Cut-away") : "Drawing"} /></div>
     </div>
   );
 }

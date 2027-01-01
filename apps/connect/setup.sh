@@ -1,5 +1,5 @@
 #!/bin/sh
-# Qixi Connect: your own Codex answers in your Qixi chat. This one file is the program and what installs it.
+# Qixi Connect: your own Codex (or Claude Code, where your Qixi offers that) answers in your Qixi chat. This one file is the program and what installs it.
 #
 # Copyright the Qixi authors. AGPL-3.0-or-later, without any warranty: https://www.gnu.org/licenses/agpl-3.0.html
 # Its source: apps/connect in Qixi's, linked from https://qixi.app

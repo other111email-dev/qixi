@@ -37,7 +37,7 @@ export interface AccessDevice {
 }
 
 /** One of a person's own browsers, for them. */
-export type OwnDevice = Pick<AccessDevice, "id" | "label" | "at" | "lastSeen" | "idle"> & { current?: true; /** Accounts that were linked there while it was new: signing it out ends them too (Q0290). */ ends?: SignInService[] };
+export type OwnDevice = Pick<AccessDevice, "id" | "label" | "at" | "lastSeen" | "idle"> & { current?: true; /** It has a page open now. */ connected?: true; /** Accounts that were linked there while it is new: they stay when it is signed out, and Qixi asks whether they are theirs (Q0290). */ added?: SignInService[] };
 
 /** Services whose accounts people can sign in with, where the owner set one up (Q0106). */
 export const SIGN_IN_SERVICES = ["google", "github"] as const;
@@ -69,7 +69,7 @@ export interface AccessAsk {
   /** Somebody here whose name this could be taken for. */
   like?: string;
   /** Whom this account signed in here before, until it was ended or they were removed. */
-  was?: { person: string; at: string };
+  was?: { person: string; at: string; /** It was known to be their own, and they are here still. */ own?: true };
 }
 
 /** Whoever has an account comes in without a yes (Q0110, point 11): turned on in the server's terminal only, for a throwaway server. */
@@ -96,6 +96,8 @@ export interface AccessMe {
   device?: string;
   /** They own this knowledge base, on a server with several (Q0140): more than an editor may do inside it. */
   keeps?: true;
+  /** This server shows no rules and no privacy page yet (QIXI_RULES, Q0420): no link leads there. */
+  rulesLater?: true;
   /** This Qixi has backups an owner can see (Q0065). */
   backups?: boolean;
   /** The person's own browsers, with idle ones, the one that asks last seen now (`access.me`, not `hello`). None in one that is new: it isn't told of them there. */
@@ -142,8 +144,8 @@ export type AccessPhone = { enabled: false; hint: string } | { enabled: true; ur
 
 export interface AccessMethods {
   "access.me": { params: Record<string, never>; result: AccessMe };
-  /** Sign this device out: its cookie ends and its connections close. `ask`: it isn't yet, since more would end than one expects; `anyway` does it. */
-  "access.signOut": { params: { anyway?: boolean }; result: null | { ask: string } };
+  /** Sign this device out: its cookie ends and its connections close. Accounts stay linked. */
+  "access.signOut": { params: Record<string, never>; result: null };
   "access.list": { params: Record<string, never>; result: AccessList };
   "access.invite": { params: { person: string; level: AccessLevel }; result: AccessLink };
   "access.cancelInvite": { params: { id: string }; result: null };
@@ -167,6 +169,8 @@ export interface AccessMethods {
   "access.stopAnyone": { params: Record<string, never>; result: null };
   /** Yes to a request: somebody new, under a name that nobody here has, whom that account signs in. */
   "access.letIn": { params: { id: string; person: string; level: Exclude<AccessLevel, "owner"> }; result: AccessPerson };
+  /** A request from an account that was the caller's own until it ended: linked to them again. */
+  "access.linkAsked": { params: { id: string }; result: null };
   /** No to a request: that account can't ask again. */
   "access.refuse": { params: { id: string }; result: null };
   "access.phone": { params: Record<string, never>; result: AccessPhone };

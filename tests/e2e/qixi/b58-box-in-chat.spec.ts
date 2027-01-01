@@ -13,6 +13,7 @@ import { type GeminiStub, REFUSALS, stubGemini } from "../../../packages/server/
 import { STUB_KEY } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 26, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 const ASK = "Make a small box, 60 by 40 by 20 mm, in 3D";
@@ -93,16 +94,16 @@ const shot = async (p: Page, name: string) => {
 };
 const say = async (p: Page, text: string) => {
   const box = p.getByRole("textbox", { name: "Message" }).filter({ visible: true });
-  await box.fill(text);
+  await box.fill(ask(text));
   await p.getByRole("button", { name: "Send", exact: true }).filter({ visible: true }).click();
 };
 /** `from`: the corner the box begins at; make_box puts its middle at the origin. */
 const made = async (p: Page, title: string, from: [number, number] = [-30, -20]) => {
   await expect.poll(() => answers().join("\n"), { timeout: 90_000 }).toMatch(/volume 48000\.000 mm³[\s\S]*Opened in the person's 3D window/);
-  // On a phone the button that lists the windows says which one is in front, and of what.
+  // On a phone the ☰ says (to a reader) which window is in front, and of what.
   const phone = (p.viewportSize()?.width ?? 0) < 600;
-  await expect(phone ? p.locator(".phone-windows") : p.getByTestId("cell-pill").first()).toContainText(title, { timeout: 60_000 });
-  if (phone) await expect(p.locator(".phone-windows")).toHaveAccessibleName(`Windows: 3D, ${title}`);
+  if (phone) await expect(p.locator(".phone-windows")).toHaveAccessibleName(`Windows: 3D, ${title}`, { timeout: 60_000 });
+  else await expect(p.getByTestId("cell-pill").first()).toContainText(title, { timeout: 60_000 });
   await expect(p.getByTestId("viewer").first()).not.toHaveAttribute("data-loaded", "0", { timeout: 60_000 });
   // The whole box is in the picture, also in one taller than wide.
   const outside = () => p.evaluate(([x0, y0]) => {

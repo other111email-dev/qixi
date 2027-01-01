@@ -20,7 +20,7 @@ import { sharedSettingsApart } from "./own-settings.ts";
 import { type Front, peopleIn, startFront } from "./front.ts";
 import { type Found, found, type KbEntry, KbList, SHARED } from "./kbs.ts";
 import { startProcess } from "./spawn.ts";
-import { helper, startUnit } from "./unit.ts";
+import { emptyUnit, helper, startUnit } from "./unit.ts";
 
 const MB = 1024 * 1024;
 /**
@@ -115,7 +115,8 @@ export async function trySharedOne(front: Pick<Front, "processes">, kbs: KbList,
   renameSync(`${file}.new`, file);
 }
 
-export async function runFront(server: ServerMode): Promise<Front> {
+/** `gate`: more for the gate, a made-up service's addresses in a test. */
+export async function runFront(server: ServerMode, more: Pick<NonNullable<ConstructorParameters<typeof Gate>[0]>, "endpoints"> = {}): Promise<Front> {
   const s = severalSettings(process.env);
   mkdirSync(s.dir, { recursive: true, mode: 0o700 });
   // With a user for each, root has done it before the front starts.
@@ -124,13 +125,13 @@ export async function runFront(server: ServerMode): Promise<Front> {
   const kbs = new KbList({ ...s, ...(s.apart ? { settings: s.apart.settings } : {}) }), store = new AccessStore(s.config), who = whoBelongs(store, kbs);
   const dist = { zhinu: process.env["QIXI_DIST_ZHINU"] ?? BUILT.zhinu, niulang: process.env["QIXI_DIST_NIULANG"] ?? BUILT.niulang };
   const env = withRoom(kbs, server.limits.uploadBytes, process.env, s.apart?.found());
-  const gate = new Gate({ server, store });
+  const gate = new Gate({ server, store, ...more });
   const people = (kb: KbEntry) => peopleIn(gate, kb, who(kb));
   const { DISCORD_ENV } = await import("@zhinu/server/discord-settings");
   const discord = DISCORD_ENV.some((k) => process.env[k]) ? (await import("@zhinu/server/discord")).startDiscord({ dir: s.config, origin: server.origin, several: true }) : undefined;
   const front = await startFront({
     ...(discord ? { discord } : {}),
-    ...(s.apart ? { apart: s.apart } : {}),
+    ...(s.apart ? { apart: { ...s.apart, empty: emptyUnit({ run: s.apart.run, help: helper(s.apart.helper) }) } } : {}),
     server, kbs, who, dist, sleepMs: s.sleepMs, max: s.max,
     port: Number(process.env["QIXI_PORT"] ?? 5173),
     gate,

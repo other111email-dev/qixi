@@ -5,12 +5,13 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { useZhinu } from "./context.tsx";
+import { openThreeD } from "./three-d-open.ts";
 import { type Made, openedSince, withMade, without } from "./agent-made.ts";
 
 export function AgentMade() {
   const z = useZhinu(), client = z.src.client;
   const [made, setMade] = useState<Made[]>([]);
-  useEffect(() => client?.on("agentMade", (m) => setMade((l) => withMade(l, { cell: m.cell, title: m.title, at: Date.now() }))), [client]);
+  useEffect(() => client?.on("agentMade", (m) => setMade((l) => withMade(l, { cell: m.cell, title: m.title, at: Date.now(), ...(m.threeD ? { threeD: true } : {}) }))), [client]);
   // Opened some other way, here or in another window of theirs: nothing left to say about it.
   useEffect(() => setMade((l) => openedSince(l, z.src.designId, z.prefs.recent)), [z.src.designId, z.prefs.recent]);
   // Put away in one page, it is gone in the person's others in this browser.
@@ -28,7 +29,8 @@ export function AgentMade() {
   if (!last) return null;
   const more = made.length - 1;
   const show = () => {
-    window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: last.cell } }));
+    if (last.threeD) openThreeD({ cell: last.cell });
+    else window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: last.cell } }));
     putAway();
   };
   return (

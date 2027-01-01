@@ -14,6 +14,11 @@ name: Public server
 
 on:
   workflow_dispatch:
+    inputs:
+      esp32:
+        description: Also fetch Espressif's tools (406 MB) and build a program for an ESP32 (Q0500)
+        type: boolean
+        default: false
   push:
     branches: ["test/server**"]
 
@@ -432,6 +437,23 @@ jobs:
           ssh server qixi-server status | tee said.txt
           grep -q "walls between knowledge bases: up" said.txt
           grep -q "simulations run in a sandbox" said.txt
+      - name: An ESP32's program, built by a knowledge base's own Linux user
+        if: ${{ !cancelled() && steps.again.outcome == 'success' && matrix.ubuntu == '24.04' && inputs.esp32 }}
+        # Q0500: from Espressif (406 MB), so only when the run is started by hand with `esp32`.
+        run: |
+          "$RUNNER_TEMP/timed" "qixi-server arduino --esp32" ssh server qixi-server arduino --esp32 | tee said.txt
+          grep -q "ESP32 tools: Arduino core for the ESP32 3.3.8" said.txt
+          "$RUNNER_TEMP/up"
+          sums() { ssh server 'du -sh /opt/qixi/esp32 >&2; cd /opt/qixi/esp32; find . -type f -exec sha256sum {} + | sort | sha256sum'; }
+          before=$(sums)
+          "$RUNNER_TEMP/timed" "the toy car's program, built twice" node scripts/server-try.mjs "$URL" "$("$RUNNER_TEMP/invite" Owner owner)" --in=shared --want-esp32
+          [ "$(sums)" = "$before" ]
+          ssh server 'bash -es' <<'END'
+          other=$(find /opt/qixi/esp32 ! -user root -print -quit)
+          if [ -n "$other" ]; then echo "FAILED: $other isn't root's"; exit 1; fi
+          if runuser -u qixi-kb-shared -- touch /opt/qixi/esp32/x; then echo "FAILED: a knowledge base can write there"; exit 1; fi
+          qixi-server arduino --no-esp32; [ ! -e /opt/qixi/esp32 ]
+          END
       - name: The second machine's log
         if: ${{ always() }}
         run: ssh server 'journalctl -u qixi -u "qixi-kb@*" -u "qixi-helper@*" --no-pager | tail -120'

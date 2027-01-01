@@ -18,7 +18,7 @@ import { reportAsk } from "./problem.ts";
 export function settingsCommands(open: () => void, o: { sessionMap?: () => boolean } = {}): CommandDef[] {
   const at = (section: string | undefined) => () => { settingsSection.ask(section); open(); };
   return [
-    { id: "settings.open", title: "Settings", words: ["preferences", "options", "configure", "features"], where: "Settings", run: at(undefined) },
+    { id: "settings.open", title: "Settings", words: ["preferences", "options", "configure", "features", "clock", "24 hour", "12 hour"], where: "Settings", run: at(undefined) },
     { id: "account.open", title: ACCOUNT_TITLE, words: ["account", "profile", "sign out", "google", "github", "my ais", "knowledge bases", "devices", "download"], where: "Settings", run: () => openAccount() },
     { id: "settings.addons", title: "Turn add-ons on or off", words: ["features", "modules", "plugins", "add-ons"], where: "Settings", run: at("addons") },
     { id: "settings.chat", title: "Choose the chat model", words: ["ai", "model", "provider", "ollama", "claude", "voice", "images"], where: "Settings", run: at("chat") },

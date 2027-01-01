@@ -26,12 +26,15 @@ const internet = new BlockList();
 internet.addSubnet("2000::", 3, "ipv6");
 for (const [net, bits] of [["2001::", 23], ["2001:db8::", 32], ["2002::", 16], ["3fff::", 20]] as const) special.addSubnet(net, bits, "ipv6");
 
+/** An address that belongs to the internet, whoever has it: a neighbour of this computer's too. */
+export function internetIp(ip: string): boolean {
+  const v = isIP(ip);
+  return !!v && !ip.includes("%") && !special.check(ip, v === 4 ? "ipv4" : "ipv6") && (v === 4 || internet.check(ip, "ipv6"));
+}
 /** An address on the internet, and not on a network this computer is in. */
 export function publicIp(ip: string): boolean {
-  const v = isIP(ip);
-  if (!v || ip.includes("%")) return false;
-  const kind = v === 4 ? "ipv4" : "ipv6";
-  if (special.check(ip, kind) || (v === 6 && !internet.check(ip, "ipv6"))) return false;
+  if (!internetIp(ip)) return false;
+  const kind = isIP(ip) === 4 ? "ipv4" : "ipv6";
   // A computer with public addresses of its own (IPv6 at home): its neighbours have them too.
   const near = new BlockList();
   for (const a of Object.values(networkInterfaces()).flat()) {

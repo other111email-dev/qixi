@@ -9,7 +9,7 @@
 import { ChatTools, definitionsText, FIND_TOOLS, FREE_STEPS, type ToolAnswer } from "../tool-search.ts";
 import { googleTool } from "./plain-schema.ts";
 import { Standing } from "./standing.ts";
-import { type ChatImage, type ChatModel, cutShort, takenBack, type TurnContext } from "./types.ts";
+import { type ChatImage, type ChatModel, cutShort, sentOn, takenBack, type TurnContext, WrittenTokens } from "./types.ts";
 
 export interface OpenAICompatOptions {
   /** e.g. http://localhost:11434/v1 (Ollama), http://localhost:8080/v1 (llama.cpp) */
@@ -83,15 +83,20 @@ export class OpenAICompatModel implements ChatModel {
     const blind = `${text}\n\n(${images.length > 1 ? `${images.length} images were` : "An image was"} attached that you can't see: you have only the words above.)`;
     this.history.push({ role: "user", content: withImages ? [{ type: "text", text }, ...images.map((i): Part => ({ type: "image_url", image_url: { url: `data:${i.mediaType};base64,${i.data}` } }))] : images.length ? blind : text });
     let tools = this.noTools ? [] : this.tools.small.map((t) => (this.opts.google ? googleTool(t) : { type: "function", function: { name: t.name, description: t.description, parameters: t.schema } }));
-    let free = FREE_STEPS, most = 0, did = false;
+    const written = new WrittenTokens(ctx.tokens);
+    let free = ctx.tokens === undefined ? FREE_STEPS : 0, most = 0, did = false;
+    // OpenAI's newer models take only the first name, other services know only the older one and say so (as in the server's say.ts).
+    let cap = "max_completion_tokens";
     // Whoever carries the call may have to wait before it can be made: said in the chat.
     const waiting = (words: string) => ctx.emit({ type: "info", text: words });
     for (let step = 0; step < ctx.maxSteps + most; step++) {
+      if (written.left < 1) return ctx.emit(cutShort("tokens", ctx.tokens));
       const res = await (this.opts.fetch ?? fetch)(`${this.opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json", ...(this.opts.apiKey ? { authorization: `Bearer ${this.opts.apiKey}` } : {}) },
-        body: JSON.stringify({ model: this.opts.model, messages: [{ role: "system", content: this.noTools ? this.standing.system : [this.standing.system, this.tools.inWords].filter(Boolean).join("\n\n") }, ...this.history], ...(tools.length ? { tools } : {}), stream: false }),
+        body: JSON.stringify({ model: this.opts.model, messages: [{ role: "system", content: this.noTools ? this.standing.system : [this.standing.system, this.tools.inWords].filter(Boolean).join("\n\n") }, ...this.history], ...(tools.length ? { tools } : {}), ...(ctx.tokens === undefined ? {} : { [cap]: written.left }), stream: false }),
         signal: ctx.signal,
+        redirect: "manual",
         waiting,
       } as RequestInit).catch((e: unknown) => {
         if (step === 0 && takenBack(e)) {
@@ -101,6 +106,8 @@ export class OpenAICompatModel implements ChatModel {
         }
         throw e;
       });
+      const on = sentOn(res.status, res.headers.get("location"), res.url || undefined);
+      if (on) throw on;
       if (!res.ok) {
         const err = (await res.text()).slice(0, 300);
         // A model without vision: Ollama, llama.cpp and vLLM refuse image parts with a 4xx naming images/vision/multimodal. Retry with words only.
@@ -109,6 +116,11 @@ export class OpenAICompatModel implements ChatModel {
           this.noVision = true;
           last.content = blind;
           ctx.emit({ type: "info", text: "This model can't see images; it got the description in words only." });
+          step--;
+          continue;
+        }
+        if (ctx.tokens !== undefined && cap !== "max_tokens" && res.status >= 400 && res.status < 500 && /max_completion_tokens/i.test(err)) {
+          cap = "max_tokens";
           step--;
           continue;
         }
@@ -125,6 +137,7 @@ export class OpenAICompatModel implements ChatModel {
       const body = (await res.json()) as { choices?: { message?: { content?: string | null; tool_calls?: ToolCall[]; extra_content?: unknown }; finish_reason?: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
       if (body.usage) ctx.usage?.({ input: body.usage.prompt_tokens ?? 0, output: body.usage.completion_tokens ?? 0 });
       const choice = body.choices?.[0];
+      written.wrote(body.usage?.completion_tokens, choice?.message);
       const { content, tool_calls, extra_content } = choice?.message ?? {};
       const short = tool_calls?.length ? undefined : choice?.finish_reason === "length" ? cutShort("long") : choice?.finish_reason === "content_filter" ? cutShort("declined") : undefined;
       // Nothing to show and nothing to do: said, and not kept, or the next question would carry an empty answer.
@@ -166,7 +179,9 @@ export class OpenAICompatModel implements ChatModel {
 /** Is a local model server answering? Lists its models if so. */
 export async function probeOpenAICompat(baseUrl: string, apiKey?: string): Promise<{ ok: boolean; models: string[]; error?: string }> {
   try {
-    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {}, signal: AbortSignal.timeout(1500) });
+    const res = await fetch(`${baseUrl.replace(/\/$/, "")}/models`, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {}, signal: AbortSignal.timeout(1500), redirect: "manual" });
+    const on = sentOn(res.status, res.headers.get("location"), res.url || undefined);
+    if (on) return { ok: false, models: [], error: on.message };
     if (!res.ok) return { ok: false, models: [], error: `answered ${res.status}` };
     const body = (await res.json()) as { data?: { id: string }[] };
     return { ok: true, models: (body.data ?? []).map((m) => m.id) };

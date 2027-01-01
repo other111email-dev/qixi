@@ -90,6 +90,9 @@ describe("libraries.output (D0376)", () => {
       await expect(s.call("libraries.place", { library: "families", cell: "TEST-RC", package: "0603", parameters: { value: "20M", size: "0603" }, at: { x: 50.8, y: 50.8 } })).rejects.toThrow(/value must be at most 10M/);
       const placed = await s.call("libraries.place", { library: "families", cell: "TEST-RC", package: "0603", parameters: { value: "1k", size: "0603" }, at: { x: 50.8, y: 50.8 } });
       expect((await s.call("libraries.stack", {})).bindings[placed.uuid!]).toMatchObject({ library: "families", cell: "TEST-RC", package: "0603", parameters: { value: "1k", size: "0603" }, revision: 1 });
+      // The row's own number goes with the part, and from there into the parts list (JLCPCB orders by it).
+      const fields = Object.values((await s.call("state.get", {}))!.project.sheets).flatMap((sh) => sh.symbols).find((x) => x.uuid === placed.uuid)!.fields;
+      expect(fields).toMatchObject({ LCSC: "C000001", MPN: "TRC0603", Manufacturer: "Made-up" });
     } finally {
       s.close();
     }

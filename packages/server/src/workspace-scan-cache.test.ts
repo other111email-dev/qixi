@@ -30,7 +30,7 @@ function kb(names: string[]) {
 function design(root: string, folder: string, name: string, body = "") {
   const dir = join(root, "projects", folder, folder, "views", "schematic");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "schematic.jsonl"), `${JSON.stringify({ kind: "schematic", schemaVersion: 30, name, root: `${folder}.kicad_sch` })}\n${body}`);
+  writeFileSync(join(dir, "schematic.jsonl"), `${JSON.stringify({ kind: "schematic", schemaVersion: 31, name, root: `${folder}.kicad_sch` })}\n${body}`);
   return dir;
 }
 

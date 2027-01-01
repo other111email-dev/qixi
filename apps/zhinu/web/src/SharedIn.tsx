@@ -3,10 +3,11 @@
  * into the open cell or the library by the commands there are, as far as the person may. Nothing goes anywhere before a tap.
  */
 import { freeWhiteboardName, SHARE_ACCEPT, type SessionClient } from "@zhinu/core";
-import { plainError, showChat, useKbHere } from "@qixi/workbench";
+import { plainError, showChat, useBeforeWelcome, useKbHere } from "@qixi/workbench";
 import { useEffect, useRef, useState } from "react";
 import { chatStore } from "./chat-host.ts";
-import { dropShared, type Kind, kindOf, kindOfAll, lookShared, type SharedIn as Shared, takeShareWord } from "./shared-in.ts";
+import { dropShared, type Kind, kindOf, kindOfAll, lookShared, type SharedIn as Shared } from "./shared-in.ts";
+import { forgetShare, shareWord } from "./share-word.ts";
 import { pictureOf } from "./sketch/picture-of.ts";
 import { useZhinu } from "./context.tsx";
 
@@ -14,23 +15,21 @@ type Where = "chat" | "board" | "sheet" | "open";
 /** The chat takes so many at a time (chat-store.ts addImages). */
 const IN_CHAT = 8;
 
-/** In the address when the page began; the page takes it out at once. */
-const word = takeShareWord();
-
 export function SharedIn({ client, person, edits, owner, open }: { client: SessionClient; person: string | undefined; edits: boolean; owner: boolean; /** As a file dropped on the page. */ open(files: File[]): void }) {
   const z = useZhinu(), kb = useKbHere(), [shared, setShared] = useState<Shared>(), [busy, setBusy] = useState(false), [error, setError] = useState<string>();
   const input = useRef<HTMLInputElement>(null), wants = useRef<Where>("chat"), first = useRef<HTMLButtonElement & HTMLHeadingElement>(null);
   useEffect(() => {
     let live = true;
-    lookShared(word, person).then((s) => live && setShared(s), () => undefined);
+    lookShared(shareWord(person), person).then((s) => live && setShared(s), () => undefined);
     return () => { live = false; };
   }, [person]);
   // On the question, not on a button: a key pressed at the wrong moment puts nothing anywhere.
   useEffect(() => first.current?.focus(), [shared]);
+  useBeforeWelcome(!!shared);
   if (!shared) return null;
   const close = () => {
     void ("caches" in window ? dropShared() : Promise.resolve()).catch(() => undefined);
-    word?.delete("share");
+    forgetShare();
     setShared(undefined);
   };
   if (shared.from === "nowhere") return (
@@ -115,7 +114,7 @@ export function SharedIn({ client, person, edits, owner, open }: { client: Sessi
         {busy && <p role="status">One moment…</p>}
         {error && <p className="error" role="alert">{error}</p>}
         {shared.from === "app" && <input ref={input} type="file" accept={SHARE_ACCEPT} multiple hidden aria-label="What you shared"
-          onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) void go(wants.current, files); }} />}
+          onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; if (files.length) (forgetShare(), void go(wants.current, files)); }} />}
       </div>
     </div>
   );

@@ -11,6 +11,7 @@
     "./companion": "./src/companion/index.ts",
     "./picker": "./src/shell/picker-sections.ts",
     "./orbit": "./src/orbit.ts",
+    "./library-frame": "./src/library/LibraryFrame.tsx",
     "./reconnect": "./src/reconnect.ts"
   },
   "scripts": {
@@ -19,6 +20,7 @@
   },
   "dependencies": {
     "@zhinu/core": "workspace:*",
+    "@zhinu/rooms-core": "workspace:*",
     "@zxing/library": "0.23.0",
     "dockview-react": "^8.8.0",
     "katex": "^0.19.1",

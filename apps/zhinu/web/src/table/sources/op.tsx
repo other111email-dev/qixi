@@ -8,6 +8,7 @@
  * in it), read from that folder whatever cell is open; else the run named in
  * the request, else the latest one with an operating point, of the open cell.
  */
+import { clockTime } from "@qixi/workbench";
 import { designHash, isRunStale, kbFileId, opPointTable, plotFileWhat, refIndex, runsOf, type SimRun } from "@zhinu/core";
 import { useEffect, useMemo, useState } from "react";
 import { useZhinu } from "../../context.tsx";
@@ -45,7 +46,7 @@ export function OpSource(p: OpenTab) {
       table={table}
       prefsKey="op"
       exportName={`${name} ${run.sim ?? "op"} operating point`}
-      note={<>{run.at ? new Date(run.at).toLocaleString() : ""} · {run.by} · {run.simulator}{stale ? <span className="sim-stale"> · out of date: the circuit changed since</span> : null}</>}
+      note={<>{run.at ? clockTime(run.at) : ""} · {run.by} · {run.simulator}{stale ? <span className="sim-stale"> · out of date: the circuit changed since</span> : null}</>}
     />
   );
 }

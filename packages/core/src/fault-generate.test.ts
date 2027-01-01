@@ -33,7 +33,7 @@ function board(parts: [ref: string, libId: string, value: string, pins: PinSpec[
     pins.forEach(([, , , net], k) => labels.push({ uuid: `l-${ref}-${k}`, kind: "local", text: net, at: { x: i * 20, y: -k * 10 }, angle: 0, size: 1.27 }));
   });
   return {
-    schemaVersion: 30, name: "regboard", rootFile: "b.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "regboard", rootFile: "b.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "b.kicad_sch": { file: "b.kicad_sch", uuid: "root", libSymbols: libs, symbols, labels, wires: [], junctions: [], noConnects: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as Project;
 }

@@ -89,7 +89,7 @@ describe("built-in chat", () => {
     const txn = new Promise<{ actor: Actor }>((r) => c.on("txn", r));
     const events = await ask(c, "What does R1 do?");
 
-    expect(events.map((e) => e.type)).toEqual(["tool_call", "tool_result", "tool_call", "tool_result", "text", "done"]);
+    expect(events.map((e) => e.type)).toEqual(["tool_call", "tool_result", "tool_call", "tool_result", "text", "by", "done"]);
     const part = events[1] as Extract<ChatEvent, { type: "tool_result" }>;
     expect(part.isError).toBe(false);
     expect(part.text).toContain("R1:");
@@ -190,6 +190,28 @@ describe("built-in chat", () => {
     await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: "http://127.0.0.1:9/v1", model: "nothing" } });
     const failed = await ask(c, "hello?");
     expect(failed.map((e) => e.type)).toEqual(["error", "done"]);
+    c.close();
+  });
+
+  it("a video goes to the model as its pictures only, and is kept to play; a PDF gets through (Q0390, D0509)", async () => {
+    const c = await connectSession(url, ben, WebSocket as never);
+    await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: modelUrl, model: "fake-7b" } });
+    await c.call("cell.open", { id: "fixture/rc_filter" });
+    await c.call("chat.reset", {});
+    const jpg = Buffer.from("sheet").toString("base64"), film = Buffer.from("the film itself").toString("base64");
+    script = [{ content: "The LED blinks." }, { content: "A schematic." }];
+    let before = requests.length;
+    await ask(c, "Why does it blink?", [{ kind: "image", id: "img-v1", source: "camera", title: "Camera video, 0:12", image: { mediaType: "image/jpeg", data: jpg }, video: { mediaType: "video/mp4", data: film }, text: "A video of 12.0 s." }]);
+    const sent = JSON.stringify(requests[before]!.messages);
+    expect(sent).toContain(jpg);
+    expect(sent).toContain("A video of 12.0 s.");
+    expect(sent).not.toContain(film);
+    const saved = (await c.call("chat.history", {})).at(-1)!.attachments![0]!;
+    expect(saved.video).toMatch(/^attachments\/.+\.mp4$/);
+    expect(await c.call("chat.attachment", { path: saved.video! })).toEqual({ mediaType: "video/mp4", data: film });
+    before = requests.length;
+    await ask(c, "What is this?", [{ kind: "file", id: "pdf-a1", source: "file", title: "PDF: amp.pdf", file: { name: "amp.pdf", mediaType: "application/pdf", data: "JVBERi0=" } }]);
+    expect(JSON.stringify(requests[before]!.messages)).toContain("PDF pdf-a1 from the person");
     c.close();
   });
 

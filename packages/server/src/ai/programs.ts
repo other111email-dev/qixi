@@ -20,7 +20,7 @@ const newest = new WeakMap<Gate, Map<string, string>>();
 
 export function programHandlers(host: { gate(): Gate | undefined; standing(c: Caller): Standing | undefined; /** Of the knowledge base a program connects to, when this isn't its process (Q0144). */ prefix?: string }): Handlers {
   const who = (c: Caller): { gate: Gate; person: string } => {
-    if (c.actor.kind !== "human") throw new Error("A key for a program is for a person to make, in the chat's AI list");
+    if (c.actor.kind !== "human") throw new Error("A key for a program is for a person to make, in Your account");
     const gate = host.gate(), person = c.access?.via === "device" ? host.standing(c)?.person : undefined;
     if (!gate?.signIn || !person || c.access?.device?.startsWith("app-")) throw new Error("Programs on this computer connect to this Qixi without a key: Settings, About says how");
     return { gate, person };
@@ -50,6 +50,15 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
       const made = gate.store.setupCode(person, c.access!.device!, computer === true);
       newest.set(gate, (newest.get(gate) ?? new Map<string, string>()).set(personKey(person), made.id));
       return { ...made, ...(url ? { url } : {}), ...(setup ? { setup } : {}) };
+    },
+    "ai.program.antigravity": ({ id, on }, c) => {
+      const { gate, person } = who(c);
+      if (typeof on !== "boolean") throw new Error("on is true or false");
+      // Neither way: else a link somebody made in this person's name could begin or end what runs on their computer.
+      if (!gate.store.mayAnswer(c.access!.device!)) throw new Error(NEW_BROWSER);
+      if (!list(gate, person).programs.some((p) => p.id === id && p.computer)) throw new Error("That computer isn't connected any more");
+      gate.store.turnOn(id, "antigravity", on);
+      return list(gate, person);
     },
     "ai.program.end": ({ id }, c) => {
       const { gate, person } = who(c);

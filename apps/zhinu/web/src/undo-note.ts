@@ -11,13 +11,14 @@ export function toastWith(text: string, action?: ToastAction): void {
   window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: action ? { text, action } : text }));
 }
 
-export async function undoRedo(client: SessionClient | undefined, kind: "undo" | "redo", anyway = false): Promise<void> {
+export async function undoRedo(client: SessionClient | undefined, kind: "undo" | "redo", anyway = false, drawing = false): Promise<void> {
   if (!client) return;
   try {
     const r = await client.call(kind, anyway ? { anyway } : {});
     if (!r) return toastWith(kind === "undo" ? "Nothing of yours to undo." : "Nothing of yours to redo.");
-    if (r.refused !== undefined) return toastWith(r.refused, { label: kind === "undo" ? "Undo anyway" : "Redo anyway", run: () => void undoRedo(client, kind, true) });
-    toastWith(r.note);
+    if (r.refused !== undefined) return toastWith(r.refused, { label: kind === "undo" ? "Undo anyway" : "Redo anyway", run: () => void undoRedo(client, kind, true, drawing) });
+    // In Draw a stroke that goes, or comes back, says it itself (Ben, 2026-12-31); anything else is said there too.
+    if (!drawing || !r.undone.every((x) => x.changes.every((c) => /^(drew|erased) on /.test(c)))) toastWith(r.note);
   } catch (e) {
     toastWith((e as Error).message);
   }

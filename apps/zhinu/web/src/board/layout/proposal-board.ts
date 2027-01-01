@@ -52,7 +52,7 @@ export function afterLayout(db: Layout, proposals: LayoutProposal[]): { db: Layo
   return { db: out, applied, failed };
 }
 
-export type ChangeKind = "part" | "track" | "via" | "pour" | "removed" | "other";
+export type ChangeKind = "part" | "track" | "via" | "pour" | "teardrop" | "removed" | "other";
 export interface LayoutChange {
   /** Unique on the card: `<proposal>:<n>`. */
   key: string;
@@ -76,6 +76,15 @@ const geomPoints = (g: LayoutShape["geom"]): NmPoint[] => ("points" in g ? g.poi
 const zonePoints = (z: LayoutZone): NmPoint[] => (z as { outline?: NmPoint[] }).outline ?? z.fills[0]?.points ?? [];
 const trackText = (s: LayoutShape) => `${s.net ?? "no net"} on ${s.layer}${s.geom.type === "path" ? `, ${mm(s.geom.width)} mm, ${Math.max(1, s.geom.points.length - 1)} segment${s.geom.points.length > 2 ? "s" : ""}` : ""}`;
 
+/** Teardrops come as commands and a set of stitching vias as one (D0551): told object by object, like the others. */
+function plain(o: PlaceOp): PlaceOp[] {
+  if (o.op !== "command") return [o];
+  const c = o.command;
+  if (c.op === "add_vias") return c.vias.map((via) => ({ op: "add_via", via }));
+  if (c.op === "remove_vias") return c.indices.map((index) => ({ op: "remove_via", index }));
+  return c.op === "add_zone" || c.op === "remove_zone" ? [c as PlaceOp] : [o];
+}
+
 /** What each pending proposal changes, one line per object. `db` is the layout before (where old copper is found). */
 export function layoutChanges(db: Layout, proposals: LayoutProposal[]): LayoutChange[] {
   const top = topCell(db);
@@ -89,18 +98,19 @@ export function layoutChanges(db: Layout, proposals: LayoutProposal[]): LayoutCh
       add({ kind: "part", mark: "~", part: x.name, text: `${x.name} → (${mm(x.at.x)}, ${mm(x.at.y)}) ${x.rotation}°${x.side && i?.pcb && i.pcb.side !== x.side ? `, to the ${x.side}` : ""}`, title: x.why, points: [x.at, ...(i ? [i.at] : [])] });
     }
     if (p.opsStatus !== "pending") continue;
-    for (const o of p.ops ?? []) {
+    for (const o of (p.ops ?? []).flatMap(plain)) {
       if (o.op === "add_shape") {
         const track = o.shape.purpose === "track";
         add({ kind: track ? "track" : "other", mark: "+", text: track ? trackText(o.shape) : `${o.shape.geom.type} on ${o.shape.layer}`, points: geomPoints(o.shape.geom), shape: o.shape });
       } else if (o.op === "add_via") add({ kind: "via", mark: "+", text: `via ${o.via.net ?? "no net"} at (${mm(o.via.at.x)}, ${mm(o.via.at.y)}), ${mm(o.via.diameter)}/${mm(o.via.drill)} mm`, points: [o.via.at], via: o.via });
+      else if (o.op === "add_zone" && o.zone.teardrop) add({ kind: "teardrop", mark: "+", text: `teardrop ${o.zone.net ?? "no net"} on ${o.zone.layers.join(", ")}`, points: zonePoints(o.zone), zone: o.zone });
       else if (o.op === "add_zone") add({ kind: "pour", mark: "+", text: `pour ${o.zone.net ?? "no net"} on ${o.zone.layers.join(", ")}`, points: zonePoints(o.zone), zone: o.zone });
       else if (o.op === "set_zone") {
         const z = top.zones?.[o.index];
         add({ kind: "pour", mark: "~", text: `pour ${z?.net ?? `#${o.index}`}: ${Object.keys(o.settings).join(", ")} changed`, points: z ? zonePoints(z) : [], ...(z ? { zone: z } : {}) });
       } else if (o.op === "remove_zone") {
         const z = top.zones?.[o.index];
-        add({ kind: "removed", mark: "−", text: `pour ${z?.net ?? `#${o.index}`} removed`, points: z ? zonePoints(z) : [], ...(z ? { zone: z } : {}) });
+        add({ kind: "removed", mark: "−", text: `${z?.teardrop ? "teardrop" : "pour"} ${z?.net ?? `#${o.index}`} removed`, points: z ? zonePoints(z) : [], ...(z ? { zone: z } : {}) });
       } else if (o.op === "remove_via") {
         const v = top.vias?.[o.index];
         add({ kind: "removed", mark: "−", text: `via ${v?.net ?? `#${o.index}`} removed`, points: v ? [v.at] : [], ...(v ? { via: v } : {}) });
@@ -115,8 +125,8 @@ export function layoutChanges(db: Layout, proposals: LayoutProposal[]): LayoutCh
   return out;
 }
 
-const KIND_NAMES: Record<ChangeKind, [string, string]> = { part: ["part", "parts"], track: ["track", "tracks"], via: ["via", "vias"], pour: ["pour", "pours"], removed: ["removal", "removals"], other: ["other change", "other changes"] };
-const ORDER: ChangeKind[] = ["part", "track", "via", "pour", "removed", "other"];
+const KIND_NAMES: Record<ChangeKind, [string, string]> = { part: ["part", "parts"], track: ["track", "tracks"], via: ["via", "vias"], pour: ["pour", "pours"], teardrop: ["teardrop", "teardrops"], removed: ["removal", "removals"], other: ["other change", "other changes"] };
+const ORDER: ChangeKind[] = ["part", "track", "via", "pour", "teardrop", "removed", "other"];
 
 /** "12 tracks, 3 vias, 2 parts" (the card's title, D0191's counts by kind). */
 export function changeCounts(list: LayoutChange[]): string {

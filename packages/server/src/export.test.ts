@@ -9,7 +9,7 @@ import { writeLayoutRules, writeStarterBoard } from "./export.ts";
 
 const project = (mmPerUnit?: number): Project =>
   ({
-    schemaVersion: 30, name: "t", rootFile: "demo.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {},
+    schemaVersion: 31, name: "t", rootFile: "demo.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {},
     sheets: { "demo.kicad_sch": { file: "demo.kicad_sch", uuid: "R", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
     sketches: { k: { id: "k", name: "rough board", kind: "board", strokes: [], ...(mmPerUnit ? { mmPerUnit } : {}), shapes: [{ id: "o", kind: "outline", points: rectPoints({ x: 0, y: 0, w: 80, h: 40 }), strokes: [], source: "typed" }] } },
   }) as Project;

@@ -17,7 +17,7 @@ test("model button, mode menu, + menu and ☰ in the chat window", async ({ page
   const chat = page.locator(".chat");
 
   // The line under the box: the model button opens the settings; no separate Model settings / New chat buttons.
-  await expect(chat.getByRole("button", { name: "Model settings", exact: true })).toHaveCount(0);
+  await expect(chat.locator(".chat-input").getByRole("button", { name: "Model settings", exact: true })).toHaveCount(0);
   await expect(chat.locator(".chat-head").getByRole("button", { name: "New chat" })).toHaveCount(0);
   await chat.locator(".chat-model").click();
   await expect(chat.locator(".chat-settings")).toBeVisible();

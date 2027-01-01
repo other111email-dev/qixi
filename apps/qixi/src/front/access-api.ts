@@ -13,9 +13,11 @@ import { backupHandlers } from "@zhinu/server/backups";
 import { type Access, type Gate } from "@zhinu/server/gate";
 import { METHOD_ACCESS } from "@zhinu/server/methods";
 import { programHandlers } from "@zhinu/server/ai-programs";
+import { type SafetyHost, safetyHandlers } from "@zhinu/server/safety";
 
 export const ACCESS_PATH = "/api/access";
-const BODY_MAX = 4096, BODY_MS = 10_000;
+/** Characters: a report may bring an answer and a question along (Q0420); all else is short. */
+const BODY_MAX = 100_000, BODY_MS = 10_000;
 
 export interface AccessApiOptions {
   gate: Gate;
@@ -24,6 +26,8 @@ export interface AccessApiOptions {
   connected(): Set<string>;
   /** Where a program of theirs connects for that knowledge base: "/k/<id>", or "" for the shared one and for one they aren't in. */
   prefix(kb: string, device: string): string;
+  /** What `safety.*` and `report.*` need (Q0420), for whoever asks from that knowledge base. */
+  safety(kb: string, device: string): SafetyHost;
   /** Somebody may have come, gone or changed. */
   changed(): void;
 }
@@ -60,7 +64,7 @@ export async function askAccess(o: AccessApiOptions, req: IncomingMessage, acces
   if (!accessAllows(now.level, needs)) return no(409, accessRefusal(now.level, needs));
   const c = { actor: { kind: "human" as const, id: now.person }, access };
   const host = { gate: () => gate, standing: () => gate.standing(access), connected: o.connected, prefix: o.prefix(typeof a.kb === "string" ? a.kb : "", access.device!) };
-  const handlers = { ...accessHandlers(host), ...programHandlers(host), ...backupHandlers(host) } as unknown as Record<string, (p: unknown, c: unknown) => unknown>;
+  const handlers = { ...accessHandlers(host), ...programHandlers(host), ...backupHandlers(host), ...safetyHandlers(() => o.safety(typeof a.kb === "string" ? a.kb : "", access.device!)) } as unknown as Record<string, (p: unknown, c: unknown) => unknown>;
   try {
     const result = await handlers[method]!(a.params && typeof a.params === "object" ? a.params : {}, c);
     return { status: 200, body: { result: result ?? null } };

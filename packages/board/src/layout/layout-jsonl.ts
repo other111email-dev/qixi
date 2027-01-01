@@ -27,7 +27,7 @@
  *
  * Portable (D0019).
  */
-import { type Cell, type CellPad, type CellPin, type Instance, LAYOUT_SCHEMA_VERSION, Layout, type LayoutShape, type LayoutVia, type LayoutZone, type Technology } from "./model.ts";
+import { type Cell, type CellPad, type CellPin, type Instance, LAYOUT_SCHEMA_VERSION, Layout, layoutFileVersion, type LayoutShape, type LayoutVia, type LayoutZone, type Technology } from "./model.ts";
 
 /** The file's name in a cell's layout view. */
 export const LAYOUT_JSONL = "layout.jsonl";
@@ -301,10 +301,12 @@ export function layoutToLines(dbIn: Layout, opts: { base?: string; extra?: Parti
   // Sub-cells nothing can rebuild: whole, on a line each (tracked); the rest go beside (a cache).
   const inFile = db.cells.filter((c) => c !== top && (opts.keepInFile?.(c) ?? true));
   for (const c of inFile) objects.push(cellLine(c));
-  const cell = clean({ technology: top.technology, libId: top.libId, fp: top.fp });
+  // Only the sets that still have vias (single ones can be taken off by hand, down to none).
+  const sets = new Set((top.vias ?? []).map((v) => v.stitch)), stitching = top.stitching?.filter((s) => sets.has(s.set));
+  const cell = clean({ technology: top.technology, libId: top.libId, fp: top.fp, ...(stitching?.length ? { stitching } : {}) });
   const header: LayoutHeader = clean({
     kind: "layout",
-    schemaVersion: LAYOUT_SCHEMA_VERSION,
+    schemaVersion: layoutFileVersion([{ ...top, stitching }, ...inFile]),
     unit: "nm",
     technology: clean({ id: db.technology.id, name: db.technology.name, version: (db.technology as { version?: string }).version }),
     ...(db.technologies?.length ? { technologies: db.technologies.map((t) => t.id) } : {}),

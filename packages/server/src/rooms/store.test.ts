@@ -14,7 +14,7 @@ it("a line cut off by a crash loses itself only, and an answer to a call is ther
   const r = new RoomFolder(dir).make({ id: "a", title: "A", history: [] });
   const m = msg("1", { calls: [{ name: "Mei", person: "p2", agent: true, state: "waiting" }] });
   r.add(m, []);
-  r.decide(m.id, { name: "Mei", person: "p2", state: "yes", by: "Mei", at: "2026-12-27T00:00:00.000Z" });
+  r.decide(m.id, (c) => c.person === "p2", { state: "yes", by: "Mei", at: "2026-12-27T00:00:00.000Z" });
   appendFileSync(join(dir, "a/messages.jsonl"), '{"id":"2","at":"x","by":"Ben","te');
   new RoomFolder(dir).get("a")!.add(msg("3"), []);
   const again = new RoomFolder(dir).get("a")!.messages();
@@ -25,19 +25,19 @@ it("a line cut off by a crash loses itself only, and an answer to a call is ther
 it("a room of a newer Qixi, a broken one and a name that is a path are no rooms, and stay as they are", () => {
   const dir = mkdtempSync(join(tmpdir(), "rooms-")), f = new RoomFolder(dir);
   mkdirSync(join(dir, "new"));
-  writeFileSync(join(dir, "new/room.json"), JSON.stringify({ schemaVersion: 3, id: "new", title: "N", history: [] }));
+  writeFileSync(join(dir, "new/room.json"), JSON.stringify({ schemaVersion: 4, id: "new", title: "N", history: [] }));
   mkdirSync(join(dir, "broken"));
   writeFileSync(join(dir, "broken/room.json"), "{");
   for (const id of ["new", "broken", "..", "../new", "New", ""]) expect(f.get(id), id).toBeUndefined();
   expect(f.list()).toEqual([]);
-  expect(JSON.parse(readFileSync(join(dir, "new/room.json"), "utf8")).schemaVersion).toBe(3);
+  expect(JSON.parse(readFileSync(join(dir, "new/room.json"), "utf8")).schemaVersion).toBe(4);
 });
 
 // ---- What the second reader found (2026-12-27) ----------------------------------------------------------------------
 
 const PEOPLE: Record<string, RoomsWho> = { v: { name: "Ann", person: "a", level: "viewer" }, b: { name: "Ben", person: "b", level: "owner" }, g: { name: "Ann", person: "a", level: "viewer", program: "x" } };
 const call = (id: string) => ({ id, actor: { kind: "human", id: PEOPLE[id]!.name } as Actor }), v = call("v"), b = call("b"), g = call("g");
-const rooms = (settings: string) => new Rooms({ settings, general: true, kb: () => undefined, who: (c) => PEOPLE[c], people: () => [PEOPLE["v"]!, PEOPLE["b"]!], connected: () => [], tell: () => undefined }).handlers();
+const rooms = (settings: string) => new Rooms({ settings, general: true, kb: () => undefined, who: (c) => PEOPLE[c], people: () => [PEOPLE["v"]!, PEOPLE["b"]!], accepted: () => true, agreed: () => true, blocked: () => false, connected: () => [], tell: () => undefined }).handlers();
 const why = async (run: () => unknown) => { try { return await run(), ""; } catch (e) { return (e as Error).message; } };
 /** A clock that this test moves. */
 async function withClock(run: (on: (ms: number) => void) => Promise<void>): Promise<void> {
@@ -101,6 +101,24 @@ it("two programs over one folder see each other's messages and undo none", async
   expect((await rooms(dir)["rooms.mine"]({}, v)).whenCalled).toBe("off");
 });
 
+it("one reaction for each person, kept over a restart, none for agents, and gone with the message", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rooms-")), h = rooms(dir), up = "\u{1f44d}", laugh = "\u{1f602}";
+  const seen = async (x: typeof h, c: typeof b) => (await x["rooms.read"]({ room: "general" }, c)).messages[0]!.reactions;
+  const m = await h["rooms.write"]({ room: "general", text: "one" }, b), on = (emoji: string | null, c: typeof b) => h["rooms.react"]({ room: "general", message: m.id, emoji }, c);
+  await on(laugh, v);
+  await on(up, v);
+  await on(up, b);
+  expect(await seen(h, b)).toMatchObject([{ emoji: up, by: [expect.any(String), expect.any(String)], mine: true }]);
+  expect(await seen(rooms(dir), b)).toEqual(await seen(h, b));
+  await on(null, b);
+  const left = await seen(rooms(dir), b);
+  expect([left!.length, left![0]!.mine]).toEqual([1, undefined]);
+  expect(await why(() => on("x", b))).toMatch(/no such reaction/);
+  await h["rooms.remove"]({ room: "general", message: m.id }, b);
+  expect(await seen(rooms(dir), v)).toBeUndefined();
+  expect(readFileSync(join(dir, "rooms/general/messages.jsonl"), "utf8")).not.toContain(up);
+});
+
 it("answers, settings and renames are counted, and the same one again writes nothing", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rooms-")), h = rooms(dir);
   const m = await h["rooms.write"]({ room: "general", text: "@Ann's agent x" }, b), file = join(dir, "rooms/general/messages.jsonl"), before = statSync(file).size;
@@ -113,7 +131,7 @@ it("answers, settings and renames are counted, and the same one again writes not
 
 it("a fourth agent of one person that would wait is told so, and ends none of the others", async () => {
   const dir = mkdtempSync(join(tmpdir(), "rooms-"));
-  const r = new Rooms({ settings: dir, general: true, kb: () => undefined, who: () => PEOPLE["g"], people: () => [PEOPLE["v"]!], connected: () => [], tell: () => undefined }), h = r.handlers();
+  const r = new Rooms({ settings: dir, general: true, kb: () => undefined, who: () => PEOPLE["g"], people: () => [PEOPLE["v"]!], accepted: () => true, agreed: () => true, blocked: () => false, connected: () => [], tell: () => undefined }), h = r.handlers();
   let ended = 0;
   const three = [1, 2, 3].map((i) => Promise.resolve(h["rooms.news"]({ seconds: 30 }, { ...g, id: `g${i}` })).then(() => ended++));
   expect(await why(() => h["rooms.news"]({ seconds: 30 }, { ...g, id: "g4" }))).toMatch(/3 agents of Ann wait here already/);
@@ -136,7 +154,7 @@ it("a room's file is known as one, through a link too", () => {
 /** People "Ben", "Ann" ...; "Ben*" is Ben's agent. General and threads. */
 function world(names: string[], level: RoomsWho["level"] = "editor") {
   const cfg = mkdtempSync(join(tmpdir(), "rooms-")), kb = mkdtempSync(join(tmpdir(), "rooms-kb-")), people = names.map((n) => ({ name: n, person: `id-${n}`, level }));
-  const h = new Rooms({ settings: cfg, general: true, kb: () => kb, people: () => people, connected: () => [], tell: () => undefined, who: (c) => { const p = people.find((x) => x.name === c.replace("*", "")); return p && { ...p, ...(c.endsWith("*") ? { program: "x" } : {}) }; } }).handlers();
+  const h = new Rooms({ settings: cfg, general: true, kb: () => kb, people: () => people, accepted: () => true, agreed: () => true, blocked: () => false, connected: () => [], tell: () => undefined, who: (c) => { const p = people.find((x) => x.name === c.replace("*", "")); return p && { ...p, ...(c.endsWith("*") ? { program: "x" } : {}) }; } }).handlers();
   const as = (n: string) => ({ id: n, actor: { kind: n.endsWith("*") ? "agent" : "human", id: n } as Actor });
   return { h, as, cfg, kb };
 }
@@ -213,8 +231,40 @@ it("somebody whose oldest messages go is told before, once, and nobody else is",
 
 it("a call says whose it is, the same for the person and their agent: each caller has only some notifications (Q0260)", async () => {
   const from: unknown[] = [], dir = mkdtempSync(join(tmpdir(), "rooms-"));
-  const h = new Rooms({ settings: dir, general: true, kb: () => undefined, who: (c) => PEOPLE[c], people: () => [PEOPLE["v"]!, PEOPLE["b"]!], connected: () => [], tell: () => undefined, called: (to, by, _room, _agent, w) => void from.push([to.person, by, w.person]) }).handlers();
+  const h = new Rooms({ settings: dir, general: true, kb: () => undefined, who: (c) => PEOPLE[c], people: () => [PEOPLE["v"]!, PEOPLE["b"]!], accepted: () => true, agreed: () => true, blocked: () => false, connected: () => [], tell: () => undefined, called: (to, by, _room, _agent, w) => void from.push([to.person, by, w.person]) }).handlers();
   await h["rooms.write"]({ room: "general", text: "@Ben look" }, v);
   await h["rooms.write"]({ room: "general", text: "@Ben look" }, g);
   expect(from).toEqual([["b", "Ann", "a"], ["b", "Ann's agent", "a"]]);
+});
+
+it("a room with an AI's answer is left alone by a Qixi that doesn't know its version, and is there again after", async () => {
+  // An older Qixi meets version 3 as this one meets 4: the same check, `RoomFolder.get`, with its own list of versions.
+  const dir = mkdtempSync(join(tmpdir(), "rooms-")), at = join(dir, "rooms/general"), h = rooms(dir);
+  await h["rooms.write"]({ room: "general", text: "one" }, b);
+  const r = new RoomFolder(join(dir, "rooms")).get("general")!;
+  r.withAi();
+  r.add(msg("ai", { by: "Claude", person: "ai:1", program: "m", ai: { of: { name: "Ben", person: "b" }, to: "x" } }), []);
+  const files = () => ["room.json", "messages.jsonl"].map((f) => readFileSync(join(at, f), "utf8")), three = files();
+  expect(JSON.parse(three[0]!).schemaVersion).toBe(3);
+  writeFileSync(join(at, "room.json"), three[0]!.replace('"schemaVersion": 3', '"schemaVersion": 4'));
+  const four = files(), old = rooms(dir);
+  expect((await old["rooms.list"]({}, b)).rooms).toEqual([]);
+  expect(await why(() => old["rooms.write"]({ room: "general", text: "two" }, b))).toMatch(/no such room/);
+  expect(files()).toEqual(four);
+  writeFileSync(join(at, "room.json"), three[0]!);
+  expect((await rooms(dir)["rooms.read"]({ room: "general" }, b)).messages.map((m) => m.text)).toEqual(["one", "words ai"]);
+});
+
+it("an AI's answer is kept from an agent while one of the 30 messages it was given is, also when that one is an answer itself", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "rooms-")), r = new RoomFolder(join(dir, "rooms")).draft({ id: "general", title: "General", history: [] }), shown = async () => (await rooms(dir)["rooms.read"]({ room: "general", limit: 200 }, g)).messages.filter((m) => m.ai).map((m) => !m.withheld);
+  const ai = (id: string, to: string) => r.add(msg(id, { by: "Claude", person: "ai:1", program: "m", ai: { of: { name: "Ben", person: "b" }, to } }), []);
+  const ask = (n: number, id: string) => { for (let i = 1; i < n; i++) r.add(msg(`${id}-${i}`, { person: "b" }), []); r.add(msg(id, { person: "b" }), []); };
+  ask(1, "before"), ai("a0", "before");
+  r.add(msg("call", { person: "b", calls: [{ name: "Ann", person: "a", agent: true, state: "waiting" }] }), []);
+  ask(29, "last given"), ai("a1", "last given"); // the call is the first of its 30
+  ask(1, "first not"), ai("a2", "last given-1"), ai("a3", "first not"); // this one was given a1
+  ask(30, "far"), ai("a4", "far");
+  expect(await shown()).toEqual([true, false, false, false, true]);
+  r.decide("call", (c) => c.person === "a", { state: "yes", by: "Ann", at: "2026-12-29T00:00:00.000Z" });
+  expect(await shown()).toEqual([true, true, true, true, true]);
 });

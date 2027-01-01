@@ -13,6 +13,7 @@ import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stu
 import { goTo } from "../phone-menus.ts";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
+import { ask as toAi, EMPTY } from "../ask.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 31, BASE = `http://localhost:${PORT}`, SHOTS = process.env.ZHINU_SHOTS;
 let server: ChildProcess | undefined, stub: Stub | undefined, link = "";
@@ -99,7 +100,7 @@ const whole = async (p: Page) => {
   await expect(p.locator(".phone-chat-head")).toBeVisible();
 };
 const ask = async (p: Page, q: string) => {
-  await box(p).fill(q);
+  await box(p).fill(toAi(q));
   await p.getByRole("button", { name: "Send", exact: true }).tap();
 };
 const shot = async (p: Page, name: string) => void (SHOTS && (await p.screenshot({ path: `${SHOTS}/${name}.png` })));
@@ -130,7 +131,7 @@ for (const [app, url, ready] of [["Zhinü", "/?design=knob-dimmer", '.app[data-d
     await expect(user(p, box1)).toHaveCount(1);
     await expect(p.locator(".chat-thinking")).toBeVisible();
     await expect(p.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
-    await expect(box(p)).toHaveValue("");
+    await expect(box(p)).toHaveValue(EMPTY);
     await shot(p, `goes-on-running-${app === "Zhinü" ? "zhinu" : "3d"}`);
     release();
     await expect(said(p, box1, "The tool said:")).toHaveCount(1, { timeout: 20_000 });

@@ -159,11 +159,11 @@ describe("what each may call", () => {
     const editor = await join_(device("Eli", "editor").headers, human("Eli"));
     const heard: [string, string, boolean][] = [];
     onCallError((...x) => void heard.push(x));
-    await why(editor.call("voice.status", {}));
+    await why(editor.call("voice.configure", { settings: { engine: "off" } }));
     await why(editor.call("dispatch", { commands: { type: "sim.file.approve", args: {} } } as never));
     await why(editor.call("cell.open", { id: "no/such cell" } as never));
     onCallError(() => undefined);
-    expect(heard.map((x) => [x[0], x[2]])).toEqual([["voice.status", true], ["dispatch", true], ["cell.open", false]]);
+    expect(heard.map((x) => [x[0], x[2]])).toEqual([["voice.configure", true], ["dispatch", true], ["cell.open", false]]);
     expect(heard[0]![1]).toBe("Only the server admin can do that. You have the permission Editor: you can edit designs and run simulations.");
     expect(heard[1]![1]).toBe("Approving a simulation's script is for the server admin only");
   });

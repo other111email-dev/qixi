@@ -12,12 +12,19 @@ public final class NoticeWait extends Service {
     /** Choices: that many tries without an answer, the first pause (doubled each time), and the longest the server may ask for. */
     private static final int TRIES = 5, PAUSE_S = 30, LONGEST_S = 600;
 
+    /** The button in Android's line: no more asking until the person leaves the app the next time (Q0410). */
+    static final String STOP = "app.qixi.mobile.STOP_WAITING";
+
     private final Notices.Line line = new Notices.Line();
     private Thread asks;
     private volatile boolean over;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
+        if (intent != null && STOP.equals(intent.getAction())) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         if (asks != null) return START_NOT_STICKY;
         try {
             startForeground(Notices.WAITING_ID, Notices.waiting(this), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);

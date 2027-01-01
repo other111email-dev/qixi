@@ -30,6 +30,7 @@ import {
   gf180RuleBreakers,
   type KnowledgeRuleInput,
   type Layout,
+  LAYOUT_JSONL,
   layoutFromBoard,
   lvsPcb,
   type LvsReport,
@@ -111,10 +112,19 @@ export function knowledgeRules(project: Project | undefined, netlist?: NetlistRe
     });
 }
 
+/** The rule inputs the design check uses for the cell's own layout, without reading that from disk (the layout editor has it). */
+export function ownRuleInputs(env: DrcEnv): RuleInputs {
+  const view = env.folder ? layoutDirOf(env.folder) : undefined;
+  if (view) return drcRuleInputs(env, view, [join(view, LAYOUT_JSONL)]);
+  const pcb = env.where?.names.find((n) => n.endsWith(".kicad_pcb"));
+  return drcRuleInputs(env, env.where?.dir, env.where && pcb ? [join(env.where.dir, pcb)] : []);
+}
+export const ownLayoutRules = (env: DrcEnv, db: Layout): RuleSet => resolveRules(db, ownRuleInputs(env));
+
 /** Rule inputs: the KiCad project files beside the board, the knowledge rules. */
 export function drcRuleInputs(env: DrcEnv, dir: string | undefined, files: string[]): RuleInputs {
   const inputs: RuleInputs = {};
-  const base = files[0] ? basename(files[0]).replace(/\.(kicad_pcb|json)$/, "") : undefined;
+  const base = files[0] ? basename(files[0]).replace(/\.(kicad_pcb|jsonl?)$/, "") : undefined;
   const find = (ext: string) => {
     const dirs = [dir, env.folder && layoutDirOf(env.folder), env.where?.dir].filter((d): d is string => !!d);
     for (const d of dirs) {

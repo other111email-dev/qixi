@@ -11,7 +11,7 @@ const label = (uuid: string, text: string, x: number, y: number) => ({ uuid, kin
  */
 export function chainsProject(): Project {
   return {
-    schemaVersion: 30, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       "r.kicad_sch": {
         file: "r.kicad_sch", uuid: "root",

@@ -9,12 +9,14 @@ import { createPortal } from "react-dom";
 import { usePhoneLayout } from "./narrow.ts";
 
 export interface PhoneRowsProps {
-  /** Tools first (0), then the window's row (1), then its strip (2). */
-  order: 0 | 1 | 2;
+  /** Tools first (0), then the window's row (1), then its strip (2), then what ends the menu (3). */
+  order: 0 | 1 | 2 | 3;
   /** What the button says: the tool in use. */
   tool?: string | undefined;
   /** What is picked, said instead of the tool ("R1"). */
   picked?: string | undefined;
+  /** A tool is in hand, or something picked: a finger beside the talk is for the drawing (Q0126). `tool` and `picked` say it too. */
+  held?: boolean | undefined;
   undo?: (() => void) | undefined;
   /** The cell this window shows, said after its name on the first button. */
   about?: string | undefined;
@@ -58,7 +60,7 @@ export function PhoneRows(p: PhoneRowsProps) {
       changed();
     };
   }, [away, host]);
-  useLayoutEffect(() => { if (away) changed(); }, [away, p.tool, p.picked, p.about, !p.undo]);
+  useLayoutEffect(() => { if (away) changed(); }, [away, p.tool, p.picked, p.about, p.held, !p.undo]);
   if (!away) return <>{p.children}</>;
   return <><span ref={at} className="phone-rows-at" aria-hidden />{createPortal(p.children, host)}</>;
 }

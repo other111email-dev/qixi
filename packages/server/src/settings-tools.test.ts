@@ -59,6 +59,12 @@ describe("set_preference, the one entry point for settings (D0498)", () => {
     const bot = await connect(agent);
     await run(bot, { talkSend: "review" });
     expect((await bot.call("prefs.get", {})).talkSend).toBe("review");
+    // See-through chat on a phone, window by window; a name that isn't one is refused.
+    await run(bot, { clearTalk: ["3d", "schematic"], phoneMic: true });
+    expect(await bot.call("prefs.get", {})).toMatchObject({ clearTalk: ["schematic", "3d"], phoneMic: true });
+    await expect(bot.call("prefs.set", { prefs: { clearTalk: ["walls"] as never } })).rejects.toThrow(/clearTalk is a list of: schematic/);
+    await run(bot, { clearTalk: [] });
+    expect((await bot.call("prefs.get", {})).clearTalk).toEqual([]);
     await run(bot, { symbolStyle: { rails: "bar" } });
     expect(await run(bot, { symbolStyle: { symbols: "jis", parts: { resistor: "ansi" } } })).toMatch(/symbolStyle = IEC, bar, resistors ANSI/);
     expect((await bot.call("prefs.get", {})).symbolStyle).toEqual({ rails: "bar", symbols: "iec", parts: { resistor: "ansi" } });
@@ -116,9 +122,9 @@ describe("set_preference, the one entry point for settings (D0498)", () => {
     w2.on("local", (d) => got.w2!.push(d));
     other.on("local", (d) => got.other!.push(d));
     const bot = await connect(agent);
-    expect(await run(bot, { theme: "dark", keyStrip: "hidden" })).toMatch(/theme = dark, key strip hidden \(sent to 2 windows/);
+    expect(await run(bot, { theme: "dark", keyStrip: "hidden", clock: "24" })).toMatch(/theme = dark, key strip hidden, clock = 24 \(sent to 2 windows/);
     await expect.poll(() => got.w1!.length + got.w2!.length).toBe(2);
-    expect(got.w1![0]).toMatchObject({ theme: "dark", keyStrip: false, by: { kind: "agent", model: "claude-opus-5-5" } });
+    expect(got.w1![0]).toMatchObject({ theme: "dark", keyStrip: false, clock: "24", by: { kind: "agent", model: "claude-opus-5-5" } });
     expect(got.w2![0]).toMatchObject({ theme: "dark", keyStrip: false });
     expect(got.other).toEqual([]);
     // The view cube, per kind of screen (batch 50 item 16).

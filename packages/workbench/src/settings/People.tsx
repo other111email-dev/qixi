@@ -2,6 +2,7 @@
  * Settings, People and devices (Qixi Q0058), in both apps: the owner makes a one-time link for a named person, says
  * what they may do, and signs devices out. Only a person can (the session refuses agents). Everyone's own is in Your account (Q0300).
  */
+import { clockTime } from "./clock.ts";
 import { useCallback, useEffect, useState } from "react";
 import type { AccessLevel, AccessLink, AccessList, AccessMe } from "@zhinu/core";
 import { lazyPanel } from "../lazy-panel.tsx";
@@ -21,7 +22,7 @@ const LEVELS: { id: AccessLevel; name: string; may: string }[] = [
 const REFRESH_MS = 5000;
 const levelName = (l: AccessLevel) => LEVELS.find((x) => x.id === l)!.name;
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-const time = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => clockTime(iso, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** The address to give: the Wi-Fi one the server knows, else the one this page was opened at. */
 export function linkUrl(l: Pick<AccessLink, "path" | "urls">, origin: string): string {

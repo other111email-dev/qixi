@@ -26,6 +26,8 @@ export const AgentActor = z.object({
   provider: z.string().min(1),
   /** The human who directed the agent, if known. */
   onBehalfOf: z.string().optional(),
+  /** In a shared room (Qixi Q0572): who asked for it there, and the message that did. Set by the session alone. Additive. */
+  askedBy: z.object({ name: z.string(), message: z.string().optional() }).optional(),
   /** The role of the person it acts for (D0069): an agent never has more rights than its person. */
   role: Role.optional(),
 });
@@ -165,8 +167,10 @@ export function originOf(actor: Actor): Origin {
   return actor.kind === "human" ? "human" : "ai";
 }
 
+/** ", asked by George": somebody else called this agent in a shared room (Qixi Q0572). */
+export const askedWords = (actor: Actor): string => (actor.kind === "agent" && actor.askedBy ? `, asked by ${actor.askedBy.name}` : "");
 export function actorLabel(actor: Actor): string {
-  return actor.kind === "human" ? actor.id : `${actor.model} via ${actor.provider} (${actor.id})`;
+  return actor.kind === "human" ? actor.id : `${actor.model} via ${actor.provider} (${actor.id})${askedWords(actor)}`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

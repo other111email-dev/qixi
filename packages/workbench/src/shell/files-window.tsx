@@ -127,7 +127,7 @@ export function FilesWindowTab({ api, hideClose }: IDockviewPanelHeaderProps & {
 export function FilesWindow({ workspace, files }: { workspace: ReactNode; files: ReactNode }) {
   const on = useFilesTab(), narrow = usePhoneLayout();
   return (
-    <div className="files-window">
+    <div className="files-window" data-ink-taps>
       {narrow && <div className="files-tab in-window" role="tablist" aria-label="Workspace and Files"><FilesTabs /></div>}
       <KbRow />
       <div className="files-window-pane" role="tabpanel" aria-label="Workspace" hidden={on !== "workspace"} data-files-pane="workspace">{workspace}</div>

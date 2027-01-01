@@ -13,7 +13,9 @@ import {
   LibraryCell, type LibraryInfo, librariesOf, loadLibrary, type Methods, normalizeStack, nportCell, nportFromParameters, portsText, originOf, type PartResult, parsePorts, PIN_TYPES, type PinType, placeCell, placedPartSources,
   type PortSpec, type Project, isOffBoard, saveLibrary, saveLibraryCell, cellFolder, libraryCellId, cellPackages, cellDefaultPackage, withPackages, upgradeCellJson, reviseCell, actorLabel, nportGenerated, generatedVariant, parametricCell, parametricGenerated, domainSummary, styleFor, type SymbolStyle, type LibraryCellEdit, type LibraryFootprintOutcome, type LibraryViewRead, type LibraryViewRow, genericSimWords, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kindOf, type PartKind, withInstalled, type LibSymbol, type Provenance, checkSymbol, pinMapByNumber,
 } from "@zhinu/core";
-import { libSymbolKicad, parseFootprint, parseSymbolLibrary, writeFootprint } from "@zhinu/kicad-io";
+import { type CellPlacement, type ComparePad, compareFootprints, isPartFootprint, makerFootprint, type PadsUsed, type PlaceCellOptions, updatedPart } from "@zhinu/core";
+import { type Footprint, libSymbolKicad, parseFootprint, parseSymbolLibrary, writeFootprint } from "@zhinu/kicad-io";
+import { footprintText } from "./export.ts";
 import { expandSymbol, hasPartQuery, PartKind as PartKindSchema, partQueryScore, partQueryWords, type PartMatch, type PartQuery, searchKindOfCell, type StackEntry } from "@zhinu/core";
 import { type BuiltinGenerator, cellCategory, STANDARD_HARDWARE_LIBRARY, standardHardwareLibrary, hardwareModel, MACHINE_PART_GENERATOR_ID, MemoryGeneratorCache, type SolidRecipe, type CellOutput, cellPoint, footprintLandInput, footprintSource, IPC_FOOTPRINT_GENERATOR, PACKAGE_PARAM, runGenerator, symbolSource } from "@zhinu/core";
 import { generatorCache } from "./generator-cache.ts";
@@ -25,6 +27,9 @@ import { upgradeLibraryFolder } from "./library-migrate.ts";
 import { moveToTrash, whoOf as trashWho } from "./trash.ts";
 import { cellNameOf, connectorCell } from "@zhinu/core";
 import type { SharedMethod } from "./shared-library/host.ts";
+import { readRecord, SHARED_LIBRARY } from "./shared-library/plan.ts";
+import { standNote } from "./part-footprints.ts";
+import { cellFor, keepVersion, versionsInDesign } from "./shared-library/versions.ts";
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -126,7 +131,7 @@ export class PartLibraries {
       const r = this.read(f);
       const p = policy(f);
       out.push(r.lib
-        ? { name: f, title: r.lib.title, description: r.lib.description, builtin: false, cells: Object.keys(r.lib.cells).length, location: `libraries/${f}`, ...(p ? { policy: p } : {}), ...(Object.values(r.lib.cells).some((c) => c.views.model3d) ? { mechanical: true } : {}) }
+        ? { name: f, title: r.lib.title, description: r.lib.description, builtin: false, cells: Object.keys(r.lib.cells).length, location: `libraries/${f}`, ...(p ? { policy: p } : {}), ...(Object.values(r.lib.cells).some((c) => c.views.model3d) ? { mechanical: true } : {}), ...(r.lib.leftOut ? { leftOut: r.lib.leftOut } : {}) }
         : { name: f, title: f, description: "", builtin: false, cells: 0, location: `libraries/${f}`, error: r.error!, ...(p ? { policy: p } : {}) });
     }
     return out;
@@ -151,6 +156,8 @@ export class PartLibraries {
   private write(name: string, lib: Library, onlyCells?: string[]): void {
     const base = join(this.dir()!, name);
     upgradeLibraryFolder(this.root()!, `libraries/${name}`);
+    // A shared part edited here for the first time: designs made with the library's version go on with it (Q0573).
+    if (name === SHARED_LIBRARY) this.keepShared(onlyCells ?? []);
     // A path on this computer (a datasheet in ~/Downloads) stays in _kb/local/, never in the shared files (Q0005).
     const cells = keepMachinePathsLocal(this.root()!, lib.cells, (c) => c.id ?? libraryCellId(name, c.name), onlyCells ?? []);
     const files = saveLibrary({ ...lib, cells });
@@ -173,6 +180,15 @@ export class PartLibraries {
     }
   }
 
+  private keepShared(cells: string[]): void {
+    try {
+      const parts = readRecord(this.root()!)?.parts ?? {};
+      for (const c of cells) if (Object.hasOwn(parts, c)) keepVersion(this.root()!, c, parts[c]!.files);
+    } catch (e) {
+      console.warn(`Zhinü: couldn't keep the shared version of ${cells.join(", ")}: ${(e as Error).message}`);
+    }
+  }
+
   /** Add or replace a cell. A cell an agent made is unverified, whatever it says (D0016). */
   putCell(library: string, raw: unknown, actor: Actor, now: string): LibraryCell {
     if (library === GENERIC_LIBRARY) throw new Error("The generic library can't be changed; put the part in a library of your own");
@@ -183,6 +199,8 @@ export class PartLibraries {
     const provenance = (given["provenance"] as LibraryCell["provenance"] | undefined) ?? { origin: originOf(actor), createdBy: actor, createdAt: now, verification: { level: "unverified", stale: false, history: [] } };
     const r = LibraryCell.safeParse({ ...given, provenance: actor.kind === "agent" ? { ...provenance, verification: { level: "unverified", stale: false, history: [] } } : provenance });
     if (!r.success) throw new Error(`Not a library cell: ${r.error.message}`);
+    // A cell of this name is there, only not read: writing would take its files' place.
+    if (lib.leftOut?.[r.data.name]) throw new Error(`${library} already has a ${r.data.name} that this Qixi left out: ${lib.leftOut[r.data.name]}. Its files were kept as they are; put that right, or use another name`);
     // An agent can change a proposed cell but not keep it: only a person keeps (libraries.decide, D0386).
     const prev = lib.cells[r.data.name];
     if (actor.kind === "agent" && prev?.proposal && !r.data.proposal) r.data.proposal = prev.proposal;
@@ -197,7 +215,7 @@ export class PartLibraries {
     if (actor.kind !== "human") throw new Error("Only a person can keep or drop a proposed library cell (D0016); an agent can propose one");
     const lib = this.get(library);
     const c = lib.cells[name];
-    if (!c) throw new Error(`No cell ${name} in library ${library}`);
+    if (!c) throw new Error(noCell(this, library, name));
     if (!c.proposal) throw new Error(`${name} isn't a proposal: it is already in the library`);
     if (!keep) {
       upgradeLibraryFolder(this.root()!, `libraries/${library}`);
@@ -214,6 +232,17 @@ export class PartLibraries {
     this.write(library, { ...lib, cells: { ...lib.cells, [name]: cell } }, [name]);
     return { cell: this.get(library).cells[name] ?? cell, dropped: false };
   }
+}
+
+/** Why a library has no such cell: it isn't there, or it was left out (a part kind this Qixi doesn't know). */
+function noCell(libs: PartLibraries, library: string, name: string): string {
+  let why: string | undefined;
+  try {
+    why = libs.get(library).leftOut?.[name];
+  } catch {
+    // KiCad's own libraries aren't a folder of cells.
+  }
+  return why ? `${library}:${name} was left out: ${why}` : `No cell ${name} in library ${library}`;
 }
 
 export const cellSummary = (library: string, c: LibraryCell): CellSummary => ({
@@ -332,31 +361,56 @@ export function updateParts(host: PartLibraryHost, p: Methods["libraries.updateP
   if (!project) throw new Error("No cell is open");
   const lib = host.libraries.get(p.library);
   const cell = lib.cells[p.cell];
-  if (!cell) throw new Error(`No cell ${p.cell} in library ${p.library}`);
+  if (!cell) throw new Error(noCell(host.libraries, p.library, p.cell));
   const all = boundTo(project, p.library, p.cell);
   const want = p.parts?.length ? all.filter((x) => p.parts!.includes(x.uuid) || p.parts!.includes(x.reference)) : all;
+  // Two versions of its simulation model in one design would have the same name.
+  if (p.library === SHARED_LIBRARY && want.length < all.length && all.some((x) => !want.includes(x) && (librariesOf(project).bindings[x.uuid]?.revision ?? 1) !== cell.revision)) throw new Error(`A cell uses one version of a shared part: take the new one for all of them (${all.map((x) => x.reference).join(", ")}), without naming parts`);
   if (p.parts?.length && want.length < p.parts.length) throw new Error(`Not bound to ${p.library}:${p.cell}: ${p.parts.filter((x) => !want.some((w) => w.uuid === x || w.reference === x)).join(", ")}`);
   const bindings = librariesOf(project).bindings;
   const commands: unknown[] = [];
-  const updated: Methods["libraries.updateParts"]["result"]["updated"] = [];
+  const updated: Methods["libraries.updateParts"]["result"]["updated"] = [], notes: string[] = [];
   for (const w of want) {
     const b = bindings[w.uuid]!;
     const sheet = Object.values(project.sheets).find((d) => d.symbols.some((s) => s.uuid === w.uuid))!;
     const sym = sheet.symbols.find((s) => s.uuid === w.uuid)!;
     const oldLib = sheet.libSymbols[sym.libId];
     if (!oldLib) throw new Error(`${w.reference}: its library symbol ${sym.libId} is missing`);
-    const free = Object.fromEntries(Object.entries(b.parameters).filter(([k]) => cell.parameters[k] && !cell.parameters[k]!.fixed));
-    const shaped = p.library === GENERIC_LIBRARY ? parametricCell(cell, b.parameters) : cell; // drawn for its inputs (D0511)
-    const placed = placeCell(lib, shaped, { ...(b.package && cellPackages(shaped)[b.package] ? { package: b.package } : {}), parameters: free }, genericVariant);
+    // What a person typed on the part stays, with words where the new version doesn't have it (D0557).
+    const made = p.library === SHARED_LIBRARY ? cellFor(host.libraries, project, p.library, p.cell).cell : undefined;
+    const to = updatedPart({ reference: w.reference, library: p.library, cell, ...(made && made.revision === (b.revision ?? 1) ? { old: made } : {}), binding: b, fields: sym.fields, footprints: project.libraries?.footprints });
+    const values = to.point?.parameters ?? b.parameters;
+    const shaped = p.library === GENERIC_LIBRARY ? parametricCell(cell, values) : cell; // drawn for its inputs (D0511)
+    // KiCad's pads chosen over the maker's stay chosen (D0556).
+    const hadMaker = Object.values(project.libraries?.footprints ?? {}).some((f) => f.from.library === b.library && f.from.cell === b.cell && f.from.package === b.package);
+    const kicads = hadMaker && !isPartFootprint(sym.fields["Footprint"]);
+    const pkg = to.package && cellPackages(shaped)[to.package] ? { package: to.package } : {}, pads = kicads ? { footprint: "kicad" as const } : {}, keep = { ...to.keep };
+    const at = (o: PlaceCellOptions) => placeCell(lib, shaped, { ...pads, ...o }, genericVariant);
+    let placed: CellPlacement;
+    if (to.point) placed = at({ ...pkg, parameters: Object.fromEntries(Object.entries(values).filter(([k]) => shaped.parameters[k] && !shaped.parameters[k]!.fixed)) });
+    else try {
+      placed = at(pkg);
+    } catch {
+      placed = at({}); // the cell has nothing in this package: its symbol, and the part's own footprint
+      if (sym.fields["Footprint"]) keep["Footprint"] = sym.fields["Footprint"];
+    }
+    const fields = { ...placed.fields, ...keep };
+    for (const f of to.drop) delete fields[f];
+    const { gave, ...bound } = placed.binding;
+    const binding = to.point ? { ...bound, ...(gave ? { gave } : {}) } : { ...bound, parameters: b.parameters, ...pkg };
+    for (const n of to.notes) if (!notes.includes(n)) notes.push(n); // a part of several units says it once
     const map = pinMapByNumber(oldLib.pins, placed.symbol.pins);
     const removed = [...new Set(oldLib.pins.map((x) => x.number))].filter((n) => !(n in map));
     const added = [...new Set(placed.symbol.pins.map((x) => x.number))].filter((n) => !Object.values(map).includes(n));
     updated.push({ uuid: w.uuid, reference: w.reference, removed, added });
-    commands.push({ type: "libraries.updatePart", args: { uuid: w.uuid, libSymbol: placed.symbol, kicad: libSymbolKicad(placed.symbol), fields: placed.fields, drop: [], pinMap: map, binding: { ...placed.binding, ...(b.why ? { why: b.why } : {}) } } });
+    commands.push({ type: "libraries.updatePart", args: { uuid: w.uuid, libSymbol: placed.symbol, kicad: libSymbolKicad(placed.symbol), fields, drop: to.drop, pinMap: map, binding: { ...binding, ...(b.why ? { why: b.why } : {}) }, ...(placed.footprint ? { footprint: placed.footprint } : {}) } });
   }
-  if (p.check || !commands.length) return { updated, applied: false };
-  const r = host.dispatch(commands, p.why ?? `update ${updated.map((u) => u.reference).join(", ")} from ${p.library}:${p.cell}`, client);
-  return { updated, applied: true, seq: r.seq };
+  const said = notes.length ? { notes } : {};
+  if (p.check || !commands.length) return { updated, applied: false, ...said };
+  // A dropped proposal puts the parts back, not which version they are (D0041): the person takes it themselves (Q0573).
+  if (p.library === SHARED_LIBRARY && host.proposes?.(client.actor)) throw new Error(`Your edits wait for the person, and a part's version can't wait as a proposal. Ask them to click "Use version ${cell.revision} in this cell" on ${p.cell}'s card in the Library view`);
+  const r = host.dispatch(commands, [p.why ?? `update ${updated.map((u) => u.reference).join(", ")} from ${p.library}:${p.cell}`, ...notes].join(" · "), client);
+  return { updated, applied: true, seq: r.seq, ...said };
 }
 
 // ---------- Session handlers (core: parts, D0127) ----------
@@ -368,6 +422,8 @@ export interface PartLibraryHost {
   now(): string;
   /** Run commands as the client's actor through the session's dispatch (proposals for agents, D0041). */
   dispatch(commands: unknown[], why: string | undefined, client: { actor: Actor }): { created: string[]; seq: number };
+  /** Whether this agent's changes wait as proposals (its person's Manual mode, D0380). */
+  proposes?(actor: Actor): boolean;
   /** A distributor result from a recent search (parts.get), for libraries.addPart. */
   part?(key: string): PartResult | null;
   /** A KiCad library symbol by libId (library.get), for libraries.addPart. */
@@ -628,12 +684,12 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
         return { cell: kicadCell(cell, k.symbol) };
       }
       const c = libs.get(library).cells[cell];
-      if (!c) throw new Error(`No cell ${cell} in library ${library}`);
+      if (!c) throw new Error(noCell(libs, library, cell));
       return { cell: c };
     },
     "libraries.output": ({ library, cell, inputs }) => {
       const c = library === KICAD_LIBRARY ? undefined : libs.get(library).cells[cell];
-      if (!c) throw new Error(`No cell ${cell} in library ${library}`);
+      if (!c) throw new Error(noCell(libs, library, cell));
       // A generic switch, controlled source or battery: its views for these inputs (D0511).
       return cellOutput(library === GENERIC_LIBRARY ? parametricCell(c, inputs ?? {}) : c, inputs ?? {}, `libraries/${library}`);
     },
@@ -653,9 +709,9 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
       const project = needDesign();
       const kicad = p.library === KICAD_LIBRARY ? host.kicadEntry?.(p.cell) : undefined;
       if (p.library === KICAD_LIBRARY && !kicad) throw new Error(`No symbol ${p.cell} in KiCad's libraries`);
-      const lib: Pick<Library, "name"> & { cells: Record<string, LibraryCell> } = kicad ? { name: KICAD_LIBRARY, cells: { [p.cell]: kicadCell(p.cell, kicad.symbol) } } : libs.get(p.library);
+      const lib: Pick<Library, "name"> & { cells: Record<string, LibraryCell> } = kicad ? { name: KICAD_LIBRARY, cells: { [p.cell]: kicadCell(p.cell, kicad.symbol) } } : cellFor(libs, project, p.library, p.cell).lib;
       const cell = lib.cells[p.cell];
-      if (!cell) throw new Error(`No cell ${p.cell} in library ${p.library}`);
+      if (!cell) throw new Error(noCell(libs, p.library, p.cell));
       if (cell.proposal) throw new Error(`${p.cell} is a proposal by ${cell.proposal.by}: keep it in the library view first (only a person can, D0386)`);
       if (isTestbench(cell)) throw new Error(`${p.cell} is a testbench (it tests ${testbenchTests(cell).join(", ") || "what fits its slot"}), not a part: it can't be placed (Q0045). Open it to run it`);
       // A mechanical cell (a Niulang part, Niulang D0216) has no schematic symbol: an empty "M?" would land on the sheet.
@@ -669,7 +725,7 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
       const base = gen?.output ?? (p.library === GENERIC_LIBRARY ? parametricCell(cell, p.parameters) : cell);
       // The drawing: as asked, else the design's style, else the person's (batch 14 item 19, D0331).
       const style = p.style ?? styleFor(base, librariesOf(project).style, host.personStyle?.(client.actor));
-      const placed = placeCell(lib, base, { ...(p.package ? { package: p.package } : {}), ...(p.parameters ? { parameters: p.parameters } : {}), ...(p.pins !== undefined ? { pins: p.pins } : {}), style }, genericVariant);
+      const placed = placeCell(lib, base, { ...(p.package ? { package: p.package } : {}), ...(p.parameters ? { parameters: p.parameters } : {}), ...(p.pins !== undefined ? { pins: p.pins } : {}), ...(p.footprint ? { footprint: p.footprint } : {}), style }, genericVariant);
       const sheet = p.sheet ?? project.rootFile;
       const r = host.dispatch([{
         type: "libraries.place",
@@ -677,13 +733,14 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
           sheet, libSymbol: placed.symbol, kicad: kicad?.kicad ?? libSymbolKicad(placed.symbol), at: p.at, ...(p.rotation !== undefined ? { rotation: p.rotation } : {}),
           ...(p.reference ? { reference: p.reference } : {}), fields: placed.fields, ...(isOffBoard(cell) ? { onBoard: false } : {}),
           binding: { ...placed.binding, ...(gen ? { generated: { view: "symbol", generator: gen.provenance.generator, version: gen.provenance.version, inputs: gen.provenance.inputs } } : {}), ...(p.why ? { why: p.why } : {}) },
+          ...(placed.footprint ? { footprint: placed.footprint } : {}),
         },
       }, ...(p.wires ?? []).map((w) => ({ type: "wire.add" as const, args: { sheet, a: w.a, b: w.b } }))], p.why, client);
       const uuid = r.created[0];
       const reference = uuid ? Object.values(host.project()!.sheets).flatMap((d) => d.symbols).find((s) => s.uuid === uuid)?.fields["Reference"] : undefined;
       // Off-board (Q0023, b6): kept off the layout; what it plugs into, and the board-side mate to place beside it.
       const offBoard = isOffBoard(cell) ? { ...(cell.plugsInto ? { plugsInto: cell.plugsInto.connector, ...(cell.plugsInto.mate ? { mate: cell.plugsInto.mate } : {}) } : {}) } : undefined;
-      return { ...(uuid ? { uuid } : {}), ...(reference ? { reference } : {}), library: p.library, cell: p.cell, fallback: entry?.policy === "fallback", seq: r.seq, ...(offBoard ? { offBoard } : {}) };
+      return { ...(uuid ? { uuid } : {}), ...(reference ? { reference } : {}), library: p.library, cell: p.cell, fallback: entry?.policy === "fallback", seq: r.seq, ...(offBoard ? { offBoard } : {}), ...padsUsed(placed) };
     },
     "libraries.create": ({ name, title, description }) => wrote(name, libs.create(name, title, description)),
     "libraries.putCell": ({ library, cell }, client) => wrote(library, { cell: libs.putCell(library, cell, client.actor, host.now()) }),
@@ -696,7 +753,35 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
       const r = editCell(host, p, client.actor);
       return r.saved ? wrote(p.library, r) : r;
     },
+    "libraries.versions": ({ cell }) => {
+      const r = versionsInDesign(libs, host.project());
+      return cell === undefined ? r : { parts: r.parts.filter((x) => x.cell === cell) };
+    },
     "libraries.view": (p) => libraryView(host, p.library, p.cell, p.inputs ?? {}),
+  };
+}
+
+/** Whose pads a placed part got, for a cell that has the maker's (D0556). */
+export function padsUsed(placed: Pick<CellPlacement, "fields" | "footprint" | "footprintWhy" | "footprintNotes">): { pads?: PadsUsed } {
+  if (placed.footprintWhy) return { pads: { by: "kicad", why: placed.footprintWhy } };
+  if (!placed.footprint) return {};
+  const maker = isPartFootprint(placed.fields["Footprint"]), stand = standNote(placed.footprint), notes = [...(placed.footprintNotes ?? []), ...(stand ? [stand] : [])];
+  return { pads: { by: maker ? "maker" : "kicad", page: placed.footprint.from.page, ...(maker ? (notes.length ? { notes } : {}) : { why: "KiCad's were asked for" }) } };
+}
+
+/** A package's maker's pads as the library view shows them, against KiCad's own footprint (D0556); undefined when the cell has none. */
+function makerPads(c: LibraryCell, pkg: string | undefined): { pads: NonNullable<CellOutput["pads"]>; footprint?: CellOutput["footprint"] } | undefined {
+  const r = makerFootprint("", c, pkg);
+  if (!r.asked) return undefined;
+  if (r.why !== undefined) return { pads: { by: "kicad", why: r.why } };
+  const { footprint: f } = r, stand = standNote(f), notes = [...r.notes, ...(stand ? [stand] : [])], fp = parseFootprint(writeFootprint(f)), kicad = f.from.kicad, text = kicad ? footprintText(kicad) : undefined;
+  if (!fp) return { pads: { by: "kicad", why: "the maker's footprint didn't read back" } };
+  const pads = (x: Footprint): ComparePad[] => x.pads.filter((p) => p.copper).map((p) => ({ number: p.number, x: p.x, y: p.y, w: p.w, h: p.h, angle: p.angle }));
+  const theirs = text ? parseFootprint(text) : undefined;
+  const side = theirs && compareFootprints(pads(fp), pads(theirs), { source: "kicad", name: kicad! }, 0.01);
+  return {
+    pads: { by: "maker", page: f.from.page, ...(notes.length ? { notes } : {}), ...(side ? { kicad: { libId: kicad!, differ: side.differences.length ? side.differences.map((d) => d.message).join("; ") : "the same pads" } } : {}) },
+    footprint: { source: "generated", generator: "qixi.maker-pads", version: 1, cached: false, inputsHash: f.name.slice(-8), name: f.name, footprint: fp, ...(kicad ? { libId: kicad } : {}), checks: notes.map((message) => ({ level: "warning", ok: false, message })) },
   };
 }
 
@@ -709,8 +794,9 @@ export function cellOutput(c: LibraryCell, given: Record<string, string>, folder
   const point = cellPoint(c, given);
   const pkg = point.inputs[PACKAGE_PARAM];
   const src = footprintSource(c, pkg);
-  let footprint: CellOutput["footprint"] = src.source === "stored" ? { source: "stored", libId: src.stored! } : { source: "none" };
-  const input = src.source === "generated" ? footprintLandInput(c, pkg) : undefined;
+  const maker = makerPads(c, pkg);
+  let footprint: CellOutput["footprint"] = maker?.footprint ?? (src.source === "stored" ? { source: "stored", libId: src.stored! } : { source: "none" });
+  const input = !maker?.footprint && src.source === "generated" ? footprintLandInput(c, pkg) : undefined;
   if (input) {
     try {
       const gen = runGenerator(IPC_FOOTPRINT_GENERATOR, input, { cache: generatorCache() });
@@ -745,7 +831,7 @@ export function cellOutput(c: LibraryCell, given: Record<string, string>, folder
     model3d = { source: "stored", file: `${folder}/${st.file}`, preview: !!g, ...(st.inputs ? { at: st.inputs } : {}), ...(g ? { generator: `${g.id} v${g.version}` } : {}), revision: c.revision };
   }
   return {
-    ...(model3d ? { model3d } : {}), inputs: point.inputs, check: point.check, ...(point.row ? { row: point.row } : {}), ...(point.mpn ? { mpn: point.mpn } : {}), ...(point.data ? { data: point.data } : {}), footprint, symbol: { source: sym.source === "generated" ? "generated" : "stored", ...(sym.generator ? { generator: sym.generator } : {}) } };
+    ...(model3d ? { model3d } : {}), inputs: point.inputs, check: point.check, ...(point.row ? { row: point.row } : {}), ...(point.mpn ? { mpn: point.mpn } : {}), ...(point.data ? { data: point.data } : {}), footprint, ...(maker ? { pads: maker.pads } : {}), symbol: { source: sym.source === "generated" ? "generated" : "stored", ...(sym.generator ? { generator: sym.generator } : {}) } };
 }
 
 /**
@@ -882,7 +968,7 @@ export function editCell(host: Pick<PartLibraryHost, "libraries" | "now" | "kica
   const libs = host.libraries;
   if (p.library === GENERIC_LIBRARY || p.library === STANDARD_HARDWARE_LIBRARY || p.library === KICAD_LIBRARY) throw new Error(`${p.library} is built in and can't be changed; edit a cell of a library of your own`);
   const prev = libs.get(p.library).cells[p.cell];
-  if (!prev) throw new Error(`No cell ${p.cell} in library ${p.library}`);
+  if (!prev) throw new Error(noCell(host.libraries, p.library, p.cell));
   if (p.board === undefined && p.plugsInto === undefined) throw new Error("Say what to change: board (on / off) and/or plugsInto (or null to remove it)");
   if (isTestbench(prev)) throw new Error(`${p.cell} is a testbench (it tests ${testbenchTests(prev).join(", ") || "what fits its slot"}), not a part: it is never on a board`);
   const next: LibraryCell = structuredClone(prev);
@@ -971,7 +1057,7 @@ export function libraryView(host: Pick<PartLibraryHost, "libraries" | "kicadEntr
     const k = host.kicadEntry?.(name);
     return k ? kicadCell(name, k.symbol) : undefined;
   })() : libs.get(library).cells[name];
-  if (!c) throw new Error(`No cell ${name} in library ${library}`);
+  if (!c) throw new Error(noCell(host.libraries, library, name));
   let out: CellOutput | undefined;
   try {
     out = library === KICAD_LIBRARY ? undefined : cellOutput(library === GENERIC_LIBRARY ? parametricCell(c, inputs) : c, inputs, `libraries/${library}`);

@@ -28,6 +28,7 @@
  * Every change is a plot op (plot-view.ts), the same ops agents send
  * (view.plot, sim.run.plotView). Files too big to send whole go to BigPlotView.
  */
+import { touchPlot } from "./plot-touch.ts";
 import { useGone } from "@qixi/workbench/reconnect";
 import { isSharedInstrument, type LabSharedFrame,
   alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, traceAt, firstView, zoomRange,
@@ -39,7 +40,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { createPortal } from "react-dom";
-import { lazyChunk, OpenDialog, PhoneRows, registerCommands, fingerFirst, typingIn, usePhoneLayout, type OpenChoice } from "@qixi/workbench";
+import { lazyChunk, OpenDialog, PhoneRows, registerCommands, Splitter, fingerFirst, typingIn, usePhoneLayout, type OpenChoice } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { fileIdOfChoice } from "../open-choice.ts";
 import { designSheets } from "./plot-tree.ts";
@@ -652,6 +653,25 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
 
   // ---------- Zoom: each strip its own x and y (D0501) ----------
   const strips = view?.strips ?? [];
+  // Dragging the line between two strips: the one above gets what the one below gives, every other keeps its height.
+  const [sizes, setSizes] = useState<Record<string, number>>(), sizeFrom = useRef<Record<string, number>>({});
+  const heightOf = (s: { id: string; height?: number }) => sizes?.[s.id] ?? s.height, sized = strips.some((s) => heightOf(s) !== undefined);
+  const measureStrips = () => void (sizeFrom.current = Object.fromEntries([...(root.current?.querySelectorAll<HTMLElement>(".plot-strip") ?? [])].map((e) => [e.dataset["strip"]!, e.offsetHeight])));
+  const sizeStrips = (k: number, px: number) => {
+    if (!px && !sizesRef.current) return; // only touched
+    const from = sizeFrom.current, a = strips[k - 1]!.id, b = strips[k]!.id, all = Object.values(from), mean = all.reduce((n, x) => n + x, 0) / all.length;
+    const by = Math.max(LEAST_STRIP - from[a]!, Math.min(from[b]! - LEAST_STRIP, px));
+    if (from[a]! + from[b]! < 2 * LEAST_STRIP || !mean) return;
+    const next = Object.fromEntries(Object.entries({ ...from, [a]: from[a]! + by, [b]: from[b]! - by }).map(([id, h]) => [id, Math.max(0.2, Math.min(10, Math.round((h / mean) * 1000) / 1000))]));
+    sizesRef.current = next;
+    setSizes(next);
+  };
+  const sizesRef = useRef<Record<string, number>>(undefined);
+  const keepSizes = (to = sizesRef.current) => {
+    if (to) apply(strips.filter((s) => to[s.id]).map((s) => ({ op: "strip", strip: s.id, height: to[s.id]! })));
+    sizesRef.current = undefined;
+    setSizes(undefined);
+  };
   const zoom = useRef<{ x: Record<string, Range>; y: Record<string, Record<string, Range>> }>({ x: {}, y: {} });
   const plots = useRef(new Map<string, uPlot>());
   const stripSignals = useRef(new Map<string, string[]>());
@@ -773,6 +793,13 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       setPending(undefined);
       keepMeasurement(first, a);
     } else setPending(a);
+  };
+  /** Its label: tapped (selected, and then its ×), or dragged out of the way. */
+  const onTag = (id: string | undefined, did: "select" | "remove" | { x: number; y: number }) => {
+    const m = measurementsRef.current.find((x) => x.id === id);
+    if (did === "remove") return m && removeMeasurement(m.id);
+    if (did === "select") return setSelected(m?.id);
+    if (m) apply([{ op: "measure", measurement: { ...m, tag: did } }]);
   };
   const removeMeasurement = (id: string) => {
     apply([{ op: "unmeasure", id }]);
@@ -1176,7 +1203,8 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
           {data && !strips.length && <div className="wb-message">Nothing plotted. Tick signals on the left, or drag them here.</div>}
           {data && aligned && view &&
             strips.map((s, k) => (
-              <div key={s.id} className="plot-strip" data-strip={s.id} style={{ flexGrow: s.height ?? 1 }} onMouseEnter={() => (hoverStrip.current = s.id)} onMouseLeave={() => hoverStrip.current === s.id && (hoverStrip.current = undefined)} onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={(e) => onDropStrip(e, s.id)}>
+              <div key={s.id} className="plot-strip" data-strip={s.id} {...(sized ? { "data-sized": "" } : {})} style={sized ? { flex: `${heightOf(s) ?? 1} 0 0px`, "--high": heightOf(s) ?? 1 } as React.CSSProperties : undefined} onMouseEnter={() => (hoverStrip.current = s.id)} onMouseLeave={() => hoverStrip.current === s.id && (hoverStrip.current = undefined)} onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={(e) => onDropStrip(e, s.id)}>
+                {k > 0 && <Splitter orientation="horizontal" label={`Resize strips ${k} and ${k + 1}`} onStart={measureStrips} onDrag={(px) => sizeStrips(k, px)} onDone={() => keepSizes()} onReset={() => keepSizes(Object.fromEntries(strips.map((x) => [x.id, 1])))} />}
                 <div className="plot-legend">
                   {s.signals.map((name, i) => {
                     const st = view.styles[name] ?? {};
@@ -1249,6 +1277,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
                   selected={selectedRef}
                   measurements={measurementsRef}
                   onMeasure={onMeasure}
+                  onTag={onTag}
                   onZoom={commitZoom}
                   fullX={() => fullXRef.current(s.signals)}
                 />
@@ -1260,7 +1289,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       </div>
       {/* The bottom bar (D0501): Fit F · Units · Zoom X Y XY · Pan X Y XY · Measure M; each lock button names its gesture on hover. */}
       {phone && measureHint}
-      <PhoneRows order={2}><div className="key-strip plot-foot" role="toolbar" aria-label="Plot">
+      <PhoneRows order={2} held={measuring}><div className="key-strip plot-foot" role="toolbar" aria-label="Plot">
         <button className="chip key-strip-k" onClick={() => fit()} title="Fit: show all the data again, rounded out to ticks. F fits the strip under the mouse, or every strip" aria-keyshortcuts="F">Fit <kbd>F</kbd></button>
         <label className="plot-units" title="Tick labels for this plot: SI prefixes (ms, µV) or scientific notation (1×10⁻³)">
           <span className="muted">Units</span>
@@ -1367,9 +1396,15 @@ interface StripProps {
   measurements: React.RefObject<PlotMeasurement[]>;
   /** A measure (D0501): a drag from a to b, or a click on a (Ctrl: the second of a pair). */
   onMeasure(a: PlotPoint, b: PlotPoint | undefined, ctrl: boolean): void;
+  onTag(id: string | undefined, did: "select" | "remove" | { x: number; y: number }): void;
   onZoom(): void;
   fullX(): Range | undefined;
 }
+
+/** The least a strip can be dragged to, css px. */
+const LEAST_STRIP = 110;
+/** The room for the × on a selected measurement's label, css px. */
+const TAG_X = 20;
 
 /** Δ words for a unit: time Δt, volts ΔV, amps ΔI, hertz Δf; else Δx / Δy. */
 const deltaWord = (unit: string | undefined, axis: "x" | "y") => ({ s: "Δt", V: "ΔV", A: "ΔI", Hz: "Δf" })[unit ?? ""] ?? `Δ${axis}`;
@@ -1509,6 +1544,9 @@ function Strip(s: StripProps) {
     const css = getComputedStyle(el);
     const theme = { fg: css.getPropertyValue("--fg").trim() || (s.dark ? "#ece8f6" : "#2b2340"), bg: css.getPropertyValue("--bar").trim() || (s.dark ? "#26222f" : "#ffffff"), accent: css.getPropertyValue("--accent").trim() || (s.dark ? "#a98cff" : "#7c5cd6"), bad: css.getPropertyValue("--bad").trim() || "#d6455d" };
     // The hover bubble and the measure in progress (D0501).
+    /** The measurements' labels as drawn (css px in the plot area), and the one being dragged. */
+    let tags: { id: string; x: number; y: number; w: number; h: number; ownX: number; ownY: number; picked: boolean }[] = [];
+    let tagDrag: { id: string; x: number; y: number } | undefined;
     let hover: { pt: PlotPoint; px: number; py: number } | undefined;
     let dragTo: { x: number; y: number } | undefined;
     const fmtXY = (pt: PlotPoint) => `${s.nameOf(pt.signal)}: ${siFormat(pt.x, 5)}${data.x.unit ?? ""}, ${siFormat(pt.y, 5)}${traceOf(pt.signal)?.unit ?? ""}`;
@@ -1589,13 +1627,17 @@ function Strip(s: StripProps) {
               ctx.restore();
             };
             // A pill at the middle of the line, above it: "Δt 500µs · ΔV 0V" (D0495's readable label, in 2D plot form).
-            const pill = (a: readonly [number, number], b: readonly [number, number], text: string, colour: string) => {
+            const pill = (a: readonly [number, number], b: readonly [number, number], text: string, colour: string, m: PlotMeasurement, picked: boolean) => {
               ctx.save();
               ctx.font = `${12 * dpr}px sans-serif`;
               ctx.textAlign = "left";
-              const w = ctx.measureText(text).width + 12 * dpr, h = 18 * dpr;
-              const mx = Math.max(u.bbox.left, Math.min((a[0] + b[0]) / 2 - w / 2, u.bbox.left + u.bbox.width - w));
-              const my = Math.max(u.bbox.top, Math.min(a[1], b[1]) - h - 6 * dpr);
+              // The one selected has a × to remove it.
+              const words = ctx.measureText(text).width + 12 * dpr, w = words + (picked ? TAG_X * dpr : 0), h = 18 * dpr;
+              const by = tagDrag?.id === m.id ? tagDrag : m.tag;
+              const ownX = (a[0] + b[0]) / 2 - words / 2, ownY = Math.min(a[1], b[1]) - h - 6 * dpr;
+              const mx = Math.max(u.bbox.left, Math.min(ownX + (by?.x ?? 0) * dpr, u.bbox.left + u.bbox.width - w));
+              const my = Math.max(u.bbox.top, Math.min(ownY + (by?.y ?? 0) * dpr, u.bbox.top + u.bbox.height - h));
+              tags.push({ id: m.id, x: (mx - u.bbox.left) / dpr, y: (my - u.bbox.top) / dpr, w: w / dpr, h: h / dpr, ownX: (ownX - u.bbox.left) / dpr, ownY: (ownY - u.bbox.top) / dpr, picked });
               ctx.fillStyle = theme.bg;
               ctx.strokeStyle = colour;
               ctx.lineWidth = dpr;
@@ -1607,6 +1649,7 @@ function Strip(s: StripProps) {
               ctx.textAlign = "left";
               ctx.textBaseline = "middle";
               ctx.fillText(text, mx + 6 * dpr, my + h / 2);
+              if (picked) ctx.fillText("×", mx + words + 4 * dpr, my + h / 2);
               ctx.restore();
             };
             const deltaText = (a: PlotPoint, b: PlotPoint) => {
@@ -1615,14 +1658,16 @@ function Strip(s: StripProps) {
             };
             const fg = theme.fg;
             const accent = theme.accent;
-            for (const m of live.current.measurements.current ?? []) {
+            tags = [];
+            // The selected one last, over the others.
+            for (const m of [...(live.current.measurements.current ?? [])].sort((x, y) => Number(x.id === live.current.selected.current) - Number(y.id === live.current.selected.current))) {
               const pa = at(m.a), pb = m.b ? at(m.b) : undefined;
               const colour = m.id === live.current.selected.current ? accent : fg;
               if (pa) ring(pa, colour);
               if (pb) ring(pb, colour);
               if (pa && pb && m.b) {
                 line(pa, pb, colour);
-                pill(pa, pb, deltaText(m.a, m.b), colour);
+                pill(pa, pb, deltaText(m.a, m.b), colour, m, m.id === live.current.selected.current);
               }
             }
             const pend = live.current.pending.current;
@@ -1643,7 +1688,7 @@ function Strip(s: StripProps) {
     const u = new uPlot(opts, cols, el);
     const x0 = s.zoom.current.x[stripId] ?? s.fullX();
     if (x0) u.setScale("x", x0);
-    const fit = () => u.setSize({ width: Math.max(100, el.clientWidth), height: Math.max(80, el.clientHeight) });
+    const fit = () => u.setSize({ width: Math.max(100, el.clientWidth), height: Math.max(50, el.clientHeight) });
     fit();
     s.plots.current.set(stripId, u);
     // For tests: the first strip, as before strips (D0123), and each strip by id.
@@ -1826,6 +1871,8 @@ function Strip(s: StripProps) {
         live.current.pending.current = undefined;
         return live.current.onMeasure(d.from, to, false);
       }
+      // Beside every label: none is selected any more.
+      if (moved < 4 && d.button === 0 && live.current.selected.current) live.current.onTag(undefined, "select");
       if (moved < 4 || d.kind !== "box") return;
       // A box flat in one direction zooms the other only (a flat XY box would squash y to nothing).
       if (d.axes === "xy" && Math.abs(e.clientY - d.y) < 8) d.axes = "x";
@@ -1843,6 +1890,64 @@ function Strip(s: StripProps) {
       live.current.onZoom();
     };
     const noMenu = (e: Event) => e.preventDefault();
+    // A measurement's label: tapped or dragged, before anything else has the press (also while measuring).
+    let press: { id: string; pointer: number; x: number; y: number; tag: (typeof tags)[number]; cross: boolean } | undefined;
+    const tagDown = (e: PointerEvent) => {
+      if (press) return e.stopImmediatePropagation(); // another finger while one holds a label
+      if (e.button !== 0) return;
+      const b = over.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top, more = e.pointerType === "touch" && !live.current.measuring.current ? 10 : 2;
+      const t = [...tags].reverse().find((q) => x >= q.x - more && x <= q.x + q.w + more && y >= q.y - more && y <= q.y + q.h + more);
+      if (!t) return;
+      // No mouse events after it, and no other hand on it.
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      over.setPointerCapture?.(e.pointerId);
+      press = { id: t.id, pointer: e.pointerId, x: e.clientX, y: e.clientY, tag: t, cross: t.picked && x >= t.x + t.w - TAG_X };
+    };
+    const tagMove = (e: PointerEvent) => {
+      if (press?.pointer !== e.pointerId) return;
+      const dx = e.clientX - press.x, dy = e.clientY - press.y;
+      if (!tagDrag && Math.hypot(dx, dy) < 6) return;
+      // Never past the plot's edge: the place kept is where it is seen.
+      const t = press.tag, to = (at: number, room: number) => Math.max(0, Math.min(at, room));
+      tagDrag = { id: press.id, x: to(t.x + dx, u.bbox.width / devicePixelRatio - t.w) - t.ownX, y: to(t.y + dy, u.bbox.height / devicePixelRatio - t.h) - t.ownY };
+      u.redraw(false, false);
+    };
+    const tagUp = (e: PointerEvent) => {
+      if (press?.pointer !== e.pointerId) return;
+      const p = press, to = tagDrag;
+      press = tagDrag = undefined;
+      if (e.type === "pointercancel") return u.redraw(false, false);
+      if (!to) return live.current.onTag(p.id, p.cross ? "remove" : "select");
+      live.current.onTag(p.id, { x: to.x, y: to.y });
+    };
+    over.addEventListener("pointerdown", tagDown);
+    over.addEventListener("pointermove", tagMove);
+    over.addEventListener("pointerup", tagUp);
+    over.addEventListener("pointercancel", tagUp);
+    let was: { x: Range; y: Record<string, Range> } | undefined;
+    const noTouch = touchPlot(over, {
+      begin: () => void (was = { x: xr(), y: Object.fromEntries(keys.map((k) => [k, yr(k)])) }),
+      move: ({ f, at, by }) => {
+        const locks = live.current.locks, b = over.getBoundingClientRect();
+        if (!was) return;
+        // Where the fingers began, in the ranges of then; zoomed about it, then moved with them.
+        const inX = zoomRange({ min: 0, max: 1 }, at.x / b.width, locks.zoom === "y" ? 1 : f.x), inY = zoomRange({ min: 0, max: 1 }, 1 - at.y / b.height, locks.zoom === "x" ? 1 : f.y);
+        const part = (r: Range, p: Range, log: boolean): Range => {
+          const l = log && r.min > 0 && r.max > 0, lo = l ? Math.log10(r.min) : r.min, d = (l ? Math.log10(r.max) : r.max) - lo, back = (n: number) => (l ? 10 ** n : n);
+          return { min: back(lo + p.min * d), max: back(lo + p.max * d) };
+        };
+        const x = part(was.x, inX, xLog);
+        setX(locks.pan === "y" ? x : panRange(x, -by.x / b.width, xLog));
+        for (const k of keys) {
+          const y = part(was.y[k]!, inY, isLog(k));
+          setY(k, locks.pan === "x" ? y : panRange(y, by.y / b.height, isLog(k)));
+        }
+        if (hover) onLeave();
+        refresh();
+        live.current.onZoom();
+      },
+    });
     over.addEventListener("pointerdown", onPress);
     over.addEventListener("mousedown", onDown);
     over.addEventListener("mousemove", onHover);
@@ -1856,6 +1961,7 @@ function Strip(s: StripProps) {
     ro.observe(el);
     return () => {
       ro.disconnect();
+      noTouch();
       cancelAnimationFrame(frame);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("contextmenu", noMenu);

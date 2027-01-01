@@ -188,7 +188,7 @@ export function expandBlocks(db: Layout): Layout {
 function takeApart(db: Layout, parent: Cell): Cell {
   const out: Cell = { ...parent, shapes: [...parent.shapes], instances: parent.instances.filter((i) => !i.block), vias: [...(parent.vias ?? [])], zones: [...(parent.zones ?? [])] };
   // A block's pours are copied as they were filled, so the board's own keep clear of them: they rank above, here and in the KiCad file.
-  const above = Math.max(-1, ...(parent.zones ?? []).filter((z) => !z.keepout).map((z) => z.priority ?? 0)) + 1;
+  const above = Math.max(-1, ...(parent.zones ?? []).filter((z) => !z.keepout && !z.teardrop).map((z) => z.priority ?? 0)) + 1;
   for (const b of parent.instances) {
     if (!b.block) continue;
     // Flipped first (y → −y in its own frame), then turned and moved: `instanceXform`'s order.

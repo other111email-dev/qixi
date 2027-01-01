@@ -104,13 +104,14 @@ export const PART_TOOLS: ToolDef[] = [
       package: z.string().optional().describe("Package, when the cell has several"),
       pin_map: z.record(z.string(), z.string()).optional().describe('This part\'s pin number → the real part\'s pin number, e.g. {"1":"3","2":"1"}'),
       check: z.boolean().optional().describe("Only say what would change"),
+      pads: z.enum(["maker", "kicad"]).optional().describe("Whose footprint: the maker's pads from its datasheet where the part has them (default), or KiCad's"),
       replace: z.boolean().optional().describe("When the pins differ: replace the part by the real one, carrying each net over (it says the plan first without this)"),
       why: z.string().optional(),
     },
-    async ({ ref, library, cell, package: pkg, pin_map, check, replace, why }, ctx) => {
+    async ({ ref, library, cell, package: pkg, pin_map, check, pads, replace, why }, ctx) => {
       let r;
       try {
-        r = await ctx.call("part.bind", { part: ref, library, cell, ...(pkg ? { package: pkg } : {}), ...(pin_map ? { pinMap: pin_map } : {}), ...(check ? { check } : {}), ...(why ? { why } : {}) });
+        r = await ctx.call("part.bind", { part: ref, library, cell, ...(pkg ? { package: pkg } : {}), ...(pin_map ? { pinMap: pin_map } : {}), ...(check ? { check } : {}), ...(pads ? { footprint: pads } : {}), ...(why ? { why } : {}) });
       } catch (e) {
         const msg = (e as Error).message;
         if (pin_map || !/ has \d+ pins, .* has \d+/.test(msg)) throw e;

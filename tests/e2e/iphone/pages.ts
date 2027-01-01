@@ -13,6 +13,7 @@ import { devices, type Page, webkit } from "@playwright/test";
 import { GOOGLE_APP, standInServices } from "../../../packages/server/src/access/stand-in-services.ts";
 import { behindProxy } from "../qixi/behind-proxy.ts";
 import { runTmp } from "../run-tmp.ts";
+import { pageWidth } from "../page-width.ts";
 
 const shots = process.argv[2]!, PORT = 7453;
 mkdirSync(shots, { recursive: true });
@@ -26,12 +27,11 @@ const same = (what: string, is: unknown, want: unknown) => {
   if (JSON.stringify(is) !== JSON.stringify(want)) throw new Error(`${what}: ${JSON.stringify(is)}, not ${JSON.stringify(want)}`);
 };
 /** What is wider than the page, or a button, link or field in sight that isn't whole on it. */
-const odd = (p: Page, within: string) => p.evaluate((within) => ({
-  wide: document.documentElement.scrollWidth - innerWidth,
+const odd = async (p: Page, within: string) => ({ wide: await pageWidth(p) - await p.evaluate(() => innerWidth), ...(await p.evaluate((within) => ({
   cut: [...document.querySelectorAll<HTMLElement>(within)].filter((e) => e.checkVisibility() && e.offsetWidth).filter((e) => { const r = e.getBoundingClientRect(); return r.left < -0.5 || r.right > innerWidth + 0.5; }).map((e) => (e.textContent || e.getAttribute("aria-label") || e.tagName).trim().slice(0, 40)),
   // Safari zooms the page into a field with smaller letters.
   small: [...document.querySelectorAll<HTMLElement>("input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), textarea, select")].filter((e) => e.checkVisibility() && e.offsetWidth && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => e.getAttribute("aria-label") || e.className || e.tagName),
-}), within);
+}), within)) });
 
 for (const name of ["iPhone SE (3rd gen)", "iPhone 15", "iPhone 15 landscape", "iPhone 15 Pro Max"]) {
   const { defaultBrowserType: _, ...as } = devices[name]!;

@@ -24,6 +24,7 @@ export * from "./ink/UniversalInk.tsx";
 export * from "./ink/DrawTools.tsx";
 // The chat core (Zhinü D0025, D0074, D0137, D0144; moved here in batch 9, D0227).
 export * from "./chat/chat-store.ts";
+export { boxText } from "./chat/box-text.ts";
 export * from "./chat/commands.ts";
 export * from "./chat/queue.ts";
 export * from "./notices/go-to.ts";
@@ -38,13 +39,13 @@ export * from "./early-whoami.ts";
 export * from "./reconnect.ts";
 export * from "./plain-error.ts";
 export * from "./keep-typed.tsx";
-export { notSaved, savingPrefs } from "./settings/not-saved.ts";
+export { lostWords, notSaved, savingPrefs } from "./settings/not-saved.ts";
 export * from "./chat/agent-modes.ts";
 export * from "./chat/Chat.tsx";
 export * from "./chat/is-owner.ts";
 export * from "./chat/AiPicker.tsx";
 export { AddAiHost } from "./add-ai/AddAiHost.tsx";
-export { openAddAi } from "./add-ai/open.ts";
+export { openAddAi, openWelcome, useBeforeWelcome } from "./add-ai/open.ts";
 // An agent points at a button by its name (Qixi Q0127).
 export * from "./point/follow.ts";
 export * from "./chat/ChatChats.tsx";
@@ -58,10 +59,13 @@ export * from "./whiteboard/shape-words.ts";
 export * from "./whiteboard/Whiteboard.tsx";
 export * from "./ink/ink-ops.ts";
 export * from "./ink/across-store.ts";
+export * from "./ink/page-ink.ts";
+export { drawToChat } from "./chat/rooms/ink-to-room.ts";
 // The chat's microphone and camera (Zhinü D0036, D0144, D0145; shared in batch 10, D0234).
 export * from "./media/voice.ts";
 export * from "./media/voice-failed.ts";
 export * from "./media/Mic.tsx";
+export { useClearTalk } from "./shell/clear-talk.ts";
 export * from "./media/NoSpeech.tsx";
 export * from "./media/camera.ts";
 export * from "./media/CameraCapture.tsx";
@@ -109,6 +113,7 @@ export * from "./shell/keys.ts";
 export * from "./shell/HotkeyIndex.tsx";
 // Commands by their words: the key strip and find a command (D0262, amending D0035), shared by every window.
 export * from "./commands/registry.ts";
+export * from "./settings/clock.ts";
 export * from "./commands/KeyStrip.tsx";
 // Settings, one window per tool (batch 12 item 13, Zhinü D0295–D0297, Niulang D0047–D0048).
 export * from "./settings/model.ts";
@@ -119,6 +124,7 @@ export * from "./settings/commands.ts";
 export { applyViewCube, setViewCubeShown, useViewCubeShown, viewCubeShown } from "./shell/view-cube-shown.ts";
 export { noteError, watchErrors } from "./settings/problem.ts";
 export * from "./media/talk-ink.ts";
+export * from "./media/talk-points.ts";
 export * from "./media/talk-send.ts";
 
 // The library view's inputs → output → card, shared by Zhinü and Niulang (Zhinü D0376, Niulang D0130).
@@ -127,6 +133,8 @@ export * from "./library/LibraryBrowser.tsx";
 // Get shared parts, in both Library views (Qixi Q0057).
 export * from "./library/GetSharedParts.tsx";
 export { useJoinAsks } from "./settings/join-asks.ts";
+export { useOpenReports } from "./safety/open-reports.ts";
+export { type SafetyClient, safetyOf } from "./safety/safety-host.ts";
 // The library window's frame both apps use, and a splitter any window can use (batch 18, Zhinü D0382, Niulang D0134).
 export * from "./library/LibraryFrame.tsx";
 // "model not reported" beside a library entry's provenance (batch 37 s2).

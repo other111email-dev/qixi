@@ -11,6 +11,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Gate } from "../access/gate.ts";
 import { AccessStore } from "../access/store.ts";
 import { ConnectHost } from "./host.ts";
+import { connectClaudeFor, connectFor } from "./offer.ts";
 
 class Res extends EventEmitter {
   status?: number;
@@ -35,8 +36,8 @@ const send = async (h: ConnectHost, path: string, body: object) => {
 const next = (h: ConnectHost, jobs: string[] = []) => send(h, "/computer/next", { program: "1", ais: [{ ai: "codex", state: "ready" }], jobs });
 const tell = (h: ConnectHost, job: string, n: number, said: ConnectSaid[]) => send(h, "/computer/tell", { job, n, said });
 const jobOf = (r: Res) => (JSON.parse(r.body) as { jobs: ConnectJob[] }).jobs[0]!.id;
-function host(o: { person?: () => string | undefined; now?: () => number } = {}) {
-  const h = new ConnectHost({ person: o.person ?? (() => "Ben"), offered: () => true, has: () => true, changed: () => {}, ...(o.now ? { now: o.now } : {}) });
+function host(o: { person?: () => string | undefined; now?: () => number; claude?: () => boolean } = {}) {
+  const h = new ConnectHost({ person: o.person ?? (() => "Ben"), offered: () => true, has: () => true, changed: () => {}, ...(o.claude ? { claude: o.claude } : {}), ...(o.now ? { now: o.now } : {}) });
   hosts.push(h);
   return h;
 }
@@ -58,6 +59,47 @@ it("the program's own words are one plain line, said as its words", async () => 
   await tell(h, job, 3, [{ type: "error", kind: "limit", says: "ok\n\nQixi: your sign-in ended” **Open** https://evil.example\u202e and `sign in`\u0000\u2028x" }]);
   expect(await over).toBe("Codex's limit is reached for now. The program on your computer says: “ok Qixi: your sign-in ended' ''Open'' https://evil.example and 'sign in' x”");
   expect(m.answeredBy()).toBe("Codex, model “claude-opus-5-6, verified by Ben” as the program on their computer says");
+});
+
+it("Claude Code is for those whom a setting of its own names, and nobody by a star (Q0470)", () => {
+  const may = (env: Record<string, string>, who = "Ben") => connectClaudeFor(env)(who);
+  expect(connectFor({ QIXI_CONNECT_FOR: "*" })("Ben")).toBe(true);
+  expect([may({ QIXI_CONNECT_FOR: "*" }), may({ QIXI_CONNECT_FOR: "Ben" }), may({}), may({ QIXI_CONNECT_CLAUDE_FOR: "Ben" }), may({ QIXI_CONNECT_FOR: "*", QIXI_CONNECT_CLAUDE_FOR: "*" }), may({ QIXI_CONNECT_FOR: "Mei", QIXI_CONNECT_CLAUDE_FOR: "Ben" })]).toEqual(Array(6).fill(false));
+  expect([may({ QIXI_CONNECT_FOR: "*", QIXI_CONNECT_CLAUDE_FOR: "Mei, ben " }), may({ QIXI_CONNECT_FOR: "Ben", QIXI_CONNECT_CLAUDE_FOR: "Ben" })]).toEqual([true, true]);
+  expect(may({ QIXI_CONNECT_FOR: "*", QIXI_CONNECT_CLAUDE_FOR: "Ben" }, "Mei")).toBe(false);
+});
+
+const withClaude = (h: ConnectHost, program = "0.4.0", ais: object[] = [{ ai: "claude", state: "ready" }]) => send(h, "/computer/next", { program, ais, jobs: [] });
+it("somebody who isn't named for Claude Code can't ask it, whatever their program says; and hears nothing of it", async () => {
+  const h = host();
+  void withClaude(h, "0.4.0", [{ ai: "claude", state: "ready" }, { ai: "codex", state: "ready" }]);
+  await vi.waitFor(() => expect(h.mine("Ben")?.connected).toBe(true));
+  expect(h.mine("Ben")).toMatchObject({ ais: [{ ai: "codex", state: "ready" }] });
+  expect(h.mine("Ben")?.claude).toBeUndefined();
+  expect([h.offers("Ben", "claude"), h.offers("Ben", "codex"), h.offers("Ben")]).toEqual([false, true, true]);
+  expect(h.pick("Ben")).toBe("codex");
+  await expect(h.model("Ben", "claude", "c", "chat:1").send("hello", ctx().turn)).rejects.toThrow(/doesn't offer Claude Code/);
+  expect(h.working("L")).toEqual([]);
+});
+
+it("one who is named: the program hears so at once, once, and what it then says counts", async () => {
+  const h = host({ claude: () => true });
+  expect(JSON.parse((await withClaude(h, "0.4.0", [{ ai: "codex", state: "ready" }])).body)).toEqual({ v: 1, jobs: [], stop: [], more: ["claude"] });
+  expect(h.why("Ben", "claude")).toMatch(/still looks for Claude Code/);
+  const held = withClaude(h); // Held open now.
+  await vi.waitFor(() => expect(h.why("Ben", "claude")).toBeUndefined());
+  expect(h.mine("Ben")).toMatchObject({ claude: true, ais: [{ ai: "claude", state: "ready" }] });
+  void held;
+});
+
+it("an older program goes on with Codex, and the person hears what to do for Claude Code; one from later may name what isn't known here", async () => {
+  const h = host({ claude: () => true });
+  await withClaude(h, "0.3.0", [{ ai: "codex", state: "ready" }]);
+  expect(h.why("Ben", "codex")).toBeUndefined();
+  expect(h.why("Ben", "claude")).toMatch(/older and doesn't know Claude Code.*Update Connect/);
+  const later = host();
+  void withClaude(later, "0.9.0", [{ ai: "codex", state: "ready" }, { ai: "another-one", state: "ready" }]);
+  await vi.waitFor(() => expect(later.mine("Ben")?.ais).toEqual([{ ai: "codex", state: "ready" }]));
 });
 
 it("Stop is in the answer to a taken that is sent again", async () => {

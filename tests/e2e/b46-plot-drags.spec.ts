@@ -126,8 +126,9 @@ test("the Plot: left, right and middle drags, one axis with Shift and Ctrl, the 
 
     // The other way round, by the person's own settings.
     await c.call("prefs.set", { prefs: { plotMouse: { leftDrag: "pan", rightDrag: "box" } } });
-    const before = await x();
     await expect.poll(async () => {
+      // Each time anew: until the setting has come to the page, a drag still zooms.
+      const before = await x();
       await drag(page, b, [0.5, 0.5], [0.45, 0.5]);
       const now = await x();
       return Math.abs(span(now) / span(before) - 1) < 1e-6 && now[0] !== before[0];

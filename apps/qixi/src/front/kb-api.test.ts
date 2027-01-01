@@ -35,7 +35,7 @@ const start = async () => {
       let over = () => undefined as void;
       const ended = new Promise<void>((ok) => (over = ok));
       const stop = () => void (h.closeAllConnections(), h.close(() => over()));
-      return { port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => (hang ? new Promise(() => undefined) : { work: false, waits: false }), carrier: undefined as never, stop, kill: stop, tell: async (m) => void (hang && kb.name === "A" ? await new Promise(() => undefined) : say(m.members)) };
+      return { port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => (hang ? new Promise(() => undefined) : { work: false, waits: false }), leave: async () => undefined, carrier: undefined as never, stop, kill: stop, tell: async (m) => void (hang && kb.name === "A" ? await new Promise(() => undefined) : say(m.members)) };
     },
   });
 };
@@ -297,7 +297,8 @@ const link = (as: string) => {
   cookie[as] = `__Host-qixi_device=${r.token}`;
   return store.byToken(r.token)!.device;
 };
-const answer = (as: string, id: string, theirs: boolean) => ask(as, { do: "device", id, mine: theirs });
+/** As the page does: a no with what it named first. */
+const answer = async (as: string, id: string, theirs: boolean) => ask(as, { do: "device", id, mine: theirs, ...(theirs ? {} : { sure: (await news(as)).find((d) => d.id === id)?.ends?.key ?? "" }) });
 
 it("browsers signed in as one person are told of each other; a new one can't answer until an earlier one said yes", async () => {
   expect(await news("Mei")).toEqual([]);
@@ -343,6 +344,11 @@ it("a new browser is told where to say yes, and that its person's own account sh
   const r = store.signInWith(mine, "x", other)!;
   cookie["Other"] = `__Host-qixi_device=${r.token}`;
   expect([await at("Other"), (await news("Mei")).map((d) => d.id)]).toEqual([{ newHere: undefined, provenAt: undefined, may: [true] }, [other]]);
+  // An older page's no, which didn't say that the account ends too, does nothing. Mine, but signed out: the account stays.
+  expect((await news("Mei"))[0]).toMatchObject({ by: "google", ends: { accounts: [{ service: "google" }] } });
+  expect((await ask("Mei", { do: "device", id: other, mine: false })).error).toMatch(/also Google/);
+  await ask("Mei", { do: "device", id: other, mine: true, out: true });
+  expect([store.byDevice(other), store.accounts().length, await news("Mei")]).toEqual([undefined, 1, []]);
   services.mockRestore();
 });
 

@@ -92,6 +92,9 @@ test("from the Android app: the question first, and a tap opens the input that t
   await q.signIn(p, mei);
   await p.goto(`${q.base}/?share=app&n=1&kind=image`);
   await expect(asks(p)).toContainText("one picture", { timeout: 60_000 });
+  // The page loads itself again, as after a lost connection: what was shared isn't lost without a word.
+  await p.reload();
+  await expect(asks(p)).toContainText("one picture", { timeout: 60_000 });
   // Somebody who may only look: a message of her own, nothing else.
   await expect(asks(p).getByRole("button")).toHaveText(["In the chat message", "Leave it"]);
   const [chooser] = await Promise.all([p.waitForEvent("filechooser"), asks(p).getByRole("button", { name: "In the chat message" }).click()]);
@@ -99,6 +102,9 @@ test("from the Android app: the question first, and a tap opens the input that t
   await chooser.setFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from(PNG, "base64") });
   await expect(asks(p)).toHaveCount(0);
   await expect(p.locator(".chat-frame img, .phone-foot img").first()).toBeVisible();
+  await p.reload();
+  await expect(p.locator(".phone-foot")).toBeVisible({ timeout: 60_000 });
+  await expect(asks(p)).toHaveCount(0);
   await p.goto(`${q.base}/?share=big`);
   await expect(p.getByRole("alertdialog", { name: "Shared to Qixi" })).toContainText("That was too much at once", { timeout: 60_000 });
   await p.context().close();

@@ -231,6 +231,13 @@ test("every section of Settings works; search; the key strip switch; who each se
     await expect.poll(async () => (await c.call("prefs.get", {})).selectShape).toBe("box");
     await panel.getByLabel("Selection shape").selectOption("lasso");
     await expect(panel.getByLabel("Theme", { exact: true }).last()).toBeVisible();
+    // The clock, on this device.
+    const clock = panel.getByLabel("Clock", { exact: true });
+    await expect(clock).toHaveValue("auto");
+    await clock.selectOption("24");
+    expect(await page.evaluate(() => localStorage.getItem("qixi.clock"))).toBe("24");
+    if (process.env["ZHINU_SHOTS"]) await page.screenshot({ path: `${process.env["ZHINU_SHOTS"]}/settings-clock.png` });
+    await clock.selectOption("auto");
 
     // Plot (D0501): the mouse rows, scoped to the person. Python (D0503): which Python runs computed traces. Agents: its own spec (b30-a).
     await panel.getByRole("tab", { name: "Plot", exact: true }).click();

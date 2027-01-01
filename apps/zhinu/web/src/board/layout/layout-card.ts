@@ -275,7 +275,7 @@ export function zoneAt(db: Layout, at: { x: number; y: number }, ok: (layer: str
   const zones = topCell(db).zones ?? [];
   let best: { k: number; a: number } | undefined;
   zones.forEach((z, k) => {
-    if (!z.layers.some(ok)) return;
+    if (z.teardrop || !z.layers.some(ok)) return; // a teardrop is no pour: the pad or track under it is picked (D0551)
     const polys = z.outline && z.outline.length >= 3 ? zoneOutline(z) : z.fills.filter((f) => ok(f.layer)).map((f) => f.points.map((p) => ({ x: p.x, y: p.y })));
     if (!polys.length) return;
     const onEdge = z.outline && z.outline.length >= 3 && ringDistance(z.outline, at) <= (opts.tol ?? 0);

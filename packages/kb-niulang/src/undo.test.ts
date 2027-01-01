@@ -130,6 +130,25 @@ describe("undo your own changes in Niulang (D0107)", () => {
     expect(existsSync(join(dir, "projects/washer/washer/views/3d/3d.jsonl"))).toBe(false);
   }, 240_000);
 
+  it("two people's agents of one model are two: neither undoes nor redoes the other's work (Qixi Q0572)", async () => {
+    const as = (id: string, onBehalfOf: string) => join_(url, { ...agent, id, onBehalfOf } as Actor);
+    const [hers, his] = [await as("mei-agent", "Mei"), await as("george-agent", "George")];
+    await his.call("niulang.pad", { item: "plate-g", itemTitle: "Plate G", sketch: plate as never, length: 3, reason: "a plate" });
+    const there = () => existsSync(join(dir, "projects/plate-g/plate-g/views/3d/3d.jsonl"));
+    expect(await hers.call("niulang.undo", {})).toBeNull();
+    expect(await hers.call("niulang.undo", { anyway: true })).toBeNull();
+    expect(there()).toBe(true);
+    expect(await his.call("niulang.undo", {})).toMatchObject({ text: expect.stringMatching(/^Undid: padded .* \(you\)/) });
+    expect(there()).toBe(false);
+    expect(await hers.call("niulang.redo", {})).toBeNull();
+    expect(there()).toBe(false);
+    await his.call("niulang.redo", {});
+    // Hers on top of his: his is refused, naming another agent and not himself.
+    await hers.call("niulang.pad", { item: "plate-g", body: (await his.call("niulang.item.get", { item: "plate-g" })).bodies[0]!.body.id, title: "Hers", sketch: plate as never, length: 9, reason: "a boss" });
+    const r = await his.call("niulang.undo", {});
+    expect(r?.refused ?? r?.text).toMatch(/Claude \(another agent\) has since/);
+  }, 240_000);
+
   it("a feature takes no sketch of another part", async () => {
     const b = await join_(url, ben);
     await b.call("niulang.pad", { item: "shim-a", itemTitle: "Shim A", sketch: plate as never, length: 3 });

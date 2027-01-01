@@ -20,7 +20,10 @@ export interface Start {
   wall: Wall;
   command: string[];
   env: Record<string, string>;
+  /** All it is given, at once. */
   stdin?: string;
+  /** Instead: it is given lines while it runs, by `write`, until a `line` returned "end" or it is ended. */
+  open?: (write: (line: string) => void) => void;
   ms: number;
   signal?: AbortSignal;
   /** Each whole line of its output. `"end"`: it has said all it will; it gets a moment to close by itself. */
@@ -75,6 +78,7 @@ export function runInWall(o: Start): Promise<Ended> {
       if (over) return;
       over = true;
       why = w;
+      if (o.open) child.stdin!.end();
       // One that reached for something else, or floods, gets no more time.
       if (w === "refused" || w === "tooMuch" || !first) kill();
       else if (passed) please();
@@ -91,7 +95,10 @@ export function runInWall(o: Start): Promise<Ended> {
       if (over || !line.trim()) return;
       const r = o.line?.(line);
       if (r === "stop") end("refused");
-      else if (r === "end") closing ??= setTimeout(() => end("exit"), 10_000);
+      else if (r === "end") {
+        if (o.open) child.stdin!.end();
+        closing ??= setTimeout(() => end("exit"), 10_000);
+      }
     };
     child.stdout!.on("data", (d: Buffer) => {
       if (over && passed) return;
@@ -127,7 +134,8 @@ export function runInWall(o: Start): Promise<Ended> {
       o.inside?.(Number(pid));
     });
     child.stdin!.on("error", () => {});
-    child.stdin!.end(o.stdin ?? "");
+    if (o.open) o.open((l) => void (child.stdin!.writable && child.stdin!.write(`${l}\n`)));
+    else child.stdin!.end(o.stdin ?? "");
     let finished = false;
     const finish = (code: number | null) => {
       if (finished) return;

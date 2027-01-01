@@ -262,8 +262,8 @@ describe("layout.jsonl (D0483)", () => {
     const text = read(f);
     writeFileSync(f, text.replace('"unit":"nm"', '"unit":"pm"'));
     expect(() => readLayoutView(view)).toThrow(/unit "pm".*refused rather than misread/);
-    writeFileSync(f, text.replace('"schemaVersion":10', '"schemaVersion":11'));
-    expect(() => readLayoutView(view)).toThrow(/schema version 11/);
+    writeFileSync(f, text.replace('"schemaVersion":10', '"schemaVersion":12'));
+    expect(() => readLayoutView(view)).toThrow(/schema version 12/);
     // Version 8 (before blocks, D0541) reads as it is.
     writeFileSync(f, text.replace('"schemaVersion":10', '"schemaVersion":8'));
     expect(() => readLayoutView(view)).not.toThrow();

@@ -1124,7 +1124,7 @@ function windingOf(r: Pt[], p: Pt): boolean {
 }
 
 /** Courtyard regions per instance and side: polygons as drawn, or line drawings chained into rings. */
-function courtyards(items: DrcItem[], db: Layout, watch: <T>(what: string, work: () => T) => T): { owner: string; side: "top" | "bottom"; polys: Polys; box: Box }[] {
+export function courtyards(items: DrcItem[], db: Layout, watch: <T>(what: string, work: () => T) => T = (_, work) => work()): { owner: string; side: "top" | "bottom"; polys: Polys; box: Box }[] {
   const by = new Map<string, DrcItem[]>();
   for (const i of items) if (i.kind === "courtyard" && i.owner) (by.get(`${i.owner}|${i.layer}`) ?? by.set(`${i.owner}|${i.layer}`, []).get(`${i.owner}|${i.layer}`)!).push(i);
   const out: { owner: string; side: "top" | "bottom"; polys: Polys; box: Box }[] = [];

@@ -10,7 +10,7 @@ const R = {
 const sym = (uuid: string, ref: string, x: number) => ({ uuid, libId: "Device:R", at: { x, y: 10 }, rotation: 0 as const, mirror: null, unit: 1, bodyStyle: 1, fields: { Reference: ref }, fieldStyles: {}, inBom: true, onBoard: true, dnp: false, fieldsAutoplaced: false, annotations: [{ path: "/root", reference: ref, unit: 1 }] });
 function project(): Project {
   const p: Project = {
-    schemaVersion: 30, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "r.kicad_sch": { file: "r.kicad_sch", uuid: "root", libSymbols: { "Device:R": R }, symbols: [sym("r1", "R1", 10), sym("r2", "R2", 20)], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   };
   p.sheets["r.kicad_sch"]!.wires.push({ uuid: "w1", a: pinLocation(p, "R1", "2")!.at, b: pinLocation(p, "R2", "2")!.at });

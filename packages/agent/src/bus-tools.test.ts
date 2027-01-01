@@ -10,7 +10,7 @@ const part = (uuid: string, ref: string, libId: string, x: number) => ({ uuid, l
 
 function session() {
   const p: Project = {
-    schemaVersion: 30, name: "t", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "root.kicad_sch": { file: "root.kicad_sch", uuid: "root", libSymbols: { "X:Out": chip("X:Out", 1), "X:In": chip("X:In", -1) }, symbols: [part("u1", "U1", "X:Out", 50.8), part("u2", "U2", "X:In", 127)], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   };
   let n = 0;

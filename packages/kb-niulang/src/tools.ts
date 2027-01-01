@@ -186,7 +186,7 @@ const SKETCH_TOOLS: NiulangTool[] = [
     description: `Draw and constrain a 2D sketch (FreeCAD Sketcher's constraints), solved after the ops, and written as yours. A new sketch id makes one on \`item\`, on a datum plane (support {kind:'datum', plane:'XY'|'XZ'|'YZ'}, default XY) or a flat named face (support {kind:'face', ref}; its origin is the face's centre, not a corner, and the answer says which world axes x and y run along). The pads that use the sketch are redone. By default the sketch is then completed to "Fully constrained (0 free)" the plain way (H/V edges, sizes, the main shape's corner or centre on the origin, other shapes from that corner; with external geometry: points lying on it put on it, each shape placed from the nearest external line and one across it first), keeping every constraint already there; the answer names the scheme (say it in one line and offer another) or what is still free and why, and names conflicting constraints. To constrain it a particular way, give those constraints in ops: the completion only adds what's missing. ${OPS_HELP}`,
     input: {
       sketch: z.string().describe("Sketch id (a new one makes a sketch)"),
-      item: z.string().optional().describe("For a new sketch: the cell it belongs to (a new id makes a mechanical part)"),
+      item: z.string().optional().describe("For a new sketch: the cell it belongs to (a new id makes a new cell; one with a schematic can have a 3D too)"),
       itemTitle: z.string().optional(),
       project: z.string().optional().describe("For a new cell: the project folder it goes in (niulang_cells shows each cell's project); default a project of its own"),
       title: z.string().optional(),
@@ -254,14 +254,14 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
   {
     name: "niulang_cells",
     method: "items.list",
-    description: "The cells in the knowledge base (boards, mechanical parts, assemblies) with their ids, grouped by project (a project holds what is worked on together: a board, its enclosures and assemblies).",
+    description: "The cells in the knowledge base with their ids and what each has (schematic, layout, 3d, assembly, …; a cell has no type, any can be given any of these), grouped by project (a project holds what is worked on together: a board, its enclosures and assemblies).",
     input: {},
     run: async (_a, call) => {
       const rows = await call("items.list", {});
       if (!rows.length) return "No cells.";
       const groups = new Map<string, typeof rows>();
       for (const i of rows) { const k = i.project ? `Project ${i.project.title} (${i.project.folder})` : "No project"; (groups.get(k) ?? groups.set(k, []).get(k)!).push(i); }
-      return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([k, is]) => `${k}:\n${is.map((i) => `  ${i.cellKind} ${i.id}: ${i.title} (${i.dir})`).join("\n")}`).join("\n");
+      return [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([k, is]) => `${k}:\n${is.map((i) => `  ${i.id}: ${i.title} (${i.dir}; ${i.views?.length ? `has ${i.views.join(", ")}` : "nothing drawn in it"})`).join("\n")}`).join("\n");
     },
   },
   {
@@ -293,9 +293,9 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
     input: { cell: z.string(), row: z.string().optional().describe("An assembly's row of its cell's table; default the first") },
     run: async ({ cell, row }, call) => {
       const o = await call("open", { item: String(cell), ...(row ? { row: String(row) } : {}) });
-      if (o.kind === "item") return `${o.item!.item.title} (${o.item!.item.cellKind}): ${o.item!.bodies.length} bod${o.item!.bodies.length === 1 ? "y" : "ies"}, ${Object.keys(o.trees).length} with a feature tree.\n` + JSON.stringify({ ...o, item: { ...o.item, bodies: o.item!.bodies.map((b) => ({ body: b.body.id, step: b.step, refs: b.refs.map((r) => r.name) })) } }, null, 1);
+      if (o.kind === "item") return `${o.item!.item.title}: ${o.item!.bodies.length} bod${o.item!.bodies.length === 1 ? "y" : "ies"}, ${Object.keys(o.trees).length} with a feature tree.\n` + JSON.stringify({ ...o, item: { ...o.item, bodies: o.item!.bodies.map((b) => ({ body: b.body.id, step: b.step, refs: b.refs.map((r) => r.name) })) } }, null, 1);
       const a = o.assembly!;
-      const lines = a.instances.map((i) => `${"  ".repeat(i.id.split("/").length - 1)}${i.id}: ${i.alias} (${i.view.item.id}, ${i.view.item.cellKind}) at [${i.transform.translate.map((x) => +x.toFixed(3)).join(", ")}] mm`);
+      const lines = a.instances.map((i) => `${"  ".repeat(i.id.split("/").length - 1)}${i.id}: ${i.alias} (${i.view.item.id}) at [${i.transform.translate.map((x) => +x.toFixed(3)).join(", ")}] mm`);
       return [`${a.item.title}: ${a.instances.length} instances, ${o.depth ?? 1} level${(o.depth ?? 1) === 1 ? "" : "s"}.`, ...lines, ...(o.nestProblems ?? []).map((p) => `Stopped: ${p}`)].join("\n");
     },
   },
@@ -371,7 +371,7 @@ export const TOOLS_AS_WRITTEN: NiulangTool[] = [
     description:
       "Make a solid by padding (extruding) a closed sketch (or a sketch made with niulang_sketch_edit, by sketchId), like FreeCAD's Pad, fused into the part's body (newBody: true starts another): writes the part's sketch, the pad feature, its STEP body and named refs for every face (start/end caps, one side per sketch element), recorded as yours (a proposal the person keeps or drops). For pockets, fillets and chamfers use niulang_feature_add. Give either `rectangle` ({width, height, at?, holes?: [{center:[x,y], diameter}]}) or `sketch` (format v1: {title?, plane?: {origin, normal, xDir}, elements: [{id, type:'line', from:[x,y], to:[x,y]} | {id, type:'arc', from, to, center, ccw?} | {id, type:'circle', center, radius}]}). Millimetres. A new `item` id makes a new part. With `feature`, redoes that pad (refs keep their ids). A rectangle or sketch given here is first completed to fully constrained (0 free) the plain way, keeping any constraints it has (fullyConstrain: false to leave it); the answer names the scheme.",
     input: {
-      item: z.string().describe("Cell id (lowercase, dashes); a new one makes a mechanical part"),
+      item: z.string().describe("Cell id (lowercase, dashes); a new one makes a new cell, and any cell that is there can be given a 3D, one with a schematic too"),
       itemTitle: z.string().optional(),
       project: z.string().optional().describe("For a new cell: the project folder it goes in (niulang_cells shows each cell's project); default a project of its own"),
       feature: z.string().optional().describe("An existing pad's id, to change it"),

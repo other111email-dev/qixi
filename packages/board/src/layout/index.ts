@@ -13,6 +13,8 @@ export * from "./lvs.ts";
 export * from "./placement.ts";
 export * from "./autoplace.ts";
 export * from "./pour.ts";
+export * from "./teardrops.ts";
+export * from "./stitching.ts";
 export * from "./route.ts";
 export * from "./joins.ts";
 export * from "./specctra.ts";

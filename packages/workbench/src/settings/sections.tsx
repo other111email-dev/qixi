@@ -3,6 +3,7 @@
  * built from the session (one command per change, Zhinü D0004) and what the tool passes in; each setting says
  * who it applies to (D0296). Zhinü's Features page (D0127) is the Add-ons and Agents ask sections now.
  */
+import { type ClockChoice, CLOCKS, clockWords, setClockChoice, useClockChoice } from "./clock.ts";
 import { ACCOUNT_TITLE } from "../account/account-open.ts";
 import { kbIdHere, kbPage } from "../kbs/kbs.ts";
 import { lazyPanel } from "../lazy-panel.tsx";
@@ -18,11 +19,13 @@ import { NewerQixi } from "./NewerQixi.tsx";
 import { ReportProblem } from "./ReportProblem.tsx";
 import { Setting, type SettingsSection } from "./Settings.tsx";
 import type { ShellTheme } from "../shell/ShellBar.tsx";
+import { ThisDevice } from "../shell/ThisDevice.tsx";
 
 // Not on the first screen: loaded when the section is first shown.
 const BackupsSection = lazyPanel(() => import("./Backups.tsx"), "BackupsSection");
 const NoticesSection = lazyPanel(() => import("../notices/NoticesSection.tsx"), "NoticesSection");
 const PeopleSection = lazyPanel(() => import("./People.tsx"), "PeopleSection");
+const ReportsSection = lazyPanel(() => import("../safety/ReportsSection.tsx"), "ReportsSection");
 const ServerSection = lazyPanel(() => import("./Server.tsx"), "ServerSection");
 const AccountSection = lazyPanel(() => import("./People.tsx"), "AccountSection");
 /** Owners of a Qixi where people sign in have this page; it holds People and devices too. */
@@ -74,6 +77,8 @@ export interface SharedSectionsOptions {
   sharedAsks: number;
   /** People who ask to join (useJoinAsks). */
   joinAsks: number;
+  /** Reports that no admin has done yet (useOpenReports). */
+  reports?: number;
   /** Engineers change workspace and computer settings (Zhinü D0069). */
   admin: boolean;
   prefs: Prefs;
@@ -237,7 +242,7 @@ export function AgentsSection({ o }: { o: SharedSectionsOptions }) {
           <option value="go">Go ahead</option>
         </select>
       </Setting>
-      <Setting id="claude-code-mode" label="Claude Code" scope="person" hint="When the chat model is Claude Code: its own mode for new chats (each chat can change its own: click the model under the message box). Whatever the mode, design files change only through Zhinü's commands, and anything leaving the computer asks (Qixi Q0015).">
+      <Setting id="claude-code-mode" label="Claude Code" scope="person" hint="When the chat model is Claude Code: its own mode for new chats (each chat can change its own: click the name of the model under the message box). Whatever the mode, design files change only through Zhinü's commands, and anything leaving the computer asks (Qixi Q0015).">
         <select value={mode} onChange={(e) => o.setPrefs({ claudeCodeMode: e.target.value as ClaudeCodeMode })} aria-label="Claude Code mode for new chats">
           {CLAUDE_CODE_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}: {m.line}</option>)}
         </select>
@@ -276,6 +281,17 @@ export function HotkeysSection({ o }: { o: SharedSectionsOptions }) {
   );
 }
 
+function Clock() {
+  const now = useClockChoice();
+  return (
+    <Setting id="clock" label="Clock" scope="browser" hint="Auto goes by your browser's language. A page can't see your system's own 12 or 24 hour switch.">
+      <select value={now} onChange={(e) => setClockChoice(e.target.value as ClockChoice)} aria-label="Clock">
+        {CLOCKS.map((c) => <option key={c} value={c}>{clockWords(c)}</option>)}
+      </select>
+    </Setting>
+  );
+}
+
 /** Display: the theme, and the tool's own choices (Zhinü: page, selection, agents' ink, the info panel). */
 export function DisplaySection({ o }: { o: SharedSectionsOptions }) {
   const ink = o.prefs.agentInk ?? {};
@@ -288,6 +304,8 @@ export function DisplaySection({ o }: { o: SharedSectionsOptions }) {
           <option value="dark">Dark</option>
         </select>
       </Setting>
+      <Clock />
+      <ThisDevice />
       <Setting id="agent-ink" label="Agents' drawings" scope="person" hint="What agents draw stays saved either way (Zhinü D0128).">
         <label><input type="checkbox" checked={!ink.hidden} onChange={(e) => o.setPrefs({ agentInk: { ...ink, hidden: !e.target.checked } })} /> Show them</label>
         <label><input type="checkbox" checked={ink.rough ?? true} onChange={(e) => o.setPrefs({ agentInk: { ...ink, rough: e.target.checked } })} /> Slightly hand-drawn</label>
@@ -522,7 +540,7 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     { id: "chat", title: "Chat and models", words: ["ai", "model", "provider", "claude", "ollama", "local", "anthropic", "llm", "images", "vision", "voice", "speech", "whisper", "microphone", "key", "talk", "space", "send", "drawing", "ink"], render: () => <ChatSection o={o} /> },
     { id: "agents", title: "Agents", words: ["agent", "design changes", "auto", "propose", "manual", "claude code", "mode", "ask", "accept edits", "plan", "permission", "allow", "always", "folder"], render: () => <AgentsSection o={o} /> },
     { id: "hotkeys", title: "Hotkeys", words: ["keys", "keyboard", "shortcuts", "bindings", "rebind", "key strip", "strip", "find a command"], render: () => <HotkeysSection o={o} /> },
-    { id: "display", title: "Display", words: ["theme", "dark", "light", "colours", "colors", "look", "ink", "drawings", "agents", "page", "selection", "lasso", "box", "info panel", "fields", "grid", "background", "dots"], render: () => <DisplaySection o={o} /> },
+    { id: "display", title: "Display", words: ["theme", "dark", "light", "colours", "colors", "look", "ink", "drawings", "agents", "page", "selection", "lasso", "box", "info panel", "fields", "grid", "background", "dots", "layout", "computer", "turn", "side", "upright", "pop out", "app"], render: () => <DisplaySection o={o} /> },
     // Notifications go to somebody who signed in (Q0260): elsewhere there is nothing to set.
     ...(o.client.hello.access?.via === "device" ? [{ id: "notices", title: "Notifications", words: ["notifications", "notify", "push", "tell me", "ready", "phone", "lock screen", "alert", "sound", "calls", "off"], render: () => <NoticesSection /> }] : []),
     { id: "companion", title: "Companion", words: ["breaks", "timer", "night", "sleep", "weather", "sky", "roam", "animation", "seasons", "hemisphere", "pet"], render: () => <CompanionSection o={o} /> },
@@ -533,6 +551,7 @@ export function sharedSections(o: SharedSectionsOptions, extra: { after: string;
     hasServerPage(o.client.hello.access)
       ? { id: "people", title: "Server", words: ["server", "people", "devices", "share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "edit", "view", "access", "who may connect", "remove", "ai", "key", "model", "limit", "credits", "running", "jobs", "stop", "disk", "memory", "backup", "status", "ask", "join", "asks", "waiting"], ...(o.joinAsks ? { badge: o.joinAsks } : {}), render: () => elsewhere ? <p>The server's people, AI and backups are in <a href={kbPage("shared")}>Global</a>: open Settings, Server there.</p> : <ServerSection client={o.client} me={o.client.hello.access!} toast={o.toast} /> }
       : { id: "people", title: "People and devices", words: ["share", "invite", "link", "sign in", "sign out", "login", "phone", "device", "owner", "editor", "viewer", "access", "who may connect", "remove"], render: () => <PeopleSection client={o.client} toast={o.toast} /> },
+    ...(hasServerPage(o.client.hello.access) ? [{ id: "reports", title: "Reports", words: ["report", "reports", "abuse", "harassment", "spam", "rules", "block", "remove", "message", "moderation"], ...(o.reports ? { badge: o.reports } : {}), render: () => <ReportsSection client={o.client} /> }] : []),
     // A Qixi on a server only (Q0065).
     ...(o.client.hello.access?.backups && !elsewhere ? [{ id: "backups", title: "Backups", words: ["backup", "copy", "download", "restore", "disk", "save", "safe", "keys", "server"], render: () => <BackupsSection client={o.client} /> }] : []),
     { id: "session-map", title: "Session map", words: ["who is connected", "models", "what leaves this computer", "cloud", "privacy", "audio", "voice", "wires", "agents", "connections"], render: () => <SessionMapSection o={o} /> },

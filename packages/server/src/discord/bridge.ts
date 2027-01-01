@@ -19,12 +19,15 @@ import { Gateway, type GatewayState } from "./gateway.ts";
 import { type Link, LinkBook, type Place } from "./links.ts";
 import { attachment, DiscordError, DiscordRest } from "./rest.ts";
 import type { DiscordSettings } from "./settings.ts";
+import { AgentRoles, type DiscordRole, withRoles } from "./roles.ts";
 import type { BridgeSide, DiscordFile, FromDiscord, RoomOut, RoomsSide } from "./side.ts";
-import { type DiscordMessage, type DiscordUser, fromDiscord, isWritten, later, nameOf, shownName, split, toDiscord } from "./words.ts";
+import { type DiscordMessage, type DiscordUser, fromDiscord, isWritten, later, nameOf, shownName, split, toDiscord, type Names, ownWords, quoteOf, rolesCalled } from "./words.ts";
 
-/** What the bot needs in a channel ("topics/permissions"): see it, read what was missed, and make the webhook that writes. Nothing else. */
+/** What the bot needs in a channel ("topics/permissions"): see it, read what was missed, and make the webhook that writes. */
 export const NEEDS = { "View Channel": 1n << 10n, "Read Message History": 1n << 16n, "Manage Webhooks": 1n << 29n } as const;
-export const PERMISSIONS = Object.values(NEEDS).reduce((a, b) => a | b, 0n);
+/** For the whole server, and only for agents in the @ list (Q0460): a link works without it. */
+export const MANAGE_ROLES = 1n << 28n;
+export const PERMISSIONS = Object.values(NEEDS).reduce((a, b) => a | b, MANAGE_ROLES);
 const MANAGE_CHANNELS = 1n << 4n, ADMINISTRATOR = 1n << 3n;
 /** The address where somebody adds the app ("topics/oauth2"). */
 export const inviteAddress = (app: string): string => `https://discord.com/oauth2/authorize?client_id=${app}&scope=bot%20applications.commands&permissions=${PERMISSIONS}`;
@@ -53,6 +56,14 @@ export const COMMANDS = [{
     { type: 1, name: "status", description: "Which Qixi room this channel is linked with" },
     { type: 1, name: "unlink", description: "End the link: nothing more is copied" },
   ],
+}, {
+  // For everybody who writes there: whose account it is (Q0380). A command of its own, since a permission holds for a whole one.
+  name: "qixi-me", type: 1, description: "Your own account in Qixi", contexts: [0], integration_types: [0],
+  options: [
+    { type: 1, name: "link", description: "Tell Qixi that this Discord account is yours", options: [{ type: 3, name: "code", description: "From Qixi: Your account, Linked accounts", required: true }] },
+    { type: 1, name: "status", description: "Who you are in Qixi" },
+    { type: 1, name: "unlink", description: "This Discord account isn't you in Qixi any more" },
+  ],
 }];
 
 interface Interaction {
@@ -61,11 +72,12 @@ interface Interaction {
   channel?: { id: string; name?: string; type?: number; parent_id?: string | null };
   member?: { nick?: string | null; permissions?: string; user?: DiscordUser };
 }
-interface Guild { name: string; channels: Map<string, string>; roles: Map<string, string> }
+interface Guild { name: string; channels: Map<string, string>; roles: Map<string, DiscordRole>; mine?: string[] | undefined }
 interface Code { code: string; kb: string; room: string; title: string; by: string; maker: string; until: number }
 
 /** Names in a sentence at Discord: nothing in them is drawn as anything else. */
 const plain = (s: string) => s.replace(/([\\*_~`|>#[\]()<@:-])/g, "\\$1");
+const newCode = () => [...randomBytes(8)].map((b) => LETTERS[b % 32]).join(""), shownCode = (code: string, now: number) => ({ code: `${code.slice(0, 4)}-${code.slice(4)}`, until: new Date(now + CODE_MS).toISOString() });
 const quiet = { allowed_mentions: { parse: [] as string[] } };
 
 export class DiscordBridge {
@@ -79,8 +91,12 @@ export class DiscordBridge {
   private bot: string | undefined;
   private readonly sides = new Map<string, RoomsSide>();
   private readonly guilds = new Map<string, Guild>();
+  private readonly roles: AgentRoles;
   private codes: Code[] = [];
-  private wrong: { user: string; at: number }[] = [];
+  /** For a person's own account: worth nothing in another knowledge base than the one that asked. */
+  private mine: { code: string; kb: string; maker: string; until: number }[] = [];
+  /** `me`: at a person's own code, counted apart, since anybody may try that. */
+  private wrong: { user: string; at: number; me?: true }[] = [];
   /** One thing after the other for each link. */
   private readonly turns = new Map<string, Promise<void>>();
   private readonly waits = new Set<string>();
@@ -101,9 +117,16 @@ export class DiscordBridge {
     this.book.tidy();
     this.rest = new DiscordRest({ token: o.settings.token, ...(o.settings.base ? { base: `${o.settings.base}/api/v10` } : {}) });
     this.gateway = new Gateway({ rest: this.rest, token: o.settings.token, log: (l) => this.log(l), ...(o.faster ? { faster: o.faster } : {}), state: (s) => this.safely(() => this.now(s)), event: (t, d) => this.safely(() => this.event(t, d)) });
+    this.roles = new AgentRoles({
+      dir: o.dir, rest: this.rest, faster: o.faster ?? 1, on: () => !this.closed && this.is.is === "on" && !this.otherApp, bot: () => this.bot, links: () => this.book.links, guild: (id) => this.guilds.get(id), log: (l) => this.log(l),
+      said: (guild) => { for (const kb of new Set(this.book.links.filter((l) => l.guild === guild).map((l) => l.kb))) this.safely(() => this.show(kb)); },
+    });
     this.look = setInterval(() => this.safely(() => {
       for (const { l, there, here } of [...this.ending.values()]) this.ends(l, there, here);
       for (const l of this.book.links) if (this.sides.has(l.kb) && (!this.whole.has(l.id) || this.trouble.has(l.id))) this.catchUp(l);
+      // Also for people who were taken off the list or have another name now, which nobody tells the bridge.
+      for (const kb of this.sides.keys()) this.who(kb);
+      this.roles.lookAll();
     }), AGAIN_MS / (o.faster ?? 1));
     this.look.unref();
   }
@@ -136,11 +159,21 @@ export class DiscordBridge {
     this.safely(() => this.show(kb));
     this.safely(() => this.sayEnds(kb));
     for (const l of this.book.links) if (l.kb === kb) this.catchUp(l);
+    this.who(kb);
     return () => {
       if (this.sides.get(kb) !== side) return;
       this.sides.delete(kb);
       for (const l of this.book.links) if (l.kb === kb) this.whole.delete(l.id);
     };
+  }
+  /** Asks who may be called from Discord in each linked room (Q0460). */
+  private who(kb: string): void {
+    const side = this.sides.get(kb);
+    if (side) for (const l of this.book.links) if (l.kb === kb) this.safely(async () => {
+      const open = await side.open({ room: l.room }).catch(() => undefined); // asked again soon; what is wrong is said where messages wait for it
+      if (!open) return;
+      if (this.sides.get(kb) === side && this.book.has(l.id)) this.roles.heard(l, open);
+    });
   }
   /** The knowledge base is gone for good, with its rooms. */
   forget(kb: string): void {
@@ -155,8 +188,8 @@ export class DiscordBridge {
   private async show(kb: string): Promise<void> {
     const all = this.is.is === "refused" ? "Discord isn't connected. The server's owner finds why in Settings, Server" : undefined;
     const links = this.book.links.filter((l) => l.kb === kb).map((l) => {
-      const trouble = all ?? this.trouble.get(l.id);
-      return { room: l.room, server: l.server, channel: l.name, ...(trouble ? { trouble } : {}) };
+      const trouble = all ?? this.trouble.get(l.id), hint = this.roles.hint(l.guild);
+      return { room: l.room, server: l.server, channel: l.name, ...(trouble ? { trouble } : {}), ...(hint ? { hint } : {}) };
     });
     await this.sides.get(kb)?.show({ on: this.is.is !== "refused" && !this.otherApp, links }).catch((e: Error) => this.log(`${kb}: ${e.message}`));
   }
@@ -184,11 +217,17 @@ export class DiscordBridge {
         if (this.is.is !== "on" || this.otherApp) throw new Error("Discord isn't connected just now: try again in a few minutes");
         const l = own(room);
         if (l) throw new Error(`This room is linked with #${l.name} in ${l.server} already. End that link first`);
-        const now = Date.now(), code = [...randomBytes(8)].map((b) => LETTERS[b % 32]).join("");
+        const now = Date.now(), code = newCode();
         // Of each knowledge base its newest: one that asks for many takes nobody else's away.
         const waiting = this.codes.filter((c) => c.until > now && !(c.kb === kb && c.room === room)), mine = waiting.filter((c) => c.kb === kb).slice(-(CODES - 1));
         this.codes = [...waiting.filter((c) => c.kb !== kb || mine.includes(c)), { code, kb, room, title, by, maker, until: now + CODE_MS }];
-        return { code: `${code.slice(0, 4)}-${code.slice(4)}`, until: new Date(now + CODE_MS).toISOString() };
+        return shownCode(code, now);
+      },
+      me: async ({ maker }) => {
+        if (this.is.is !== "on" || this.otherApp) throw new Error("Discord isn't connected just now: try again in a few minutes");
+        const now = Date.now(), code = newCode(), waiting = this.mine.filter((c) => c.until > now && !(c.kb === kb && c.maker === maker));
+        this.mine = [...waiting.filter((c) => c.kb !== kb), ...waiting.filter((c) => c.kb === kb).slice(-(CODES - 1)), { code, kb, maker, until: now + CODE_MS }];
+        return shownCode(code, now);
       },
       unlink: async ({ room, by }) => {
         this.codes = this.codes.filter((c) => !(c.kb === kb && c.room === room));
@@ -204,11 +243,13 @@ export class DiscordBridge {
         const l = own(room);
         if (l) await this.end(l, "The room was deleted in Qixi.", undefined);
       },
+      agents: async () => this.who(kb),
       state: async () => this.state(),
     };
   }
   state(): DiscordState {
-    const more = { ...(this.name ? { name: this.name } : {}), invite: inviteAddress(this.o.settings.app), links: this.book.links.length };
+    const hints = [this.roles.trouble() ?? [], [...new Set(this.book.links.map((l) => l.guild))].flatMap((g) => this.roles.hint(g) ?? [])].flat();
+    const more = { ...(hints.length ? { hints } : {}), ...(this.name ? { name: this.name } : {}), invite: inviteAddress(this.o.settings.app), links: this.book.links.length };
     if (this.otherApp) return { state: "wrong", why: "DISCORD_APP_ID is another app's than the token. Copy the Application ID of the app whose bot this is (Discord setup guide, step 5) and restart Qixi", ...more };
     switch (this.is.is) {
       case "on": return { state: "on", ...more };
@@ -262,10 +303,11 @@ export class DiscordBridge {
         break;
       case "GUILD_CREATE": {
         if (d["unavailable"] === true) break;
-        const g = d as unknown as { id: string; name: string; channels?: { id: string; name: string }[]; threads?: { id: string; name: string }[]; roles?: { id: string; name: string }[] };
+        const g = d as unknown as { id: string; name: string; channels?: { id: string; name: string }[]; threads?: { id: string; name: string }[]; roles?: DiscordRole[] };
         const names = (x: { id: string; name: string }[] = []) => x.map((c) => [c.id, c.name] as const);
-        this.guilds.set(g.id, { name: g.name, channels: new Map([...names(g.channels), ...names(g.threads)]), roles: new Map(names(g.roles)) });
+        this.guilds.set(g.id, { name: g.name, channels: new Map([...names(g.channels), ...names(g.threads)]), roles: new Map((g.roles ?? []).map((r) => [r.id, r])) });
         for (const l of this.book.links) if (l.guild === g.id) this.called(l, { server: g.name, name: this.guilds.get(g.id)!.channels.get(l.channel) ?? l.name });
+        if (g.roles) this.roles.changed(g.id);
         break;
       }
       case "GUILD_UPDATE": {
@@ -281,8 +323,23 @@ export class DiscordBridge {
         for (const l of this.book.links.filter((x) => x.guild === d["id"])) this.ends(l, undefined, this.removed(l));
         break;
       case "GUILD_ROLE_CREATE": case "GUILD_ROLE_UPDATE": {
-        const r = d["role"] as { id: string; name: string };
-        this.guilds.get(String(d["guild_id"]))?.roles.set(r.id, r.name);
+        const r = d["role"] as DiscordRole, guild = String(d["guild_id"]);
+        this.guilds.get(guild)?.roles.set(r.id, r);
+        this.roles.changed(guild);
+        break;
+      }
+      case "GUILD_ROLE_DELETE": {
+        const guild = String(d["guild_id"]);
+        this.guilds.get(guild)?.roles.delete(String(d["role_id"]));
+        this.roles.changed(guild);
+        break;
+      }
+      case "GUILD_MEMBER_UPDATE": {
+        // Told of the bot itself without another intent ("events/gateway").
+        const guild = String(d["guild_id"]), g = this.guilds.get(guild);
+        if (!g || (d["user"] as DiscordUser | undefined)?.id !== this.bot || !Array.isArray(d["roles"])) break;
+        g.mine = d["roles"] as string[];
+        this.roles.changed(guild);
         break;
       }
       case "CHANNEL_CREATE": case "CHANNEL_UPDATE": case "THREAD_CREATE": case "THREAD_UPDATE": {
@@ -299,6 +356,7 @@ export class DiscordBridge {
         break;
       case "MESSAGE_CREATE": {
         const m = d as unknown as DiscordMessage, l = this.of(m.channel_id);
+        this.seenCode(m);
         if (l) this.turn(l, async (side) => {
           // Also one that is told after a newer one: a room leaves out what it has.
           if (!this.whole.has(l.id)) return;
@@ -310,6 +368,7 @@ export class DiscordBridge {
       }
       case "MESSAGE_UPDATE": {
         const m = d as unknown as DiscordMessage, l = this.of(m.channel_id);
+        this.seenCode(m);
         // Without it only a preview was added to it.
         if (!l || !m.author || !m.edited_timestamp || !this.theirs(l, m)) break;
         this.turn(l, async (side) => this.reword(l, side, m));
@@ -324,6 +383,10 @@ export class DiscordBridge {
         this.safely(() => this.asked(d as unknown as Interaction));
         break;
     }
+  }
+  /** A person's code, sent as a message instead of typed into the command: others can read it, so it is worth nothing any more. */
+  private seenCode(m: DiscordMessage): void {
+    if (this.mine.length && m.content) this.mine = this.mine.filter((c) => !m.content!.toUpperCase().replace(/[^A-Z0-9]/g, "").includes(c.code));
   }
   private called(l: Link, to: { server?: string; name?: string }): void {
     if (Object.entries(to).every(([k, v]) => l[k as "name"] === v)) return;
@@ -340,11 +403,14 @@ export class DiscordBridge {
     return isWritten(m) && m.webhook_id !== l.webhook.id && m.author?.id !== this.bot && m.application_id !== this.o.settings.app && later(m.id, l.since);
   }
   private text(l: Link, m: DiscordMessage): string {
+    return fromDiscord(m, this.names(l));
+  }
+  private names(l: Link): Names {
     const g = this.guilds.get(l.guild);
-    return fromDiscord(m, { channel: (id) => g?.channels.get(id), role: (id) => g?.roles.get(id) }, l.since, l.webhook.id);
+    return { channel: (id) => g?.channels.get(id), role: (id) => g?.roles.get(id)?.name, agent: (id) => this.roles.of(l, id) };
   }
   private async message(l: Link, m: DiscordMessage): Promise<FromDiscord> {
-    const files = this.filesOf(m);
+    const files = this.filesOf(m), names = this.names(l), quote = quoteOf(m, names, l.since, l.webhook.id), calls = rolesCalled(m, names);
     let got = 0;
     for (const [i, a] of (m.attachments ?? []).entries()) {
       const b = a.size > ROOM_LIMITS.fileBytes || got >= ROOM_LIMITS.files ? undefined : await attachment(a.url, ROOM_LIMITS.fileBytes, this.o.settings.base);
@@ -352,7 +418,7 @@ export class DiscordBridge {
     }
     return {
       id: m.id, user: m.author.id, name: nameOf(m.author, m.member), at: m.timestamp, ...(m.edited_timestamp ? { edited: m.edited_timestamp } : {}),
-      text: this.text(l, m), ...(files.length ? { files } : {}),
+      text: this.text(l, m), own: ownWords(m), ...(calls.length ? { calls } : {}), ...(quote ? { quote } : {}), ...(files.length ? { files } : {}),
     };
   }
   private readonly filesOf = (m: DiscordMessage): DiscordFile[] => (m.attachments ?? []).map((a) => ({ id: a.id, name: a.filename, size: a.size }));
@@ -362,8 +428,14 @@ export class DiscordBridge {
   /** In the order they were written; the place moves on after each. */
   private async put(l: Link, side: RoomsSide, all: DiscordMessage[]): Promise<void> {
     for (const m of all) {
-      await side.put({ room: l.room, messages: [await this.message(l, m)] });
+      const later = await side.put({ room: l.room, messages: [await this.message(l, m)] });
       this.upTo(l, m.id);
+      // Said only while somebody waits for it, and never in the way of the next message.
+      if (later?.length && Date.now() - Date.parse(m.timestamp) < 60_000 && this.mayAnswer(l)) {
+        const names = (is: string) => [...new Set(later.filter((x) => x.is === is).map((x) => plain(x.name)))], asked = names("asked"), off = names("later"), first = names("ok");
+        const said = [asked.length ? `Asked ${asked.join(", ")} in Qixi whether their agent may answer.` : "", off.length ? `The agent of ${off.join(", ")} isn't listening now. It finds this when it next looks.` : "", first.length ? `${first.join(", ")}: no agent was called. Say OK in Qixi once first: write to that agent there, in a room.` : ""].filter(Boolean).join(" ");
+        await this.hook(l, { username: "Qixi", content: said }).catch((e: Error) => this.log(e.message));
+      }
     }
   }
   /** Never back. */
@@ -379,8 +451,10 @@ export class DiscordBridge {
   }
 
   /** One thing after the other, with the knowledge base's rooms; what fails is tried again later, from where it stands. */
-  private turn(l: Link, run: (side: RoomsSide) => Promise<void>): void {
+  private turn(l: Link, run: (side: RoomsSide) => Promise<void>, waiting?: Set<string>): void {
     const next = (this.turns.get(l.id) ?? Promise.resolve()).catch(() => undefined).then(async () => {
+      // Its turn has come, also when nothing can be done: a knowledge base still asleep asks again when it is awake.
+      waiting?.delete(l.id);
       const side = this.sides.get(l.kb);
       if (this.closed || this.otherApp || !side || !this.book.has(l.id) || this.ending.has(l.id)) return;
       try {
@@ -420,7 +494,6 @@ export class DiscordBridge {
     if (this.waits.has(l.id)) return;
     this.waits.add(l.id);
     this.turn(l, async (side) => {
-      this.waits.delete(l.id);
       if (this.is.is !== "on") return;
       // A webhook that is gone is the end of the link ("resources/webhook", Get Webhook with Token), before anything is copied.
       await this.rest.ask({ method: "GET", route: "/webhooks/{webhook}/{token}", path: { webhook: l.webhook.id, token: l.webhook.token }, bot: false });
@@ -450,7 +523,7 @@ export class DiscordBridge {
       this.whole.add(l.id);
       this.fine(l);
       this.push(l);
-    });
+    }, this.waits);
   }
 
   /**
@@ -475,7 +548,6 @@ export class DiscordBridge {
     if (this.pushes.has(l.id)) return;
     this.pushes.add(l.id);
     this.turn(l, async (side) => {
-      this.pushes.delete(l.id);
       for (;;) {
         const p = this.book.place(l), out = await side.out({ room: l.room, after: p.out, gone: p.gone });
         if (!out) return this.end(l, "The room was deleted in Qixi.", undefined);
@@ -495,7 +567,7 @@ export class DiscordBridge {
         if (!out.messages.length && !out.gone.length) break;
       }
       if (this.whole.has(l.id)) this.fine(l);
-    });
+    }, this.pushes);
   }
   /** What our webhook wrote there from an id on, the oldest first. */
   private async ours(l: Link, from: string): Promise<DiscordMessage[]> {
@@ -531,12 +603,12 @@ export class DiscordBridge {
       if (b) files.push({ name: f.name, bytes: b });
       else left.push(`(${plain(f.name)}, ${roomFileSize(f.size)}, is only in Qixi)`);
     }
-    let username = shownName(m.by, m.program), text = (more: string[]) => split([toDiscord(m.text), ...more].filter(Boolean).join("\n"));
-    let parts = text(left);
-    if (!parts.length) parts = [""];
+    let username = shownName(m.by, m.program), text = (more: string[]) => split([withRoles(toDiscord(m.text), s.roles ?? []), ...more].filter(Boolean).join("\n"));
     // What a try before this one left there: it may have got through though no answer came.
     const there = again ? (await this.ours(l, again.from)).filter((x) => !again.done.includes(x.id)) : [];
-    const s = again ? { ...again, done: [...again.done] } : { id: m.id, at: m.at, from: this.lastOf(l), done: [] as string[] };
+    const s = again ? { ...again, done: [...again.done] } : { id: m.id, at: m.at, from: this.lastOf(l), done: [] as string[], roles: this.roles.inText(l, m.text) };
+    let parts = text(left);
+    if (!parts.length) parts = [""];
     this.moved(l, { sending: s });
     for (let i = s.done.length; i < parts.length; i++) {
       const last = i === parts.length - 1, content = parts[i]!;
@@ -614,9 +686,7 @@ export class DiscordBridge {
       }
       if (!id || id.length > 200 || seen.has(id)) continue;
       seen.add(id);
-      const lately = (this.answered.get(l.id) ?? []).filter((t) => Date.now() - t < 60_000);
-      if (lately.length >= ANSWERS) return;
-      this.answered.set(l.id, [...lately, Date.now()]);
+      if (!this.mayAnswer(l)) return;
       const cell = await side.cell({ id });
       if (!cell) continue;
       const at = `${this.o.origin}${this.o.several && KB_ID.test(l.kb) ? `/k/${l.kb}` : ""}${item ? `/niulang/item/${encodeURIComponent(id)}` : `/?design=${encodeURIComponent(id)}`}`;
@@ -625,15 +695,23 @@ export class DiscordBridge {
     }
   }
 
+  /** Qixi itself says only so much in a channel. */
+  private mayAnswer(l: Link): boolean {
+    const lately = (this.answered.get(l.id) ?? []).filter((t) => Date.now() - t < 60_000);
+    if (lately.length >= ANSWERS) return false;
+    this.answered.set(l.id, [...lately, Date.now()]);
+    return true;
+  }
+
   // ---- /qixi ------------------------------------------------------------------------------------------------------------------
 
   /** Answered within 3 s, or Discord shows an error ("interactions/receiving-and-responding"): so first "wait", then the answer, seen only by who asked (64). */
   private async asked(i: Interaction): Promise<void> {
-    if (i.type !== 2 || i.data?.name !== "qixi") return;
+    if (i.type !== 2 || (i.data?.name !== "qixi" && i.data?.name !== "qixi-me")) return;
     await this.rest.ask({ method: "POST", route: "/interactions/{interaction}/{token}/callback", path: { interaction: i.id, token: i.token }, body: { type: 5, data: { flags: 64 } }, bot: false });
     let say: string;
     try {
-      say = await this.answer(i);
+      say = await (i.data.name === "qixi" ? this.answer(i) : this.me(i));
     } catch (e) {
       this.log(`/qixi: ${(e as Error).message}`);
       say = "That didn't work just now. Try again in a minute.";
@@ -643,7 +721,7 @@ export class DiscordBridge {
   private async answer(i: Interaction): Promise<string> {
     const sub = i.data!.options?.[0], here = i.channel, who = i.member?.user, l = here && this.of(here.id);
     if (!i.guild_id || !here || !who) return "This works in a server's channel or thread only.";
-    if (sub?.name === "status") return l ? `This channel is linked with the Qixi room “${plain(l.title)}” since ${l.at.slice(0, 10)}. What is written here is copied there, and the other way round.${this.trouble.has(l.id) ? ` Not now: ${this.trouble.get(l.id)}.` : ""}` : "This channel isn't linked with a Qixi room.";
+    if (sub?.name === "status") return l ? `This channel is linked with the Qixi room “${plain(l.title)}” since ${l.at.slice(0, 10)}. What is written here is copied there, and the other way round.${this.trouble.has(l.id) ? ` Not now: ${this.trouble.get(l.id)}.` : ""}${this.roles.hint(l.guild) ? ` ${plain(this.roles.hint(l.guild)!)}` : ""}` : "This channel isn't linked with a Qixi room.";
     // Discord shows the command only to these, but a server can say otherwise; the rights in this very channel come with the call.
     const may = BigInt(/^\d+$/.test(i.member?.permissions ?? "") ? i.member!.permissions! : 0);
     if (!(may & (MANAGE_CHANNELS | ADMINISTRATOR))) return "That needs the permission Manage Channels here.";
@@ -656,12 +734,42 @@ export class DiscordBridge {
     if (sub?.name === "link") return this.link(i, String(sub.options?.find((x) => x.name === "code")?.value ?? ""));
     return "Qixi doesn't know that.";
   }
+  private tooMany(user: string, me = false): boolean {
+    this.wrong = this.wrong.filter((w) => Date.now() - w.at < CODE_MS);
+    const those = this.wrong.filter((w) => !!w.me === me);
+    return those.length >= WRONG_ALL || those.filter((w) => w.user === user).length >= WRONG;
+  }
+  /** Whose account it is (Q0380). Only a knowledge base's own rooms keep it, so none can say who somebody is in another. */
+  private async me(i: Interaction): Promise<string> {
+    const sub = i.data!.options?.[0], who = i.member?.user;
+    if (!i.guild_id || !who) return "This works in a Discord server only.";
+    if (sub?.name === "link") {
+      if (this.tooMany(who.id, true)) return "Too many wrong codes. Try again in 15 minutes.";
+      const typed = String(sub.options?.find((x) => x.name === "code")?.value ?? "").toUpperCase().replace(/[^A-Z0-9]/g, ""), code = this.mine.find((c) => c.code === typed);
+      if (!code || code.until <= Date.now()) {
+        this.wrong.push({ user: who.id, at: Date.now(), me: true });
+        return "That code doesn't work: it is used, older than 15 minutes, mistyped, or somebody could read it in a channel. Make a new one in Qixi: Your account, Linked accounts.";
+      }
+      const side = this.sides.get(code.kb);
+      if (!side) return "Nobody has that knowledge base open in Qixi just now. Open it there, then type the same again.";
+      this.mine = this.mine.filter((c) => c !== code);
+      const shown = nameOf(who, i.member), is = await side.me({ maker: code.maker, user: who.id, name: shown === who.username ? shown : `${shown.slice(0, 40)} (${who.username})` });
+      return is ? `Almost done: now say in Qixi that this is you (Your account, Linked accounts). Then write “@my agent” and what you want, in a channel that is linked with it.` : "That code doesn't work any more: who made it isn't in that Qixi now.";
+    }
+    if (sub?.name !== "status" && sub?.name !== "unlink") return "Qixi doesn't know that.";
+    // Only the knowledge base of this channel is asked: no other one has to learn of this account.
+    const l = i.channel && this.of(i.channel.id), side = l && this.sides.get(l.kb), end = sub.name === "unlink";
+    if (!l) return "Type this in a channel that is linked with Qixi. In Qixi it is in Your account, Your agents.";
+    if (!side) return "Nobody has that knowledge base open in Qixi just now. Open it there, then type the same again.";
+    const is = await side.whoIs({ user: who.id, ...(end ? { end } : {}) });
+    if (!is) return "Here Qixi doesn't know this account as anybody's.";
+    return end ? `Done: this account isn't ${plain(is.name)} in Qixi any more.` : `Here you are ${plain(is.name)} in Qixi.`;
+  }
   private async link(i: Interaction, typed: string): Promise<string> {
     const here = i.channel!, who = i.member!.user!, now = Date.now();
     const l = this.of(here.id);
     if (l) return `This channel is linked with the Qixi room “${plain(l.title)}” already. End that first: /qixi unlink`;
-    this.wrong = this.wrong.filter((w) => now - w.at < CODE_MS);
-    if (this.wrong.length >= WRONG_ALL || this.wrong.filter((w) => w.user === who.id).length >= WRONG) return "Too many wrong codes. Try again in 15 minutes.";
+    if (this.tooMany(who.id)) return "Too many wrong codes. Try again in 15 minutes.";
     const code = this.codes.find((c) => c.code === typed.toUpperCase().replace(/[^A-Z0-9]/g, ""));
     if (!code || code.until <= now) {
       this.wrong.push({ user: who.id, at: now });
@@ -720,6 +828,7 @@ export class DiscordBridge {
     await this.show(link.kb);
     await side.note({ room: link.room, key: `linked-${link.id}`, text: `This room is linked with #${link.name} in ${link.server} on Discord: everybody who reads that channel reads what is written here from now on. ${link.there} linked it there, with a code of ${link.by}.` }).catch(() => undefined);
     this.catchUp(link);
+    this.who(link.kb);
     return `Linked with the Qixi room “${plain(link.title)}”.`;
   }
 
@@ -743,6 +852,7 @@ export class DiscordBridge {
     await this.show(l.kb);
     await this.sayEnds(l.kb);
     await this.unhook(l, there);
+    this.roles.gone(l);
   }
   private async unhook(l: Link, there: string | undefined): Promise<void> {
     try {

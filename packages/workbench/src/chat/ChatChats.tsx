@@ -7,6 +7,7 @@
  * transcript, never over the message box); ☰ again hides it (batch 22 N). Its right edge is a handle: drag to resize,
  * double-click to reset, drag (or arrow-left) below the threshold to close (batch 23 item 1, D0443).
  */
+import { clockTime } from "../settings/clock.ts";
 import type { ChatList, ChatSummary } from "@zhinu/core";
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import type { ChatChatsHost as Chats } from "../adapters.ts";
@@ -133,7 +134,7 @@ export function ChatChats({ chats, rooms, version, onOpened, onNew, onClose, onC
       <input ref={search} className="chat-chats-search" type="search" placeholder={shared ? "Search rooms" : "Search chats"} aria-label={shared ? "Search rooms" : "Search chats"} value={query} onChange={(e) => setQuery(e.target.value)} />
       {withRooms && (
         <div className="chat-chats-filters">
-          <button type="button" className={`chip${shared ? " on" : ""}`} aria-pressed={shared} title="Rooms that others read too" onClick={() => { rooms.setSide("shared"); if (rooms.room === undefined && rooms.list?.rooms.some((r) => r.id === GENERAL_ROOM)) rooms.open(GENERAL_ROOM); }}>Shared</button>
+          <button type="button" className={`chip${shared ? " on" : ""}`} aria-pressed={shared} title="Rooms that others read too" onClick={() => { rooms.setSide("shared"); if (rooms.room === undefined && rooms.list?.rooms.some((r) => r.id === GENERAL_ROOM)) rooms.open(GENERAL_ROOM); }}>Shared{!shared && rooms.list?.rooms.some((r) => r.fresh > 0 && r.id !== rooms.room) && <span className="room-new" role="img" aria-label="something new" />}</button>
           <button type="button" className={`chip${shared ? "" : " on"}`} aria-pressed={!shared} title="Your own chats: nobody else sees them" onClick={() => { rooms.setSide("me"); rooms.open(undefined); }}>Only me</button>
         </div>
       )}
@@ -172,7 +173,7 @@ export function ChatChats({ chats, rooms, version, onOpened, onNew, onClose, onC
           const cells = cellsLine(c.cells);
           return (
             <div key={k} className={`chat-chats-row${k === current && rooms?.room === undefined ? " on" : ""}`}>
-              <button type="button" className="chat-chats-open" aria-current={k === current ? "true" : undefined} title={`${c.title}\n${new Date(c.last).toLocaleString()} · ${c.model} · ${c.exchanges} exchange${c.exchanges === 1 ? "" : "s"}${c.cells?.length ? `\nCells: ${c.cells.map((x) => x.name).join(", ")}` : ""}`} onClick={() => {
+              <button type="button" className="chat-chats-open" aria-current={k === current ? "true" : undefined} title={`${c.title}\n${clockTime(c.last)} · ${c.model} · ${c.exchanges} exchange${c.exchanges === 1 ? "" : "s"}${c.cells?.length ? `\nCells: ${c.cells.map((x) => x.name).join(", ")}` : ""}`} onClick={() => {
                 chats.open(c.id).then((hist) => { onOpened(hist, c); refresh(); }, (e: Error) => setErr(plainError(e)));
               }}>
                 <span className="chat-chats-title">{c.title}</span>

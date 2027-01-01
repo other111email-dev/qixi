@@ -1,4 +1,5 @@
 /** The small windows about a server's knowledge bases (Qixi Q0117, Q0118): who is in one, making one with others, and a project that goes to another. */
+import { clockTime } from "../settings/clock.ts";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { KbCarried, KbMine, KbPeople, KbPerson, KbsAnswer, KbsAsk } from "@zhinu/core";
@@ -122,7 +123,7 @@ function About({ id, onClose }: { id: string; onClose(): void }) {
         <Invite people={people} busy={busy} invite={(person, level) => act({ do: "invite", id, person, level })} />
         {link && (
           <div role="group" aria-label="The new link">
-            <p>For <b>{link.person}</b>, once, until {new Date(link.expires).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}. It is shown only now; send it to them alone.</p>
+            <p>For <b>{link.person}</b>, once, until {clockTime(link.expires, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}. It is shown only now; send it to them alone.</p>
             <div className="chat-actions">
               <input className="field-input" readOnly value={link.url} aria-label="Sign-in link" onFocus={(e) => e.target.select()} />
               <button type="button" className="mini" onClick={() => void navigator.clipboard.writeText(link.url).then(() => setCopied(true), () => setError("The browser didn't allow copying: select the link and copy it"))}>{copied ? "Copied" : "Copy"}</button>

@@ -8,6 +8,7 @@
   "description": "Board model and board file import (portable, D0019, D0063)",
   "exports": {
     ".": "./src/index.ts",
+    "./fab": "./src/fab/index.ts",
     "./parasitics": "./src/layout/parasitics/index.ts",
     "./testing": "./src/testing.ts"
   },

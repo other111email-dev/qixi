@@ -304,7 +304,7 @@ export interface FamilyJson {
   table?: { columns?: string[]; rows?: { values?: Record<string, string>; identity?: Record<string, string> }[] };
 }
 
-const IDENTITY_COLS = ["mpn", "manufacturer", "companyPn", "lcsc"];
+const IDENTITY_COLS = ["mpn", "manufacturer", "companyPn", "lcsc", "jlc"];
 const WHEN_PREFIX = "when.";
 const ID_PREFIX = "identity.";
 

@@ -19,6 +19,7 @@ import { codeDir, notLinked, programDir, programNames, readCode, readPlain, writ
 import { inTurns } from "./in-turns.ts";
 import type { PartLibraries } from "./part-libraries.ts";
 import { madeBy } from "./whose.ts";
+import { cellFor } from "./shared-library/versions.ts";
 
 type BomMethod = "bom.whole" | "bom.plan" | "bom.setPlan" | "bom.setLines";
 type Handlers = { [M in BomMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => M extends "bom.whole" ? Promise<Methods[M]["result"]> : Methods[M]["result"] };
@@ -141,7 +142,7 @@ export function bomCells(h: WholeBomHost): BomCells {
     const b = project.libraries?.bindings?.[uuid];
     if (!b) return undefined;
     try {
-      const lib = libraries.get(b.library), cell = lib.cells[b.cell];
+      const { lib, cell } = cellFor(libraries, project, b.library, b.cell);
       return cell ? boundPart(lib, cell, { ...b.parameters, ...(b.package ? { package: b.package } : {}) }) : undefined;
     } catch {
       return undefined; // a library that isn't here: the part as drawn

@@ -59,7 +59,7 @@ export function fileTarget(o: FileInk & { scroller: () => HTMLElement | null | u
       const g = origin();
       return {
         name: `the file ${o.name} (lines are ${FILE_LINE_PX} px; line n spans y ${FILE_LINE_PX}·(n−1) … ${FILE_LINE_PX}·n)`,
-        ...(el ? { size: { w: el.clientWidth, h: el.scrollHeight }, wordsIn: (b) => wordsUnder(el, { left: g.x + b.min.x * g.kx, top: g.y + b.min.y, right: g.x + b.max.x * g.kx, bottom: g.y + b.max.y }) } : {}),
+        ...(el ? { size: { w: el.clientWidth, h: el.scrollHeight }, wordsIn: (b, not) => wordsUnder(el, { left: g.x + b.min.x * g.kx, top: g.y + b.min.y, right: g.x + b.max.x * g.kx, bottom: g.y + b.max.y }, 12, not) } : {}),
       };
     },
   };

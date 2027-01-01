@@ -22,6 +22,7 @@ import { Refused, takesFocus, useBox } from "../keep-typed.tsx";
 import { sameWords } from "./shape-words.ts";
 import { type DrawBoardShapes, drawWhiteboard, hitWhiteboard, shapesIn } from "./draw.ts";
 import { whiteboardEditor } from "./editor.ts";
+import { lostWords } from "../settings/not-saved.ts";
 import { colors, toScreen, toSpace, type View } from "./view.ts";
 
 const noMarks: InkMark[] = [];
@@ -300,7 +301,7 @@ export function Whiteboard({ store, ink, by, dark, panelId, canEdit = true, draw
   const rename = (id: string, name: string) => {
     setNaming(undefined);
     const k = shown.find((x) => x.id === id);
-    if (k && name.trim() && name.trim() !== k.name) run(editor.rename(k.id, name));
+    if (k && name.trim() && name.trim() !== k.name) run(editor.rename(k.id, name).catch((e: Error) => lostWords(name, `The whiteboard is still called “${k.name}”: ${e.message}`)));
   };
   const removeSelected = () => wb && selected.size && (run(editor.removeShapes(wb.id, [...selected])), setSelected(new Set()));
 

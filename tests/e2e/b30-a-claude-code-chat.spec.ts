@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type ChatConfig, connectSession, type Prefs, type SessionClient } from "@zhinu/core";
 import { addonsOn } from "./features.ts";
+import { ask } from "./ask.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const SHOTS = join(import.meta.dirname, "shots/batch-30/A-shots");
@@ -41,6 +42,7 @@ test.beforeEach(async () => {
   beforeAlways = (await c.call("agents.always", {})).map(ruleKey);
   beforeChats = new Set((await designChats()).map((x) => x.id));
   await c.call("chat.configure", { config: { provider: "claude-code", model: "claude-opus-5-5" } });
+  await c.call("safety.ai.ok", { id: "anthropic", name: "Anthropic" }); // said long ago (Q0420)
 });
 // Leave the shared e2e server as found: later specs (copy-text, two-designs) expect rc_filter's chat empty.
 test.afterEach(async ({ page }) => {
@@ -60,7 +62,7 @@ async function send(page: Page, text: string) {
   // Enter sends only once the last answer has ended (while answering it waits for Ctrl+Enter to queue).
   await expect(page.locator(".chat .chat-ring.running")).toHaveCount(0, { timeout: 30_000 });
   const box = page.getByLabel("Message");
-  await box.fill(text);
+  await box.fill(ask(text));
   await box.press("Enter");
 }
 
