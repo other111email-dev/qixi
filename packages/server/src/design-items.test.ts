@@ -120,7 +120,7 @@ describe("the design's own board and its fab files", () => {
 
   it("a fab folder (a zip of Gerbers + drill, as JLC's package keeps them) reads back as a board with its drill table", async () => {
     const { mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
-    const { writeFabFiles } = await import("@zhinu/board");
+    const { writeFabFiles } = await import("@zhinu/board/fab");
     const { importKicadLayout } = await import("@zhinu/kicad-io");
     const { writeZip } = await import("./zip.ts");
     const { fabView } = await import("./fab-view.ts");

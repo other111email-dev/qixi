@@ -3,7 +3,8 @@
  * and for a cell's layout placed on it (D0541) that cell's own schematic as it is now, to any depth, whether or not the
  * placed layout was updated since. A mark kept in the board itself counts only where no schematic has the part.
  */
-import { type Cell, expandBlocks, type Instance, type JlcFitting, type Layout, topCell } from "@zhinu/board";
+import { type Cell, expandBlocks, type Instance, type Layout, topCell } from "@zhinu/board";
+import type { JlcFitting } from "@zhinu/board/fab";
 import { isBoughtAs, ITEM_FIELD, placedCellOf, type Project, ratingOf, sameCell } from "@zhinu/core";
 import { type OtherCellPlaced, unfittedIn } from "./fab-package.ts";
 import { cellParts, type OtherCell, type OtherCells, sharedIds, symbolIds } from "./layout-blocks.ts";

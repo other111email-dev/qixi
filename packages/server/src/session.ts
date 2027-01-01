@@ -120,7 +120,8 @@ import {
   refOfSymbol,
   SIM_KEEP_RAW_DEFAULT,
   checkFootprints, compareFootprintPads, footprintPadNumbers, partCellOf, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, ROOM_WATCH_PATH, type WholeBom, type Transaction } from "@zhinu/core";
-import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, isStepFile, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
+import { compareConnectivity, toSimpleNets, exportNetlist, importAltium, importKicadSchematic, importOrcad, importPadsLogic, NETLIST_KINDS, netlistCommands, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
+import { isStepFile } from "@zhinu/kicad-io/board-files";
 import { isAbsolute, join } from "node:path";
 import { agentGoesTo, agentService } from "./ai/goes-to.ts";
 import { AiHost } from "./ai/host.ts";

@@ -19,7 +19,8 @@ import {
   type LayoutCommand, type LayoutProvenance, LAYOUT_JSONL, LAYOUT_SCHEMA_VERSION, layoutFromBoard, migrateLayout, outlineBox, type PlaceOp, resolveRules, type RuleSet, ratsnest, ratsnestLength, TECHNOLOGIES, timeIdBase, topCell, validateLayout,
 } from "@zhinu/board";
 import { type Actor, type CellLayoutPart, type LayoutEditResult, type LayoutHistoryEntry, type LayoutProposal, type LayoutProposalPart, type LayoutState, type Methods, type NetlistResult, type Project, sketchParts, boardSketches, boardSketchMm } from "@zhinu/core";
-import { type BoardFile, druWithTechnology, importBoardFiles, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
+import { druWithTechnology, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
+import { type BoardFile, importBoardFiles } from "@zhinu/kicad-io/board-files";
 import { exportsDirOf, layoutDirOf } from "./cell-views.ts";
 import { appendLayoutHistory, defaultCellSource, readLayoutHistory, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView, writePourStates } from "./layout-store.ts";
 import { blockNets, blockOps, cellLayoutParts, cellLayoutsText, cellParts, type OtherCells, sameNets, goneWhy, NO_PART } from "./layout-blocks.ts";

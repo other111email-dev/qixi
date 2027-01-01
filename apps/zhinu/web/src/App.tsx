@@ -169,7 +169,7 @@ function ExplorerPanel({ containerApi }: Pick<IDockviewPanelProps, "containerApi
         .then(() => (!f.folder && designs() ? boardViewer.reveal() : bytes().then(async (data) => {
           const name = path.split("/").pop()!;
           // The KiCad board reader loads with the first board file opened (batch 41 p2).
-          const { board } = (await import("@zhinu/kicad-io")).importBoardFiles([{ name, data }]);
+          const { board } = (await import("@zhinu/kicad-io/board-files")).importBoardFiles([{ name, data }]);
           if (!board) throw new Error(`${name} isn't a board`);
           viewerFor(`board-${Date.now().toString(36)}`).openBoard(board, { from: "file", title: name });
         })))

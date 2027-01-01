@@ -7,7 +7,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { writeFabFiles } from "@zhinu/board";
+import { writeFabFiles } from "@zhinu/board/fab";
 import type { FabFilesResult } from "@zhinu/core";
 import { drcLayout, type DrcEnv } from "./drc-host.ts";
 import { poursForFab } from "./pour-state.ts";
