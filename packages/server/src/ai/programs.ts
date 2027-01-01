@@ -51,6 +51,15 @@ export function programHandlers(host: { gate(): Gate | undefined; standing(c: Ca
       newest.set(gate, (newest.get(gate) ?? new Map<string, string>()).set(personKey(person), made.id));
       return { ...made, ...(url ? { url } : {}), ...(setup ? { setup } : {}) };
     },
+    "ai.program.antigravity": ({ id, on }, c) => {
+      const { gate, person } = who(c);
+      if (typeof on !== "boolean") throw new Error("on is true or false");
+      // Neither way: else a link somebody made in this person's name could begin or end what runs on their computer.
+      if (!gate.store.mayAnswer(c.access!.device!)) throw new Error(NEW_BROWSER);
+      if (!list(gate, person).programs.some((p) => p.id === id && p.computer)) throw new Error("That computer isn't connected any more");
+      gate.store.turnOn(id, "antigravity", on);
+      return list(gate, person);
+    },
     "ai.program.end": ({ id }, c) => {
       const { gate, person } = who(c);
       if (!list(gate, person).programs.some((p) => p.id === id)) throw new Error("That program is ended already");

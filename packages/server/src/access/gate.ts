@@ -458,9 +458,9 @@ export class Gate {
     const body = await this.body(req, res);
     if (body === undefined) return no("large", "That is too much at once");
     if (body === null) return void (this.before.count(address, "connect"), res.destroy());
-    let p: { v?: unknown; code?: unknown; name?: unknown } | null;
+    let p: { v?: unknown; code?: unknown; name?: unknown; replaces?: unknown } | null;
     try {
-      p = JSON.parse(body) as { v?: unknown; code?: unknown; name?: unknown } | null;
+      p = JSON.parse(body) as typeof p;
     } catch {
       p = null;
     }
@@ -473,10 +473,10 @@ export class Gate {
         // As with a wrong code: whether it is a good one of somebody who isn't offered this, is said only to who uses it.
         return w ? this.json(res, 200, { v: CONNECT_VERSION, person: plainName(w.person), level: levelOf(w.level) } satisfies WhoReply) : no("code", CODE_OVER);
       }
-      const r = this.store.pairComputer(p.code, typeof p.name === "string" ? p.name : "", connectFor());
+      const r = this.store.pairComputer(p.code, typeof p.name === "string" ? p.name : "", connectFor(), p.replaces === undefined ? undefined : String(p.replaces).slice(0, 100));
       if (!r) return no("code", CODE_OVER);
       const qixi = `${this.origin(req)}${this.prefixOf(req)}`, more = laterFor(r.person, connectClaudeFor());
-      this.json(res, 200, { v: CONNECT_VERSION, link: r.link, key: r.key, mcp: `${qixi}/mcp`, person: plainName(r.person), level: levelOf(r.level), ...(more.length ? { more } : {}) } satisfies PairReply);
+      this.json(res, 200, { v: CONNECT_VERSION, link: r.link, key: r.key, mcp: `${qixi}/mcp`, person: plainName(r.person), level: levelOf(r.level), ...(more.length ? { more } : {}), ...(r.off.length ? { off: r.off } : {}) } satisfies PairReply);
     } catch (e) {
       if (e instanceof AccessRefusal) return refuse(res, "off", e.message);
       this.warn(e);

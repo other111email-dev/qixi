@@ -12,6 +12,7 @@ export function typedCall(before: string): string | undefined {
 const say = (p: RoomPerson, name?: string): string => agentCall(p.you ? "me" : p, name === undefined ? undefined : { name }).slice(1);
 /** What comes of calling this one: for a coding agent whether it runs, else that it answers here and where the words go. */
 function note(p: RoomPerson, ai: RoomPersonAi): string {
+  if (ai.update) return "can't answer in rooms yet: update Connect";
   if (ai.not !== undefined) return ai.not;
   const asks = ai.asks ? `asks ${p.name} first` : undefined;
   if (ai.goesTo !== undefined) return [asks ?? "answers here", `words go to ${ai.goesTo}`].join(" · ");
@@ -49,16 +50,22 @@ const named = (text: string, people: readonly RoomPerson[]) => agentsNamed(text,
 /** Without the agents it calls: a thread's title is read by those whom nobody called too. */
 export const withoutCalls = (text: string, people: readonly RoomPerson[]): string => [...named(text, people), ...saysAll(text)].sort((a, b) => a.at - b.at).reduceRight((t, c) => t.slice(0, c.at) + t.slice(c.end), text);
 
-const list = (l: readonly string[]) => {
+export const list = (l: readonly string[]) => {
   const all = [...new Set(l)];
   return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)!}` : all[0] ?? "";
 };
+/** Of one's own that the words call, those that an old Qixi Connect keeps from answering here (Q0571): said before sending, with the button for it. */
+export function callsOld(text: string, people: readonly RoomPerson[]): string[] {
+  const own = people.find((p) => p.you)?.ais ?? [], all = saysAll(text).some((x) => x.all === ALL_AGENTS);
+  const hit = named(ownWords(text), people).flatMap((c) => (!c.who || c.who.you ? own.filter((a) => (c.ai ? a.name === c.ai.id : a.main)) : []));
+  return own.filter((a) => a.update && (all || hit.includes(a))).map((a) => a.name);
+}
 /** What calling AIs does, before the message is sent (Q0220): who answers and where the words go. undefined: it calls none that answers from the server. */
 export function callsNote(text: string, people: readonly RoomPerson[]): string | undefined {
   const called = new Map<string, { p: RoomPerson; ai: RoomPersonAi; name: string }>();
   for (const c of named(ownWords(text), people)) {
     const p = c.who ?? people.find((x) => x.you), ai = p?.ais?.find((a) => (c.ai ? a.name === c.ai.id : a.main));
-    if (p && ai && (ai.goesTo !== undefined || ai.not !== undefined)) called.set(`${p.name}\n${ai.name}`, { p, ai, name: p.you ? `your ${ai.name}` : `${p.name}'s ${ai.name}` });
+    if (p && ai && !ai.update && (ai.goesTo !== undefined || ai.not !== undefined)) called.set(`${p.name}\n${ai.name}`, { p, ai, name: p.you ? `your ${ai.name}` : `${p.name}'s ${ai.name}` });
   }
   const says = saysAll(text), every = says.some((x) => x.all === ALL_AGENTS) ? everyAgent(people) : [];
   for (const x of every) if (x.ai.goesTo !== undefined) called.set(`${x.p.name}\n${x.ai.name}`, x);

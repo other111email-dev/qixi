@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 164 records.
+Cited in code as Q0001. 167 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -272,6 +272,9 @@ Cited in code as Q0001. 164 records.
 - **Q0530** The microphone also sees what one points at — proposed
 - **Q0540** Somebody new is asked which AI they use, then shown round — proposed
 - **Q0550** A message is held, answered with a quote and reacted to, as in Signal — proposed
+- **Q0570** One's own agents may call each other in shared rooms once their person says so, up to a limit; Codex and Antigravity on one's computer answer there with words alone — proposed
+- **Q0571** Antigravity on one's computer is turned on and off in Your account after one yes on that computer; an AI is available or says what to do, and Update Connect is one button — proposed
+- **Q0572** Each person says who may call their agents, where these use tools and how long they go on without them; simple choices, or a list of rules — proposed
 
 ### Zhinü (schematic editor)
 

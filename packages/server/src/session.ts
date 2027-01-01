@@ -129,6 +129,7 @@ import { forgetOwnCalls, OwnCalls } from "./own-calls.ts";
 import { type SafetyHost, safetyHandlers } from "./safety/host.ts";
 import { SafetyStore } from "./safety/store.ts";
 import { ConnectHost } from "./connect/host.ts";
+import { setupFile } from "./connect/setup-file.ts";
 import { connectClaudeFor, connectFor, NO_PICTURES, saidByQixi } from "./connect/offer.ts";
 import { ServerPage } from "./server-page.ts";
 import { backupFolder, backupsState } from "./backups/folder.ts";
@@ -1242,7 +1243,7 @@ export class Session {
         if (w.person !== undefined && to.some((a) => !told?.of.has(a.id)) && Date.now() - (told?.at ?? -Infinity) >= WANTED_AGAIN_MS) this.wantedTold.set(key, { at: Date.now(), of: new Set(this.wanted.get(key)!.keys()) }), this.notices?.tell({ person: w.person, kind: "asks", what: "ok" });
       },
       blocked: (w, by) => this.safety.blocked(w.person === undefined ? { name: w.name } : { name: w.name, id: w.person }, by),
-      ais: { named: (w, window) => this.ai.aisOf(w, window), of: (w, ai) => this.ai.aiOf(w, ai), ask: (w, ai, q) => this.ai.askAs(w, ai, q) },
+      ais: { named: (w, window) => this.ai.aisOf(w, window), of: (w, ai) => this.ai.aiOf(w, ai), ask: (w, ai, q) => this.ai.askAs(w, ai, q), outdated: (w, ai, why) => this.ai.outdated(w, ai, why) },
       mayKnowTask: (task, w) => this.sharedTasks().mayKnow(task, w),
       own: (w) => this.ownCalls().waking(w),
       given: (w) => this.sharedTasks().given(w),
@@ -1898,9 +1899,16 @@ export class Session {
       person: (link) => (this.gate?.signIn && this.gate.store.isComputer(link) ? this.gate.standing({ via: "key", device: link })?.person : undefined),
       offered: connectFor(),
       claude: connectClaudeFor(),
+      off: (link) => this.gate?.store.offOn(link) ?? [],
+      hands: () => !!setupFile(),
+      rooms: () => this.features.on().has("rooms"),
       has: (person) => !!this.gate?.store.programs(person).some((p) => p.computer),
       changed: (person) => {
-        for (const c of this.clients.values()) if (!c.info.inProcess && c.actor?.kind === "human" && samePerson(c.actor.id, person)) this.send(c, { event: "ai", data: null });
+        for (const c of this.clients.values()) if (!c.info.inProcess && c.actor?.kind === "human" && samePerson(c.actor.id, person)) {
+          this.send(c, { event: "ai", data: null });
+          // Whether it can answer in a room is another thing now (Q0570).
+          if (this.rooms) this.send(c, { event: "rooms", data: { room: "" } });
+        }
       },
     });
     this.ai = new AiHost({

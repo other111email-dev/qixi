@@ -45,10 +45,16 @@ export interface Rooms {
   /** The members that a message calls by name, each once. One whose person is asked first isn't among them until they say yes (`Members.allowed`). */
   called(room: string, m: Said): readonly Member[];
   /**
-   * Whether this caller may call it: its person always may, others as its person says. "ask": its person is asked each time.
-   * `not`: another reason against it, for the room.
+   * Asked once, before a call: whether it is one among a single person's own agents, which this host counts itself. `row`: then the rule of so
+   * many answers in a row isn't for it. `not`: that count is reached. Without it, or undefined: the limits here alone.
    */
-  may(m: Member, by: Caller): "yes" | "ask" | "no" | { not: string };
+  among?(m: Member, call: { room: string; message: string; root: string }): { row?: true; not?: string } | undefined;
+  /**
+   * Whether this caller may call it: its person always may, others as its person says. "ask": its person is asked each time.
+   * `not`: another reason against it, for the room. `call`: the message that calls it, and the one that began it all: they differ where
+   * another AI's answer calls it for `by`.
+   */
+  may(m: Member, by: Caller, call: { room: string; message: string; root: string }): "yes" | "ask" | "no" | { not: string };
   /** Writes a member's answer. It doesn't come back through `listen`. */
   write(room: string, answer: { member: Member; model: string; text: string; to: string }): Said;
   /** From now on, every new message that no member of these wrote. */

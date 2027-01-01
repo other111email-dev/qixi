@@ -80,7 +80,7 @@ export const METHOD_ACCESS = {
   "server.state": "owner", "server.stop": "owner",
   "ai.mine": "viewer", "ai.choose": "viewer", "ai.own.set": "viewer", "ai.own.remove": "viewer", "ai.ask": "viewer",
   // A key for a program of one's own, which has that person's level at most (Q0081).
-  "ai.programs": "viewer", "ai.program.add": "viewer", "ai.program.code": "viewer", "ai.program.end": "viewer",
+  "ai.programs": "viewer", "ai.program.add": "viewer", "ai.program.code": "viewer", "ai.program.antigravity": "viewer", "ai.program.end": "viewer",
 
   // The computer it runs on, AI, voice.
   "session.map": "owner", "jobs.list": "editor", "jobs.cancel": "editor", // a job of their own (GUARDS)

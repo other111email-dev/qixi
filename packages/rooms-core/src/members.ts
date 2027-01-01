@@ -123,7 +123,7 @@ export class Members {
   /** Somebody may have left, or may do less, or has an AI no more: what is being written for them ends. */
   peopleChanged(): void {
     for (const { turn } of [...this.live.values()]) {
-      const why = this.mayNot(turn.room, memberOf(turn), turn.from, undefined, turn.allowed);
+      const why = this.mayNot(turn, memberOf(turn), turn.from, undefined, turn.allowed);
       if (why) this.end((t) => t === turn, why);
     }
   }
@@ -155,7 +155,7 @@ export class Members {
         continue;
       }
       const m = memberOf(t), answered = all.some((x) => x.to === t.message && x.by.id === t.member);
-      const again = !answered && t.open && age < MOST.againSeconds * 1000 && t.tries < MOST.tries && !this.paused(t.room) && !this.mayNot(t.room, m, t.from, undefined, t.allowed);
+      const again = !answered && t.open && age < MOST.againSeconds * 1000 && t.tries < MOST.tries && !this.paused(t.room) && !this.mayNot(t, m, t.from, undefined, t.allowed);
       const next = this.store.change((s): Turn | undefined => {
         const x = s.turns.find((y) => keyOf(y) === keyOf(t));
         if (!x || x.state !== "writing" || x.run !== t.run) return undefined;
@@ -193,11 +193,11 @@ export class Members {
     return facts && { payer: who(payer), model: facts.model };
   }
   /** Why it doesn't answer this caller, apart from the limits; undefined: it does. `through`: the person whose AI called it, and that one's name. */
-  private mayNot(room: string, m: Member, from: Caller, through?: { by: Who; name: string }, allowed?: true): string | undefined {
+  private mayNot({ room, message, root }: Pick<Turn, "room" | "message" | "root">, m: Member, from: Caller, through?: { by: Who; name: string }, allowed?: true): string | undefined {
     if (!this.rooms.mayWrite(room, m.by)) return `${m.by.name} can't write in this room any more`;
     if (!this.rooms.mayWrite(room, from)) return `${from.name} can't write in this room any more`;
     for (const c of [from, ...(through && !same(through.by, from) ? [{ ...who(through.by), kind: "person" as const }] : [])]) {
-      const may = this.rooms.may(m, c);
+      const may = this.rooms.may(m, c, { room, message, root });
       if (typeof may === "object") return may.not;
       // The yes was to one who is asked first: a no since then counts.
       if (may === "yes" || (allowed && may === "ask")) continue;
@@ -222,10 +222,11 @@ export class Members {
     }
     s.answers[by.id] = [...(s.answers[by.id] ?? []), now];
   }
-  private limit(s: Readonly<State>, room: string, m: Member, now: number, after: number): string | undefined {
+  private limit(s: Readonly<State>, room: string, m: Member, now: number, after: number, among?: { row?: true; not?: string }): string | undefined {
     if (s.paused[room]) return `The AIs here are paused, by ${s.paused[room]!.by}`;
+    if (among?.not !== undefined) return among.not;
     const all = this.rooms.read(room, MOST.turns) ?? [], person = all.findLastIndex((x) => x.by.kind === "person"), since = new Set(all.slice(Math.max(0, person)).map((x) => x.id));
-    if (s.turns.filter((t) => t.room === room && t.state !== "stopped" && since.has(t.message)).length >= MOST.inARow) return `That is ${MOST.inARow} answers of AIs in a row: they wait until a person writes`;
+    if (!among?.row && s.turns.filter((t) => t.room === room && t.state !== "stopped" && since.has(t.message)).length >= MOST.inARow) return `That is ${MOST.inARow} answers of AIs in a row: they wait until a person writes`;
     if (after >= MOST.perMessage) return `One message leads to ${MOST.perMessage} answers of AIs at most: a person can call ${m.name} again`;
     const lately = (s.answers[m.by.id] ?? []).filter((t) => now - t < HOUR);
     if (lately.length >= MOST.perHour) return `${m.by.name}'s AIs have answered ${MOST.perHour} times within an hour, the most they may. The next one can come in ${Math.max(1, Math.ceil((HOUR - (now - lately[0]!)) / 60_000))} min`;
@@ -233,12 +234,12 @@ export class Members {
   }
 
   private call(room: string, m: Member, said: Said, from: Caller, by: Turn | undefined, allowed?: true): void {
-    const now = this.clock.now(), no = this.mayNot(room, m, from, by && { by: by.by, name: by.name }, allowed), goesTo = this.ais.of(m.by, m.ai)?.goesTo;
+    const now = this.clock.now(), root = by?.root ?? said.id, no = this.mayNot({ room, message: said.id, root }, m, from, by && { by: by.by, name: by.name }, allowed), goesTo = this.ais.of(m.by, m.ai)?.goesTo, among = this.rooms.among?.(m, { room, message: said.id, root });
     const turn = this.store.change((s): Turn | undefined => {
       if (s.turns.some((t) => t.room === room && t.message === said.id && t.member === m.id)) return undefined; // one message calls it once
       // All that this message led to, its other branches too; at least the answers on the way here, should older calls be forgotten by now.
-      const root = by?.root ?? said.id, after = Math.max(by ? by.after + 1 : 0, s.turns.filter((t) => t.room === room && t.root === root && t.tries > 0).length);
-      const limit = this.limit(s, room, m, now, after), why = s.paused[room] ? limit : (no ?? limit);
+      const after = Math.max(by ? by.after + 1 : 0, s.turns.filter((t) => t.room === room && t.root === root && t.tries > 0).length);
+      const limit = this.limit(s, room, m, now, after, among), why = s.paused[room] ? limit : (no ?? limit);
       const t: Turn = { room: room, message: said.id, member: m.id, name: m.name, by: who(m.by), ai: m.ai, ...(goesTo && !why ? { goesTo } : {}), ...(allowed ? { allowed } : {}), state: why ? "stopped" : "writing", ...(why ? { why } : {}), at: now, from, root, after, tries: why ? 0 : 1, run: this.run };
       s.turns.push(t);
       const here = s.turns.filter((x) => x.room === room);
@@ -262,7 +263,7 @@ export class Members {
           if (this.live.get(key) !== mine) return; // stopped meanwhile
           // Asked again now: seconds have passed, and who may what may have changed.
           const all = this.rooms.read(turn.room, MOST.turns), call = all?.find((x) => x.id === turn.message);
-          const why = !call || call.removed ? "The message was taken back" : this.mayNot(turn.room, m, turn.from, undefined, turn.allowed);
+          const why = !call || call.removed ? "The message was taken back" : this.mayNot(turn, m, turn.from, undefined, turn.allowed);
           if (why) return this.end((t) => t === turn, why);
           if (all!.some((x) => x.to === turn.message && x.by.id === m.id)) return this.finish(turn, "answered");
           const said = this.rooms.write(turn.room, { member: m, model, text, to: turn.message });

@@ -12,6 +12,8 @@ export interface AiRow {
   /** Good, or something to do or wait for; neither: only said. */
   is?: "ok" | "warn";
   /** What its one button does. */
+  /** A computer's (Q0571): its switch for Antigravity, and why its Qixi Connect has to be updated, in words ("": the row's state says it). */
+  computer?: { name: string; antigravity?: "on" | "off" | "asks"; update?: string };
   can?: { does: "manage"; kind: AiOwnKind } | { does: "disconnect"; id: string; computer: boolean } | { does: "settings" };
   /** What the chat's list has of it: to be picked, or (`why`) there but not able to answer now. */
   picks?: AiPick[];
@@ -24,16 +26,24 @@ const and = (l: string[]) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join
 
 function computerRow(p: AiProgram, mine: AiMine): AiRow {
   const c = mine.connect, there = c?.computers?.find((x) => x.id === p.id), ais = there?.ais.filter((a) => a.state !== "missing") ?? [], ready = ais.filter((a) => a.state === "ready");
-  const old = !!c?.old?.includes(p.id), on = `on ${p.name}`, names = (l: typeof ais) => and(l.map((a) => CONNECT_AIS[a.ai]));
+  const old = !!c?.old?.includes(p.id), only = there?.notInRooms ?? [], on = `on ${p.name}`, names = (l: typeof ais) => and(l.map((a) => CONNECT_AIS[a.ai]));
+  // There, but nothing else is, and it isn't used now.
+  const agy = ais.length ? undefined : there?.antigravity === "asks" ? "Antigravity waits for your yes on that computer: press On" : there?.antigravity === "off" ? "Antigravity is turned off" : undefined;
   return {
-    key: p.id, name: `${ais.length ? names(ready.length ? ready : ais) : "AI"} ${on}`, about: "With your own plan there. Works while that computer is on and awake",
+    key: p.id, name: `${ais.length ? names(ready.length ? ready : ais) : agy ? "Antigravity" : "AI"} ${on}`, about: "With your own plan there. Works while that computer is on and awake",
     can: { does: "disconnect", id: p.id, computer: true },
+    // In a browser that is new neither is offered: the server would refuse both.
+    ...(!mine.connectNew && (old || only.length || there?.newer || there?.antigravity) ? { computer: {
+      name: p.name, ...(there?.antigravity ? { antigravity: there.antigravity } : {}),
+      ...(old ? { update: "It is too old and answers nothing" } : only.length ? { update: "" } : there?.newer ? { update: `Its Qixi Connect is an older one. The newer one is needed for: ${there.newer}` } : {}),
+    } } : {}),
     picks: ais.map((a) => ({ choice: `connect:${a.ai}` as const, label: `${CONNECT_AIS[a.ai]} ${on}`, ...(a.state === "ready" ? {} : { why: "not signed in there" }) })),
     ...(mine.connectNew ? { state: "Not from this browser yet: it is new", is: "warn" as const }
-      : old ? { state: "Needs a newer Qixi Connect: add it again", is: "warn" as const }
+      : old ? { state: "Needs a newer Qixi Connect", is: "warn" as const }
       : !there ? { state: p.lastSeen ? "Not connected now" : "Not connected yet", is: "warn" as const }
+      : only.length ? { state: "Not available: update Connect", is: "warn" as const }
       : ready.length ? { state: "Ready", is: "ok" as const }
-      : { state: ais.length ? "Needs signing in on that computer" : "No AI is installed there", is: "warn" as const }),
+      : { state: ais.length ? "Needs signing in on that computer" : agy ?? "No AI is installed there", is: "warn" as const }),
   };
 }
 

@@ -44,6 +44,10 @@ export interface RoomCall {
   state?: RoomCallState;
   /** A person's AI that answers from the server (Q0220): its name in the room, "Ben's Gemini". `agent` isn't there then. */
   ai?: string;
+  /** With `ai`: on that person's own computer, so nobody else can call it, whatever they set (Q0570). */
+  home?: true;
+  /** Of one's own agent's call of one's own AI that wasn't made: why, a sentence. */
+  why?: string;
   /** With `agent`: the one program of theirs that is called, by its name ("Codex"). None: their agent, whichever that is. */
   program?: string;
   /** To an agent that reads: another program of its own person's is called, not it. */
@@ -63,7 +67,7 @@ export interface RoomMessage {
   at: string;
   by: string;
   /** Written by that person's agent; `program` is the name of their key, or the program that is connected. */
-  agent?: { program: string; /** To an agent that reads: another program of the same person, not itself. */ other?: true };
+  agent?: { program: string; /** To an agent that reads: another program of the same person, not itself. */ other?: true; /** With `other`: who had called that one, by name; words of theirs may be in this (Q0570). */ asked?: string[] };
   /** Written by a person's AI that was called here (Q0220): `by` is its name, "Ben's Gemini", `of` that person. */
   ai?: { model: string; of: string; /** The reader's, or the reader's person's. */ yours?: true };
   /** Its writer isn't on the list of people any more, whoever has that name now. */
@@ -133,6 +137,8 @@ export interface RoomTurn {
   goesTo?: string;
   /** Why it was stopped. */
   why?: string;
+  /** For its own person, of one that an old Qixi Connect kept from answering (Q0571): it still does, or it was updated since. */
+  connect?: "old" | "updated";
 }
 /** A person's AI that the reader may call here with an @ (Q0220). */
 export interface RoomPersonAi {
@@ -150,6 +156,8 @@ export interface RoomPersonAi {
   unused?: true;
   /** One's own that can't answer in a room, and why. */
   not?: string;
+  /** It can once Qixi Connect on that computer is updated (Q0571). */
+  update?: true;
 }
 
 export interface RoomSummary {
@@ -192,6 +200,8 @@ export interface AgentDoor {
   allow: DoorPerson[];
   /** All of this is for their AIs that answer from the server too (Q0220). Until they say so those answer only them. */
   chatAis?: true;
+  /** Their own agents may call each other in the rooms (Q0570). Off until they say so. */
+  agentsCall?: true;
   /** Which those are now. */
   ais?: string[];
   /** Whom one could add: people here, and who wrote from Discord lately. */
@@ -254,7 +264,7 @@ export interface RoomsMethods {
   "rooms.list": { params: Record<string, never>; result: RoomsList };
   /** The newest messages, or those before `before` (a message's id). `seen`: the reader has read up to the newest. */
   "rooms.read": { params: { room: string; before?: string; limit?: number; seen?: boolean }; result: { room: RoomSummary; messages: RoomMessage[]; more: boolean; /** Who paused the AIs here (Q0220). */ paused?: string } };
-  "rooms.write": { params: { room: string; text: string; files?: { name: string; data: string }[]; helpers?: string[]; /** With @all agents: those that the box named (`allNames`). One more than these isn't called unseen: nothing is written. */ all?: string[] }; result: RoomMessage };
+  "rooms.write": { params: { room: string; text: string; files?: { name: string; data: string }[]; helpers?: string[]; /** With @all agents: those that the box named (`allNames`). One more than these isn't called unseen: nothing is written. */ all?: string[] }; result: RoomMessage & { /** To an agent: which of its person's agents its words name and don't call, and why, a sentence each (Q0570). */ uncalled?: string[] } };
   /** No AI answers in this room until somebody lets them go on (Q0220). This and the next are for a person to do. */
   "rooms.ai.pause": { params: { room: string; paused: boolean }; result: null };
   /** Ends what one AI is writing in answer to a message. */
@@ -273,9 +283,9 @@ export interface RoomsMethods {
   /** A person says whether their agent may answer a call. */
   "rooms.answer": { params: { room: string; message: string; allow: boolean }; result: null };
   /** One's own setting, set by a person only. `knows`: a room of which they have read that their oldest messages go (`makesRoom`). */
-  "rooms.mine": { params: { whenCalled?: WhenCalled; knows?: string; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson; chatAis?: boolean }; result: AgentDoor };
+  "rooms.mine": { params: { whenCalled?: WhenCalled; knows?: string; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson; chatAis?: boolean; agentsCall?: boolean }; result: AgentDoor };
   /** Calls to this agent that it may answer and hasn't been told of; each is given once. */
-  "rooms.hint": { params: Record<string, never>; result: { calls: { by: string; agent?: true; general?: true; /** In their own chat (Q0490). */ own?: true }[] } };
+  "rooms.hint": { params: Record<string, never>; result: { calls: { by: string; agent?: true; general?: true; /** In their own chat (Q0490). */ own?: true; /** By another agent of its own person's (Q0570). */ mate?: true }[] } };
   /** For agents: what is new; with `seconds`, waits that long at most for something (in `room`: any message by others). */
   "rooms.news": { params: { seconds?: number; room?: string }; result: RoomsNews };
   /**
@@ -337,6 +347,8 @@ export const ROOM_LIMITS = {
   agentRounds: 3,
   /** An agent's calls to any others, in all rooms, since its own person last wrote. */
   agentCalls: 6,
+  /** Q0570: calls among one person's own agents, all of them together and in all rooms, since that person last wrote in a room. */
+  ownAgentCalls: 12,
   /** Well inside the 60 s after which many MCP clients give up on a call. */
   waitSeconds: 45,
   helpers: 20,

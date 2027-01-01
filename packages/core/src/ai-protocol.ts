@@ -152,11 +152,22 @@ export interface ConnectMine {
   /** What is on it, as it last said. */
   ais: { ai: ConnectAi; state: ConnectAiState; model?: string }[];
   /** Of each computer that is there now, by its program's id: what is on it. */
-  computers?: { id: string; ais: ConnectMine["ais"] }[];
+  computers?: ConnectComputer[];
   /** Why the one they chose can't answer now, in words. */
   why?: string;
   /** Computers whose Qixi Connect is too old to work here (Q0330), by their program's id, while none is there that isn't. */
   old?: string[];
+}
+
+export interface ConnectComputer {
+  id: string;
+  ais: ConnectMine["ais"];
+  /** The switch for Antigravity (Q0571). `asks`: it is there, and its person hasn't said yes on that computer yet. Absent: none is there, or the program doesn't say. */
+  antigravity?: "on" | "off" | "asks";
+  /** Of its ready AIs, those this Qixi Connect is too old for in a shared room (the check that refuses the call): they aren't called available. */
+  notInRooms?: ConnectAi[];
+  /** Its Qixi Connect is older than the one this Qixi hands out, and these need the newer one, in words: "Antigravity". */
+  newer?: string;
 }
 
 export interface AiMine {
@@ -243,6 +254,8 @@ export interface AiProgramMethods {
    * `id` in the list is the code's then. `url`: as in the others, without it the page's own address.
    */
   "ai.program.code": { params: { /** For Qixi Connect (Q0270), exchanged at `/computer/pair`. */ computer?: true }; result: { id: string; code: string; expires: string; url?: string; /** The SHA-256 of the program that this Qixi hands out, for `setupLine` (Q0330); none: it has none to hand out. */ setup?: string } };
+  /** Antigravity on or off on a computer of the person's own (Q0571). On starts nothing that wasn't said yes to there. */
+  "ai.program.antigravity": { params: { id: string; on: boolean }; result: { programs: AiProgram[]; url?: string } };
   "ai.program.end": { params: { id: string }; result: { programs: AiProgram[]; url?: string } };
 }
 

@@ -72,6 +72,10 @@ export interface KeptMessage {
   files?: RoomFile[];
   helpers?: string[];
   calls?: KeptCall[];
+  /** From a browser that nobody had said is this person's; also of a program that such a message may have called (Q0570). */
+  fresh?: true;
+  /** Of a program that calls another one of its person's: who else had called it before that, by name (Q0570). */
+  asked?: string[];
   /** A person's @everyone. */
   everyone?: true;
   removed?: { at: string; by: string };
@@ -492,6 +496,10 @@ export interface PersonState {
   discord?: { id: string; name: string; at: string };
   /** Q0220, optional: whom they let call their agent may call their AIs that answer from the server too. Until they say so those answer only them. */
   chatAis?: true;
+  /** Q0570, optional: their own agents may call each other. An older Qixi leaves it as it is and lets none. */
+  agentsCall?: true;
+  /** Q0570, optional: something was written in a room from a browser that nobody has said is theirs, and nothing since from one that is. */
+  fromNew?: true;
   /** By room: the time of the last message read. */
   read: Record<string, string>;
   agentRead: Record<string, string>;

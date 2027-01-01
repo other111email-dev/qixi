@@ -96,7 +96,7 @@ it("an older program goes on with Codex, and the person hears what to do for Cla
   const h = host({ claude: () => true });
   await withClaude(h, "0.3.0", [{ ai: "codex", state: "ready" }]);
   expect(h.why("Ben", "codex")).toBeUndefined();
-  expect(h.why("Ben", "claude")).toMatch(/older and doesn't know Claude Code.*copy a new line/);
+  expect(h.why("Ben", "claude")).toMatch(/older and doesn't know Claude Code.*Update Connect/);
   const later = host();
   void withClaude(later, "0.9.0", [{ ai: "codex", state: "ready" }, { ai: "another-one", state: "ready" }]);
   await vi.waitFor(() => expect(later.mine("Ben")?.ais).toEqual([{ ai: "codex", state: "ready" }]));

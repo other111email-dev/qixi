@@ -59,6 +59,26 @@ it("a new browser isn't told of its person's other ones by a knowledge base's pr
   }
 });
 
+it("what somebody turned off on their computer is known in their knowledge base's process, and isn't changed there (Q0571)", () => {
+  const store = new AccessStore(mkdtempSync(join(tmpdir(), "qixi-behind-")));
+  store.several = true;
+  const device = store.byToken(store.redeem(store.invite({ person: "Mei", level: "editor", by: "t" }).code, "t")!.token)!.device;
+  store.pairComputer(store.setupCode("Mei", device, true).code, "Laptop", () => true);
+  const id = store.programs("Mei").find((p) => p.computer)!.id;
+  store.turnOn(id, "antigravity", false);
+  const gate = new GateBehindFront({ server, key: "k", prefix: "/k/private123" }), tell = () => gate.setPeople(peopleHere(store, [{ id: store.personId("Mei")!, level: "editor" }], { was: () => false }));
+  try {
+    tell();
+    expect(gate.store.offOn(id)).toEqual(["antigravity"]);
+    expect(() => gate.store.turnOn(id, "antigravity", true)).toThrow();
+    store.turnOn(id, "antigravity", true);
+    tell();
+    expect([gate.store.offOn(id), gate.store.isComputer(id)]).toEqual([[], true]);
+  } finally {
+    gate.close();
+  }
+});
+
 it("the Server page doesn't say how much room the others take", async () => {
   const kb = mkdtempSync(join(tmpdir(), "qixi-behind-")), s = statfsSync(kb), free = s.bavail * s.bsize;
   const none = () => undefined, page = new ServerPage({ keysLeft: () => false, kb, people: () => [], here: () => false, ai: () => ({ models: [], keys: [], people: [], off: false }) as never, jobs: () => [], stopJob: none, live: () => [], stopLive: async () => undefined, backups: none, floor: () => free * 0.75, niulangOff: () => false });

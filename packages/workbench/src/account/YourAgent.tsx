@@ -1,10 +1,10 @@
 /**
  * "Your agent" in Your account (Qixi Q0380, Q0220): who else may call it in the shared rooms and from Discord, whether they may call the
- * person's AIs that answer from the server too, and which account on Discord is the person's own. Each says it for their own agent; the server asks this at every call.
+ * person's AIs that answer from the server too, whether the person's own agents may call each other (Q0570), and which account on Discord is the person's own. Each says it for their own agent; the server asks this at every call.
  */
 import { clockTime } from "../settings/clock.ts";
 import { MEMBER_LIMITS } from "@zhinu/rooms-core";
-import type { AgentDoor, DoorPerson, WhenCalled } from "@zhinu/core";
+import { type AgentDoor, type DoorPerson, ROOM_LIMITS, type WhenCalled } from "@zhinu/core";
 import { useCallback, useEffect, useState } from "react";
 import type { SettingsClient } from "../settings/sections.tsx";
 import { plainError } from "../plain-error.ts";
@@ -43,7 +43,7 @@ export function YourAgent({ client }: { client: SettingsClient }) {
     return () => clearInterval(t);
   }, [waits, code, look]);
   if (!door) return null;
-  const change = (p: { whenCalled?: WhenCalled; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson; chatAis?: boolean }) => does(async () => setDoor(await client.call("rooms.mine", p)));
+  const change = (p: { whenCalled?: WhenCalled; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson; chatAis?: boolean; agentsCall?: boolean }) => does(async () => setDoor(await client.call("rooms.mine", p)));
   const there = door.discord, typed = code && `/qixi-me link ${code.code}`;
   return (
     <section className="account-part" aria-label="Your agent" data-part="agent" tabIndex={-1}>
@@ -79,6 +79,11 @@ export function YourAgent({ client }: { client: SettingsClient }) {
           {door.chatAis && <p className="muted">{door.ais?.length ? `${door.ais.join(", ")} and any you add later answer` : "They answer"} on your keys, at most {MEMBER_LIMITS.perHour} times an hour. The room's newest messages go to their services.</p>}
         </>
       )}
+      <div className="account-door" role="radiogroup" aria-label="My agents may call each other">
+        <span>My agents may call each other</span>
+        <span className="account-door-chips">{[false, true].map((on) => <button key={String(on)} type="button" role="radio" aria-checked={on === !!door.agentsCall} disabled={busy} className={on === !!door.agentsCall ? "chip on" : "chip"} onClick={() => on !== !!door.agentsCall && change({ agentsCall: on })}>{on ? "Yes" : "No"}</button>)}</span>
+      </div>
+      {door.agentsCall && <p className="muted">In shared rooms, on your plans and keys, at most {ROOM_LIMITS.ownAgentCalls} times until you write in a room again.</p>}
       {there && (
         <div className="account-door" role="group" aria-label="You on Discord">
           <span>You on Discord</span>
