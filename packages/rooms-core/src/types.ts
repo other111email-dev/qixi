@@ -32,6 +32,8 @@ export interface Said {
   removed?: true;
   /** Kept from the AI this is read for: it counts among the newest ones and isn't given. */
   hidden?: true;
+  /** With `hidden`: only since this answer may change designs, and whoever is behind the words may not have that from it (Q0572). Counted for it. */
+  wordsOnly?: true;
   /** Of a member's answer: the message that called it. */
   to?: string;
   /** Whose words these are to the AI they are read for (Q0572), as the host knows it and never by the text. None: nothing is known, and they are information. */
@@ -42,8 +44,13 @@ export type Whose = "person" | "mate" | "unsure" | "here" | "outside";
 
 export interface Rooms {
   title(room: string): string;
-  /** The newest messages, oldest first; undefined: there is no such room, or it isn't open now. `me`: as this AI may have them, called by `from`; `root`: the message that began it, by which a room may tell who will read the answer. */
-  read(room: string, most: number, me?: Member, from?: Who, root?: string): readonly Said[] | undefined;
+  /** The newest messages, oldest first; undefined: there is no such room, or it isn't open now. `me`: as this AI may have them, called by `from`; `root`: the message that began it, by which a room may tell who will read the answer; `tools`: for an answer that may change designs. */
+  read(room: string, most: number, me?: Member, from?: Who, root?: string, tools?: boolean): readonly Said[] | undefined;
+  /**
+   * Whether the answer to this call may use tools and change designs (Q0572, section 3); undefined: words alone. Asked before the call goes out,
+   * and again before its answer is written. `title`: the room's, where that is from somebody whose words it may have.
+   */
+  tools?(m: Member, call: { room: string; message: string; root: string }): { title: string } | undefined;
   /** Whether this person may write in this room now. Asked before each call and again before its answer is written. */
   mayWrite(room: string, person: Who): boolean;
   /** The members that a message calls by name, each once. One whose person is asked first isn't among them until they say yes (`Members.allowed`). */
@@ -60,7 +67,7 @@ export interface Rooms {
    */
   may(m: Member, by: Caller, call: { room: string; message: string; root: string }): "yes" | "ask" | "no" | { not: string };
   /** Writes a member's answer. It doesn't come back through `listen`. */
-  write(room: string, answer: { member: Member; model: string; text: string; to: string }): Said;
+  write(room: string, answer: { member: Member; model: string; text: string; to: string; }): Said;
   /** From now on, every new message that no member of these wrote. */
   listen(heard: (room: string, m: Said) => void): void;
   /** Members, or what became of a call, changed: whoever looks at the room looks again. */
@@ -93,7 +100,7 @@ export interface Ais {
    * One answer, on this person's account and within its limits. It throws `Told` where the room may know why, and it ends
    * when `stop` says so.
    */
-  ask(q: { ai: string; payer: Who; system: string; text: string; tokens: number; stop: Stop }): Promise<{ text: string; model: string; cut?: boolean }>;
+  ask(q: { ai: string; payer: Who; system: string; text: string; tokens: number; stop: Stop; /** It may use tools, for this call. */ work?: { member: Member; room: string; message: string; root: string } }): Promise<{ text: string; model: string; cut?: boolean }>;
 }
 
 export type TurnState = "writing" | "answered" | "stopped";
@@ -111,6 +118,10 @@ export interface Turn {
   goesTo?: string;
   /** Its person said yes to this very call. */
   allowed?: true;
+  /** It may use tools and change designs (Q0572). */
+  tools?: true;
+  /** The same message called it before, and its person said since that it may change designs for that: only an answer from now on counts. */
+  again?: true;
   state: TurnState;
   /** Why it was stopped, for the room. */
   why?: string;

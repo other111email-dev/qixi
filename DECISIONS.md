@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 170 records.
+Cited in code as Q0001. 171 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -278,6 +278,7 @@ Cited in code as Q0001. 170 records.
 - **Q0573** Shared parts have versions: a design stays on the one it was made with, and a newer one is offered — proposed
 - **Q0574** The parts page on the website is the Library window to look at, reading files the library makes for it — proposed
 - **Q0575** Ink with nowhere to go stays on the page: with no cell open, for who may only look, and when a save is refused — proposed
+- **Q0591** Drawings, what was pointed at, and pictures reach one's own agent with the words — proposed
 
 ### Zhinü (schematic editor)
 

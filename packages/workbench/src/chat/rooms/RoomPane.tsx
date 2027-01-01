@@ -6,7 +6,7 @@
 import { clockTime } from "../../settings/clock.ts";
 import { CameraCapture, type CameraVideo } from "../../media/CameraCapture.tsx";
 import { useWebcam } from "../../media/camera.ts";
-import { GENERAL_ROOM, REPORT_LIMITS, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, type RoomPersonAi, roomPicture, type RoomSummary, type SessionClient, type MayCall } from "@zhinu/core";
+import { GENERAL_ROOM, REPORT_LIMITS, ROOM_LIMITS, type RoomAbout, type RoomFile, roomFileSize, type RoomMessage, type RoomPerson, type RoomPersonAi, roomPicture, type RoomSummary, type SessionClient, type MayAll } from "@zhinu/core";
 import { type CSSProperties, Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useStaysAtEnd } from "../stays-at-end.ts";
 import type { ChatRoomsHost } from "../../adapters.ts";
@@ -142,7 +142,7 @@ export function RoomPane({ rooms, room, head, over, narrow, ai, aiList, client }
 }
 
 /** The first row of the card "Your agents" (Q0572), where a call is made: the same words, and the rules are in Your account. */
-function WhoMenu({ mine, listening, set }: { mine: MayCall | "rules"; listening: boolean; set(w: MayCall): void }) {
+function WhoMenu({ mine, listening, set }: { mine: MayAll | "rules"; listening: boolean; set(w: MayAll): void }) {
   const m = useMenu();
   return (
     <div className="chat-menu-anchor" ref={m.box}>
@@ -172,14 +172,16 @@ function Message({ m, mine, room, host, mayWrite, fail, answered, blocked, clien
   );
   const from = !me && (
     <div className="room-from" style={{ "--person": `var(--person-${m.colour})` } as CSSProperties}>
-      <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title={m.is ? `Written in Discord by ${m.is.name}, whose account there is linked` : "Written in Discord, by somebody who isn't signed in here"}>{m.is ? `${m.is.name}, from Discord` : "from Discord"}</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}{m.ai && <span className="room-tag" title={`An AI of ${m.ai.of}'s: it answers with words alone`}>AI · {m.ai.model}</span>}
+      <span className="person-dot" /><b>{who}</b>{m.left && <span className="room-tag" title="Whoever has this name now is somebody else">no longer here</span>}{m.discord && <span className="room-tag" title={m.is ? `Written in Discord by ${m.is.name}, whose account there is linked` : "Written in Discord, by somebody who isn't signed in here"}>{m.is ? `${m.is.name}, from Discord` : "from Discord"}</span>}{m.edited && <span className="muted">edited</span>}{m.agent && <span className="room-tag">agent · {m.agent.program}</span>}{m.ai && <span className="room-tag" title={`An AI of ${m.ai.of}'s`}>AI · {m.ai.model}</span>}
     </div>
   );
   if (m.removed) return <div>{from}<div className="msg-info">{me ? "You took this message back." : "Taken back."}</div><WhenSaid at={m.at} /></div>;
   // One's own agents call each other only as their person said (Q0572): that is asked too.
   const calls = (m.calls ?? []).filter((c) => c.you && (c.agent || c.ai) && !me), asks = calls.filter((c) => c.state === "waiting"), call = m.mine ? undefined : calls.find((c) => c.agent);
   const yours = (c: { name: string; ai?: string; program?: string }) => c.ai?.slice(`${c.name}'s `.length) ?? c.program ?? "agent", asked = asks.map(yours).join(" and your "), to = [...new Set(asks.flatMap((c) => (c.ai ? mine?.find((a) => a.name === yours(c))?.goesTo ?? "its service" : [])))].join(" and ");
-  const answer = (allow: boolean) => void host.call("rooms.answer", { room, message: m.id, allow }).catch((e: Error) => fail(plainError(e)));
+  const answer = (allow: boolean, design?: true) => void host.call("rooms.answer", { room, message: m.id, allow, ...(allow ? { text: m.text } : {}), ...(design ? { design } : {}) }).catch((e: Error) => fail(plainError(e)));
+  // For this message and its one answer (Q0572); also under a call that may only talk.
+  const once = (on: typeof calls) => on.some((c) => c.design === "may") && <button type="button" className="mini" title={`For this message alone, ${who} can then change what you can change, through your ${on.filter((c) => c.design === "may").map(yours).join(" and your ")}`} onClick={() => answer(true, true)}>Change designs, this once</button>;
   // Before the person says yes they see it letter for letter: Markdown has words it doesn't draw (comments, unused links).
   const raw = asks.length > 0;
   const files = m.files?.length ? <Files files={m.files} room={room} host={host} mine={!!me} raw={raw} /> : null;
@@ -240,9 +242,11 @@ function Message({ m, mine, room, host, mayWrite, fail, answered, blocked, clien
         <div className="chat-permission" role="group" aria-label={`${who} calls your ${asked}`}>
           <div className="chat-permission-head"><b>{who} calls your {asked}</b></div>
           <div>Let {asks.length > 1 ? "them" : "it"} answer here? {asks.some((c) => c.agent) && <>Above is exactly what {asks.length > 1 ? "your agent" : "it"} gets{m.files?.length ? ", with the files" : ""}. </>}{to && <>The newest messages here, this one with them, go to {to}. </>}It uses your own {to ? "key or allowance" : "allowance"}.</div>
-          <div className="chat-permission-actions"><button type="button" className="mini primary" onClick={() => answer(true)}>Let {asks.length > 1 ? "them" : "it"} answer</button><button type="button" className="mini" onClick={() => answer(false)}>Not now</button></div>
+          <div className="chat-permission-actions"><button type="button" className="mini primary" onClick={() => answer(true)}>Talk</button>{once(asks)}<button type="button" className="mini" onClick={() => answer(false)}>No</button></div>
         </div>
       )}
+      {asks.length === 0 && calls.some((c) => c.state === "yes" && c.design === "may") && <div className="room-note">{once(calls.filter((c) => c.state === "yes"))}</div>}
+      {calls.some((c) => c.state === "yes" && c.design === "yes") && <div className="muted room-note">You let your {calls.filter((c) => c.design === "yes").map(yours).join(" and your ")} change designs for this message.</div>}
       {call?.state === "yes" && !answered && <div className="muted room-note">Your {call.program ?? "agent"} may answer this. It reads it when it next looks here.</div>}
     </div>
   );

@@ -1,6 +1,6 @@
 import type { AgentDoor, ShownCallRow } from "@zhinu/core";
 import { expect, it } from "vitest";
-import { anyYes, fineCalls, fineTools, matesCall, opens, paysFor, personKey, notHeld, toolAgents, whichChoices, whoChoices } from "./access-rules.ts";
+import { anyYes, fineCalls, fineTools, matesCall, opens, paysFor, personKey, mayChoices, mayFor, notHeld, toolAgents, waitsForTools, whichChoices, type Who, whoChoices, wordsOnly } from "./access-rules.ts";
 
 const door = {
   allow: [{ name: "Mei" }], others: [{ name: "George" }, { name: "Kai", discord: "1111" }, { name: "Kai", discord: "2222" }],
@@ -17,8 +17,15 @@ it("offers the agents a rule can open: one on the computer to one's own agents a
   expect(whichChoices(door, { kind: "myAgents" }).map((c) => c.label)).toContain("Codex");
 });
 it("tools: names those that Qixi can't hold to it", () => {
-  expect([toolAgents(door, "here").map((a) => a.name), notHeld(door, "here")]).toEqual([["Gemini", "Codex"], ["Claude Code", "Claude Code at home"]]);
-  expect([toolAgents(door, "me").map((a) => a.name), notHeld(door, "me")]).toEqual([["Gemini", "Codex", "Claude Code at home", "Server's"], ["Claude Code"]]);
+  expect([toolAgents(door, "here").map((a) => a.name), notHeld(door), wordsOnly(door)]).toEqual([["Gemini"], ["Claude Code"], ["Codex", "Server's"]]);
+  expect(toolAgents(door, "me").map((a) => a.name)).toEqual(["Gemini", "Codex", "Claude Code at home", "Server's"]);
+});
+it("Change designs is offered for somebody named and for one's own agents alone, and goes when a rule is for all", () => {
+  const may = (who: Who) => mayChoices(who).some((m) => m.value === "design"), mei = { name: "Mei" };
+  expect([may({ kind: "person", who: mei }), may({ kind: "personsAgents", who: mei }), may({ kind: "myAgents" }), may({ kind: "people" }), may({ kind: "agents" }), mayChoices().length]).toEqual([true, true, true, false, false, 3]);
+  expect([mayFor({ kind: "people" }, "design"), mayFor({ kind: "myAgents" }, "design"), mayFor({ kind: "people" }, "off")]).toEqual(["yes", "design", "off"]);
+  const rules = row({ rules: [{ who: { kind: "person", who: mei }, which: "any", may: "design" }] }), tools = (is: "yes" | "no") => ({ ...door, access: { tools: { here: { is, rules: [], rest: true } } } }) as unknown as AgentDoor;
+  expect([waitsForTools(tools("no"), rules, "here"), waitsForTools(tools("yes"), rules, "here"), waitsForTools(tools("no"), row({ rest: "yes" }), "here")]).toEqual([true, false, false]);
 });
 it("Fine grained begins with the simple answer, and never again over rules that are there", () => {
   const mine = { who: { kind: "myAgents" }, which: "any", may: "ask" } as const;
@@ -46,6 +53,8 @@ it("a Yes that lets somebody use an AI with a key says at once whose cost it is,
   expect([says({ rules: [any] }, 0), says({ rules: [{ ...any, may: "ask" }] }, 0), says({ rules: [any, keys] }, 0)]).toEqual([ALSO, undefined, undefined]);
   expect([says({ rules: [{ ...any, which: "keys" }] }, 0), says({ rules: [{ ...any, which: { one: "own:gemini" } }] }, 0), says({ rules: [{ ...any, which: { one: "program:a" } }] }, 0)]).toEqual(["I pay", "I pay", undefined]);
   expect([says({}), says({ rest: "yes" }), says({ rules: [{ who: { kind: "myAgents" }, which: "any", may: "yes" }] }, 0)]).toEqual([undefined, ALSO, ALSO]);
+  // Change designs costs as Talk does.
+  expect([says({ rules: [{ ...any, may: "design" }] }, 0), says({ rules: [{ ...any, may: "design" }, keys] }, 0), says({ rules: [{ ...any, which: { one: "own:gemini" }, may: "design" }] }, 0)]).toEqual([ALSO, undefined, "I pay"]);
   // One that has none yet may add one.
   expect(paysFor({ allow: [], others: [] } as unknown as AgentDoor, row({ rules: [any] }), 0)).toBe(ALSO);
 });

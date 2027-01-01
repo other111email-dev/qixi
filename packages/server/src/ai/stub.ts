@@ -35,6 +35,8 @@ export interface Stub {
   times: number;
   /** What it answers, by the question; undefined: that it heard it. */
   say: ((question: string, body: Record<string, unknown>) => string) | undefined;
+  /** Tools it calls one after the other before it answers, whatever the question says; arguments may be made from what came back so far. */
+  acts: readonly [string, object | ((results: string[]) => object)][] | undefined;
   /** Before each answer. */
   wait: () => Promise<void>;
   /** Before each list of models, which it answers with this status when it says one. */
@@ -57,7 +59,7 @@ const askedFor = (m: Message | undefined) => m?.tool_calls?.[0]?.function.name ?
 const words = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? (c as Block[]).map((b) => b.text ?? (b.type === "tool_result" ? words(b.content) : "")).join("\n") : "");
 
 export async function stubAi(port = 0): Promise<Stub> {
-  const s: Omit<Stub, "url" | "anthropic" | "compat"> = { calls: [], keys: new Set([STUB_KEY]), fail: undefined, tokens: { in: 1000, out: 100 }, times: 1, say: undefined, wait: async () => undefined, list: async () => undefined, close: () => http.close(), http: undefined as never };
+  const s: Omit<Stub, "url" | "anthropic" | "compat"> = { calls: [], keys: new Set([STUB_KEY]), fail: undefined, tokens: { in: 1000, out: 100 }, times: 1, say: undefined, acts: undefined, wait: async () => undefined, list: async () => undefined, close: () => http.close(), http: undefined as never };
   const http = createServer((req, res) => void (async () => {
     let raw = "";
     for await (const b of req) raw += b;
@@ -83,12 +85,17 @@ export async function stubAi(port = 0): Promise<Stub> {
     // The question itself, also after its tool was loaded.
     const question = found ? messages.findLast((m) => m.role === "user" && !isResult(m)) : last;
     let call: string[] | null = question?.role === "user" ? /(?:^|\n)call (\S+)(?: (\{.*\}))?\s*$/.exec(words(question.content)) : null;
+    if (s.acts) {
+      const asked_ = messages.flatMap((m) => (m.role !== "assistant" ? [] : m.tool_calls?.map((c) => c.function.name) ?? (Array.isArray(m.content) ? (m.content as Block[]).filter((b) => b.type === "tool_use").map((b) => b.name) : []))).filter((x) => x !== "find_tools");
+      const next = s.acts[asked_.length], results = messages.flatMap((m, i) => (isResult(m) && askedFor(messages[i - 1]) !== "find_tools" ? [words(m.content)] : []));
+      call = next ? ["", next[0], JSON.stringify(typeof next[1] === "function" ? (next[1] as (r: string[]) => object)(results) : next[1])] : null;
+    }
     const given = ((body["tools"] ?? []) as { name?: string; function?: { name: string } }[]).map((t) => t.name ?? t.function?.name);
     const load = !!call && !found && !given.includes(call[1]) && given.includes("find_tools"), times = load ? 1 : s.times;
     if (call && load) call = ["", "find_tools", JSON.stringify({ names: [call[1]] })];
     else if (call && !claude && !given.includes(call[1]) && given.includes("call_tool")) call = ["", "call_tool", JSON.stringify({ name: call[1], arguments: JSON.parse(call[2] ?? "{}") })];
     const result = isResult(last);
-    const text = result ? `The tool said: ${asked.slice(0, 2000)}` : s.say?.(asked, body) ?? `${body["model"]} heard: ${asked.slice(-200)}`;
+    const text = result && !(s.acts && s.say) ? `The tool said: ${asked.slice(0, 2000)}` : s.say?.(asked, body) ?? `${body["model"]} heard: ${asked.slice(-200)}`;
     const t = s.tokens;
     if (claude)
       return send(200, {

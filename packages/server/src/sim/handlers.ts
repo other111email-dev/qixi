@@ -57,6 +57,8 @@ export interface SimHost {
   exportDir(): string;
   /** Files of the design changed on disk. */
   filesChanged(): void;
+  /** As the engine's host's (core): asked before a run's files are kept. */
+  still?(): void;
   /** The workspace (knowledge base) folder: the model library lives in it (D0122). */
   workspace?(): string | undefined;
   /** The model library changed (clients reload it). */
@@ -122,6 +124,7 @@ function agentWrittenFiles(p: Project, sourceDir: string | undefined, inside: (a
     for (const sym of doc.symbols) {
       const lib = sym.fields["Sim.Library"];
       if (!lib || (!agentRuns && lastBy(p, sym.uuid)?.kind !== "agent")) continue;
+      if (genericModel(lib)) continue;
       const f = resolveLibrary(lib, sourceDir);
       if (!f || !inside(f)) out.push(`${sym.annotations[0]?.reference ?? sym.uuid}'s Sim.Library reads ${lib}`);
     }
@@ -231,6 +234,12 @@ export function genericModelDir(): string {
     if (!existsSync(f) || readFileSync(f, "utf8") !== text) writeFileSync(f, text);
   }
   return dir;
+}
+
+/** One of Qixi's own generic model files, named exactly: its text comes from this program, so an agent may read and run it. */
+function genericModel(lib: string): boolean {
+  const name = /^\$\{ZHINU_GENERIC\}\/([\w.-]+)$/.exec(lib)?.[1];
+  return name !== undefined && Object.hasOwn(genericModelFiles(), name);
 }
 
 /** A Sim.Library path as a file on this computer: ${VAR} expanded (${ZHINU_GENERIC}: the generic library's models), relative to the design's folder. */
@@ -828,6 +837,7 @@ export function simHandlers(host: SimHost): Handlers {
       try {
         const run = () => (stretch?.signal?.throwIfAborted(), stretch?.check?.(), runTest(prep, client.actor, { name, text: [text, ...(put?.lines ?? [])].join("\n") }, join(view, pointRel), { ...(saveAll ? { saveAll } : {}), ...(stretch && put ? { stretch, point: { params: [], alters: put.alters }, onStart: (id: string) => stopWith(stretch.signal, id) } : {}), label: stretch ? "simulate a stretch of the live run in detail" : `simulate ${name}` }));
         r = await (ended ? withJobSlot(run) : run());
+        host.still?.(); // an answer in a shared room that was stopped meanwhile keeps nothing
       } catch (err) {
         rmSync(join(view, runRel), { recursive: true, force: true });
         throw err;

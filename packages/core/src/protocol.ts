@@ -1334,7 +1334,7 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * built-in chat and the MCP bridge list them from here and run them with addons.tool.run (the session
    * runs the tool as the caller). `prompts`: their system-prompt sections.
    */
-  "addons.tools": { params: Record<string, never>; result: { tools: HostToolInfo[]; prompts: { module: string; text: string }[] } };
+  "addons.tools": { params: Record<string, never>; result: { /** The one that asks may use no tools in its chat (Qixi Q0572). */ words?: true; tools: HostToolInfo[]; prompts: { module: string; text: string }[] } };
   "addons.tool.run": { params: { name: string; args?: unknown }; result: { text: string; isError: boolean } };
   /**
    * How often each "/" chat command was used on this machine (D0148): local only, never sent anywhere.

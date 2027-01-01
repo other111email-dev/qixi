@@ -8,6 +8,7 @@ export type { ChatEvent };
 const SHORT = {
   steps: (n: number) => `This answer isn't finished: Qixi stops the AI after ${n} steps for one message. Write "Go on" and it goes on from here.`,
   long: () => 'This answer isn\'t finished: it became longer than this AI may write at once. Write "Go on" and it goes on from here.',
+  tokens: (n: number) => `This answer isn't finished: one answer may write at most ${n.toLocaleString("en")} tokens.`,
   declined: () => "The AI declined to answer this.",
 };
 export const cutShort = (why: keyof typeof SHORT, steps = 0): ChatEvent => ({ type: "info", text: SHORT[why](steps), short: true });
@@ -53,6 +54,8 @@ export interface TurnContext {
   signal: AbortSignal;
   /** Most model round trips per user message (tool loops stop here). */
   maxSteps: number;
+  /** Most tokens that the model may write for this message, in all its steps together, its thinking among them (Qixi Q0572). Then there are no steps beyond `maxSteps` either. */
+  tokens?: number;
   /**
    * A tool of the provider's own wants the person's yes (Claude Code's permission prompts, Qixi Q0015): the host shows a
    * card and resolves with the answer. `signal` aborts when the provider takes the question back. Absent: refused.
@@ -60,6 +63,17 @@ export interface TurnContext {
   askPermission?(req: PermissionAsk, signal: AbortSignal): Promise<PermissionReply>;
   /** Tokens used by one model call, for providers that report them (session map, D0078). */
   usage?(u: { input: number; output: number }): void;
+}
+
+/** What is left of `TurnContext.tokens`; a service that doesn't say what an answer took counts by its length, rather too much than too little. */
+export class WrittenTokens {
+  left: number;
+  constructor(most: number | undefined) {
+    this.left = most ?? Number.POSITIVE_INFINITY;
+  }
+  wrote(said: number | undefined, answer: unknown): void {
+    this.left -= said ?? Math.ceil((JSON.stringify(answer) ?? "").length / 3);
+  }
 }
 
 /** A conversation with one model. Each provider keeps its own native history. */

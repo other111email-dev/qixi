@@ -133,7 +133,7 @@ test("the card: simple answers, a list of rules, and agents that call each other
   await expect(asks).toBeVisible();
   expect(await one("rooms_read", {})).not.toMatch(/calls you, and your person lets/);
   await shot(ben, "card-asked");
-  await asks.getByRole("button", { name: /^Let it/ }).click();
+  await asks.getByRole("button", { name: "Talk" }).click();
   await expect(asks).toHaveCount(0);
   await expect.poll(() => one("rooms_read", {})).toMatch(/Another agent of your person's[^\n]*Ben's Codex[^\n]*calls you/);
 
@@ -157,15 +157,15 @@ test("the card: simple answers, a list of rules, and agents that call each other
   await expect(rest.getByRole("combobox")).toHaveValue("ask");
   await rules.getByRole("combobox", { name: "Add a rule" }).selectOption("All people");
   const everybody = rules.getByRole("group", { name: "Rule for All people" });
-  await everybody.getByRole("combobox", { name: "May call" }).selectOption("Yes");
-  await expect(everybody.getByRole("combobox", { name: "May call" })).toHaveValue("yes");
-  // What a Yes costs is said in the rule.
+  await everybody.getByRole("combobox", { name: "May", exact: true }).selectOption("Talk");
+  await expect(everybody.getByRole("combobox", { name: "May", exact: true })).toHaveValue("yes");
+  // What a Talk costs is said in the rule.
   await expect(everybody.getByText("Also my AIs with a key: I pay")).toBeVisible();
   await rules.getByRole("combobox", { name: "Add a rule" }).selectOption("Mei");
   const hers = rules.getByRole("group", { name: "Rule for Mei", exact: true });
   await hers.getByRole("combobox", { name: "Which agent" }).selectOption("Claude Code");
-  await hers.getByRole("combobox", { name: "May call" }).selectOption("No");
-  await expect(hers.getByRole("combobox", { name: "May call" })).toHaveValue("off");
+  await hers.getByRole("combobox", { name: "May", exact: true }).selectOption("No");
+  await expect(hers.getByRole("combobox", { name: "May", exact: true })).toHaveValue("off");
   // The agent on the computer is offered for Ben's own agents alone: nobody else reaches it.
   await expect(hers.getByRole("option", { name: "Codex", exact: true })).toHaveCount(0);
   await rules.getByRole("combobox", { name: "Add a rule" }).selectOption("My own agents");
@@ -185,7 +185,7 @@ test("the card: simple answers, a list of rules, and agents that call each other
   // Not in one click: what would open is shown first, and nobody gets in by looking.
   await row.getByRole("radio", { name: "Fine grained" }).click();
   const first = card.getByRole("group", { name: "Not in force yet" });
-  await expect(first.getByRole("group", { name: "Rule for All people" }).getByRole("combobox", { name: "May call" })).toHaveValue("yes");
+  await expect(first.getByRole("group", { name: "Rule for All people" }).getByRole("combobox", { name: "May", exact: true })).toHaveValue("yes");
   await expect(row.getByRole("radio", { name: "Nobody" })).toBeChecked();
   expect(await calls("@Ben's Claude Code, now?")).toEqual(["off"]);
   await shot(ben, "card-first-look");
@@ -194,14 +194,14 @@ test("the card: simple answers, a list of rules, and agents that call each other
   await row.getByRole("radio", { name: "Fine grained" }).click();
   await first.getByRole("button", { name: "Use these rules" }).click();
   await expect(first).toHaveCount(0);
-  await expect(everybody.getByRole("combobox", { name: "May call" })).toHaveValue("yes");
+  await expect(everybody.getByRole("combobox", { name: "May", exact: true })).toHaveValue("yes");
   await expect(rules).toContainText("The more exact rule wins.");
   await expect(card).toContainText("All and Any include your AIs with a key, also those you add later. They answer at your cost");
   // My own agents: No, and the card doesn't say that they may.
   await expect(card).toContainText("Your agents may call each other at most");
   const mine = rules.getByRole("group", { name: "Rule for My own agents" });
   await mine.getByRole("combobox", { name: "Which agent" }).selectOption("Any");
-  await mine.getByRole("combobox", { name: "May call" }).selectOption("No");
+  await mine.getByRole("combobox", { name: "May", exact: true }).selectOption("No");
   await expect(card).not.toContainText("Your agents may call each other at most");
 
   // A page that missed a change writes nothing over it, and shows it.
@@ -236,7 +236,7 @@ test("the card: simple answers, a list of rules, and agents that call each other
   await its.getByRole("group", { name: "Rule for everyone else" }).getByRole("combobox").selectOption("No");
   await expect.poll(async () => (await her.call("rooms.mine", {})).access!.here).toMatchObject({ is: "rules", rest: "off", rules: [{ may: "yes" }] });
   await its.getByRole("combobox", { name: "Which agent" }).selectOption("My AIs with a key");
-  await its.getByRole("combobox", { name: "May call" }).first().selectOption("Ask me first");
+  await its.getByRole("combobox", { name: "May", exact: true }).first().selectOption("Ask me first");
   await expect.poll(async () => (await her.call("rooms.mine", {})).access!.here.rules).toMatchObject([{ which: "keys", may: "ask" }]);
   expect(await cutOff(its)).toEqual([]);
   expect(await its.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);

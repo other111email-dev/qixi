@@ -23,7 +23,8 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { type Actor, type AgentAccess, oldAccess, ROOM_LIMITS, samePerson, type RoomAbout, type RoomCallState, type RoomFile } from "@zhinu/core";
+import { type Actor, type AgentAccess, ROOM_LIMITS, type RoomAbout, type RoomCallState, type RoomFile } from "@zhinu/core";
+import { oldAccess, samePerson } from "@zhinu/core/agent-access";
 
 export const ROOMS_SCHEMA_VERSION = 1;
 /**
@@ -53,6 +54,8 @@ export interface KeptCall extends Whom {
   /** Who said yes or no, and when; none: by the person's setting. */
   by?: string;
   at?: string;
+  /** With a yes of its person: it may change designs for this message, this once (Q0572). Gone with the yes. */
+  design?: true;
   /** Of an AI's call of its own person's program that isn't made, or one that waited until a rule said No (Q0572): why, for that person. */
   why?: string;
   /** Only in messages from before 2026-12-30: not named in the words, its own person wrote again soon after its answer (Q0124). */
@@ -300,8 +303,8 @@ export class Room {
   }
 
   /** Just those calls of the message `id` that `which` takes get this answer, and no other one of the same person's. False: none does. */
-  decide(id: string, which: (c: KeptCall) => boolean, to: { state: RoomCallState; by: string; at: string; why?: string }): boolean {
-    const hit = (m: KeptMessage | undefined) => (m?.calls ?? []).filter((c) => c.state !== to.state && which(c));
+  decide(id: string, which: (c: KeptCall) => boolean, to: { state: RoomCallState; by: string; at: string; why?: string; design?: true }): boolean {
+    const hit = (m: KeptMessage | undefined) => (m?.calls ?? []).filter((c) => (c.state !== to.state || c.design !== to.design) && which(c));
     if (!hit(this.messages().find((x) => x.id === id)).length) return false;
     this.change((all) => {
       const m = all.find((x) => x.id === id), now = hit(m);
@@ -309,7 +312,7 @@ export class Room {
       // A line about a person's agent is for all of theirs that the message calls, in an older Qixi too: where not all are meant, the message itself is written anew.
       const lines = new Map<string, object>(), some = now.some((c) => !c.ai && m.calls!.some((x) => x.agent && sameWhom(x, c) && !now.includes(x)));
       for (const c of now) lines.set(`${whomKey(c)} ${c.ai?.id ?? ""}`, { set: id, call: { name: c.name, ...(c.person !== undefined ? { person: c.person } : {}), ...(c.ai ? { ai: c.ai.id } : {}), ...to } });
-      for (const c of now) Object.assign(c, to);
+      for (const c of now) set(c, to);
       this.sizes.delete(m);
       // Answers are lines of their own; many of them are put into their messages.
       if (some || statSync(this.file).size > this.bytes().words + SPARE) this.rewrite(all);
@@ -411,8 +414,12 @@ export const author = (m: KeptMessage): Whom => m.discord?.is ?? m.ai?.of ?? wri
 export const writer = (m: KeptMessage): Whom => ({ name: m.by, ...(m.person !== undefined ? { person: m.person } : {}) });
 
 const meant = (c: KeptCall, call: (Whom & { ai?: string }) | undefined): boolean => (call?.ai === undefined ? !!c.agent && sameWhom(c, call) : c.ai?.id === call.ai);
-function decide(m: KeptMessage | undefined, call: (Whom & { ai?: string; state: RoomCallState; by: string; at: string; why?: string }) | undefined): void {
-  if (call) for (const c of m?.calls ?? []) if (meant(c, call)) Object.assign(c, { state: call.state, by: call.by, at: call.at, ...(call.why !== undefined ? { why: call.why } : {}) });
+function decide(m: KeptMessage | undefined, call: (Whom & { ai?: string; state: RoomCallState; by: string; at: string; why?: string; design?: true }) | undefined): void {
+  if (call) for (const c of m?.calls ?? []) if (meant(c, call)) set(c, call);
+}
+function set(c: KeptCall, { state, by, at, why, design }: { state: RoomCallState; by: string; at: string; why?: string; design?: true }): void {
+  delete c.design;
+  Object.assign(c, { state, by, at, ...(why !== undefined ? { why } : {}), ...(design === true && c.ai && state === "yes" ? { design } : {}) });
 }
 
 function react(m: KeptMessage | undefined, who: Whom | undefined, emoji: string | undefined, at = ""): void {

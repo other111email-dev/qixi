@@ -100,11 +100,11 @@ export function pageIds(files: readonly string[]): Record<string, string> {
 const actorLine = (a: Actor): Record<string, unknown> =>
   a.kind === "human"
     ? { by: a.id, ...(a.role ? { role: a.role } : {}) }
-    : { by: a.model, agent: { id: a.id, provider: a.provider }, ...(a.onBehalfOf ? { for: a.onBehalfOf } : {}), ...(a.role ? { role: a.role } : {}) };
+    : { by: a.model, agent: { id: a.id, provider: a.provider }, ...(a.onBehalfOf ? { for: a.onBehalfOf } : {}), ...(a.askedBy ? { asked: a.askedBy } : {}), ...(a.role ? { role: a.role } : {}) };
 function actorOf(l: Record<string, unknown>): Actor {
   const role = l.role as Actor["role"];
   const ag = l.agent as { id: string; provider: string } | undefined;
-  if (ag) return { kind: "agent", id: ag.id, model: String(l.by), provider: ag.provider, ...(l.for ? { onBehalfOf: String(l.for) } : {}), ...(role ? { role } : {}) };
+  if (ag) return { kind: "agent", id: ag.id, model: String(l.by), provider: ag.provider, ...(l.for ? { onBehalfOf: String(l.for) } : {}), ...(l.asked ? { askedBy: l.asked as { name: string; message?: string } } : {}), ...(role ? { role } : {}) };
   return { kind: "human", id: String(l.by), ...(role ? { role } : {}) };
 }
 const sameActor = (a: Actor, b: Actor) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));

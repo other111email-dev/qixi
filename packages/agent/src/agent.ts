@@ -16,6 +16,9 @@ import { notOffered } from "./tool-search.ts";
 import { hostTool, runTool, type ToolContext, type ToolDef, TOOLS, toolsFor } from "./tools.ts";
 
 
+/** Only me, with its person's No to tools there (Qixi Q0572). */
+const NO_TOOLS = "Your person lets you use no tools in this chat (Your account, Your agents): answer with words alone, and say so when they ask for something that needs one.";
+
 export const DEFAULT_CONFIG: ChatConfig = { provider: "openai-compatible", model: "", baseUrl: "http://localhost:11434/v1" };
 
 /**
@@ -197,13 +200,15 @@ export class ChatAgent {
       const mode = await Promise.resolve(this.tools.call("prefs.get", {})).then((p) => agentChangesLine(agentEditsOf(p)), () => undefined);
       const given = this.context(), about: ContextPart[] = typeof given === "string" ? [{ about: "what is open", text: given }] : (given ?? []).slice();
       if (mode) about.push({ about: "agents' changes", text: mode });
-      const context = about.map((p) => p.text).join("\n\n") || undefined;
       // Only the tools of add-ons that are on (D0127); read each message, so turning one on applies to the next.
       const own = await this.tools.call("features.list", {}).then((f) => toolsFor(new Set(f.on)), () => TOOLS);
       // Host add-ons' tools and prompt sections (D0225), for those that are on; none from an older Zhinü.
       const host = await Promise.resolve(this.tools.call("addons.tools", {})).catch(() => undefined);
       const extra: ToolDef[] = (host?.tools ?? []).map(hostTool);
-      const tools = [...own, ...extra];
+      const tools = host?.words ? [] : [...own, ...extra]; // none where its person said No to tools in Only me (Qixi Q0572)
+      // A conversation that had tools goes on with them in its list, so it is told.
+      if (host?.words) about.push({ about: "your tools", text: NO_TOOLS });
+      const context = about.map((p) => p.text).join("\n\n") || undefined;
       const offered = new Set(tools.map((t) => t.name));
       const addons = (host?.prompts ?? []).map((p) => p.text).join("\n\n");
       const base = addons ? `${SYSTEM_PROMPT}\n\n${addons}` : SYSTEM_PROMPT;
@@ -228,7 +233,7 @@ export class ChatAgent {
             // Porting (batch 32 g11, D0509) is a long job by design (a design takes tens of tool calls, a folder
             // hundreds): once the agent reads the porting guide, this message may take up to PORT_STEPS steps.
             if (name === "schematic_porting_guide") ctx.maxSteps = Math.max(ctx.maxSteps, PORT_STEPS);
-            return offered.has(name) ? runTool(name, args, this.tools, extra) : Promise.resolve({ text: `Error: ${notOffered(name)}`, isError: true });
+            return offered.has(name) ? runTool(name, args, this.tools, extra) : Promise.resolve({ text: `Error: ${host?.words ? NO_TOOLS : notOffered(name)}`, isError: true });
           },
           emit: watch,
           signal: ac.signal,

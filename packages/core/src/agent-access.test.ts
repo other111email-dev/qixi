@@ -1,11 +1,11 @@
 /** Who may call a person's agents (Q0572): each rule once, and every mix of the settings of before against what they said then. */
 import { expect, it } from "vitest";
-import { type AccessCaller, accessOf, type AccessWhom, type AgentAccess, answersFromServer, type CallRow, type CallRule, type KeptAccess, mayCall, type MayCall, mayUseTools, oldAccess, opensMore } from "./agent-access.ts";
+import { type MayAll, type AccessCaller, accessOf, type AccessWhom, type AgentAccess, answersFromServer, type CallRow, type CallRule, type KeptAccess, mayCall, type MayCall, mayUseTools, oldAccess, opensMore } from "./agent-access.ts";
 
 const GEORGE = { name: "George", person: "p-george" }, MEI = { name: "Mei", person: "p-mei" }, KAI = { name: "Kai", person: "discord:111" }, LEO = { name: "Leo", person: "discord:222" };
 const CODEX = "program:codex", CLAUDE = "program:claude", GEMINI = "own:gemini";
 const is = (who: AccessWhom | undefined, agents = false): AccessCaller => ({ who, agents, own: false }), mine: AccessCaller = { agents: true, own: true };
-const rules = (list: CallRule[], rest: MayCall = "off"): CallRow => ({ is: "rules", rules: list, rest });
+const rules = (list: CallRule[], rest: MayAll = "off"): CallRow => ({ is: "rules", rules: list, rest });
 const person = (who: AccessWhom, may: MayCall, which: CallRule["which"] = "any"): CallRule => ({ who: { kind: "person", who }, which, may });
 const all = (kind: "people" | "agents" | "myAgents", may: MayCall, which: CallRule["which"] = "any"): CallRule => ({ who: { kind }, which, may });
 
@@ -77,7 +77,7 @@ const CALLERS: { c: AccessCaller; there: boolean }[] = [
   ...[undefined, GEORGE, MEI].flatMap((p) => [{ c: is(p), there: false }, { c: is(p, true), there: false }]), { c: mine, there: false }, ...[undefined, KAI, LEO].map((p) => ({ c: is(p), there: true })),
 ];
 const AGENTS = ["program", CODEX, CLAUDE, "connect:codex", GEMINI, "own:anthropic"];
-const open = { off: 0, ask: 1, yes: 2 };
+const open: Record<MayCall, number> = { off: 0, ask: 1, yes: 2, design: 3 };
 const now = (a: AgentAccess, c: AccessCaller, there: boolean, ai: string) => mayCall(there ? a.discord : a.here, c, ai);
 
 it("carried over, every mix of the five settings is as it was for everybody and every agent; only under Ask me first a call waits that was refused", () => {
@@ -112,7 +112,7 @@ it("the simple ones come out simple", () => {
 });
 
 it("put back to before, nobody is let in whom these rules don't let in", () => {
-  const some: CallRule["who"][] = [{ kind: "person", who: GEORGE }, { kind: "personsAgents", who: GEORGE }, { kind: "myAgents" }, { kind: "people" }, { kind: "agents" }], which: CallRule["which"][] = ["any", "keys", { one: CODEX }, { one: GEMINI }], may: MayCall[] = ["off", "ask", "yes"];
+  const some: CallRule["who"][] = [{ kind: "person", who: GEORGE }, { kind: "personsAgents", who: GEORGE }, { kind: "myAgents" }, { kind: "people" }, { kind: "agents" }], which: CallRule["which"][] = ["any", "keys", { one: CODEX }, { one: GEMINI }], may: MayAll[] = ["off", "ask", "yes"];
   // Every two rules, so that each can go against the other, with every last line.
   const one = some.flatMap((who) => which.flatMap((w) => may.map((m): CallRule => ({ who, which: w, may: m }))));
   const rows = may.flatMap((rest) => one.flatMap((x, i) => one.slice(i).map((y) => rules([x, y], rest))));
@@ -142,7 +142,22 @@ it("what opens more is told from what closes, for somebody named, for one agent,
 });
 
 it("what is only kept beside a simple answer counts as well: it would be in force at the person's next click", () => {
-  const off = (r: CallRule[], rest: MayCall = "off"): CallRow => ({ is: "off", rules: r, rest }), at = (here: CallRow): AgentAccess => ({ ...accessOf({}), here });
+  const off = (r: CallRule[], rest: MayAll = "off"): CallRow => ({ is: "off", rules: r, rest }), at = (here: CallRow): AgentAccess => ({ ...accessOf({}), here });
   expect([opensMore(at(off([])), at(off([person(MEI, "yes")]))), opensMore(at(off([person(MEI, "off"), person(GEORGE, "off")], "yes")), at(off([person(GEORGE, "off")], "yes"))), opensMore(at(off([person(MEI, "off")])), at(off([person(MEI, "off")], "ask")))]).toEqual([true, true, true]);
   expect([opensMore(at(off([person(MEI, "yes")])), at(off([]))), opensMore(at({ is: "ask", rules: [], rest: "ask" }), at(off([]))), opensMore(at(rules([person(MEI, "yes")])), at(off([person(MEI, "yes")])))]).toEqual([false, false, false]);
+});
+
+it("Change designs is for somebody named and for one's own agents, whatever a stored rule says, and is stricter than nothing (Q0572, section 3)", () => {
+  expect([mayCall(rules([person(GEORGE, "design")]), is(GEORGE), GEMINI), mayCall(rules([all("myAgents", "design")]), mine, CODEX)]).toEqual(["design", "design"]);
+  expect([mayCall(rules([all("people", "design")]), is(MEI), CODEX), mayCall(rules([all("agents", "design")]), is(MEI, true), CODEX), mayCall(rules([all("agents", "design")]), mine, CODEX)]).toEqual(["yes", "yes", "yes"]);
+  for (const l of [[person(GEORGE, "design"), person(GEORGE, "yes")], [person(GEORGE, "yes"), person(GEORGE, "design")]]) expect(mayCall(rules(l), is(GEORGE), CODEX)).toBe("yes");
+  // Neither the person's agent, nor another of the name, nor one over a rule about the AIs that cost money.
+  expect([is(GEORGE, true), is({ name: "George", person: "p-other" })].map((c) => mayCall(rules([person(GEORGE, "design")], "yes"), c, CODEX))).toEqual(["yes", "yes"]);
+  expect(mayCall(rules([person(GEORGE, "design"), all("people", "ask", "keys")]), is(GEORGE), GEMINI)).toBe("ask");
+});
+
+it("from Talk to Change designs opens more, and back doesn't; a page of before reads it as its Yes", () => {
+  const open = (may: MayCall): AgentAccess => ({ ...accessOf({}), here: rules([person(GEORGE, may)]) });
+  expect([opensMore(open("yes"), open("design")), opensMore(open("design"), open("yes"))]).toEqual([true, false]);
+  expect(oldAccess(open("design"))).toEqual(oldAccess(open("yes")));
 });

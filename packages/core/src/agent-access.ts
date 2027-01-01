@@ -9,8 +9,10 @@
  * that AI, or about those with a key, to more people. And whoever has the name of somebody a rule keeps out, and is somebody else, is asked first.
  */
 
-/** The stricter first. */
-export type MayCall = "off" | "ask" | "yes";
+/** One answer for everybody, the stricter first. "yes": they talk to it, in words. */
+export type MayAll = "off" | "ask" | "yes";
+/** What a rule says. "design": talk, and where the agent may use tools, it may change designs for them (section 3): only for somebody named, and for one's own agents. */
+export type MayCall = MayAll | "design";
 /** Somebody, by the id the sign-in list gives them; `discord:<id>` for an account there. None where nobody signs in. */
 export interface AccessWhom { name: string; person?: string }
 /** In the row for Discord only `person` and `people`: no agent writes from there. */
@@ -19,7 +21,9 @@ export type AccessWho<P = AccessWhom> = { kind: "person" | "personsAgents"; who:
 export type AccessWhich = { one: string } | "keys" | "any";
 export interface CallRule<P = AccessWhom> { who: AccessWho<P>; which: AccessWhich; may: MayCall }
 /** `is`: one answer for everybody, and the rules are kept and don't count; "rules": they do, and `rest` is for whoever none is about. */
-export interface CallRow<P = AccessWhom> { is: MayCall | "rules"; rules: CallRule<P>[]; rest: MayCall }
+export interface CallRow<P = AccessWhom> { is: MayAll | "rules"; rules: CallRule<P>[]; rest: MayAll }
+/** Whether a rule about them may say "design": never one about everybody of a kind. */
+export const mayDesignFor = (w: AccessWho<unknown>): boolean => w.kind === "person" || w.kind === "personsAgents" || w.kind === "myAgents";
 export interface ToolRow { is: "no" | "yes" | "rules"; rules: { one: string; may: boolean }[]; rest: boolean }
 /** Only me, Qixi's shared chats, and those linked with Discord. */
 export type ToolPlace = "me" | "here" | "discord";
@@ -41,8 +45,9 @@ export const samePerson = (a: AccessWhom | undefined, b: AccessWhom | undefined)
 const THERE = "discord:";
 const isThere = (p: AccessWhom): boolean => !!p.person?.startsWith(THERE);
 
-const OPEN: Record<MayCall, number> = { off: 0, ask: 1, yes: 2 };
-export const stricter = (...all: MayCall[]): MayCall => all.reduce((a, b) => (OPEN[b] < OPEN[a] ? b : a), "yes");
+const OPEN: Record<MayCall, number> = { off: 0, ask: 1, yes: 2, design: 3 };
+export const stricter = (...all: MayCall[]): MayCall => all.reduce((a, b) => (OPEN[b] < OPEN[a] ? b : a), "design");
+const talks = (m: MayCall): MayAll => (m === "design" ? "yes" : m);
 
 /** Whether it answers from the server, on a key: neither a program with a window of its own nor one on its person's computer through Qixi Connect. */
 export const answersFromServer = (id: string): boolean => id !== "program" && !/^(program|connect):/.test(id);
@@ -65,25 +70,26 @@ const namesake = (w: AccessWho, c: AccessCaller): boolean => "who" in w && (w.ki
 export function mayCall(row: CallRow, c: AccessCaller, agent: string): MayCall {
   if (row.is !== "rules") return row.is;
   // Of all the rules, and of those that say more than Any: the latter are about an AI with a key as such.
-  let best = -1, may: MayCall = row.rest, most: MayCall = "yes", bestKey = -1, key: MayCall = "yes", named = false;
+  let best = -1, may: MayCall = row.rest, most: MayCall = "design", bestKey = -1, key: MayCall = "design", named = false;
   for (const r of row.rules) {
     const who = aboutWho(r.who, c), which = aboutWhich(r.which, agent);
     if (which === undefined) continue;
     if (who === undefined) {
       // A Yes for the one who has gone is nobody else's, and their No isn't forgotten: the person is asked about the new one.
-      if (namesake(r.who, c) && r.may !== "yes") most = "ask";
+      if (namesake(r.who, c) && OPEN[r.may] < OPEN.yes) most = "ask";
       continue;
     }
     named ||= "who" in r.who;
-    const exact = who * 3 + which;
-    if (exact > best) (best = exact), (may = r.may);
-    else if (exact === best) may = stricter(may, r.may);
+    // Wherever it came from: about everybody of a kind it says no more than talk.
+    const its = mayDesignFor(r.who) ? r.may : talks(r.may), exact = who * 3 + which;
+    if (exact > best) (best = exact), (may = its);
+    else if (exact === best) may = stricter(may, its);
     if (which > 0 && answersFromServer(agent)) {
-      if (exact > bestKey) (bestKey = exact), (key = r.may);
-      else if (exact === bestKey) key = stricter(key, r.may);
+      if (exact > bestKey) (bestKey = exact), (key = its);
+      else if (exact === bestKey) key = stricter(key, its);
     }
   }
-  return stricter(may, key, named ? "yes" : most);
+  return stricter(may, key, named ? "design" : most);
 }
 export function mayUseTools(row: ToolRow, agent: string): boolean {
   if (row.is !== "rules") return row.is === "yes";
@@ -91,8 +97,8 @@ export function mayUseTools(row: ToolRow, agent: string): boolean {
   return its.length ? its.every((r) => r.may) : row.rest;
 }
 
-const from = (w: KeptAccess["whenCalled"]): MayCall => (w === "itself" ? "yes" : w ?? "ask");
-const back = (m: MayCall) => (m === "yes" ? "itself" : m);
+const from = (w: KeptAccess["whenCalled"]): MayAll => (w === "itself" ? "yes" : w ?? "ask");
+const back = (m: MayCall) => (m === "yes" || m === "design" ? "itself" : m);
 
 /** What a person set, in today's form: as they set it, or read from the settings of before. Of those nobody gets more than they had. */
 export function accessOf(s: Readonly<KeptAccess>): AgentAccess {
@@ -149,7 +155,7 @@ export function opensMore(was: AgentAccess, now: AgentAccess): boolean {
 /** The settings of before that come nearest and let nobody in who isn't let in by these: what an older Qixi goes by if it is put back. */
 export function oldAccess(a: AgentAccess): Omit<KeptAccess, "access"> {
   const agents = agentsIn([a.here, a.discord]), programs = agents.filter((x) => !answersFromServer(x)), keyed = agents.filter(answersFromServer);
-  const least = (row: CallRow, callers: readonly AccessCaller[], which: readonly string[]) => stricter(...callers.flatMap((c) => which.map((x) => mayCall(row, c, x))));
+  const least = (row: CallRow, callers: readonly AccessCaller[], which: readonly string[]) => talks(stricter(...callers.flatMap((c) => which.map((x) => mayCall(row, c, x)))));
   const there = (who?: AccessWhom): AccessCaller[] => [{ who, agents: false, own: false }], mine: AccessCaller[] = [{ agents: true, own: true }];
   const people = peopleIn(a.here), accounts = peopleIn(a.discord);
   const allow = people.filter((p) => least(a.here, both(p), programs) === "yes"), allowThere = accounts.filter((p) => least(a.discord, there(p), programs) === "yes");

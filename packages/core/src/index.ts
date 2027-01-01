@@ -172,7 +172,9 @@ export * from "./lab-protocol.ts";
 export type * from "./lab-shared-protocol.ts";
 export * from "./agent-names.ts";
 export * from "./ai-short-names.ts";
-export * from "./agent-access.ts";
+// Their functions by their own path (@zhinu/core/agent-access, /room-tools-allowed): only rooms and the card need them, not every reader of a model (read-off-thread.test.ts).
+export type * from "./agent-access.ts";
+export type * from "./room-tools-allowed.ts";
 export * from "./rooms-protocol.ts";
 export * from "./own-calls-protocol.ts";
 export * from "./safety-protocol.ts";

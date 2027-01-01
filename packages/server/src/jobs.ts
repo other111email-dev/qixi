@@ -219,9 +219,9 @@ export class JobRunner {
   }
 
   /** Stop everything of a person's, and let nothing more of it start (the next points of a run). */
-  endWork(w: PersonWork): void {
+  endWork(w: PersonWork, by = LEFT): void {
     w.ended = true;
-    for (const l of [...this.live.values()]) if (l.work === w) l.cancel(LEFT);
+    for (const l of [...this.live.values()]) if (l.work === w) l.cancel(by);
   }
   /** @internal A job for somebody who may no longer be here: listed as stopped, never started. */
   refused<T>(info: Omit<JobInfo, "id" | "startedAt" | "state">): Job<T> | undefined {

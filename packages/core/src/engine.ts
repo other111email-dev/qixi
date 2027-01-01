@@ -61,6 +61,8 @@ export interface Host {
   now(): string;
   /** A new unique id (UUID). */
   newId(): string;
+  /** Asked before the project is changed: throws when whoever asked may not any more (Qixi Q0572). */
+  still?(): void;
 }
 
 export interface CommandCall {
@@ -2577,6 +2579,7 @@ export class Engine {
     const actor = Actor.parse(actorIn); // rule: agents must name model + provider
     const list = Array.isArray(calls) ? calls : [calls];
     if (list.length === 0) throw new CommandError("No commands");
+    this.host.still?.();
     const seq = this._log.length + 1;
     const now = this.host.now();
     const created: string[] = [];
@@ -2721,6 +2724,7 @@ export class Engine {
   }
 
   private replay(actorIn: Actor, kind: "undo" | "redo", anyway: boolean): UndoResult | undefined {
+    this.host.still?.();
     const actor = Actor.parse(actorIn);
     checkRole(actor, kind);
     const stack = this.stackOf(kind === "undo" ? this.undoStacks : this.redoStacks, actor);
