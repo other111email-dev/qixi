@@ -18,7 +18,7 @@ import { KbList } from "./kbs.ts";
 import { emptyOwn } from "./leaving.ts";
 import { type KbProcess, startProcess } from "./spawn.ts";
 
-const ORIGIN = "https://qixi.example.com", server: ServerMode = { origin: ORIGIN, host: "qixi.example.com", limits: DEFAULT_LIMITS };
+const ORIGIN = "https://qixi.example.com", server: ServerMode = { origin: ORIGIN, host: "qixi.example.com", limits: DEFAULT_LIMITS, rulesLater: true };
 const PROXY = { host: server.host, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https" };
 const DAY = 86_400_000, GOOGLE = { service: "google", sub: "g-1", name: "mei@example.com" } as const;
 let top: string, o: { config: string; shared: string; dir: string }, store: AccessStore, kbs: KbList, f: Front, cookie: Record<string, string>, clock: number, said: string[];

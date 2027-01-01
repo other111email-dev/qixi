@@ -42,7 +42,7 @@ export const FROM_A_NEW_BROWSER = {
   "agents.always": "free",
   // What waits for the OK to one's own agents goes to them with it.
   "safety.ai.ok": (p, c) => c.ownAgents !== undefined && String(p["id"]).trim() === c.ownAgents,
-  "safety.mine": "free", "safety.rules": "free", "safety.ai.withdraw": "free", "safety.block": "free", "safety.unblock": "free",
+  "safety.mine": "free", "safety.ai.withdraw": "free", "safety.block": "free", "safety.unblock": "free",
 
   "rooms.write": "inside", "rooms.answer": "inside", "rooms.mine": "inside", "rooms.discord.me": "inside", "rooms.discord.isMe": "inside",
   "tasks.do": "inside", "tasks.mine": "inside", "tasks.add": "inside",

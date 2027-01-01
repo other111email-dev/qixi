@@ -42,6 +42,7 @@ import { firstDrawn } from "./session.ts";
 import { ROW_ICON } from "./icons.tsx";
 import { ViewInk } from "./view-ink-layer.tsx";
 import { camTick, type CamTick, useCamTick, useValue } from "./view-stores.ts";
+import { PointersIn3d } from "./people-pointers.tsx";
 import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "@qixi/view3d/viewer";
 import { makeHighlights } from "./make-open.ts";
 import { onBreadboard } from "./workspace-rows.ts";
@@ -655,6 +656,7 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
         {!bench && model?.kind === "assembly" && <MateLayer host={host} />}
         {!bench && model?.kind === "item" && <DrawModelLayer ink={ink} host={host} />}
         {!bench && model && <FollowCam tick={tick}>{(cam) => <><DimLabels cam={cam} /><ToleranceLabel cam={cam} /></>}</FollowCam>}
+        {!no3d && (bench ? s.selected : model?.id) && <FollowCam tick={tick}>{() => <PointersIn3d on={`${bench ? "breadboard" : "3d"}:${bench ? s.selected : model!.id}`} host={host} built={built} />}</FollowCam>}
         {!no3d && cubeShown && <ViewCubeControls viewer={viewer} hot={cubeHot} />}
         {/* A tool belongs to the 3D window in front (batch 26 N3): its card shows there only. */}
         {!bench && s.slot.front && <MeasureCard host={host} />}

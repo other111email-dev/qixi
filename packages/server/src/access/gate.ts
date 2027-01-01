@@ -15,6 +15,7 @@
  *  - the phone's app signs in with them through the phone's own browser, and comes back with a code only it can use (Q0180);
  *  - where the owner allows it, an account that is nobody's here may ask to join (Q0110): one click, and it waits;
  *  - whose account is being deleted (Q0400) gets the page that says so, where they can still keep it, and nothing else;
+ *  - who hasn't agreed to the rules as they are now (Q0590) gets the page where they do, and nothing else: no page bundle, no API, no socket;
  *  - in server mode (Q0059) only under the public name in the server's settings, over https; any other Host gets 421.
  *
  * It wraps the server's `emit`, so it runs before every listener, also ones added before or after it (Vite's).
@@ -24,7 +25,7 @@ import { realpathSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { join, relative, sep } from "node:path";
 import type { Duplex } from "node:stream";
-import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, CONNECT_PATHS, CONNECT_SWITCHED, CONNECT_VERSION, DELETE_ACCOUNT_PATH, NOTICES_PATH, type PairGoesOn, type PairReply, ROOM_WATCH_PATH, SERVICE_NAME, SHARE_PATH, SHARE_WORKER_PATH, type SignInService, type WhoReply, APP_BACK, APP_OPENS, APP_SHELL } from "@zhinu/core";
+import { type AccessAccount, type AccessLevel, type AccessList, AccessRefusal, CONNECT_PATHS, CONNECT_SWITCHED, CONNECT_VERSION, DELETE_ACCOUNT_PATH, KBS_PATH, NOTICES_PATH, type PairGoesOn, type PairReply, ROOM_WATCH_PATH, RULES_VERSION, SERVICE_NAME, SHARE_PATH, SHARE_WORKER_PATH, type SignInService, type WhoReply, APP_BACK, APP_OPENS, APP_SHELL } from "@zhinu/core";
 import type { ServiceAccount } from "./accounts.ts";
 import { PICTURE_PATH } from "./pictures.ts";
 import { ASK_DAYS } from "./asks.ts";
@@ -34,7 +35,7 @@ import { fromLoopback, isLocal, localHost, localOrigin, proxied, sameOrigin } fr
 import { afterServicePage, appLeavesPage, INSTALL_FILES, pagePolicy, signInPage, wordsPage } from "./page.ts";
 import { PRIVACY_PATH, privacyPage } from "./privacy.ts";
 import { deleteAccountPage, leavingPage } from "./delete-page.ts";
-import { TERMS_PATH, termsPage } from "./terms.ts";
+import { agreePage, TERMS_PATH, termsPage } from "./terms.ts";
 import type { Notices, Said } from "../notices/notices.ts";
 import { sharedKbPath } from "./methods.ts";
 import { chatFilesOf } from "../chat-privacy.ts";
@@ -50,6 +51,7 @@ import { AccessStore, DEVICE_DAYS, IDLE_DAYS, type Named } from "./store.ts";
 
 /** One text for no key, a wrong one and one that ended: whether a key ever was one isn't said. An agent passes it on to its person, so it says what they can do. */
 const NO_KEY = "Refused: this address is for a program with a key, and this key is missing, wrong or has ended. Trying again with it doesn't help. Tell your person: they make a new one in Qixi, in Your account, Add an AI\n";
+const AGREE_FIRST = "Open Qixi in a browser and agree to its rules first";
 const CODE_OVER = "This code doesn't work: it was used, is older than 15 minutes, or a newer one was made. Copy a new line in Qixi";
 
 /** Who a request or connection is from. */
@@ -133,6 +135,7 @@ export class Gate {
     if (o.server && o.signIn === false) throw new Error("A Qixi server never runs without sign-in (QIXI_SERVER=1, Q0059)");
     this.server = o.server;
     this.signIn = !!o.signIn || !!o.server;
+    this.rulesLater = o.server ? !!o.server.rulesLater : process.env["QIXI_RULES"] === "later";
     this.store = o.store ?? new AccessStore();
     this.with = o.behind || !o.server ? undefined : new SignInWith({ origin: o.server.origin, settings: new ServiceSettings(this.store.dir), now: this.store.now, ...(o.endpoints ? { endpoints: o.endpoints } : {}) });
     this.behind = !!o.behind;
@@ -353,10 +356,73 @@ export class Gate {
     }
   }
 
+  /** This Qixi shows no rules and asks for none yet: QIXI_RULES=later, of a server's settings or beside QIXI_SIGN_IN=1. */
+  readonly rulesLater: boolean;
+  /**
+   * Who has yet to agree to the rules (Q0590): a person in a browser or an app, where people sign in. Their programs and computers go on, and
+   * can't write to others (rooms.ts). A browser that isn't confirmed yet may agree like any other, or nobody could come in with a new one.
+   */
+  mustAgree(a: Access | undefined): { person: string; again: boolean } | undefined {
+    if (!this.signIn || this.rulesLater || a?.via !== "device") return undefined;
+    try {
+      const d = this.store.byDevice(a.device!);
+      if (!d) return undefined; // nobody's any more: `standing` refuses
+      const who = { name: d.person, id: this.store.personId(d.person) };
+      return this.safety.accepted(who) ? undefined : { person: d.person, again: this.safety.agreedBefore(who) };
+    } catch (e) {
+      this.warn(e);
+      return { person: "somebody Qixi can't look up just now", again: false };
+    }
+  }
+  /** What they may still have, besides the pages that anybody gets: how to delete their account, which the front answers (kb-api.ts), and what a phone needs. */
+  private beforeRules(req: IncomingMessage, res: ServerResponse, path: string, who: { person: string; again: boolean }): boolean {
+    const get = req.method === "GET" || req.method === "HEAD";
+    if (get && INSTALL_FILES.has(path)) return false;
+    if (path === KBS_PATH && req.method === "POST" && this.store.several) return false;
+    // Only that a Qixi is here. A page that was open over an update then loads itself again, with what wasn't sent kept as always (reconnect.ts).
+    if (get && path === "/api/whoami") this.json(res, 200, {});
+    // Later, not "no": the phone's app turns its notifications off for good at a no.
+    else if (path === NOTICES_PATH) this.json(res, 503, { error: AGREE_FIRST }, { "retry-after": "900" });
+    else if (path.startsWith("/api/")) this.json(res, 403, { refused: true, agree: true, error: AGREE_FIRST });
+    else if (req.method === "GET" && (opened(req) || /text\/html/.test(String(req.headers.accept ?? "")))) this.html(res, 200, (nonce) => agreePage({ nonce, ...who, operator: this.server?.operator, host: this.server?.host }));
+    else this.text(res, 403, `${AGREE_FIRST}\n`);
+    return true;
+  }
+  /** From that page: they agree, or sign this browser out. No key gets here, and no other site's page. */
+  private async agree(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const a = this.accessOf(req), device = a?.via === "device" ? a.device! : undefined;
+    if (!device || !this.ownPage(req) || !/^application\/json\b/.test(String(req.headers["content-type"] ?? ""))) return this.json(res, 403, { error: "Only a person signed in on a page of this Qixi can say that" });
+    const body = await this.body(req, res);
+    if (body === undefined) return this.json(res, 413, { error: "That is too much at once" });
+    if (body === null) return void res.destroy();
+    let p = {} as { agree?: unknown; signOut?: unknown } | null;
+    try {
+      p = JSON.parse(body) as typeof p;
+    } catch {
+      /* said below */
+    }
+    try {
+      const d = this.store.byDevice(device), id = d && this.store.personId(d.person); // as of now, not of when the question began
+      if (!d || id === undefined) return this.json(res, 403, { error: "You're signed out here. Load this page again" });
+      if (p?.signOut === true) {
+        this.store.removeDevice(device, true);
+        return this.json(res, 200, { ok: true });
+      }
+      if (typeof p?.agree !== "number") return this.json(res, 400, { error: "Qixi doesn't know that question" });
+      if (p.agree !== RULES_VERSION) return this.json(res, 409, { error: "The rules have changed. Load this page again and read them" });
+      if (!this.safety.accepted({ name: d.person, id })) this.safety.accept({ name: d.person, id });
+      this.json(res, 200, { ok: true });
+    } catch (e) {
+      if (e instanceof AccessRefusal) return this.json(res, 409, { error: e.message });
+      this.warn(e);
+      this.json(res, 500, { error: "That didn't work. The server admin finds why in Qixi's log" });
+    }
+  }
+
   /** An upgrade that may go on: let in, and (a page) from this server's own origin, never another site's. */
   private lets(req: IncomingMessage): boolean {
     const a = this.accessOf(req);
-    if (!a || pathOf(req) === undefined || this.leaves(a)) return false;
+    if (!a || pathOf(req) === undefined || this.leaves(a) || this.mustAgree(a)) return false;
     if (a.via === "open") return localOrigin(req.headers.origin);
     if (a.via === "key") return pathOf(req) === "/rpc" && !req.headers.origin;
     return a.via === "program" || this.ownPage(req);
@@ -555,13 +621,17 @@ export class Gate {
       return true;
     }
     // Open to anybody, as the app stores ask (Q0410): the program's words, this server's public name and what its owner wrote for it.
-    if (!rebound && !this.server?.rulesLater && path === PRIVACY_PATH && (req.method === "GET" || req.method === "HEAD") && (this.signIn || isLocal(req) || encrypted(req))) {
+    if (!rebound && !this.rulesLater && path === PRIVACY_PATH && (req.method === "GET" || req.method === "HEAD") && (this.signIn || isLocal(req) || encrypted(req))) {
       this.html(res, 200, (nonce) => privacyPage({ nonce, operator: this.server?.operator, host: this.server?.host, deletes: this.signIn && !!this.store.several }));
       return true;
     }
     // The same for the rules (Q0420), where people sign in: elsewhere nobody writes to others.
-    if (!rebound && !this.server?.rulesLater && this.signIn && path === TERMS_PATH && (req.method === "GET" || req.method === "HEAD")) {
+    if (!rebound && !this.rulesLater && this.signIn && path === TERMS_PATH && (req.method === "GET" || req.method === "HEAD")) {
       this.html(res, 200, (nonce) => termsPage({ nonce, operator: this.server?.operator, host: this.server?.host }));
+      return true;
+    }
+    if (!rebound && !this.rulesLater && this.signIn && path === TERMS_PATH && req.method === "POST") {
+      void this.agree(req, res);
       return true;
     }
     // For the installed web app (Q0260), whoever asks: there is nothing of this Qixi in it.
@@ -591,6 +661,8 @@ export class Gate {
       else this.text(res, 403, "This account is being deleted\n");
       return true;
     }
+    const first = this.mustAgree(access);
+    if (first) return this.beforeRules(req, res, path, first);
     // Programs of people's own (Q0081): the one address they have, and nothing else with their key.
     if (path === "/mcp" && this.programs) {
       if (access?.via === "key") this.programs(req, res, access);
@@ -758,7 +830,7 @@ export class Gate {
     res.end(page(nonce));
   }
   private page(res: ServerResponse, status: number, form: boolean, leaving?: string) {
-    this.html(res, status, (nonce) => signInPage({ nonce, form, ...(leaving ? { leaving } : {}), services: this.services(), asking: this.store.asking(), anyone: !!this.store.anyone(), ...(this.server?.rulesLater ? { rulesLater: true as const } : {}) }));
+    this.html(res, status, (nonce) => signInPage({ nonce, form, ...(leaving ? { leaving } : {}), services: this.services(), asking: this.store.asking(), anyone: !!this.store.anyone(), ...(this.rulesLater ? { rulesLater: true as const } : {}) }));
   }
   private deviceCookie(req: IncomingMessage, r: { token: string; days?: number }): string {
     return `${this.cookieName(req)}=${r.token}; Path=/${this.https(req) ? "; Secure" : ""}; HttpOnly; SameSite=Strict${r.days ? `; Max-Age=${r.days * 86400}` : ""}`;

@@ -19,7 +19,7 @@ import type { Board, Footprint, Model3d, Point, Side } from "@zhinu/board";
 import { boardModelMatrix, type SessionClient } from "@zhinu/core";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import * as THREE from "three";
-import { anchorPoint, useViewer, drawMarkers, drawPadRings, resolveHighlight, type BoardAnchor, type BoardPick, type OverlayView } from "./api.ts";
+import { anchorPoint, useViewer, drawMarkers, drawPadRings, resolveHighlight, type BoardAnchor, type BoardPick, type OverlayView, type PointedAt } from "./api.ts";
 import { frameBox, useBoardMarkers, type ViewHandle } from "./Board2D.tsx";
 import { boardBounds, hitTest, type Hit } from "./geometry.ts";
 import { boardObjects, createScene, disposeGroup, fitCamera, stepMeshes, type Scene3D, webglAvailable } from "./scene3d.ts";
@@ -91,6 +91,8 @@ function Drawn({ board, side, highlight, background, highlightColor, useStep, on
     const ro = new ResizeObserver(() => t.resize(host.current!.clientWidth, host.current!.clientHeight));
     ro.observe(host.current!);
     three.current = t;
+    // Another person's pointer moved (Q0584): only what is drawn over the 3D picture, not the picture.
+    const unrepaint = viewer.registerRepaint(drawOverlay);
     const unproject = viewer.registerProjector({
       active: () => !!host.current?.isConnected && host.current.offsetParent !== null,
       screenOf: (a: BoardAnchor) => {
@@ -102,6 +104,8 @@ function Drawn({ board, side, highlight, background, highlightColor, useStep, on
     });
     return () => {
       unproject();
+      unrepaint();
+      viewer.emitPointer(undefined);
       ro.disconnect();
       t.dispose();
       three.current = null;
@@ -332,10 +336,10 @@ function Drawn({ board, side, highlight, background, highlightColor, useStep, on
   // Redraw the overlay when markers, overlays or highlights change.
   useEffect(() => three.current?.render(), [markers, overlays, highlight, highlightColor]);
 
-  /** What the ray under a screen point hits. */
-  const hitAt = (clientX: number, clientY: number): Hit | { net: string } | undefined => {
+  /** What the ray under a screen point hits, and where (for the other people's screens, Q0584): beside the board, in its plane. */
+  const lookAt = (clientX: number, clientY: number): { hit?: Hit | { net: string } | undefined; at?: PointedAt } => {
     const t = three.current;
-    if (!t) return undefined;
+    if (!t) return {};
     const r = glCanvas.current!.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     const ray = new THREE.Raycaster();
@@ -346,20 +350,26 @@ function Drawn({ board, side, highlight, background, highlightColor, useStep, on
       targets.push(objects.boxes);
       if (partModels) targets.push(partModels.group);
     }
+    let at: PointedAt | undefined;
     for (const hit of ray.intersectObjects(targets, true)) {
       if (!hit.object.visible) continue;
+      at ??= { x: hit.point.x, y: -hit.point.y, z: hit.point.z };
       const face = hit.object.userData.face as Side | undefined;
       if (face) {
         // Board face: the same hit test as the 2D view.
         const p = { x: hit.point.x, y: -hit.point.y };
         const h = hitTest(board, p, face, 0.2);
-        if (h) return h;
+        if (h) return { hit: h, at };
         continue;
       }
-      if (hit.object.userData.refdes) return { refdes: hit.object.userData.refdes as string };
+      if (hit.object.userData.refdes) return { hit: { refdes: hit.object.userData.refdes as string }, at };
       // An unmatched STEP part: look through it to the board.
     }
-    return undefined;
+    if (!at) {
+      const z = (Math.sign(t.camera.position.z) || 1) * (board.thickness / 2), p = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), new THREE.Vector3());
+      if (p) at = { x: p.x, y: -p.y, z };
+    }
+    return at ? { at } : {};
   };
 
   const down = useRef<{ x: number; y: number } | undefined>(undefined);
@@ -370,10 +380,16 @@ function Drawn({ board, side, highlight, background, highlightColor, useStep, on
         className="board-canvas"
         // Never the browser's menu (batch 30 e1, D0499): OrbitControls cancels it only while it is on.
         onContextMenu={(e) => e.preventDefault()}
-        onPointerDown={(e) => (down.current = { x: e.clientX, y: e.clientY })}
+        onPointerDown={(e) => {
+          down.current = { x: e.clientX, y: e.clientY };
+          // A finger has no hover: where it is put down is where it points.
+          if (e.pointerType === "touch" && e.isPrimary) viewer.emitPointer(lookAt(e.clientX, e.clientY).at);
+        }}
+        onPointerLeave={() => viewer.emitPointer(undefined)}
         onPointerMove={(e) => {
           if (e.buttons) return;
-          const h = hitAt(e.clientX, e.clientY);
+          const { hit: h, at } = lookAt(e.clientX, e.clientY);
+          viewer.emitPointer(at);
           live.current.hover = h;
           onHover(h);
         }}
@@ -381,7 +397,7 @@ function Drawn({ board, side, highlight, background, highlightColor, useStep, on
           const d = down.current;
           down.current = undefined;
           if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
-          const h = hitAt(e.clientX, e.clientY);
+          const h = lookAt(e.clientX, e.clientY).hit;
           onPick(h && "refdes" in h ? h : undefined);
         }}
         onDoubleClick={() => fit()}
@@ -425,8 +441,8 @@ function partsIn3d(boxes: Map<string, THREE.Mesh>, models: THREE.Group) {
 
 /** Board mm → overlay px, through the 3D camera. */
 function overlayView(camera: THREE.PerspectiveCamera, board: Board, side: Side, w: number, h: number): OverlayView {
-  const project = (p: Point, s: Side = side) => {
-    const v = new THREE.Vector3(p.x, -p.y, (s === "top" ? 1 : -1) * (board.thickness / 2 + 0.02)).project(camera);
+  const project = (p: Point, s: Side = side, z = (s === "top" ? 1 : -1) * (board.thickness / 2 + 0.02)) => {
+    const v = new THREE.Vector3(p.x, -p.y, z).project(camera);
     if (v.z > 1 || v.z < -1) return undefined;
     return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h };
   };

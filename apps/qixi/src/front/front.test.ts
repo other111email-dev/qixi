@@ -24,7 +24,7 @@ import { type KbEntry, KbList } from "./kbs.ts";
 import { type KbProcess, startProcess } from "./spawn.ts";
 
 const NAME = "qixi.example.com", ORIGIN = `https://${NAME}`;
-const server: ServerMode = { origin: ORIGIN, host: NAME, limits: DEFAULT_LIMITS };
+const server: ServerMode = { origin: ORIGIN, host: NAME, limits: DEFAULT_LIMITS, rulesLater: true };
 const PROXY = { host: NAME, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https" };
 const top = mkdtempSync(join(tmpdir(), "qixi-several-"));
 const o = { config: join(top, "config"), shared: join(top, "kb"), dir: join(top, "kbs") };

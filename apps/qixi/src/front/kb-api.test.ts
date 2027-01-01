@@ -15,7 +15,7 @@ import { type Front, startFront } from "./front.ts";
 import { KbList } from "./kbs.ts";
 import type { KbProcess } from "./spawn.ts";
 
-const ORIGIN = "https://qixi.example.com", server: ServerMode = { origin: ORIGIN, host: "qixi.example.com", limits: DEFAULT_LIMITS };
+const ORIGIN = "https://qixi.example.com", server: ServerMode = { origin: ORIGIN, host: "qixi.example.com", limits: DEFAULT_LIMITS, rulesLater: true };
 const PROXY = { host: server.host, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https" };
 let top: string, o: { config: string; shared: string; dir: string }, store: AccessStore, kbs: KbList, f: Front, cookie: Record<string, string>, told: Record<string, string[]>, hang = false, said: string[];
 

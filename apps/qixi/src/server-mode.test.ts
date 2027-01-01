@@ -20,7 +20,7 @@ process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "qixi-cfg-"));
 process.env.ZHINU_FEATURES = "all";
 
 const NAME = "qixi.example.com", ORIGIN = `https://${NAME}`;
-const mode: ServerMode = { origin: ORIGIN, host: NAME, limits: { ...DEFAULT_LIMITS, uploadBytes: 100_000, connections: 2, dayBytes: 400_000, freeBytes: 1 } };
+const mode: ServerMode = { origin: ORIGIN, host: NAME, limits: { ...DEFAULT_LIMITS, uploadBytes: 100_000, connections: 2, dayBytes: 400_000, freeBytes: 1 }, rulesLater: true };
 /** What Caddy and `tailscale serve` add. */
 const PROXY = { host: NAME, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https", "x-forwarded-host": NAME };
 

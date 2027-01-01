@@ -6,18 +6,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Gate } from "./gate.ts";
-import { METHOD_ACCESS } from "./methods.ts";
-import { operatorOf } from "./operator.ts";
+import { type Operator, operatorOf } from "./operator.ts";
 import { signInPage } from "./page.ts";
 import { privacyPage } from "./privacy.ts";
 import { DEFAULT_LIMITS, serverMode } from "./server-mode.ts";
 import { AccessStore } from "./store.ts";
+import { agreePage } from "./terms.ts";
 
-const HOST = "q.example.com", ANN = { name: "Ann <b>Example</b>", contact: "privacy@example.com", note: "It stands in Bern & its log is kept 14 days." };
+const HOST = "q.example.com", ANN: Operator = { name: "Ann <b>Example</b>", contact: "privacy@example.com", note: "It stands in Bern & its log is kept 14 days." };
 const open: { http: Server; gate: Gate }[] = [];
 afterEach(() => { for (const o of open.splice(0)) o.gate.close(), o.http.close(); });
 
-async function serve(operator?: typeof ANN) {
+async function serve(operator?: Operator) {
   const store = new AccessStore(mkdtempSync(join(tmpdir(), "qixi-privacy-")));
   store.invite({ person: "Mei Secretname", level: "owner", by: "x" });
   const gate = new Gate({ server: { origin: `https://${HOST}`, host: HOST, limits: DEFAULT_LIMITS, ...(operator ? { operator } : {}) }, store });
@@ -50,7 +50,7 @@ describe("the page", () => {
   it("names who runs it, their address and their note, as text", async () => {
     const { body } = await (await serve(ANN))("/privacy");
     expect(body).toContain("<h1>Privacy policy</h1>");
-    expect(body).toContain("<b>Ann &#60;b&#62;Example&#60;/b&#62;</b> runs it");
+    expect(body).toContain("Run by <b>Ann &#60;b&#62;Example&#60;/b&#62;</b>");
     expect(body).toContain('href="mailto:privacy@example.com"');
     expect(body).toContain("Bern &#38; its log");
     expect(body).not.toContain("Nobody has filled in");
@@ -68,21 +68,38 @@ describe("the page", () => {
     expect(all.some((r) => r.status === 429)).toBe(true);
   });
 
-  it("says where speech goes, as voice.ts does it: to the service the admin chose, else nowhere", async () => {
-    const { body } = await (await serve())("/privacy");
-    expect(body).toMatch(/<b>Speech:<\/b> where it is set up, everybody signed in can speak[^<]*turns it into words itself, unless its admin chose a service[^<]*only server admins can speak here[^<]*goes to that service/);
-    expect(METHOD_ACCESS["voice.transcribe"]).toBe("viewer");
+  it("says it in the words that Ben approved, 2027-01-01", () => {
+    const body = privacyPage({ nonce: "n", operator: ANN, deletes: true, host: HOST });
+    for (const x of ["that account's number, e-mail address or user name, and picture. Never a password.", "<li>People you share a knowledge base or room with.</li>", "<li>The AI service you choose, when you ask it something. Qixi asks you first, and you can take it back in Your account.</li>", "<li>The company whose computer this server runs on, and your browser's maker if you turn on notifications there.</li>", "<li>Backups keep a copy until newer ones replace them.</li>", "You have 7 days to change your mind.</li>", "and the phone asks you first."]) expect(body, x).toContain(x);
   });
 
-  it("says what a report takes along", async () => {
-    const { body } = await (await serve())("/privacy");
-    expect(body).toMatch(/when it was written, the room's title and the knowledge base's name/);
-    expect(body).toMatch(/your name and what you wrote go from the reports you sent/);
+  it("without an address: one is coming, and until then a room here", async () => {
+    const ask = await serve({ name: "Ann <i>" }), pages = [(await ask("/privacy")).body, (await ask("/terms")).body, agreePage({ nonce: "n", person: "Mei", operator: { name: "Ann <i>" } })];
+    for (const body of pages) {
+      expect(body).toContain("Run by <b>Ann &#60;i&#62;</b>. A contact address is coming soon. Until then, write to Ann &#60;i&#62; in a room here.");
+      expect(body).not.toMatch(/Nobody has filled in|mailto:|undefined/);
+    }
+    expect(pages[0]).toContain("<h1>Privacy policy</h1>");
   });
 
   it("promises to delete an account by oneself only where that is there", () => {
-    expect(privacyPage({ nonce: "n", deletes: false })).not.toContain("/delete-account");
-    expect(privacyPage({ nonce: "n", deletes: true })).toContain('href="/delete-account"');
+    const one = privacyPage({ nonce: "n", deletes: false }), several = privacyPage({ nonce: "n", deletes: true, host: HOST });
+    expect(one).not.toContain("/delete-account");
+    expect(one).toContain("stay there until whoever runs the server removes it");
+    expect(several).toContain(`href="/delete-account">${HOST}/delete-account</a>. You have 7 days`);
+    expect(several).toContain("<li>What you delete goes to a trash, and stays there until whoever runs the server removes it.</li>");
+    expect(several).toContain("What you shared may stay");
+  });
+
+  it("the rules: 13 and over, at one's own risk in Ben's words, and who runs the server as text", async () => {
+    const { status, body } = await (await serve(ANN))("/terms");
+    expect(status).toBe(200);
+    expect(body).toContain("You must be at least 13.");
+    expect(body).toContain("<li>Whoever makes Qixi and runs this server isn&#39;t liable for any damage from using it.</li>");
+    expect(body).toContain("Run by <b>Ann &#60;b&#62;Example&#60;/b&#62;</b>");
+    const nobody = (await (await serve())("/terms")).body;
+    expect(nobody).toContain("Nobody has filled in who runs this Qixi");
+    expect(nobody).not.toContain("mailto:");
   });
 
   it("is linked from the sign-in page", () => {
@@ -91,18 +108,20 @@ describe("the page", () => {
 });
 
 describe("the settings", () => {
-  it("both or neither, and an address that somebody can write to", () => {
+  it("a name, and if there is an address, one that somebody can write to", () => {
     expect(operatorOf({})).toEqual({ wrong: [] });
     expect(operatorOf({ QIXI_OPERATOR: " Ann ", QIXI_OPERATOR_CONTACT: "https://example.com/contact" })).toEqual({ wrong: [], operator: { name: "Ann", contact: "https://example.com/contact" } });
     const wrong = (contact: string) => operatorOf({ QIXI_OPERATOR: "Ann", QIXI_OPERATOR_CONTACT: contact });
-    for (const c of ["", "ann", "http://example.com", "javascript:alert(1)", "https://a:b@example.com", 'a@b.c"x']) expect(wrong(c), c).toMatchObject({ wrong: [expect.stringMatching(/QIXI_OPERATOR_CONTACT/)] });
+    for (const c of ["ann", "http://example.com", "javascript:alert(1)", "https://a:b@example.com", 'a@b.c"x']) expect(wrong(c), c).toMatchObject({ wrong: [expect.stringMatching(/QIXI_OPERATOR_CONTACT/)] });
     expect(operatorOf({ QIXI_OPERATOR_CONTACT: "a@example.com" }).wrong).toEqual([expect.stringMatching(/QIXI_OPERATOR is missing/)]);
+    expect(wrong(" ")).toEqual({ wrong: [], operator: { name: "Ann" } });
   });
 
   it("reach the server's settings", () => {
     const env = { QIXI_SERVER: "1", QIXI_PUBLIC_URL: `https://${HOST}`, ZHINU_KB: mkdtempSync(join(tmpdir(), "qixi-pkb-")), ZHINU_CONFIG_DIR: mkdtempSync(join(tmpdir(), "qixi-pcfg-")), QIXI_OPERATOR: "Ann", QIXI_OPERATOR_CONTACT: "a@example.com" };
     expect(serverMode(env, { uid: 1000 })!.operator).toEqual({ name: "Ann", contact: "a@example.com" });
-    expect(() => serverMode({ ...env, QIXI_OPERATOR_CONTACT: "" }, { uid: 1000 })).toThrow(/QIXI_OPERATOR_CONTACT/);
+    expect(serverMode({ ...env, QIXI_OPERATOR_CONTACT: "" }, { uid: 1000 })!.operator).toEqual({ name: "Ann" });
+    expect(() => serverMode({ ...env, QIXI_OPERATOR_CONTACT: "nowhere" }, { uid: 1000 })).toThrow(/QIXI_OPERATOR_CONTACT/);
   });
 });
 

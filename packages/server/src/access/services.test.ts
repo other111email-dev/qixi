@@ -31,7 +31,7 @@ beforeAll(async () => {
   for (const k of ["log", "warn", "error"] as const) vi.spyOn(console, k).mockImplementation((...a) => void said.push(a.join(" ")));
   there = await standInServices();
   const { Gate } = await import("./gate.ts");
-  const server = serverMode({ QIXI_SERVER: "1", QIXI_PUBLIC_URL: ORIGIN, ZHINU_KB: kb, ZHINU_CONFIG_DIR: cfg }, { uid: 1000 })!;
+  const server = serverMode({ QIXI_RULES: "later", QIXI_SERVER: "1", QIXI_PUBLIC_URL: ORIGIN, ZHINU_KB: kb, ZHINU_CONFIG_DIR: cfg }, { uid: 1000 })!;
   http = await serveApp(0, dist, { fixtures: kb }, { signIn: true, gate: new Gate({ store, server, endpoints: there.endpoints }) });
   port = (http.address() as AddressInfo).port;
   store.invite({ person: "Ben", level: "owner", by: "test" });
@@ -110,7 +110,7 @@ describe("not set up", () => {
     settings.set("google", undefined);
     settings.set("github", undefined);
     const b = new Browser(), page = await b.ask("/sign-in"), strip = (s: string) => s.replace(/nonce="[^"]*"/g, "");
-    expect(strip(page.body)).toBe(strip(signInPage({ nonce: "", form: true })));
+    expect(strip(page.body)).toBe(strip(signInPage({ nonce: "", form: true, rulesLater: true })));
     expect(page.body).not.toMatch(/google|github|data-with/i);
     expect((await b.start("google")).status).toBe(404);
     expect((await b.ask("/sign-in/google?code=1&state=2")).body).toContain("You need a link");

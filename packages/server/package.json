@@ -46,6 +46,7 @@
     "./open-dialog-host": "./src/open-dialog-host.ts",
     "./model-records": "./src/model-records.ts",
     "./trash": "./src/trash.ts",
+    "./operator": "./src/access/operator.ts",
     "./cell-edit": "./src/cell-edit.ts",
     "./parts": "./src/parts/host.ts",
     "./jobs": "./src/jobs.ts",
@@ -64,6 +65,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@qixi/words": "workspace:*",
     "@napi-rs/canvas": "1.1.0",
     "@qixi/step": "workspace:*",
     "@zhinu/agent": "workspace:*",

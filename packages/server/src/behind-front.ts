@@ -55,7 +55,7 @@ export interface PeopleHere {
   /** Those who belong here; `level` is theirs on the server. */
   people: readonly { id: string; name: string; level: AccessLevel; before?: true; all?: true }[];
   devices: readonly { id: string; person: string; expires: string; program?: string; /** Its AI answers in their chat (Q0270). */ computer?: true; /** What its person turned off there (Q0571). */ off?: readonly string[]; /** Nobody has said yet that this browser is theirs (Q0117). */ new?: true }[];
-  /** What those here said once (Q0420): OK to the rules and to which AI services, and whom of here, or on Discord, they blocked. */
+  /** What those here said once (Q0420): which rules they agreed to (Q0590), which AI services they said OK to, and whom of here, or on Discord, they blocked. */
   safety?: readonly SafetyHere[];
   /** Who was removed from the server: what they left here goes. The name only of somebody who was in here, or whose name somebody here has now. */
   gone: readonly { id: string; name: string; before?: true }[];
@@ -193,6 +193,10 @@ export class GateBehindFront extends Gate {
     return !!m?.keeps && m.level === "editor";
   };
   override asking(): undefined {
+    return undefined;
+  }
+  /** The front holds to it, for what it lets through. Here it would only come late: an agreement is told after it was given. */
+  override mustAgree(): undefined {
     return undefined;
   }
   override waiting(): number {

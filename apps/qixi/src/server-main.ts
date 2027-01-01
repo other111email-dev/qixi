@@ -42,6 +42,7 @@ try {
   process.exit(78); // sysexits' EX_CONFIG: starting again won't help (the service unit doesn't)
 }
 const isBehind = process.env["QIXI_BEHIND_FRONT"] === "1";
+if (server?.operator && !server.operator.contact && !isBehind) console.log(`Qixi: ${(await import("@zhinu/server/operator")).NO_CONTACT}`);
 if (severalKbs() && !isBehind) {
   try {
     if (process.env["QIXI_SEVERAL_KBS"] !== "1") throw new Error(`QIXI_SEVERAL_KBS is 1 or not set, not "${process.env["QIXI_SEVERAL_KBS"]}"`);

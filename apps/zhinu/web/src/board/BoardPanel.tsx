@@ -21,7 +21,7 @@ import { blankBoard, designBoardSketch, scaleStroke, useBoardSketchInk } from ".
 import { colors, drawSketch } from "../sketch/board-draw.ts";
 import type { OverlayView } from "./api.ts";
 import { type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { lazyChunk } from "@qixi/workbench";
+import { lazyChunk, usePointerOut } from "@qixi/workbench";
 import { useZhinu } from "../context.tsx";
 import { ReworkMenu, useAsBuilt } from "../AsBuiltLayer.tsx";
 import { asBuiltBoard } from "./asbuilt-board.ts";
@@ -38,7 +38,6 @@ import { focusNetlistNet } from "../table/netlist-focus.ts";
 import { openTab } from "../workbench/tabs.ts";
 import { BoardViewerContext, MAIN_BOARD, PEOPLE_MARKS, type BoardViewer, useBoardState, viewerFor, type BoardPick } from "./api.ts";
 import { Board2D, type ViewHandle } from "./Board2D.tsx";
-import { usePointerOut } from "../people.tsx";
 import { useLayoutPeople } from "./layout-people.ts";
 import { CheckSection, GF180_SAMPLE_TITLE } from "./CheckPane.tsx";
 import { FabReadBack, FabSection } from "./FabPane.tsx";
@@ -393,7 +392,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   const people = s.designId === designId ? z.src.people : NOBODY;
   useLayoutPeople(viewer, client, people, board, () => projectRef.current, z.dark);
   const pointerOut = usePointerOut(client, people.length > 0);
-  useEffect(() => (people.length ? viewer.onPointer((p) => pointerOut(p && { view: "layout", x: p.x, y: p.y })) : undefined), [viewer, pointerOut, people.length > 0]);
+  useEffect(() => (people.length ? viewer.onPointer((p) => pointerOut(p && { view: "layout", ...p })) : undefined), [viewer, pointerOut, people.length > 0]);
   // Probes (and the link) follow the design as this page has it, e.g. right after an agent's probe.show arrives.
   useEffect(() => {
     if (main) refreshBoardMarkers();

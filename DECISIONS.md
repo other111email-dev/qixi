@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 170 records.
+Cited in code as Q0001. 177 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -278,6 +278,13 @@ Cited in code as Q0001. 170 records.
 - **Q0573** Shared parts have versions: a design stays on the one it was made with, and a newer one is offered — proposed
 - **Q0574** The parts page on the website is the Library window to look at, reading files the library makes for it — proposed
 - **Q0575** Ink with nowhere to go stays on the page: with no cell open, for who may only look, and when a save is refused — proposed
+- **Q0577** Libraries are what one gets, updates and switches on; projects become folders — accepted
+- **Q0578** A cell looks like a cell: its folder name ends in .cell, and the Files window shows it as one item that opens — accepted
+- **Q0579** A datasheet fact keeps its words as printed, beside Qixi's standard name and unit, and who matched them — accepted
+- **Q0580** The class JLC gives a part (Basic, Preferred, Extended) is data of each part number and a filter in the Library window; the JLC library is a flat list of cells — accepted
+- **Q0583** The datasheet view aims to hold every fact of the maker's datasheet, and lists each page, table and figure as taken or not taken, with why — accepted
+- **Q0584** People on one cell see each other's pointers in every drawing and 3D window, on the same spot of the thing itself — proposed
+- **Q0590** What is deleted in a private knowledge base on a server is erased after 30 days; the privacy page and the rules are short, from 13 on, agreed to once at the first sign-in, and Setup and GitHub say "at your own risk" — proposed
 
 ### Zhinü (schematic editor)
 

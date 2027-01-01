@@ -803,6 +803,34 @@ export class Viewer {
     return this.raycaster;
   }
 
+  /**
+   * What a pointer at a point of the page is on, for another person's view of the same cell (Qixi Q0584): in the own
+   * coordinates of the body or board under it (`part`), else of what `extra`'s owner drew, else in the plane through the
+   * middle of the view.
+   */
+  placeAt(clientX: number, clientY: number): { at: Vec3; part?: string } | undefined {
+    if (this.overCube(clientX, clientY)) return undefined;
+    const ray = this.rayAt(clientX, clientY), parts = new Map<THREE.Object3D, { key: string; frame: THREE.Object3D }>();
+    if (!this.sliced) {
+      for (const [key, b] of this.bodies) if (b.group.visible) for (const m of b.meshes) parts.set(m, { key, frame: b.group });
+      for (const [key, p] of this.plates) parts.set(p.mesh, { key: `plate:${key}`, frame: p.mesh });
+    }
+    const cut = (h: THREE.Intersection) => [(h.object as THREE.Mesh).material].flat().some((m) => m?.clippingPlanes?.some((c) => c.distanceToPoint(h.point) < 0));
+    const first = ray.intersectObjects([...parts.keys()], false).find((h) => !cut(h)), own = parts.size ? undefined : ray.intersectObjects(this.extra.children, true).find((h) => h.object.visible);
+    if (first) {
+      const p = parts.get(first.object)!;
+      return { at: p.frame.worldToLocal(first.point.clone()).toArray() as Vec3, part: p.key };
+    }
+    const q = own?.point ?? ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new THREE.Vector3()), this.controls.target), new THREE.Vector3());
+    return q ? { at: q.toArray() as Vec3 } : undefined;
+  }
+  /** Where such a place is on this screen, as this view has the part now; nothing when the part isn't shown here. */
+  placeOn(p: { at: Vec3; part?: string | undefined }): { x: number; y: number } | undefined {
+    if (p.part === undefined) return this.project(p.at);
+    const body = this.bodies.get(p.part), frame = body ? (body.group.visible ? body.group : undefined) : p.part.startsWith("plate:") ? this.plates.get(p.part.slice(6))?.mesh : undefined;
+    return frame && !this.sliced ? this.project(frame.localToWorld(new THREE.Vector3(...p.at)).toArray() as Vec3) : undefined;
+  }
+
   /** How far the nearest body under a point of the page is (mm), for `extra`'s owner: what it drew behind that isn't what is pointed at. */
   depthAt(clientX: number, clientY: number): number {
     const p = this.pickPoint(clientX, clientY);

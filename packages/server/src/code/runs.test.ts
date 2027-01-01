@@ -47,7 +47,7 @@ const state = async (c: SessionClient) => (await c.call("live.state", {})).state
 const knob = (c: SessionClient, value: number, run?: string) => c.call("live.input", { ref: "RV1", input: { kind: "position", value }, ...(run ? { run } : {}) });
 
 beforeAll(async () => {
-  http = await serve(0, {}, { server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, freeBytes: 1 } } });
+  http = await serve(0, {}, { server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, freeBytes: 1 }, rulesLater: true } });
   const { c } = await page("Ben", "owner");
   first = (await c.call("examples.add", { id: PROGRAM })).designId;
   // A second cell with a program: the example once more, the first no longer known as one.

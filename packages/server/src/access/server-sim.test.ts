@@ -24,7 +24,7 @@ let http: Server;
 const store = new AccessStore();
 const open: SessionClient[] = [];
 beforeAll(async () => {
-  http = await serve(0, { fixtures: FIX }, { server: { origin: "https://q.example", host: "q.example", limits } });
+  http = await serve(0, { fixtures: FIX }, { server: { origin: "https://q.example", host: "q.example", limits, rulesLater: true } });
 });
 afterAll(() => {
   for (const c of open) c.close();

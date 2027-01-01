@@ -1,13 +1,13 @@
 /**
- * Asked before a chat first goes to an AI, the rules before one writes to others, Report… and Block (Q0420), as three people in their own
- * browsers have them, wide and on a phone. A Qixi of its own; its AI is made up. Pictures with ZHINU_SHOTS=<folder>.
+ * Asked before a chat first goes to an AI, Report… and Block (Q0420), as three people in their own browsers have them, wide and on a
+ * phone (the rules at the first sign-in: b60-agree.spec.ts). A Qixi of its own; its AI is made up. Pictures with ZHINU_SHOTS=<folder>.
  * Run: cd tests/e2e && QIXI_E2E_OWN=1 QIXI_E2E_PORT=7480 npx playwright test -c qixi/playwright.config.ts --workers=1 b58-safety
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Browser, expect, type Page, test } from "@playwright/test";
-import { connectSession, RULES_VERSION, type SessionClient } from "@zhinu/core";
+import { connectSession, type SessionClient } from "@zhinu/core";
 import { type Stub, STUB_KEY, stubAi } from "../../../packages/server/src/ai/stub.ts";
 import { endServer } from "../end-server.ts";
 import { goTo, pick } from "../phone-menus.ts";
@@ -116,14 +116,11 @@ test("before the first message to an AI: one tap, and what was typed stays", asy
   }
 });
 
-test("the rules before one writes to others, then a report and a block", async () => {
+test("a report and a block", async () => {
   test.setTimeout(240_000);
   await shared(mei);
   await box(mei).fill("Somebody here is a nuisance");
   await box(mei).press("Enter");
-  await expect(card(mei)).toContainText("Before you write to others");
-  await shot(mei, "2-rules-wide");
-  await card(mei).getByRole("button", { name: "OK" }).click();
   await expect(message(mei, "a nuisance")).toBeVisible();
   await expect(box(mei)).toHaveValue(EMPTY);
 
@@ -276,7 +273,6 @@ test("an agent that called somebody's: its person finds the question in Your acc
   };
   await program(m, "Hers");
   const mine = await program(l, "Mine");
-  await l.call("safety.rules", { version: RULES_VERSION });
   // By that name: "@Mei's agent" is the AI she chose for her chat (Q0220).
   await expect(mine.call("rooms.write", { room: "general", text: "@Mei's coding agent hello" })).rejects.toThrow(/Your account/);
   // Where the notice opens.
@@ -289,14 +285,4 @@ test("an agent that called somebody's: its person finds the question in Your acc
   await expect(goes.getByRole("button", { name: "Take back the OK for Mei's agent" })).toBeVisible();
   await mine.call("rooms.write", { room: "general", text: "@Mei's coding agent hello" });
   for (const c of [...programs, m, l]) c.close();
-});
-
-test("/terms, before signing in, on a phone", async ({ browser }) => {
-  const p = await (await browser.newContext(PHONE)).newPage();
-  await p.goto(`${BASE}/terms`);
-  await expect(p.getByRole("heading", { name: "Rules for writing to others" })).toBeVisible();
-  await expect(p.getByText("Nobody has filled in who runs this Qixi")).toBeVisible();
-  expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  if (SHOTS) await p.screenshot({ path: join(SHOTS, "10-terms-phone.png"), fullPage: true });
-  await p.context().close();
 });

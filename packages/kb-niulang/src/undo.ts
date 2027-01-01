@@ -21,7 +21,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DIRECT_TITLES, type DirectCommand, type Method, type UndoReply } from "@niulang/core";
-import { isInside } from "@zhinu/kb-host";
+import { duplicateCellIds, invalidateCellIndex, isInside } from "@zhinu/kb-host";
 
 interface FileChange { before: Buffer | null; after: Buffer | null }
 
@@ -436,8 +436,20 @@ export class UndoJournal {
     for (const l of taken) for (const rel of l.files.keys()) mayWrite(rel);
     const files = new Map<string, FileChange>();
     for (const l of taken) for (const rel of l.files.keys()) if (!files.has(rel)) files.set(rel, { before: read(join(this.root, rel)), after: null });
+    // A cell brought back must not share its id with one made meanwhile, wherever that lies (Q0007). Asked of what then stands there, as an id may come from several files.
+    const back = [...files.values()].some((c) => c.before === null), had = back ? duplicateCellIds(this.root) : undefined;
     for (const l of taken) for (const u of this.unitsOf(l)) this.put(u);
     for (const [rel, c] of files) c.after = read(join(this.root, rel));
+    if (had) {
+      invalidateCellIndex(this.root);
+      const twice = [...duplicateCellIds(this.root)].find(([id, dirs]) => dirs.length > (had.get(id)?.length ?? 1));
+      if (twice) {
+        for (const [rel, c] of files) this.put({ file: rel, before: c.before, after: c.after });
+        invalidateCellIndex(this.root);
+        const other = twice[1].filter((d) => existsSync(join(this.root, d)));
+        throw new Error(`Can't ${kind} ${lower(own.label)}: a cell with the id "${twice[0]}" is in ${other.join(" and ")} by now, and two can't share one. Nothing was changed`);
+      }
+    }
     const withThem = [...later.map((l) => ({ by: l.by, who: l.who, label: labelOf(l) })), ...(own.with ?? [])];
     const e: Entry = { seq: this.log.length + 1, ...me, label: own.label, files, kind, at: new Date().toISOString(), agent: own.agent && own.who === me.who, undid: [own.seq, ...later.map((l) => l.seq).reverse()], ...(withThem.length ? { with: withThem } : {}) };
     this.log.push(e);

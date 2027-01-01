@@ -143,7 +143,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   const personOf = (req: IncomingMessage): { id: string; name: string } | undefined => {
     const a = gate.accessOf(req), d = a?.device ? gate.store.byDevice(a.device) : undefined, id = d && gate.store.personId(d.person);
     // Whose account is being deleted (Q0400) is in none until they keep it: what they have open closes too.
-    return id === undefined || gate.leaves(a) ? undefined : { id, name: d!.person };
+    // The same until they agree to the rules (Q0590), whatever way in: only their browsers, never a program's key.
+    return id === undefined || gate.leaves(a) || gate.mustAgree(a) ? undefined : { id, name: d!.person };
   };
   /** For the server admin's list (Q0141): read from the sizes and days of files, never from what is in them. Kept a while, since it goes through every folder. */
   const sizes = new Map<string, { at: number; bytes: Promise<number> }>();
@@ -157,7 +158,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
     const used = lastUsed(kb, !processes.asleep(kb.id));
     return { bytes: await sizes.get(kb.id)!.bytes, ...(used ? { used } : {}) };
   };
-  const api = new KbApi({ kbs, store: gate.store, services: () => gate.services(), who: members, blocked: (who, by) => gate.safety.blocked({ name: "", id: who }, { person: by }), origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), measure, carry: carrying({ dir: o.kbs.carrying, ...(o.apart ? { apart: o.apart.carry } : {}), use: (kb, by) => awake(kb, by, true), log }) });
+  const api = new KbApi({ kbs, store: gate.store, services: () => gate.services(), who: members, blocked: (who, by) => gate.safety.blocked({ name: "", id: who }, { person: by }), mustAgree: (device) => !!gate.mustAgree({ via: "device", device }), origin: o.server.origin, changed: () => void look(), gone: (id) => processes.end(id), measure, carry: carrying({ dir: o.kbs.carrying, ...(o.apart ? { apart: o.apart.carry } : {}), use: (kb, by) => awake(kb, by, true), log }) });
   gate.seesName = (who, whose) => api.seesName(who, whose);
   /** The knowledge base a request is for, if the person asking is in it. The same answer for one that isn't there. */
   const allowed = (req: IncomingMessage): KbEntry | undefined => isIn(kbs.get(goes.get(req)?.id ?? SHARED), personOf(req)?.id);

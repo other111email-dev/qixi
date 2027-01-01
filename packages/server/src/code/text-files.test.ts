@@ -331,7 +331,7 @@ describe("on a server where people sign in", () => {
   const store = new AccessStore(), open: SessionClient[] = [];
   let at = 0, end: () => void;
   beforeAll(async () => {
-    const http = await serve(0, { fixtures: join(FIX, "kicad") }, { server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, freeBytes: 1 } } });
+    const http = await serve(0, { fixtures: join(FIX, "kicad") }, { server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, freeBytes: 1 }, rulesLater: true } });
     at = (http.address() as AddressInfo).port;
     end = () => http.close();
   });

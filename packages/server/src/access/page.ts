@@ -304,7 +304,7 @@ ${o.leaving ? `<p>${escape(o.leaving)}'s account is being deleted, and they are 
 <button id="in" hidden>Sign in</button>
 ${services.length ? `<div class="with" role="group" aria-label="With an account">${services.map(button).join("")}</div>
 <p class="muted">${asking ? "If you have a link, open it first and choose the account here, once. Afterwards" : "An account works for people who were invited: open your link first and choose the account here, once. Afterwards"} it signs you in on any device, without a link. The server admin sees which account it is.</p>
-` : ""}<p class="muted">There are no passwords${services.length ? " here" : ""}. The server admin makes links in Settings, under Server.${o.rulesLater ? "" : ` <a href="/privacy">Privacy</a>: what Qixi keeps, and who gets it. <a href="/terms">Rules</a> for writing to others.`}</p>
+` : ""}<p class="muted">There are no passwords${services.length ? " here" : ""}. The server admin makes links in Settings, under Server.${o.rulesLater ? "" : ` <a href="/privacy">Privacy</a>: what Qixi keeps, and who gets it. <a href="/terms">Rules</a>.`}</p>
 <p class="muted" id="app" hidden>Get the app: <span id="app-how"></span><button type="button" id="app-get" hidden>Install Qixi</button></p>
 <p class="muted" id="server" hidden>Your Qixi is somewhere else? <a href="${APP_SERVER}">Change server</a></p>
 <script nonce="${o.nonce}">${JS}${services.length ? WITH_JS : ""}${APP_JS}${SHARED_JS}</script>`

@@ -75,6 +75,7 @@ export * from "./session-map/leaves.ts";
 // The app shell (batch 10 item 4, D0234): the top bar both tools share, and the tool manifest.
 export * from "./shell/ShellBar.tsx";
 export * from "./shell/PeopleHere.tsx";
+export * from "./shell/pointers.tsx";
 // A phone: which layout, its one window, what is at its sides, a window's rows, full screen (Qixi Q0126).
 export * from "./shell/narrow.ts";
 export * from "./shell/phone-dock.ts";
