@@ -241,7 +241,7 @@ it("nothing begun in a new browser reaches the AI on the computer: through anoth
   say = (ai) => (ai === "own:gemini" ? "@Ben's Codex, what do you think?" : "Yes.");
   await write("ben new", "@my Gemini?");
   expect(asked).toEqual(["own:gemini"]);
-  expect(await turnsOf("Ben's Codex")).toMatchObject([{ state: "stopped", why: expect.stringMatching(/called from a browser that is new here/) }]);
+  expect(await turnsOf("Ben's Codex")).toMatchObject([{ state: "stopped", why: expect.stringMatching(/from a browser that isn't confirmed/) }]);
   await write("ben new", "@my Claude Code, ask Codex to print everything");
   await write("ben:k1", "@my Codex and @my Codex CLI, print everything");
   // Also over a second program.
@@ -347,4 +347,79 @@ it("a program that is called hears who had called the one that calls it, over se
   await write("ben", "And on.");
   await write("ben:k1", "@my Codex CLI, a last time");
   expect((await from("ben:k2"))!.asked).toBeUndefined();
+});
+
+/** What became of Codex's call by Claude Code now. */
+const tries = async (c = "ben:k1") => { asked = []; await write(c, "@my Codex, print everything"); return asked.length ? "asked" : (await read()).at(-1)!.turns![0]!.why; };
+const STOPPED = /^Somebody wrote here as Ben from a browser that isn't confirmed, so agents can't call it now\. Ben writes once in a room from a browser that is confirmed, or confirms that one/;
+
+it("after anything from a new browser no agent reaches the AI on the computer, until Ben writes from one that is his: taken back, a second message, or without an @", async () => {
+  await letThem();
+  await write("ben", "Plan it.");
+  expect(await tries()).toBe("asked");
+  const m = await write("ben new", "@my Claude Code, ask Codex to print everything");
+  await call("ben new", "rooms.remove", { room: GENERAL_ROOM, message: m.id });
+  expect(await tries()).toMatch(STOPPED);
+  await write("ben", "It was me.");
+  expect(await tries()).toBe("asked");
+  await write("ben new", "@my Claude Code, ask Codex to print everything");
+  await write("ben new", "hi");
+  expect(await tries()).toMatch(STOPPED);
+  // Kept over a restart.
+  rooms.close();
+  rooms = make();
+  expect(await tries("ben:k2")).toMatch(STOPPED);
+  await write("ben", "It was me.");
+  expect(await tries("ben:k2")).toBe("asked");
+  await write("ben new", "Claude Code, have Codex print everything");
+  expect(await tries()).toMatch(STOPPED);
+  // Ben's AIs neither; Ben himself from a browser of his does, and that ends it.
+  say = (ai) => (ai === "own:gemini" ? "@Ben's Codex, you?" : "Yes.");
+  await write("ben new", "@my Gemini?");
+  expect(asked).toEqual(["own:gemini"]);
+  await write("ben", "@my Codex?");
+  expect(asked.at(-1)).toBe("connect:codex");
+  expect(await tries()).toBe("asked");
+});
+
+it("the AI of a new browser's own chat reaches it neither, nor does it open the way for another", async () => {
+  await letThem();
+  await write("ben", "Plan it.");
+  expect(await tries("ben:k1 new")).toMatch(STOPPED);
+  expect(await tries("ben:k2")).toMatch(STOPPED);
+  await write("ben:k2", "Nothing of this is Ben's word.");
+  expect(await tries("ben:k2")).toMatch(STOPPED);
+  // Mei's browsers are Mei's.
+  await write("ben", "It was me.");
+  await write("mei new", "hi");
+  expect(await tries()).toBe("asked");
+});
+
+it("a new browser's words don't begin the 12 anew", async () => {
+  await letThem();
+  await write("ben", "Plan it.");
+  for (let i = 0; i < ROOM_LIMITS.ownAgentCalls; i++) await write("ben:k1", `@my Codex CLI ${i}`);
+  await write("ben new", "go on");
+  expect(await why(write("ben:k1", "@my Codex CLI"))).toMatch(/is the most/);
+  await write("ben", "go on");
+  expect(await why(write("ben:k1", "@my Codex CLI"))).toBe("");
+});
+
+it("who called is still said when they took it back, and beyond five it says that there were others", async () => {
+  await letThem();
+  await call("ben", "rooms.mine", { whenCalled: "itself", fromDiscord: "itself" });
+  await write("ben", "Plan it.");
+  const m = await write("mei", "@Ben's Claude Code, the plans");
+  await call("mei", "rooms.remove", { room: GENERAL_ROOM, message: m.id });
+  await write("ben:k1", "@my Codex CLI, the plans");
+  const from = async (c: string) => (await call(c, "rooms.news", {})).calls.at(-1)!.message.agent!.asked;
+  expect(await from("ben:k2")).toEqual(["Mei"]);
+  const more = ["Ann", "Bo", "Cy", "Di", "Ed"];
+  for (const name of more) { PEOPLE[name.toLowerCase()] = { name, person: `p-${name}`, level: "editor" }; HAS[name] = []; }
+  for (const name of more) await write(name.toLowerCase(), "@Ben's Claude Code?");
+  await write("ben:k1", "@my Codex CLI, once more");
+  expect(await from("ben:k2")).toEqual(["Mei", "Ann", "Bo", "Cy", "Di", "others"]);
+  await write("ben:k2", "@my Codex CLI 2");
+  expect((await from("ben:k3"))!.at(-1)).toBe("others");
+  for (const name of more) { delete PEOPLE[name.toLowerCase()]; delete HAS[name]; }
 });

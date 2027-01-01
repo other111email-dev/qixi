@@ -152,8 +152,10 @@ type Named = { who: Whom; agent?: true; program?: { id: string; name: string }; 
 const meant = (c: { agent?: true; program?: { id: string } }, w: RoomsWho): boolean => !!c.agent && (w.program === undefined || !c.program || c.program.id === w.programId);
 /** Written by this very agent, and not by another one of its person's. */
 const itself = (m: KeptMessage, w: RoomsWho): boolean => m.program !== undefined && w.program !== undefined && sameWhom(writer(m), w) && (m.programId !== undefined && w.programId !== undefined ? m.programId === w.programId : m.program === w.program);
-/** When this person last wrote themselves, here or from their account on Discord. */
-const lastWrote = (all: readonly KeptMessage[], p: Whom): string => all.reduce((t, m) => (m.program === undefined && m.at > t && sameWhom(author(m), p) ? m.at : t), "");
+/** In `KeptMessage.asked`, for those beyond the first five. */
+const OTHERS = "others";
+/** When this person last wrote themselves, here in a browser that is known to be theirs, or from their account on Discord. */
+const lastWrote = (all: readonly KeptMessage[], p: Whom): string => all.reduce((t, m) => (m.program === undefined && !m.fresh && m.at > t && sameWhom(author(m), p) ? m.at : t), "");
 /** It costs whoever runs this server: lent by an admin, or the one in Qixi's own file. */
 const byServer = (ai: string): boolean => ai.startsWith("server:") || ai === "computer";
 /** On its person's own computer, through Qixi Connect. */
@@ -322,7 +324,14 @@ export class Rooms {
       x = all.find((m) => m.id === to);
     }
     if (!x || x.ai || x.id !== call.root || x.discord || !sameWhom(writer(x), p)) return only;
-    return x.fresh ? `It was called from a browser that is new here. ${p.name} says in an earlier one, in Your account, that it is theirs` : undefined;
+    // Whom a program speaks for, or an AI, can't be followed (a call taken back, words without an @): so nothing but the person's own call, until they wrote from a browser of theirs.
+    const byPerson = x.program === undefined && call.root === call.message;
+    return x.fresh || (!byPerson && this.people().get(p).fromNew) ? `Somebody wrote here as ${p.name} from a browser that isn't confirmed, so agents can't call it now. ${p.name} writes once in a room from a browser that is confirmed, or confirms that one in Your account and writes there` : undefined;
+  }
+  /** Something was written from this window, by the person or an AI in it: whether the browser is known to be theirs is kept, also over a restart. */
+  private wroteFrom(w: RoomsWho, connection: string): void {
+    const fresh = !!this.host.isNew?.(connection);
+    if ((fresh || w.program === undefined) && fresh !== !!this.people().get(w).fromNew) this.people().set(w, (p) => { if (fresh) p.fromNew = true; else delete p.fromNew; });
   }
   /** A call among one person's own agents (Q0570), those that AIs write too: how often there may be one is `ownAgentCalls`. */
   private amongOwn(m: Member, call: { room: string; message: string }): { row?: true; not?: string } | undefined {
@@ -349,16 +358,16 @@ export class Rooms {
   private askedBy(w: RoomsWho): { asked: string[]; fresh: boolean } {
     const all = this.all().flatMap((r) => r.messages()), own = lastWrote(all, w), before = all.reduce((t, m) => (itself(m, w) && !m.ai && m.at > t ? m.at : t), ""), since = own < before ? own : before;
     const asked = new Set<string>();
-    let fresh = false;
+    let fresh = false, more = false;
     for (const m of all) {
-      const c = m.ai || m.removed || itself(m, w) ? undefined : m.calls?.find((x) => x.agent && x.state === "yes" && sameWhom(x, w) && meant(x, w));
+      const c = m.ai || itself(m, w) ? undefined : m.calls?.find((x) => x.agent && x.state === "yes" && sameWhom(x, w) && meant(x, w));
       if (!c || (c.at && c.at > m.at ? c.at : m.at) < since) continue;
       if (m.fresh) fresh = true;
       if (m.discord && !m.discord.is) asked.add("somebody on Discord");
       else if (!sameWhom(author(m), w)) asked.add(`${m.discord?.is?.name ?? m.by}${m.program !== undefined ? "'s agent" : ""}`);
-      for (const x of m.asked ?? []) asked.add(x);
+      for (const x of m.asked ?? []) if (x === OTHERS) more = true; else asked.add(x);
     }
-    return { asked: [...asked].slice(0, 5), fresh };
+    return { asked: [...[...asked].slice(0, 5), ...(more || asked.size > 5 ? [OTHERS] : [])], fresh };
   }
   /**
    * What a person's own setting says when these words call one of their AIs that answer from here. An AI answers its person, and on their key:
@@ -1276,14 +1285,16 @@ export class Rooms {
         if (!general && folder.bytes(w, w.program !== undefined).words > bytes) throw new Error(`${w.program === undefined ? "Your" : "An agent's"} words in the threads here have reached ${roomFileSize(bytes)}, the most there may be: ${w.program === undefined ? "take back messages or delete threads that nobody needs" : "its person can delete threads that nobody needs"}`);
         if (!words && !(Array.isArray(files) && files.length)) throw new Error("There is nothing to send");
         this.mayNow(w);
-        const asked = calls.some((x) => sameWhom(x, w)) && w.program !== undefined ? this.askedBy(w) : undefined, fresh = w.program === undefined ? !!this.host.isNew?.(c.id) : !!asked?.fresh;
+        const asked = calls.some((x) => sameWhom(x, w)) && w.program !== undefined ? this.askedBy(w) : undefined, fresh = !!this.host.isNew?.(c.id) || !!asked?.fresh;
         const f = this.takeFiles(files, w, folder);
         const m: KeptMessage = {
           id: randomUUID(), at: r.nextAt(), by: w.name, ...(w.person !== undefined ? { person: w.person } : {}), ...(w.program !== undefined ? { program: w.program } : {}), ...(w.programId !== undefined ? { programId: w.programId } : {}), actor: c.actor, text: words,
           ...(f.files.length ? { files: f.files } : {}), ...(did.length ? { helpers: did } : {}), ...(calls.length ? { calls } : {}), ...(everyone ? { everyone: true as const } : {}), ...(fresh ? { fresh: true as const } : {}), ...(asked?.asked.length ? { asked: asked.asked } : {}),
         };
         if (calls.some((c) => c.ai)) r.withAi();
+        if (this.host.isNew?.(c.id)) this.wroteFrom(w, c.id);
         const gone = r.add(m, f.bytes), agent = w.program !== undefined;
+        this.wroteFrom(w, c.id);
         // Told before it happens where one's own writing leads there; else as it happens.
         for (const x of new Map(gone.filter((x) => !x.discord && !x.ai).map((x) => [`${x.program !== undefined} ${whomKey(writer(x))}`, x])).values()) this.tellsRoom(r, writer(x), x.program !== undefined);
         if (r.bytes(w, agent).words > 0.8 * (agent ? MOST.agentShareBytes : MOST.shareBytes)) this.tellsRoom(r, w, agent);
@@ -1354,6 +1365,8 @@ export class Rooms {
           cell: line(about.cell, 200), label: line(about.label, 100) || line(about.cell, 100), ...(line(about.task, 60) ? { task: line(about.task, 60) } : {}), ...(line(about.part, 60) ? { part: line(about.part, 60) } : {}), ...(line(about.net, 100) ? { net: line(about.net, 100) } : {}),
         } : undefined;
         this.mayNow(w);
+        // Its title is words that agents read.
+        if (this.host.isNew?.(c.id)) this.wroteFrom(w, c.id);
         const r = folder.make({ id: randomUUID().slice(0, 13), title: name, ...(a ? { about: a } : {}), history: [{ at: new Date().toISOString(), by: w.name, ...(w.person !== undefined ? { person: w.person } : {}), actor: c.actor, did: "started" }] });
         this.changed(r.meta.id);
         return this.summary(r, w, false);
@@ -1370,6 +1383,7 @@ export class Rooms {
         if (to.finished === false) this.mayOpen(folder, this.starter(r), false);
         if (Object.keys(to).length) {
           this.mayChange(w);
+          if (to.title && this.host.isNew?.(c.id)) this.wroteFrom(w, c.id);
           r.edit(w.name, w.person, c.actor, [...(to.title ? [`called it ${to.title}`] : []), ...("finished" in to ? [to.finished ? "finished" : "opened again"] : [])].join(", "), to);
           this.changed(r.meta.id);
         }

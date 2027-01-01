@@ -498,6 +498,8 @@ export interface PersonState {
   chatAis?: true;
   /** Q0570, optional: their own agents may call each other. An older Qixi leaves it as it is and lets none. */
   agentsCall?: true;
+  /** Q0570, optional: something was written in a room from a browser that nobody has said is theirs, and nothing since from one that is. */
+  fromNew?: true;
   /** By room: the time of the last message read. */
   read: Record<string, string>;
   agentRead: Record<string, string>;
