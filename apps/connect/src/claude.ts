@@ -250,6 +250,8 @@ export const claude: Agent = {
   },
 
   async ask(host, a: Ask): Promise<Answer> {
+    // Q0570 is for Codex and Antigravity. Qixi doesn't ask it, and this doesn't rely on that.
+    if (!a.qixi) return { type: "error", kind: "failed", says: "Claude Code doesn't answer in shared rooms." };
     const found = find(host);
     if (!found || (found.script && !host.standIn)) return { type: "error", kind: "notInstalled" };
     if (!existsSync(signIn(host))) return { type: "error", kind: "notSignedIn" };
@@ -334,7 +336,7 @@ export function faultOfClaude(text: string, kind: string, secrets: string[]): An
 
 /** One message, in the room that was made for it. */
 async function answer(r: Room, a: Ask): Promise<Answer> {
-  const secrets = [a.qixi.key], until = Date.now() + a.ms, failed_ = (says: string): Answer => ({ type: "error", kind: "failed", says: plain(says, secrets) });
+  const secrets = a.qixi ? [a.qixi.key] : [], until = Date.now() + a.ms, failed_ = (says: string): Answer => ({ type: "error", kind: "failed", says: plain(says, secrets) });
   const version = await versionIn(r, a.signal), old = wrongVersion(version);
   if (a.signal.aborted) return { type: "error", kind: "stopped" };
   if (old) return failed_(notUsed(version, old));

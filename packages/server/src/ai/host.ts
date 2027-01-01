@@ -10,7 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ModelAccess } from "@zhinu/agent";
-import { type AccessLevel, type Actor, AI_SPANS, type AiAsk, type AiChoice, aiFullText, type AiKeyInfo, type AiLimits, type AiMethods, type AiMine, type AiModelInfo, type AiOwnKind, type AiPrice, type AiState, type ChatConfig, CONNECT_AIS, type ConnectAi, type KnownAi, namedAis, needsAiOk, safeHost, withoutAsk } from "@zhinu/core";
+import { type AccessLevel, type Actor, AI_SPANS, type AiAsk, type AiChoice, aiFullText, type AiKeyInfo, type AiLimits, type AiMethods, type AiMine, type AiModelInfo, type AiOwnKind, type AiPrice, type AiState, type ChatConfig, CONNECT_AIS, CONNECT_LIMITS, type ConnectAi, type KnownAi, namedAis, needsAiOk, safeHost, withoutAsk } from "@zhinu/core";
 import type { ConnectHost } from "../connect/host.ts";
 import { z } from "zod";
 import { ENDED } from "../chat-turns.ts";
@@ -289,15 +289,37 @@ export class AiHost {
   aiOf(p: AiPerson, ai: string): RoomAiFacts | undefined {
     const w = this.window(this.asId(p)), no = (not: string): RoomAiFacts => ({ model: "", lent: false, goesTo: "", not });
     if (!w) return undefined;
-    if (isConnect(ai as AiChoice)) return no(`It runs on ${p.name}'s own computer, where it answers only ${p.name}'s own chat. Here an AI answers whose key is on this server`);
+    const its = isConnect(ai) ? wantedOf(ai) : undefined;
+    if (its) {
+      const c = this.o.connect, not = c ? c.notInRoom(w.person, its) : "It isn't there any more", to = connectGoesTo(its, CONNECT_AIS[its]);
+      return not !== undefined ? no(not) : { model: this.connectModel(w.person, its, c!.modelOf(w.person, its)), lent: false, goesTo: `${to.name}, through ${CONNECT_AIS[its]} on ${w.person}'s computer`, to };
+    }
     if (ai === "computer" && w.level === "owner" && this.o.computer().config.provider === "claude-code") return no(`It runs with ${p.name}'s own plan, which is for ${p.name}'s own chat. Here an AI answers whose key is on this server`);
     const r = ai === "computer" ? this.computerApi(p) : ai.startsWith("server:") || ai.startsWith("own:") ? this.route(w.id, w.id, ai as AiChoice) : undefined;
     if (!r?.access) return ai.startsWith("own:") ? no(`Its key isn't on this server, only on a device of ${p.name}'s at most. To let it answer here, ${p.name} saves the key on the server, where they entered it`) : undefined;
     return { model: r.config.model, lent: ai.startsWith("server:"), goesTo: r.access.google ? GOOGLE_READS : r.access.host ? (SERVICES[r.access.host] ?? r.access.host) : OWN_COMPUTER, ...(r.to ? { to: r.to } : {}) };
   }
+  /** It is the word of a program on somebody's computer, and is written down as that. */
+  private connectModel = (person: string, ai: ConnectAi, model: string | undefined): string => (model ? `${model}, as ${CONNECT_AIS[ai]} on ${person}'s computer says` : `${CONNECT_AIS[ai]} on ${person}'s computer, model not reported`);
+  /** The AI on their own computer (Q0570): it is given words, and nothing with which it could do something here. Who may call it is asked in rooms.ts. */
+  private async askConnect(w: AiWindow, ai: ConnectAi, q: { system: string; text: string; signal: AbortSignal }): Promise<{ text: string; model: string }> {
+    this.mayGo(w.person, connectGoesTo(ai, CONNECT_AIS[ai]));
+    // The room's title first, the call last: what is over the limit goes from the oldest on.
+    const [title = "", ...lines] = q.text.split("\n"), whole = () => `${q.system}\n\n${[title, ...lines].join("\n")}`;
+    while (lines.length > 1 && whole().length > CONNECT_LIMITS.message) lines.shift();
+    const r = await this.o.connect!.words(w.person, ai, whole(), q.signal);
+    return { text: r.text, model: this.connectModel(w.person, ai, r.model) };
+  }
   /** One answer on this person's account: the same way, limits and counting as their chat's. Throws in a person's words. */
   async askAs(p: AiPerson, ai: string, q: { system: string; text: string; tokens: number; signal: AbortSignal }): Promise<{ text: string; model: string; cut?: boolean }> {
-    const id = this.asId(p), r = ai === "computer" ? this.computerApi(p) : ai.startsWith("server:") || ai.startsWith("own:") ? this.route(id, id, ai as AiChoice) : undefined;
+    const id = this.asId(p), its = isConnect(ai) ? wantedOf(ai) : undefined, w = its && this.window(id);
+    if (its && w && this.o.connect) try {
+      return await this.askConnect(w, its, q);
+    } catch (e) {
+      if (!q.signal.aborted) console.error(`Qixi: an AI in a room (${ai}) didn't answer`); // Never why in its program's words.
+      throw e instanceof Told ? e : new Told(roomWords(e, p.name));
+    }
+    const r = ai === "computer" ? this.computerApi(p) : ai.startsWith("server:") || ai.startsWith("own:") ? this.route(id, id, ai as AiChoice) : undefined;
     if (!r?.access) throw new Told(`${p.name} doesn't have this AI any more`);
     try {
       return await askOnce(r.config.provider === "anthropic", r.config.model, r.access, q);
@@ -350,7 +372,7 @@ export class AiHost {
     }
     const { provider, model } = this.o.computer().config;
     if (w.level === "owner" && (provider === "claude-code" || model)) known.push({ id: "computer", model: provider === "claude-code" ? "claude" : model });
-    for (const a of this.o.connect?.mine(w.person)?.ais ?? []) if (a.state !== "missing") known.push({ id: `connect:${a.ai}` });
+    for (const ai of this.o.connect?.named(w.person) ?? []) known.push({ id: `connect:${ai}` });
     known.push({ id: "program" });
     const ais = namedAis(known), chosen = this.choiceOf(w), id = chosen === "connect" ? `connect:${this.o.connect?.pick(w.person)}` : chosen;
     // Claude Code on this computer is their coding agent, and it answers as that; so it is for an owner who never chose any, as before AIs

@@ -2,6 +2,7 @@
  * A part's Verilog on its card (D0527): the module, its ports on the part's pins to check and correct, what is wrong with
  * file and line, and the person's yes, which is for the files shown here. Changing any of them asks again.
  */
+import { clockTime } from "@qixi/workbench";
 import type { Methods, SimPartVerilog, VerilogProblem } from "@zhinu/core";
 import { isOwner } from "@qixi/workbench";
 import { useState } from "react";
@@ -76,7 +77,7 @@ export function VerilogPart({ symbol, info, v: given, set, choose }: { symbol: s
         </details>
       )}
       {v.hash && (v.approved
-        ? <p className="muted">{v.approved.by} allowed it to run on this computer, {new Date(v.approved.at).toLocaleString()}.</p>
+        ? <p className="muted">{v.approved.by} allowed it to run on this computer, {clockTime(v.approved.at)}.</p>
         : (
           <p role="note">
             Verilog is a program, and it runs on this computer. {owner ? "Read it before you allow it; if any of its files changes, Zhinü asks again." : "Only the server admin can allow it."}

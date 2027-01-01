@@ -49,6 +49,16 @@ describe("layout proposals drawn as they will be (D0309, D0310)", () => {
     expect(changeCounts(ch)).toMatch(/\d+ tracks?/);
   });
 
+  it("teardrops and stitching vias are listed and framed as what they are (D0551)", () => {
+    const db = board(), at = P(20, 12);
+    const via = { at, net: "A", diameter: mm(0.6), drill: mm(0.3), from: "F.Cu", to: "B.Cu", tented: [], stitch: "A stitching 1" };
+    const zone = { net: "A", layers: ["F.Cu"], fills: [], outline: [P(1, 1), P(2, 1), P(2, 2)], teardrop: "padvia" as const };
+    const ch = layoutChanges(db, [proposal({ ops: [{ op: "command", command: { op: "add_vias", cell: "board", vias: [via, { ...via, at: P(25, 12) }], set: { set: "A stitching 1", kind: "grid", pitch: mm(5) } } }, { op: "command", command: { op: "add_zone", cell: "board", zone } }], opsStatus: "pending" })]);
+    expect(ch.map((c) => [c.kind, c.text])).toEqual([["via", "via A at (20, 12), 0.6/0.3 mm"], ["via", "via A at (25, 12), 0.6/0.3 mm"], ["teardrop", "teardrop A on F.Cu"]]);
+    expect(ch.every((c) => c.points.length > 0)).toBe(true);
+    expect(changeCounts(ch)).toBe("2 vias, 1 teardrop");
+  });
+
   it("a placement proposal moves the part (and flips it) in the after board only", () => {
     const db = board();
     const p = proposal({ parts: [{ name: "R2", at: P(20, 6), rotation: 90, side: "bottom", why: "near R1", status: "pending" }] });

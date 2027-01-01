@@ -36,6 +36,8 @@ export interface InkSurfaceProps {
   /** `time`: when it was drawn (performance.now(), ms), for speech while drawing (D0165). */
   onStroke(stroke: Stroke, time?: { start: number; end: number }): void;
   onErase(ids: string[]): void;
+  /** Strokes under the eraser that aren't in `strokes` (a window draws them itself): their ids, for `onErase`. */
+  eraseAlso?(clientX: number, clientY: number, reachPx: number): string[];
   /** Bumps when the view moves, so the surface redraws. */
   viewKey?: unknown;
   /** Text tool: a click asks the host for the words at this spot (space units); the host may open text already there instead (D0175). */
@@ -157,6 +159,7 @@ export function InkSurface(props: InkSurfaceProps) {
     const p = live.current.toSpace(e.clientX, e.clientY);
     const reach = 12 / live.current.pxPerUnit;
     for (const s of live.current.strokes) if (!c.erased.has(s.id) && distanceToStroke(p, s) <= reach + s.width / 2 && shownAt(s.id, p)) c.erased.add(s.id);
+    for (const id of live.current.eraseAlso?.(e.clientX, e.clientY, 12) ?? []) c.erased.add(id);
   };
 
   // Native listeners: React's pointer events don't give coalesced events, and touch-action must be decided per pointer.

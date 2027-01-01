@@ -156,7 +156,7 @@ test("on a phone: Gemini with a free key, from the first question to the answer"
 
 test("on a computer: a refused key, a service with several models, a program that comes in, and Codex", async ({ browser }) => {
   test.setTimeout(240_000);
-  const p = await signIn(browser, await invited(browser, "Ann"), false), d = add(p), noAi = p.locator(".chat-call", { hasText: "No AI yet." }), choice = p.getByRole("region", { name: "Your AIs" }).getByRole("combobox", { name: "Answers in your chat" });
+  const p = await signIn(browser, await invited(browser, "Ann"), false), d = add(p), noAi = p.locator(".chat-call", { hasText: "No AI yet." }), choice = p.getByRole("region", { name: "Your AIs" }).getByRole("combobox", { name: "Default AI" });
   await expect(noAi).toBeVisible({ timeout: 60_000 });
   const open = async (maker: RegExp, way?: RegExp) => {
     if (!(await d.isVisible())) await addAi(p);

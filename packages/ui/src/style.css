@@ -422,7 +422,7 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .chat-chats-button { position: relative; }
 .chat-chats-button .room-new { position: absolute; top: 2px; right: 2px; margin: 0; }
 [data-testid="room"] .chat-list > * { flex: none; }
-.room-msg { position: relative; }
+.room-msg, .chat-said { position: relative; }
 .room-msg.mine { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .room-from { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12px; margin-bottom: 1px; }
 .room-from b { font-weight: 600; color: var(--person); }
@@ -436,7 +436,17 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .room-msg > .tool, .room-msg:not(.mine) > .room-files { margin-top: 4px; }
 /* Taking a message back: there on hover, on a touch screen always. */
 .room-more { font-size: 11px; }
-@media (hover: hover) { .chat-menu-anchor.room-more { position: absolute; top: 0; right: 0; opacity: 0; } .room-msg.mine > .chat-menu-anchor.room-more { right: auto; left: 0; } .room-msg:hover > .chat-menu-anchor.room-more, .chat-menu-anchor.room-more:focus-within, .chat-menu-anchor.room-more.on { opacity: 1; } }
+/* What can be done with a message comes by holding it, or with a right-click: its button shows only to whoever comes to it with Tab. */
+.room-more { position: absolute; top: 0; right: 0; } .room-msg.mine > .room-more { right: auto; left: 0; } .room-more > button:not(:focus-visible) { position: absolute; width: 1px; height: 1px; min-width: 0; min-height: 0; padding: 0; margin: 0; border: 0; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
+.message-menu { position: fixed; z-index: 1600; max-width: calc(100vw - 16px); background: linear-gradient(var(--panel, var(--bg)), var(--panel, var(--bg))), var(--bg); }
+/* One's reaction, picked over the menu; under the message they stand as chips. */
+.message-faces { display: flex; flex-direction: row; gap: 2px; } .message-faces.message-menu { border-radius: 999px; padding: 4px 6px; flex-direction: row; } .message-faces > button { width: auto !important; min-width: 40px; min-height: 40px; padding: 2px 6px !important; font-size: 22px !important; line-height: 1.2; display: flex !important; align-items: center !important; justify-content: center; border-radius: 999px; } .message-faces > button.on { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.room-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; } .room-msg.mine > .room-reactions { justify-content: flex-end; } .room-reactions > .chip.chip { min-height: 28px; min-width: 0; padding: 1px 8px; font-size: 14px; }
+/* What one answers, over the words one writes. */
+.chat-reply { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 10px; margin-bottom: 5px; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); } .chat-reply > .room-quote { flex: 1; min-width: 0; border-color: var(--accent); color: var(--muted); } .chat-reply b { display: block; color: var(--fg); } .chat-reply span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* The held message stays as it is, all around it goes dark. */
+.message-lit { position: fixed; z-index: 1599; border-radius: 16px; box-shadow: 0 0 0 200vmax #000a; pointer-events: none; }
+@media (hover: none) { :is(.room-msg, .chat-said):not([data-picks]) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; } .room-msg :is(input, textarea) { -webkit-user-select: text; user-select: text; } :is(.room-msg, .chat-said) :is(a, img, video) { -webkit-touch-callout: default; } .message-menu button { padding: 11px 12px; font-size: 15px; } }
 .chat-menu-left { left: 0; top: 100%; margin-top: 4px; }
 /* What is reported, as it goes (Qixi Q0420). */
 .chat-consent.report-form { margin: 4px 0; }
@@ -512,6 +522,10 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .msg-ai { padding: 2px 2px; }
 /* Who said it, in one's own chat: the answer's model by name, one's own words by "You". */
 .msg-from, .chat-list > .msg-user::before { display: block; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.4; } .chat-list > .msg-user::before { content: "You"; } .chat-list > .msg-note::before { content: "Note to yourself"; }
+/* When it was written: small, at the end of the words where there is room, else under them. Not in the slim talk over a page. */
+.msg-when { display: block; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.4; white-space: nowrap; } .msg-when::before { content: attr(data-when); } .room-msg:not(.mine) > .msg-when, .msg-ai + .msg-when { padding: 0 2px; } .room-msg.mine > .msg-when { margin-top: -4px; }
+.chat-said { display: flow-root; } .chat-said > .msg-when { float: right; margin: 5px 0 -3px 10px; } .chat-day { justify-content: center; } .chat-day > span { font-weight: 600; }
+:root[data-phone]:not([data-phone-chat]) .phone-foot .msg-when { display: none; }
 .msg-note { background: transparent; border: 1px dashed var(--border); }
 .msg-from { padding: 0 2px; }
 .msg-info { color: var(--muted); font-style: italic; }
@@ -872,7 +886,6 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)) { display: block; pointer-events: auto; box-sizing: border-box; max-width: min(82%, 420px); margin: 0; padding: 7px 12px; border: 1px solid var(--border); border-radius: 16px 16px 16px 5px; background: var(--bar); box-shadow: var(--shadow); font-size: 14px; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > :is(.msg-user, .room-msg.mine) { align-self: flex-end; border-radius: 16px 16px 5px 16px !important; background: color-mix(in srgb, var(--accent) 14%, var(--bar)) !important; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .room-msg.mine > .msg-user { background: none; padding: 0; max-width: 100%; }
-:root[data-phone]:not([data-phone-chat]) .phone-foot .room-msg .room-more { display: none; }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .chat-thinking { display: block; padding: 4px 12px; border-radius: 14px; background: var(--bar); border: 1px solid var(--border); }
 :root[data-phone]:not([data-phone-chat]) .phone-foot .chat-list > .chat-instead { display: flex; pointer-events: auto; }
 :root[data-clear-talk][data-phone]:not([data-phone-chat]) .phone-foot .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, .chat-thinking, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)):not(.chat-permission, :has(.chat-permission)) { background: color-mix(in srgb, var(--bar) 64%, transparent) !important; box-shadow: none; text-shadow: 0 0 3px var(--bar), 0 0 3px var(--bar), 0 0 6px var(--bar); }
@@ -894,12 +907,22 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .phone-talk { order: 2; flex: 1 0 100%; display: flex; pointer-events: none !important; } .phone-foot .phone-talk .chip { pointer-events: auto; min-height: 32px; font-size: 13px; background: var(--bar); box-shadow: var(--shadow); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .phone-talk[data-drags] { box-shadow: 0 3px 0 -2px var(--accent); } .phone-foot .phone-talk[data-drags] .chip { border-color: var(--accent); }
 .phone-foot[data-menu] .phone-talk, :root[data-phone-keys] .phone-foot[data-typing] :is(.phone-talk, .phone-tools) { display: none; }
-.phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk { display: none; }
+.phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk:not(:has(.ink-to-chat, .room-new)), .phone-foot:not([data-tucked]):not(:has(.chat:not([hidden]) .chat-list > :is(.msg-user, .room-msg, .chat-card, .msg-error, :has(> .msg-ai), :has(> .msg-error), :has(> .msg-info.md)))) .phone-talk > .chip:not(:has(.room-new)) { display: none; }
+.ink-talk { margin-left: auto; }
 /* The Chat as the window seen (Q0280): the same foot over the whole page, its row of tools, its line and its menus where they are for
    every window. The box is in the chat, so there is one: it leaves room for what stands above and beside it (--line, --tools: PhoneFoot.tsx). */
 :root[data-phone-over] .app .dock { visibility: hidden; }
 :root[data-phone-chat] .phone-foot { --under: calc(4px + max(env(safe-area-inset-bottom), var(--phone-keys, 0px))); left: 0; right: 0; top: 0; bottom: 0; max-height: none; box-sizing: border-box; flex-flow: column nowrap; align-items: stretch; gap: 0; padding: calc(4px + env(safe-area-inset-top)) calc(var(--foot-r) + env(safe-area-inset-right)) var(--under) calc(var(--foot-l) + env(safe-area-inset-left)); pointer-events: auto; background: var(--bar); }
 :root[data-phone-chat] .phone-foot > .phone-talk { display: none; }
+/* Drawing in the Chat: the talk lies under the ink, its row of tools and its box over it. */
+:root[data-phone-chat]:has(.uink[data-drawing="on"]) .phone-foot { position: absolute; z-index: auto; }
+/* The windows' own frame is over the Chat then, empty: a stroke is not on it. */
+:root[data-phone-over]:has(.uink[data-drawing="on"]) .app .body { pointer-events: none; }
+:root[data-phone-chat]:has(.uink[data-drawing="on"]) .phone-foot > .phone-tools { z-index: 1501; }
+:root[data-phone-chat]:has(.uink[data-drawing="on"]) .phone-foot .chat-input { z-index: 1501; }
+:root[data-phone-chat]:not([data-phone-two]):has(.uink[data-drawing="on"]) .phone-foot .chat-input { position: relative; }
+:root[data-phone-chat]:has(.uink[data-drawing="on"]) .phone-foot > .phone-talk { display: flex; position: absolute; z-index: 1501; left: 0; right: var(--foot-r); bottom: calc(var(--under) + var(--line, 48px) + var(--row) + 10px); }
+:root[data-phone-chat] .phone-foot > .phone-talk > .chip { display: none; }
 :root[data-phone-chat] .phone-foot > :is(.phone-tools, .phone-sheet) { position: absolute; z-index: 40; left: calc(var(--foot-l) + env(safe-area-inset-left)); }
 :root[data-phone-chat] .phone-foot > :is(.phone-tools, .phone-sheet) { right: calc(var(--foot-r) + env(safe-area-inset-right)); bottom: calc(var(--under) + var(--line, 48px) + 5px); }
 :root[data-phone-chat] .phone-foot > .phone-sheet { bottom: calc(var(--under) + var(--line, 48px) + var(--row) + 10px); max-height: calc(100dvh - var(--foot) - 24px - (var(--line, 48px) - 48px) - var(--phone-keys, 0px)); }
@@ -1697,6 +1720,10 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .uink[data-drawing="on"] .ink-surface, .uink .ink-tools, .uink .ink-text { pointer-events: auto; }
 .uink .ink-tools { position: fixed; bottom: 16px; }
 .uink .ink-text { position: fixed; }
+/* The circle that was seen while talking (Q0530): there for a moment, never in the way. */
+.talk-loop { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 9000; animation: talk-loop 1s ease-in forwards; }
+.talk-loop polygon { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; }
+@keyframes talk-loop { 60% { opacity: 1; } to { opacity: 0; } }
 .uink-passive { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; }
 .ink-toggles, .ink-scope { display: inline-flex; align-items: center; gap: 3px; }
 /* Ink mode (D0074): the toolbar floats over the view, big enough for a finger. */
@@ -2491,6 +2518,7 @@ span.bw-fold { cursor: default; }
 
 /* Add an AI (Qixi Q0320): rows to pick one from, with a name and a line under it; and steps side by side, one below the other where it is narrow. */
 .add-ai { display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+.help-back:has(.add-ai[data-welcome]) { backdrop-filter: blur(5px); }
 .add-ai h5 { margin: 0; font-size: 16px; outline: none; }
 .add-ai p { margin: 0; }
 .add-ai .error { color: var(--bad); }

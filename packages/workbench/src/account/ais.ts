@@ -87,6 +87,10 @@ export function aiRows(mine: AiMine, programs: AiProgram[] | undefined, own: Cha
   return rows;
 }
 
+/** The names of a person's agents with windows of their own that have connected, the default one first: Your account names it, and the box fills in its @. */
+export const seenAgents = (programs: readonly AiProgram[] | undefined): string[] =>
+  [...new Set((programs ?? []).filter((p) => !p.computer && p.lastSeen).map((p) => p.name))].sort((a, b) => a.localeCompare(b));
+
 /** What there is for the chat, in the same order, also what can't answer now (`why`). An AI on two computers, and several agents with windows of their own, are one choice each. */
 export function chatAis(mine: AiMine, programs: AiProgram[] | undefined, own: ChatStatus | undefined): AiPick[] {
   const list: AiPick[] = [];
@@ -95,9 +99,8 @@ export function chatAis(mine: AiMine, programs: AiProgram[] | undefined, own: Ch
     if (!had || (had.why && !p.why)) list.splice(at < 0 ? list.length : at, had ? 1 : 0, { ...p });
     else if (!had.why === !p.why) had.label += ` or ${p.label.replace(/^.*? on /, "")}`;
   }
-  const agents = [...new Set((programs ?? []).filter((p) => !p.computer && p.lastSeen).map((p) => p.name))];
-  // It never answers in the chat's box: whoever has something that does isn't offered it there (Ben, 2026-12-30, wrote to one that couldn't answer).
-  if (agents.length) list.push({ choice: "program", label: `${and(agents)}, in ${agents.length > 1 ? "their own windows" : "its own window"}`, ...(list.some((x) => !x.why) ? { why: `${agents.length > 1 ? "they don't" : "it doesn't"} read this box` } : {}) });
+  const agent = seenAgents(programs)[0];
+  if (agent !== undefined) list.push({ choice: "program", label: `${agent}, in its own window` });
   return list;
 }
 /** Whether an agent that connected becomes the chat's choice: only for somebody without any other AI, not while the chosen one just can't answer (a computer that is off, a day used up). */

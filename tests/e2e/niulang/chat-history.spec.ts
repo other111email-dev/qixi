@@ -61,7 +61,7 @@ test("Niulang's chat comes back after a reload, and is in ☰ naming the item it
   await page.reload();
   // chat.history waits for the assembly's 3D view to be drawn (batch 41 v1); under load that was over 5 s (fx6).
   await pageSettled(page);
-  await expect(chat.locator(".msg-user")).toHaveText([holds("Does the board fit at P5?")]);
+  await expect(chat.locator(".msg-user .said-words")).toHaveText([holds("Does the board fit at P5?")]);
   await page.getByRole("button", { name: "Chats", exact: true }).click();
   const list = page.getByRole("complementary", { name: "Chats" });
   await expect(list.locator(".chat-chats-group")).toHaveCount(0);
@@ -81,7 +81,7 @@ test("Niulang's chat comes back after a reload, and is in ☰ naming the item it
   if ((await thisCell.getAttribute("aria-pressed")) !== "true") await thisCell.click();
   await expect(list.locator(".chat-chats-title")).toHaveText(["What is the lid's thickness?", holds("Does the board fit at P5?")]);
   await list.getByRole("button", { name: /Does the board fit at P5\?/ }).click();
-  await expect(chat.locator(".msg-user")).toHaveText([holds("Does the board fit at P5?")]);
+  await expect(chat.locator(".msg-user .said-words")).toHaveText([holds("Does the board fit at P5?")]);
 
   // The same list as a Zhinü window's (Q0019), each chat naming the item it touched.
   const z = (await c.call("chat.list", { chatIndex: 4 })).chats;

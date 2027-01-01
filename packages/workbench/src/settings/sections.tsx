@@ -3,6 +3,7 @@
  * built from the session (one command per change, Zhinü D0004) and what the tool passes in; each setting says
  * who it applies to (D0296). Zhinü's Features page (D0127) is the Add-ons and Agents ask sections now.
  */
+import { type ClockChoice, CLOCKS, clockWords, setClockChoice, useClockChoice } from "./clock.ts";
 import { ACCOUNT_TITLE } from "../account/account-open.ts";
 import { kbIdHere, kbPage } from "../kbs/kbs.ts";
 import { lazyPanel } from "../lazy-panel.tsx";
@@ -280,6 +281,17 @@ export function HotkeysSection({ o }: { o: SharedSectionsOptions }) {
   );
 }
 
+function Clock() {
+  const now = useClockChoice();
+  return (
+    <Setting id="clock" label="Clock" scope="browser" hint="Auto goes by your browser's language. A page can't see your system's own 12 or 24 hour switch.">
+      <select value={now} onChange={(e) => setClockChoice(e.target.value as ClockChoice)} aria-label="Clock">
+        {CLOCKS.map((c) => <option key={c} value={c}>{clockWords(c)}</option>)}
+      </select>
+    </Setting>
+  );
+}
+
 /** Display: the theme, and the tool's own choices (Zhinü: page, selection, agents' ink, the info panel). */
 export function DisplaySection({ o }: { o: SharedSectionsOptions }) {
   const ink = o.prefs.agentInk ?? {};
@@ -292,6 +304,7 @@ export function DisplaySection({ o }: { o: SharedSectionsOptions }) {
           <option value="dark">Dark</option>
         </select>
       </Setting>
+      <Clock />
       <ThisDevice />
       <Setting id="agent-ink" label="Agents' drawings" scope="person" hint="What agents draw stays saved either way (Zhinü D0128).">
         <label><input type="checkbox" checked={!ink.hidden} onChange={(e) => o.setPrefs({ agentInk: { ...ink, hidden: !e.target.checked } })} /> Show them</label>

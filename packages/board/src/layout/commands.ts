@@ -10,7 +10,7 @@
 import { z } from "zod";
 import { instanceXform, inverseXform } from "./geometry.ts";
 import { blockProblems, blocksOf } from "./blocks.ts";
-import { Cell, cellTechnology, Geom, Instance, type Layout, Layout as LayoutSchema, LayoutVia, LayoutZone, NmPoint, LayoutShape as Shape, Technology } from "./model.ts";
+import { Cell, cellTechnology, Geom, Instance, type Layout, Layout as LayoutSchema, LayoutVia, LayoutZone, NmPoint, LayoutShape as Shape, Technology, ViaStitch } from "./model.ts";
 
 export const LayoutProvenance = z.object({
   /** A person's handle or an agent's model id. */
@@ -38,6 +38,13 @@ export const LayoutCommand = z.discriminatedUnion("op", [
   /** PCB vias on a cell (D0260), named by their index in the cell's list. */
   z.object({ op: z.literal("add_via"), cell: z.string(), via: LayoutVia, index: z.number().int().min(0).optional() }),
   z.object({ op: z.literal("remove_via"), cell: z.string(), index: z.number().int().min(0) }),
+  /**
+   * Many vias in one step (D0551), so thousands cost one copy of the list: `at`: their places in the list as it is
+   * afterwards, rising (default: at its end). `set`: what a set of stitching vias was made with, kept with the cell.
+   */
+  z.object({ op: z.literal("add_vias"), cell: z.string(), vias: z.array(LayoutVia), at: z.array(z.number().int().min(0)).optional(), set: ViaStitch.optional() }),
+  /** Many vias off, by their places in the list, rising; `set`: that set's record goes too. */
+  z.object({ op: z.literal("remove_vias"), cell: z.string(), indices: z.array(z.number().int().min(0)), set: z.string().optional() }),
   /** Zones and keep-outs (D0287), named by their index in the cell's list; `set_zone` replaces one whole (settings, outline, fill). */
   z.object({ op: z.literal("add_zone"), cell: z.string(), zone: LayoutZone, index: z.number().int().min(0).optional() }),
   z.object({ op: z.literal("remove_zone"), cell: z.string(), index: z.number().int().min(0) }),
@@ -237,6 +244,46 @@ export function applyLayoutCommand(db: Layout, command: LayoutCommand, provenanc
       if (!via) throw new Error(`No via ${cmd.index} in cell "${cmd.cell}" (it has ${cell.vias?.length ?? 0})`);
       return done(withCell(db, cmd.cell, (c) => ({ ...c, vias: (c.vias ?? []).filter((_, k) => k !== cmd.index) })), { op: "add_via", cell: cmd.cell, via, index: cmd.index });
     }
+    case "add_vias": {
+      const cell = db.cells[cellIndex(db, cmd.cell)]!, list = cell.vias ?? [];
+      let set = cmd.set, put = cmd.vias;
+      // A set that was planned before other vias came (two proposals, kept one after the other): none on top of one that is there now.
+      if (set && !cmd.at) put = put.filter((v) => !list.some((o) => Math.hypot(o.at.x - v.at.x, o.at.y - v.at.y) < (o.diameter + v.diameter) / 2));
+      const had = set && cell.stitching?.find((s) => s.set === set!.set);
+      if (set && had && JSON.stringify(had) !== JSON.stringify(set)) {
+        // Another set took the name meanwhile (two proposals for one net): this one takes the next that is free.
+        const names = new Set([...(cell.stitching ?? []).map((s) => s.set), ...list.map((v) => v.stitch)]), base = set.set.replace(/ \d+$/, "");
+        let k = 1;
+        while (names.has(`${base} ${k}`)) k++;
+        const name = `${base} ${k}`;
+        put = put.map((v) => (v.stitch === set!.set ? { ...v, stitch: name } : v));
+        set = { ...set, set: name };
+      }
+      if (set && !had && !put.length) set = undefined;
+      const n = list.length + put.length;
+      const layers = new Set(db.technology.layers.map((l) => l.id));
+      for (const v of put) for (const l of [v.from, v.to]) if (!layers.has(l)) throw new Error(`Layer "${l}" isn't in the technology ${db.technology.id}`);
+      const at = cmd.at ?? put.map((_, k) => list.length + k);
+      if (at.length !== put.length || at.some((i, k) => i >= n || (k > 0 && i <= at[k - 1]!))) throw new Error("add_vias: the places must be one per via, rising, within the list");
+      const vias: LayoutVia[] = [];
+      for (let i = 0, a = 0, o = 0; i < n; i++) vias.push(at[a] === i ? put[a++]! : list[o++]!);
+      const known = set && cell.stitching?.some((s) => s.set === set!.set);
+      const stitching = set && !known ? [...(cell.stitching ?? []), set].sort((x, y) => (x.set < y.set ? -1 : 1)) : undefined;
+      return done(withCell(db, cmd.cell, (c) => ({ ...c, vias, ...(stitching ? { stitching } : {}) })), { op: "remove_vias", cell: cmd.cell, indices: at, ...(stitching ? { set: set!.set } : {}) });
+    }
+    case "remove_vias": {
+      const cell = db.cells[cellIndex(db, cmd.cell)]!, list = cell.vias ?? [];
+      const bad = cmd.indices.find((i, k) => i >= list.length || (k > 0 && i <= cmd.indices[k - 1]!));
+      if (bad !== undefined) throw new Error(`remove_vias: no via ${bad} in cell "${cmd.cell}" (it has ${list.length}), or the places don't rise`);
+      const off = new Set(cmd.indices), next: Cell = { ...cell, vias: list.filter((_, k) => !off.has(k)) };
+      // Its record stays while a via still names it.
+      const record = cmd.set === undefined || next.vias!.some((v) => v.stitch === cmd.set) ? undefined : cell.stitching?.find((s) => s.set === cmd.set);
+      if (record) {
+        next.stitching = cell.stitching!.filter((s) => s !== record);
+        if (!next.stitching.length) delete next.stitching;
+      }
+      return done(withCell(db, cmd.cell, () => next), { op: "add_vias", cell: cmd.cell, vias: cmd.indices.map((i) => list[i]!), at: cmd.indices, ...(record ? { set: record } : {}) });
+    }
     case "add_zone": {
       const cell = db.cells[cellIndex(db, cmd.cell)]!;
       const layers = new Set(cellTechnology(db, cell).layers.map((l) => l.id));
@@ -249,13 +296,13 @@ export function applyLayoutCommand(db: Layout, command: LayoutCommand, provenanc
       const cell = db.cells[cellIndex(db, cmd.cell)]!;
       const zone = cell.zones?.[cmd.index];
       if (!zone) throw new Error(`No zone ${cmd.index} in cell "${cmd.cell}" (it has ${cell.zones?.length ?? 0})`);
-      return done(withCell(db, cmd.cell, (c) => ({ ...c, zones: (c.zones ?? []).filter((_, k) => k !== cmd.index) })), { op: "add_zone", cell: cmd.cell, zone, index: cmd.index });
+      return done(withCell(db, cmd.cell, (c) => ({ ...c, zones: (c.zones ?? []).toSpliced(cmd.index, 1) })), { op: "add_zone", cell: cmd.cell, zone, index: cmd.index });
     }
     case "set_zone": {
       const cell = db.cells[cellIndex(db, cmd.cell)]!;
       const old = cell.zones?.[cmd.index];
       if (!old) throw new Error(`No zone ${cmd.index} in cell "${cmd.cell}" (it has ${cell.zones?.length ?? 0})`);
-      return done(withCell(db, cmd.cell, (c) => ({ ...c, zones: (c.zones ?? []).map((x, k) => (k === cmd.index ? cmd.zone : x)) })), { op: "set_zone", cell: cmd.cell, index: cmd.index, zone: old });
+      return done(withCell(db, cmd.cell, (c) => ({ ...c, zones: (c.zones ?? []).with(cmd.index, cmd.zone) })), { op: "set_zone", cell: cmd.cell, index: cmd.index, zone: old });
     }
     case "set_technology": {
       const old = db.technology, next = cmd.technology;

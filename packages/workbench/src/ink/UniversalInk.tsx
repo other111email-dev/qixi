@@ -44,7 +44,7 @@ import { type InkForChat, inkToChat, PAGE_START, viewStrokesText } from "../medi
 import { chatClock, inkForMessage, sameDrawing } from "./chat-ink.ts";
 import { talkInk } from "../media/talk-ink.ts";
 import { type InkTool, InkSurface, TEXT_PX } from "./InkSurface.tsx";
-import { phoneLayout, usePhoneLayout } from "../shell/narrow.ts";
+import { usePhoneLayout } from "../shell/narrow.ts";
 import { usePhoneSide } from "../shell/phone-side.ts";
 import { chatBar } from "../chat/chat-bar.ts";
 import { DrawTools } from "./DrawTools.tsx";
@@ -88,7 +88,7 @@ const mainTarget: DrawTarget = {
   toClient: (_s, p) => p,
   pxPerUnit: () => 1,
   name: () => "the app window",
-  info: () => ({ name: "the app window", size: { w: window.innerWidth, h: window.innerHeight }, wordsIn: (b) => wordsUnder(document.body, { left: b.min.x, top: b.min.y, right: b.max.x, bottom: b.max.y }) }),
+  info: () => ({ name: "the app window", size: { w: window.innerWidth, h: window.innerHeight }, wordsIn: (b, not) => wordsUnder(document.body, { left: b.min.x, top: b.min.y, right: b.max.x, bottom: b.max.y }, 12, not) }),
 };
 
 /**
@@ -790,8 +790,22 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     step = steps.length > 1 ? { kind: "multi", steps } : steps[0];
     if (step) record(step);
   };
+  /** Strokes under the eraser that a window draws itself (the 3D view's of other cameras), by the id the surface gets for them. */
+  const drawnThere = useRef(new Map<string, Item>());
+  const eraseAlso = (x: number, y: number, reach: number): string[] => {
+    const under = D.elementsFromPoint(x, y).find((e) => !root.current?.contains(e));
+    const t = under && shownTargets.find((k) => k.drawnAt && k.el()?.contains(under));
+    return (t?.drawnAt?.(x, y, reach, true) ?? []).flatMap(({ space, stroke: id }) => {
+      const g = byPlace.get(inkSpaceKey(space)), stroke = g?.strokes.find((s) => s.id === id);
+      if (!g || !stroke) return [];
+      const key = `there:${itemKey(g.space, id)}`;
+      drawnThere.current.set(key, { space: g.space, stroke });
+      return [key];
+    });
+  };
   const onErase = (dids: string[]) => {
-    const items: Item[] = [];
+    const items: Item[] = dids.flatMap((d) => drawnThere.current.get(d) ?? []);
+    drawnThere.current.clear();
     const sketch = new Map<DrawTarget, string[]>();
     const gone = new Map<string, Across>();
     for (const d of dids) {
@@ -887,6 +901,8 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     }), false);
   };
   const setTool = (tool: InkTool) => (setPrefs((p) => ({ ...p, tool, ...(SHAPES.some((x) => x.tool === tool) ? { shape: tool as ShapeTool } : {}) })), setMenu(false), tool !== "select" && setSelected(undefined));
+  /** Text pressed again lets go of it: the pen is in hand again (Ben, 2026-12-31). */
+  const pressTool = (tool: InkTool) => setTool(tool === "text" && prefs.tool === "text" ? "pen" : tool);
   const setColor = (color: string) => {
     setPrefs((p) => ({ ...p, color, tool: p.tool === "eraser" ? "pen" : p.tool }));
     const d = picked.current ? byDid.get(picked.current) : undefined;
@@ -1194,15 +1210,12 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     return talkLive.current.collect(o);
   })), [nested]);
 
-  // On a phone the chat's line is there while drawing: what was drawn waits in it once Draw ends (Q0126), as Show the chat puts it
-  // there. Not while a shared room is written to: a drawing goes to one's own agent.
-  const drew = useRef(false);
-  useEffect(() => {
-    if (nested) return;
-    const ended = drew.current && !drawing;
-    drew.current = drawing;
-    if (ended && phoneLayout() && !chatBar.get().room) void inkToChat.collect({}).then((r) => r && (attach(r.attachments), r.commit()));
-  }, [drawing, nested]);
+  // On a phone Draw's row has no room for "Show the chat", so "Add to chat" stands over it while the chat hasn't seen what was drawn.
+  // Leaving Draw puts nothing in the chat (Ben, 2026-12-31: "I might just wanted to show another person viewing live"; Q0126).
+  const [, addedNow] = useState(0);
+  const addTo = place && drawing && !chatBar.get().room ? side.inkTalk : null;
+  const toAdd = () => { const shown = loadShown(storageKey, designId); return freshInk(shown).length > 0 || freshAcross(shown).length > 0; };
+  const addToChat = addTo && toAdd() ? <button type="button" className="chip ink-to-chat" onPointerDown={(e) => e.stopPropagation()} onClick={() => void showChat().then(() => addedNow((n) => n + 1))} title="A picture of what you drew waits in the chat for your next message">Add to chat</button> : null;
 
   // ---------- Keys ----------
 
@@ -1325,7 +1338,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
             ))}
             <span className="sep" />
             {whiteboards && <button className="mini" onClick={() => whiteboards.open()} disabled={!!whiteboards.disabled} title="Whiteboards: named pages for ideas, anything mixed (blocks, a board, notes, pictures); you and agents draw on them (D0142)" aria-label="Whiteboards">Whiteboards</button>}
-            <button className="primary ink-send" onClick={() => void showChat()} disabled={!inkShown.length && !ink.length && !toggles.some((t) => t.shapes?.on && t.shapes.strokes.length)} title="Attach the places you drew on (a picture of each, cropped round the ink, and what it marks in words) to your next chat message">Show the chat {kb("drawShowChat")}</button>
+            {!addToChat && <button className="primary ink-send" onClick={() => void showChat()} disabled={!inkShown.length && !ink.length && !toggles.some((t) => t.shapes?.on && t.shapes.strokes.length)} title="Attach the places you drew on (a picture of each, cropped round the ink, and what it marks in words) to your next chat message">Show the chat {kb("drawShowChat")}</button>}
   </>;
   const tools = () => (
           <div className={`ink-tools${phone ? " in-bar" : ""}`} role="toolbar" aria-label="Ink" onPointerDown={(e) => e.stopPropagation()}>
@@ -1333,7 +1346,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
             <DrawTools<InkTool>
               {...(phone ? { part: "first" as const } : {})}
               tool={prefs.tool}
-              onTool={setTool}
+              onTool={pressTool}
               shapes={SHAPES}
               lastShape={prefs.shape}
               menu={menu}
@@ -1351,7 +1364,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
                 {undo}
                 {colours && <div className="ink-more" role="group" aria-label="Colours, shapes and more" onClick={(e) => (e.target as Element).closest(".ink-swatch, [role=menuitemradio], .ink-send, [data-tool=text]") && setColours(false)}>
                   {swatches}
-                  <DrawTools<InkTool> part="rest" tool={prefs.tool} onTool={setTool} shapes={SHAPES} lastShape={prefs.shape} menu={menu} onMenu={setMenu} />
+                  <DrawTools<InkTool> part="rest" tool={prefs.tool} onTool={pressTool} shapes={SHAPES} lastShape={prefs.shape} menu={menu} onMenu={setMenu} />
                   {rest}
                 </div>}
               </>
@@ -1385,6 +1398,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
             clipOf={clipOf}
             onStroke={onStroke}
             onErase={onErase}
+            eraseAlso={eraseAlso}
             viewKey={frame}
             onText={(at) => {
               finishText(true);
@@ -1426,6 +1440,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
             />
           )}
           {place ? createPortal(tools(), place) : tools()}
+          {addToChat && createPortal(addToChat, addTo!)}
         </>
       )}
     </div>

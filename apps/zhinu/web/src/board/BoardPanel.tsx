@@ -5,7 +5,7 @@
  * default, highlight what was clicked.
  */
 import { ViewBarChips } from "../view-bar.tsx";
-import { EdgeMarker, PhoneRows, registerCommands, typingIn, usePlaybackFrame } from "@qixi/workbench";
+import { EdgeMarker, phoneLayout, PhoneRows, registerCommands, typingIn, usePlaybackFrame } from "@qixi/workbench";
 import { openFind } from "../FindDialog.tsx";
 import "./board.css";
 import { Board, layoutFromBoard, padKey } from "@zhinu/board";
@@ -161,7 +161,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   // Without a window of its own to keep them (a board file's window): kept here while it's open.
   const [ownViewOnly, setOwnViewOnly] = useState(false);
-  const [ownLayers, setOwnLayers] = useState(true);
+  const [ownLayers, setOwnLayers] = useState(() => !phoneLayout());
   const [layersOpen, setLayersOpen] = useState(false);
   const viewOnlyAsked = prefs ? prefs.viewOnly : ownViewOnly;
   const layersShown = prefs ? prefs.layers : ownLayers;
@@ -616,7 +616,7 @@ function BoardPanelBody({ viewer, main, onTitle, row, prefs }: { viewer: BoardVi
           </div>
         ) : editing ? (
           <Suspense fallback={<div className="panel-empty">Loading the layout editor…</div>}>
-            <LayoutEditor board={fixedLayout ? shown! : board} side={side} hidden={hidden} setHidden={setHidden} highlight={s.highlight} background={BG_2D} viewRef={view} onHover={(h) => setHover(h as Hit | { net: string } | undefined)} {...(checksShown && checkPane ? { checks: checkPane } : {})} statusSlot={statusSlot} viewOnly={viewOnly} {...(fixedLayout ? { fixed: fixedLayout, onPick: pick } : {})} sidePanel={layersShown} onMenu={onMenu} />
+            <LayoutEditor board={fixedLayout ? shown! : board} side={side} hidden={hidden} setHidden={setHidden} highlight={s.highlight} background={BG_2D} viewRef={view} onHover={(h) => setHover(h as Hit | { net: string } | undefined)} {...(checksShown && checkPane ? { checks: checkPane } : {})} statusSlot={statusSlot} viewOnly={viewOnly} {...(fixedLayout ? { fixed: fixedLayout, onPick: pick } : {})} sidePanel={layersShown} closeSidePanel={() => setLayersShown(false)} onMenu={onMenu} />
           </Suspense>
         ) : mode === "2d" ? (
           <>

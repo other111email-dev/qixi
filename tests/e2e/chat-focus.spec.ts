@@ -80,7 +80,7 @@ test("switching the cell mid-chat: no Now on line, the bar names no cell, the mo
   await pickDesign(page, b);
   await expectDesign(page, b);
   await expect(page.locator(".chat .msg-user").first()).toContainText("What does this design do?");
-  await expect(page.locator(".chat .chat-divider")).toHaveCount(0);
+  await expect(page.locator(".chat .chat-divider:not(.chat-day)")).toHaveCount(0);
   await expect(page.locator(".dv-tab .chat-tab")).not.toContainText(`focus-deep-${stamp}`);
 
   // The next message: the model hears that the person moved, and which cell is in front now.
@@ -91,8 +91,8 @@ test("switching the cell mid-chat: no Now on line, the bar names no cell, the mo
   // A reload on the new cell: the same chat, still no line.
   await page.goto(`/?design=${encodeURIComponent(b)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(".chat .msg-user")).toHaveText([holds("What does this design do?"), holds("And this one?")]);
-  await expect(page.locator(".chat .chat-divider")).toHaveCount(0);
+  await expect(page.locator(".chat .msg-user .said-words")).toHaveText([holds("What does this design do?"), holds("And this one?")]);
+  await expect(page.locator(".chat .chat-divider:not(.chat-day)")).toHaveCount(0);
 });
 
 /** New designs and the model, for one test. */
@@ -115,7 +115,7 @@ test("switching while an answer runs: no line, the answer still lands", async ({
   await box.press("Enter");
   await expect(page.locator(".chat-thinking")).toBeVisible();
   await pickDesign(page, b!);
-  await expect(page.locator(".chat .chat-divider")).toHaveCount(0);
+  await expect(page.locator(".chat .chat-divider:not(.chat-day)")).toHaveCount(0);
   await expect(page.locator(".chat .msg-ai").last()).toContainText("Answer to: Tell me slowly", { timeout: 20_000 });
-  await expect(page.locator(".chat .chat-divider")).toHaveCount(0);
+  await expect(page.locator(".chat .chat-divider:not(.chat-day)")).toHaveCount(0);
 });

@@ -1,7 +1,9 @@
 /** The knowledge base's shared task list in the chat window (Qixi Q0125, mockup docs/mockups/chat-tasks.html): what is open, being done, to check and done, with a person's buttons. */
+import { clockTime } from "../../settings/clock.ts";
 import { type RoomAbout, type Task, TASK_KIND_WORDS, TASK_KINDS, TASK_LIMITS, TASK_STATES, taskWhose, type TaskChoosing, type TaskKind, type TaskMay, TASKS_PER_DAY, type TasksMethods, type TaskState, type TaskWho } from "@zhinu/core";
 import { type CSSProperties, type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { plainError } from "../../plain-error.ts";
+import { RoomLost, useErrorShown } from "../../shell/LostLine.tsx";
 import { when } from "../ChatChats.tsx";
 import { useMenu } from "../use-menu.ts";
 import { type For, taskPlace, useTaskPlace } from "./task-place.ts";
@@ -37,7 +39,7 @@ export function TaskPane({ rooms, head, over }: { rooms: RoomsState; head?: Reac
   const { tab, open, adding } = useTaskPlace(), setOpen = (id: string | undefined) => taskPlace.set({ open: id });
   const [list, setList] = useState<List>();
   const [setting, setSetting] = useState(false);
-  const [err, setErr] = useState<string>();
+  const [err, setErr] = useState<string>(), errShown = useErrorShown(err);
   const asked = useRef(0), many = useRef<number>(TASK_LIMITS.page);
   const look = useCallback(() => {
     const n = ++asked.current;
@@ -77,6 +79,7 @@ export function TaskPane({ rooms, head, over }: { rooms: RoomsState; head?: Reac
   return (
     <div className="chat" aria-label="Tasks" data-testid="tasks">
       {head && <div className="chat-head">{head}<span className="chat-who">Read by everyone in this knowledge base</span></div>}
+      <RoomLost />
       <div className="chat-middle">
         {over}
         <div className="chat-list">
@@ -86,7 +89,7 @@ export function TaskPane({ rooms, head, over }: { rooms: RoomsState; head?: Reac
             <span className="chat-box-spacer" />
             {list?.mayAdd && <button type="button" className="mini" aria-expanded={adding} onClick={() => taskPlace.set({ adding: !adding })}>Add a task</button>}
           </div>
-          {err && <div className="msg-error" role="alert">{err}</div>}
+          {errShown && <div className="msg-error" role="alert">{errShown}</div>}
           {adding && <Add rooms={rooms} done={(t) => { taskPlace.closeForm(); if (t) { setErr(undefined); setOpen(undefined); if (tab === "open") look(); else go("open"); } }} />}
           {list?.tasks.map((t) => <Card key={t.id} t={t} open={open === t.id} toggle={() => setOpen(open === t.id ? undefined : t.id)} agent={!!list.agent} programs={list.agent?.programs ?? []} rooms={rooms} act={(w, m) => void act(t, w, m)} ask={() => void ask(t)} fail={setErr} />)}
           {list?.more && <button type="button" className="mini" onClick={() => { many.current += TASK_LIMITS.page; look(); }}>Show more</button>}
@@ -158,7 +161,7 @@ function Card({ t, open, toggle, agent, programs, rooms, act, ask, fail }: { t: 
             {(t.state === "check" || t.state === "done") && <>
               <dt>Changes</dt><dd>{t.changes?.length ? t.changes.map((c) => `${c.count === undefined ? "Changed" : `${c.count} change${c.count === 1 ? "" : "s"} in`} ${c.label}`).join(", ") : "None"}</dd>
               <dt>Checked by Qixi</dt>
-              <dd>{!t.checks ? "Checking…" : !t.checks.length ? "Nothing checked by Qixi" : t.checks.map((c, i) => <div key={i} className={c.ok ? "good" : "bad"}>{c.ok ? "✓" : "✗"} {c.name}: {c.said}<span className="muted"> {c.on}, {new Date(c.at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span></div>)}</dd>
+              <dd>{!t.checks ? "Checking…" : !t.checks.length ? "Nothing checked by Qixi" : t.checks.map((c, i) => <div key={i} className={c.ok ? "good" : "bad"}>{c.ok ? "✓" : "✗"} {c.name}: {c.said}<span className="muted"> {c.on}, {clockTime(c.at, { hour: "2-digit", minute: "2-digit" })}</span></div>)}</dd>
             </>}
             {!!t.asked?.length && <><dt>Asked</dt><dd>{t.asked.map(name).join(", ")}<span className="muted"> no answer yet</span></dd></>}
             {t.opinions?.map((o, i) => <span key={i} className="task-row"><dt>{Name(o.by)}</dt><dd className="task-said">{o.own && <span className="muted">An opinion, by another agent of the same person. </span>}{o.good ? "Finds it all right" : "Finds something wrong"}{o.text ? `: ${o.text}` : ""}</dd></span>)}

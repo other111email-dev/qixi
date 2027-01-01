@@ -4,10 +4,12 @@ import { awayMark } from "../chat/gemini-away.ts";
 import type { MakerId } from "./ways.ts";
 
 const OPEN = "qixi-add-ai", CHAT = "qixi-add-ai-chat";
-export interface AddAiAsk { maker?: MakerId | undefined; way?: string | undefined }
+export interface AddAiAsk { maker?: MakerId | undefined; way?: string | undefined; /** The first page of somebody new here (Q0540). */ welcome?: boolean | undefined }
 
 /** Opens the window: at its first question, or at one AI's ways. */
 export const openAddAi = (at: AddAiAsk = {}): void => void window.dispatchEvent(new CustomEvent(OPEN, { detail: at }));
+/** The welcome of somebody new here, asked for again: which AI, then the tour. */
+export const openWelcome = (): void => openAddAi({ welcome: true });
 export function useAddAiAsked(fn: (at: AddAiAsk) => void): void {
   useEffect(() => {
     const on = (e: Event) => fn((e as CustomEvent<AddAiAsk>).detail);

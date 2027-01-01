@@ -579,7 +579,7 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
   // B, C) act on the selection, in a part or an assembly. A named face in an assembly also asks what's on its other
   // side (Look's one job), shown in its card. A tool that's on (Measure, Fillet, Chamfer) takes the click first.
   const onClick: NonNullable<Viewer["onClick"]> = (hit, shift, at) => {
-    if (bench || toolClick(s, hit)) return;
+    if (bench || toolClick(s, hit, shift)) return;
     if (!hit) {
       if (!shift) { s.setPicked(undefined); s.setCorners([]); s.setAcross(undefined); s.setFocusRef(undefined); s.setFeature(undefined); }
       s.setCard(s.card?.kind === "item" ? undefined : { kind: "item" });
@@ -833,7 +833,7 @@ export function ChatPanel() {
         historyKey={s.model?.id ?? ""}
         historyNote="Above: this chat so far (saved in the knowledge base's chat/ folder). ☰ has your other chats and New chat."
         person={s.me.id}
-        welcome={welcome(owner && !picked && !ready, media.voice, noAiWords(mine))}
+        welcome={welcome(owner && !picked && !ready, media.voice, noAiWords(mine, ai.calls))}
         hideWelcome={own && settings}
         {...(settingsCtx ? { agentChanges: { mode: settingsCtx.prefs.agentEdits ?? "direct", set: (mode: "propose" | "direct") => settingsCtx.setPrefs({ agentEdits: mode }) } } : {})}
         claudeCodeUsual={settingsCtx?.prefs.claudeCodeMode}

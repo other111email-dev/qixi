@@ -117,8 +117,9 @@ else if (plain[0] === "exec") {
     })();
   }
   else {
-    out({ type: "item.started", item: { id: "item_1", type: "mcp_tool_call", server: "qixi", tool: "place_part", arguments: {}, status: "in_progress" } });
-    out({ type: "item.completed", item: { id: "item_1", type: "mcp_tool_call", server: "qixi", tool: "place_part", arguments: {}, status: "completed" } });
+    // Uses a Qixi tool where it has Qixi; "qixi" tries all the same.
+    if (set.has("mcp_servers.qixi.url") || words === "qixi") out({ type: "item.started", item: { id: "item_1", type: "mcp_tool_call", server: "qixi", tool: "place_part", arguments: {}, status: "in_progress" } });
+    if (set.has("mcp_servers.qixi.url")) out({ type: "item.completed", item: { id: "item_1", type: "mcp_tool_call", server: "qixi", tool: "place_part", arguments: {}, status: "completed" } });
     say(words === "look" ? look() : "You said: " + words);
     out({ type: "turn.completed", usage: {} });
   }
@@ -136,24 +137,31 @@ const AGY = `
 const fs = require("node:fs"), cp = require("node:child_process");
 ${LOOK}
 const args = process.argv.slice(2);
-if (args[0] === "--version") console.log("agy 1.5.30");
+if (args[0] === "--version") console.log("agy 1.6.7");
 else if (args[0] === "login") process.exit(0);
+else if (["-p", "--print", "--prompt"].some((f) => args.includes(f))) { console.error("Error: --input-format stream-json reads prompts from stdin, so a prompt given on the command line would be ignored"); process.exit(1); } // As agy 1.6.7.
 else {
-  const words = JSON.parse(fs.readFileSync(0, "utf8")).message.content.replace("Message from the chat of Qixi:\\n\\n", "");
+  const words = JSON.parse(fs.readFileSync(0, "utf8")).message.content.replace(/^(Message from the chat|A question from a shared room) of Qixi:\\n\\n/, "");
   const id = args.includes("--conversation") ? args[args.indexOf("--conversation") + 1] : "c3b66b04-872b-4fbe-a3a4-058a026ef20a";
   const out = (event, x) => console.log(JSON.stringify({ event, [event]: x }));
   const step = (i, x) => out("step_update", { conversation_id: id, step_index: i, ...x });
   console.log(JSON.stringify({ event: "init", conversation_id: id, init: { cwd: process.cwd(), tools: ["run_command"], permission_mode: "request-review" } }));
+  // As agy 1.6.7: no conversation without its projects, and only the names of the tools where it can write their schemas to files.
+  const g = process.env.HOME + "/.gemini/";
+  try { fs.mkdirSync(g + "config/projects", { recursive: true }); fs.writeFileSync(g + "config/projects/default-cli-project.json", "{}"); } catch (e) { console.error("failed to start conversation: project: " + e.message); process.exit(1); }
+  try { fs.mkdirSync(g + "antigravity-cli/mcp/qixi", { recursive: true }); console.error("tools are lazy"); process.exit(1); } catch {}
   const tool = (i, tool_name, parameters, error) => { step(i, { state: "ACTIVE", step_type: "tool", tool_name, tool_info: { name: tool_name, parameters } }); step(i, { state: "DONE", step_type: "tool", tool_name, tool_info: { name: tool_name, parameters, error } }); };
   if (words === "shell") tool(1, "run_command", { CommandLine: "ls" });
   if (words === "denied") tool(1, "run_command", { CommandLine: "ls" }, { type: "permission", message: "denied" });
+  if (words === "steps") tool(1, "update_steps", { steps: [] });
   if (words === "web") { step(1, { state: "ACTIVE", step_type: "tool", tool_name: "search_web" }); setInterval(() => {}, 1000); }
   if (words === "other") tool(1, "call_mcp_tool", { ServerName: "github", ToolName: "x" });
   if (words === "hang") setInterval(() => {}, 1000);
   else if (words === "limit") { out("result", { conversation_id: id, status: "ERROR", error: "RESOURCE_EXHAUSTED: quota reached, resets in 3h" }); process.exit(1); }
   else if (words === "signedout") { console.error("authentication required"); process.exit(1); }
   else if (words !== "web") {
-    tool(2, "call_mcp_tool", { ServerName: "qixi", ToolName: "place_part", Arguments: {} });
+    const has = JSON.parse(fs.readFileSync(g + "config/mcp_config.json", "utf8")).mcpServers.qixi; // "qixi" tries all the same.
+    if (has || words === "qixi") tool(2, "call_mcp_tool", { ServerName: "qixi", ToolName: "place_part", Arguments: {} });
     const t = words === "look" ? look() : "You said: " + words;
     step(3, { state: "ACTIVE", step_type: "agent_response", text_delta: t.slice(0, 5) });
     step(3, { state: "DONE", step_type: "agent_response", text_delta: t.slice(5) });

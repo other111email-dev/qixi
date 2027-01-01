@@ -339,3 +339,27 @@ it("a server that names Claude Code can't have it started: only a yes at this co
   await until(() => said("j3").some((s) => s.type === "done"));
   expect(client!.status().ais).toHaveLength(2);
 });
+
+it("a question from a shared room goes without Qixi, key and conversation, is counted apart, and leaves the person's own chat its places (Q0570)", async () => {
+  rememberConversation(dir, "conversation-0");
+  start();
+  await until(() => held);
+  offer({ jobs: [job({ id: "r1", chat: "room", text: "wait", words: true, conversation: "conversation-0", minutes: 20 }), job({ id: "r2", chat: "room 2", text: "wait", words: true }), job({ id: "r3", chat: "room 3", text: "wait", words: true })] });
+  await until(() => asked.length === 2);
+  for (const a of asked) expect([a.qixi, a.conversation, a.ms]).toEqual([undefined, undefined, expect.any(Number)]);
+  expect(asked[0]!.ms).toBe(120_000);
+  // Both of the person's own places are free all the same.
+  offer({ jobs: [job({ id: "j1", text: "hello" }), job({ id: "j2", chat: "d", text: "wait" })] });
+  await until(() => asked.length === 4);
+  expect(asked.slice(2).every((a) => a.qixi?.key === KEY)).toBe(true);
+  await until(() => said("j1").some((s) => s.type === "done"));
+  expect(said("j1").some((s) => s.type === "conversation")).toBe(true);
+  expect(said("r1").some((s) => s.type === "conversation")).toBe(false);
+  expect(said("r3")).toEqual([]); // One too many: never taken.
+  offer({ stop: ["r1", "r2", "j2"] });
+  await until(() => said("r1").at(-1)?.type === "error" && said("r2").at(-1)?.type === "error");
+  // The place is free again.
+  offer({ jobs: [job({ id: "r4", chat: "room", text: "hello", words: true })] });
+  await until(() => said("r4").some((s) => s.type === "done"));
+  expect(seen.find((s) => s.path === "/computer/next")!.body.program).toBe("0.5.0");
+});

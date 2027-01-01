@@ -1,4 +1,5 @@
 /** Settings, Reports (Qixi Q0420): what people reported, for the server admins. */
+import { clockTime } from "../settings/clock.ts";
 import { REPORT_REASONS, type Report, type ReportList } from "@zhinu/core";
 import { useEffect, useState } from "react";
 import { plainError } from "../plain-error.ts";
@@ -9,7 +10,7 @@ import { onSafety, safetyChanged, safetyOf } from "./safety-host.ts";
 
 /** How often it is asked whether others changed something: only a word comes that stands for the list, and the list again when that is another one. */
 const LOOK_MS = 60_000;
-const at = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const at = (iso: string) => clockTime(iso, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 export function ReportsSection({ client }: { client: SettingsClient }) {

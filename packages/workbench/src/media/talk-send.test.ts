@@ -3,7 +3,7 @@ import type { ChatAttachment, SpokenWord } from "@zhinu/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { drawMode } from "../ink/draw-mode.ts";
 import { talkInk } from "./talk-ink.ts";
-import { createTalkInsert, deliverRelease, finishTalk, type InkForChat, inkToChat, planRelease, talkAutoSend, type TalkChat, viewStrokesText } from "./talk-send.ts";
+import { beginTalk, createTalkInsert, deliverRelease, finishTalk, type InkForChat, inkToChat, planRelease, talkAutoSend, type TalkChat, viewStrokesText } from "./talk-send.ts";
 
 const arrow: ChatAttachment = { title: "Ink on the 3D view of Cube", text: "an arrow into the top face", overlays: ["ink-1"] };
 const inkOf = (list = [arrow]) => {
@@ -105,6 +105,17 @@ describe("finishTalk", () => {
     const { log, chat } = recorder();
     await deliverRelease(r, chat);
     expect(log).toEqual(["attach Ink on the 3D view of Cube", "send hole this ⟨drew an arrow into the top face⟩ way through [1 ref]"]);
+  });
+  it("speaking again while the first words are written down: each talk has its own chips", async () => {
+    let heard: (t: string) => void = () => undefined;
+    await beginTalk(async () => undefined);
+    talkInk.point(0, 1, "tapped R1");
+    const first = finishTalk(() => new Promise((ok) => (heard = (text) => ok({ text }))), { auto: true });
+    await beginTalk(async () => undefined);
+    talkInk.point(0, 1, "tapped C1");
+    heard("this");
+    expect(await first).toMatchObject({ text: "this ⟨tapped R1⟩" });
+    expect(await finishTalk(async () => ({ text: "that" }), { auto: true })).toMatchObject({ text: "that ⟨tapped C1⟩" });
   });
   it("Draw off and nothing drawn: ink isn't looked for, words go as before", async () => {
     let asked = 0;

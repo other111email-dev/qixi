@@ -95,7 +95,7 @@ it("an answer that went on comes back once: its question, its steps, its card no
   expect(s.items.map((x) => x.kind)).toEqual(["user", "text", "user", "text"]);
   say({ type: "text", text: "Done" });
   say({ type: "done" });
-  expect(s.items.at(-1)).toEqual({ kind: "text", text: "Done", by: "" });
+  expect(s.items.at(-1)).toEqual({ kind: "text", text: "Done", by: "", at: expect.any(String) });
   expect(s.running).toBe(false);
 });
 
@@ -176,9 +176,44 @@ it("a program's answer stands under what it answers, before a question that is b
   store.onEvent(answer); // told twice, it stands there once
   expect(store.items).toEqual([
     { kind: "note", text: "which pin?", to: { ...to, state: "answered" } }, { kind: "note", text: "never mind" },
-    { kind: "program", text: "Pin 3", name: "Codex", call: "c1", of: "which pin?" }, { kind: "user", text: "and R1?" }, { kind: "text", text: "10k", by: "" },
+    { kind: "program", text: "Pin 3", name: "Codex", call: "c1", of: "which pin?", at: expect.any(String) }, { kind: "user", text: "and R1?" }, { kind: "text", text: "10k", by: "" },
   ]);
   expect(store.running).toBe(true);
   // Another AI that goes on gets the question to it, not the program's words.
   expect(goOnWords(store.items)).not.toContain("Pin 3");
+});
+
+it("a message that went to programs as well says so under its question, once, also for a page that has it from the saved chat (Q0510)", () => {
+  const X = { call: "c1", id: "program:k", name: "Codex", with: ["Gemini"], beside: "question" as const }, line = (state: string) => ({ kind: "note", text: "who are you?", to: { ...X, state } });
+  const live = createChatStore();
+  live.set([{ kind: "user", text: "before" }, { kind: "text", text: "yes", by: "g" }, { kind: "user", text: "who are you?", called: "Gemini" }], true);
+  const called = { type: "called", to: [{ ...X, state: "waits" as const }] } satisfies ChatEvent;
+  live.onEvent(called);
+  live.onEvent({ type: "text", text: "I am" });
+  live.onEvent({ type: "program", call: "c1", state: "answered", answer: { name: "Codex", text: "Codex here" } });
+  const answer = { kind: "program", text: "Codex here", name: "Codex", call: "c1", of: "who are you?", at: expect.any(String) };
+  expect(live.items.slice(2)).toMatchObject([{ kind: "user" }, line("answered"), answer, { kind: "text", text: "I am" }]);
+  // Loaded in the middle of it: the saved chat has the line before the question, which comes after.
+  const page = createChatStore();
+  page.set([{ kind: "user", text: "before" }, line("answered") as never, answer as never]);
+  page.onEvent({ type: "resume", id: "1", question: "who are you?", called: "Gemini", events: [called, { type: "text", text: "I am" }], running: true });
+  expect(page.items.slice(1)).toMatchObject([{ kind: "user", text: "who are you?" }, line("answered"), answer, { kind: "text", text: "I am" }]);
+  // Taken back from one, the others have it still.
+  live.onEvent({ type: "program", call: "c1", state: "back" });
+  expect(live.items[3]).toMatchObject(line("back"));
+});
+
+it("every answer gets the time it was over: one that ended while no page was open, each AI of a row, and not a command's answer between", () => {
+  const a = createChatStore();
+  a.onEvent({ type: "resume", id: "a", question: "box", events: [{ type: "text", text: "Done" }], running: false, over: "2026-12-31T20:00:00.000Z" });
+  expect(a.items.at(-1)).toMatchObject({ text: "Done", at: "2026-12-31T20:00:00.000Z" });
+  const b = createChatStore();
+  b.set([{ kind: "user", text: "compare" }], true);
+  b.onEvent({ type: "text", text: "One" });
+  b.onEvent({ type: "resume", id: "2", question: "compare", follows: 1, events: [], running: true });
+  expect(b.items[1]).toMatchObject({ text: "One", at: expect.any(String) });
+  b.onEvent({ type: "text", text: "Two" });
+  b.set([...b.items, { kind: "user", text: "/help" }, { kind: "text", text: "Commands" }], true);
+  b.onEvent({ type: "done" });
+  expect(b.items.map((x) => (x.kind === "text" ? [x.text, !!x.at] : x.kind))).toEqual(["user", ["One", true], "user", ["Two", true], "user", ["Commands", false]]);
 });

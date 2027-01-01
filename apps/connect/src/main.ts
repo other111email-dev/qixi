@@ -11,7 +11,7 @@ import { findProgram, type Agent, type Host, type Look } from "./agent.ts";
 import { agy, RUNS as AGY_RUNS } from "./agy.ts";
 import { connect, endLink, needsYes, pair, Refused, whose, type Status } from "./client.ts";
 import { claude, clearUpClaude } from "./claude.ts";
-import { clearUp, codex } from "./codex.ts";
+import { clearUp, codex, CODEX_ROOMS } from "./codex.ts";
 import { installed, uninstall } from "./installed.ts";
 import { takeOutOfCodex } from "./own-codex.ts";
 import { dontStartByItself, startByItself, startsByItself, systemctl, UNIT, wontStay } from "./service.ts";
@@ -127,7 +127,7 @@ async function found(): Promise<boolean> {
       continue;
     }
     // Not even its version is asked: that would start it.
-    if (a === agy && !flags.includes(AGY_ANYWAY) && findProgram("agy", host)) {
+    if (a === agy && !flags.includes(AGY_ANYWAY) && !now?.ais.some((x) => x.ai === "antigravity") && findProgram("agy", host)) {
       say(`  Antigravity: there. ${AGY_OFF}`);
       continue;
     }
@@ -200,7 +200,7 @@ async function doRun(): Promise<number> {
   const one = await onlyOne(() => c?.status() ?? { connected: false, says: "Starting.", jobs: 0, ais: [] });
   if (!one) return say("Qixi Connect runs already."), 0;
   // Of a run that was cut off.
-  rmSync(join(dir, AGY_RUNS), { recursive: true, force: true });
+  for (const runs of [AGY_RUNS, CODEX_ROOMS]) rmSync(join(dir, runs), { recursive: true, force: true });
   clearUpClaude(host);
   const log = (s: string) => say(`${new Date().toTimeString().slice(0, 8)} ${s}`);
   c = connect({ dir, host: { ...host, tell: log }, link, agents: agents(), log });

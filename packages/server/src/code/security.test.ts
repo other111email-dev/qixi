@@ -201,7 +201,7 @@ describe("no Arduino tools", () => {
     expect(visitorSays(at, { servo: true })).toMatch(/press Build\. The example Knob dimmer comes built/);
     expect(visitorSays({ ...at, tools: false }, { servo: true })).toMatch(/has no Arduino tools.*Its owner can add them; this program also needs Arduino's Servo library\. The example Knob dimmer/);
     // Nobody is sent to an owner who can't help: a server's install doesn't bring the ESP32's compiler yet.
-    expect(visitorSays({ ...at, tools: false, chip: "esp32" }, undefined)).toBe("This server has no compiler for the ESP32, so programs can't be built here. Qixi can't add it to a server yet");
+    expect(visitorSays({ ...at, tools: false, chip: "esp32" }, undefined)).toBe("This server has no compiler for the ESP32, so programs can't be built here. Its owner can add it");
     expect(visitorSays({ ...at, server: false, tools: false, chip: "esp32" }, undefined)).toMatch(/Its owner can add it$/);
     expect(visitorSays({ ...at, fence: false }, undefined)).toMatch(/can't be built on this server as it is set up/);
     for (const server of [true, false]) for (const fence of [true, false]) for (const tools of [true, false]) for (const chip of ["avr", "pico", "esp32"] as const) expect(visitorSays({ server, fence, tools, chip }, { servo: true })).not.toMatch(/bubblewrap|IDE|computer/);

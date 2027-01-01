@@ -25,8 +25,9 @@ it("fills in the chosen one, and counts it as nothing written", () => {
 it("goes out as one thing, and what is written then is a note", () => {
   expect(type("⌫")).toEqual({ text: "", plain: true });
   expect(get("⌫buy solder")).toEqual({ note: true, to: {}, ais: [], words: "buy solder" });
-  // Written again by hand it is the filled-in one again.
-  expect(type("⌫@Gemini hi")).toEqual({ text: "hi", plain: false });
+  // Written again by hand it calls the same one, and stays when others are called behind it (Q0510).
+  expect(get("⌫@Gemini hi")).toMatchObject({ note: false, to: { ai: "own:gemini" }, words: "hi" });
+  expect(type("⌫@Gemini @Sonnet 5.6 hi")).toEqual({ text: "@Gemini @Sonnet 5.6 hi", plain: true });
   // Only what stood behind it was taken off.
   expect(type("a⌫")).toEqual({ text: "", plain: false });
 });
@@ -70,6 +71,8 @@ it("what is quoted or shown as code calls nobody", () => {
   for (const t of ["> @Gemini said this", "my key note `@Gemini`", "```\n@my agent do it\n```"]) expect(whoIsCalled(t, true, calls), t).toEqual({ note: true, to: {}, ais: [], words: t });
   // Behind a quote it is a call, and the quote goes along.
   expect(whoIsCalled("> @Sonnet 5.6 said\n@Gemini right?", true, calls)).toEqual({ note: false, to: { ai: "own:gemini", called: "Gemini" }, ais: [gemini], words: "> @Sonnet 5.6 said\n@Gemini right?" });
+  // Also where the box has its own @: the one that is written stands in its place, as without a quote.
+  expect(whoIsCalled("> Me: this\n\n@Sonnet 5.6 right?", false, calls).ais).toHaveLength(1);
   // With the filled-in one it goes there, and no second one is told of.
   expect(whoIsCalled("why `@Sonnet 5.6`?", false, calls)).toEqual({ note: false, to: { ai: "own:gemini", called: "Gemini" }, ais: [gemini], words: "why `@Sonnet 5.6`?" });
 });
@@ -118,6 +121,25 @@ it("names what a person has, and says why one can't answer", () => {
   const full = from(mine({ choice: "server:s", server: [{ ...s, use: { ...s.use, full: { span: "day", until: new Date(Date.now() + 3600_000).toISOString() } } } as never] }));
   expect(full.primary?.why).toMatch(/^you have used up today's AI credits for Sonnet 5.6\. It can be used again at \d\d:\d\d$/);
   expect(from(mine({ choice: "program", server: [s as never] })).primary).toBeUndefined();
+  // One's own coding agent is filled in too; of several the first by name.
+  const agents = chatCalls(mine({ choice: "program", server: [s as never] }), [], undefined, [{ id: "program:2", name: "Codex", listens: false }, { id: "program:1", name: "Claude Code", listens: true }] as never);
+  expect([agents.primary?.name, filledIn(agents)]).toEqual(["Claude Code", "@Claude Code "]);
+  expect(whoIsCalled("place R1", false, agents)).toMatchObject({ note: false, to: {}, words: "place R1", own: [{ name: "Claude Code" }] });
+  expect(whoIsCalled("place R1", true, agents)).toMatchObject({ note: true });
+  expect(whoIsCalled("@Sonnet 5.6 place R1", true, agents)).toMatchObject({ to: { ai: "server:s" } });
+  // Not one that never connected: a message would wait there for good. The choice in Your account names the same one.
+  const had = [{ id: "1", name: "Claude Code", at: "2026-12-01T00:00:00Z" }, { id: "2", name: "Codex", at: "2026-12-01T00:00:00Z", lastSeen: "2026-12-02T00:00:00Z" }], m = mine({ choice: "program" }), picks = chatAis(m, had, undefined);
+  const theirs = [{ id: "program:1", name: "Claude Code" }, { id: "program:2", name: "Codex" }];
+  expect([picks.at(-1)!.label, chatCalls(m, picks, undefined, theirs, had).primary?.name]).toEqual(["Codex, in its own window", "Codex"]);
+  // By its key: an unused one of the same name, or a name that an @ writes otherwise, changes nothing.
+  const same = [{ ...had[0]!, name: "Codex" }, had[1]!];
+  expect(chatCalls(m, chatAis(m, same, undefined), undefined, [{ id: "program:1", name: "Codex" }, { id: "program:2", name: "Codex" }], same).primary?.id).toBe("program:2");
+  const odd = [{ ...had[0]!, name: "Ben's agent" }, had[1]!];
+  expect(chatCalls(m, chatAis(m, odd, undefined), undefined, [{ id: "program:1", name: "Bens agent" }, { id: "program:2", name: "Codex" }], odd).primary?.id).toBe("program:2");
+  // Two of one name: the one that listens.
+  expect(chatCalls(m, [], undefined, [{ id: "program:1", name: "Codex" }, { id: "program:2", name: "Codex", listens: true }]).primary?.id).toBe("program:2");
+  // Not known yet: nothing can go, instead of becoming a note.
+  expect(chatCalls(m, [], undefined, "asking")).toEqual({ known: false, ais: [] });
 });
 it("this computer's own AI is one of them once it is set up", () => {
   const own = (model: string) => ({ config: { provider: "openai-compatible", model }, local: { ok: true }, claudeCode: {} }) as unknown as ChatStatus, m = mine({ choice: "computer", computer: true });
@@ -128,18 +150,26 @@ it("this computer's own AI is one of them once it is set up", () => {
   expect(from(m, { ...own("opus"), config: { provider: "claude-code", model: "opus" } } as ChatStatus).primary).toMatchObject({ id: "computer", name: "Claude" });
 });
 
-it("a program of one's own is called by the rooms' name, alone, and never gets what was meant for an AI", () => {
+it("a program of one's own is called by the rooms' name, alone or with others (Q0510)", () => {
   const mine = { choice: "own:gemini", ready: true, server: [], own: { gemini: { model: "gemini-3", kept: true } }, connect: { has: true, ais: [{ ai: "codex", state: "ready" }] } } as unknown as AiMine;
   const c = chatCalls(mine, [], undefined, [{ id: "program:k1", name: "Claude Code", listens: true }, { id: "program:k2", name: "Codex" }]);
   // Whoever answers here keeps its name.
   expect(c.ais.map((a) => [a.name, a.id, a.own?.listens])).toEqual([["Gemini", "own:gemini", undefined], ["Codex", "connect:codex", undefined], ["Claude Code", "program:k1", true], ["Codex 2", "program:k2", false]]);
   expect(filledIn(c)).toBe("@Gemini ");
   const x = get("@Claude Code route it", c);
-  expect(x).toMatchObject({ note: false, to: {}, words: "route it", own: { id: "program:k1" } });
-  expect(x.alone).toBeUndefined();
-  // Behind the filled-in one, or with another: nobody gets it like this.
-  expect(get("ask @Claude Code", c)).toMatchObject({ own: { name: "Claude Code" }, alone: true, to: {} });
-  expect(get("⌫@Claude Code @Codex 2 both", c).alone).toBe(true);
+  expect(x).toMatchObject({ note: false, to: {}, words: "route it", own: [{ id: "program:k1" }] });
+  const P = { id: "program:k1", called: "Claude Code" }, P2 = { id: "program:k2", called: "Codex 2" }, G = { ai: "own:gemini", called: "Gemini" };
+  // With the filled-in one, before or behind one that answers here, in any order: everybody gets it.
+  expect(get("ask @Claude Code", c)).toMatchObject({ to: { ...G, programs: [P] }, words: "ask @Claude Code" });
+  expect(get("ask @Claude Code", c).own).toBeUndefined();
+  expect(get("⌫@Claude Code @Codex 2 both", c)).toMatchObject({ to: {}, own: [{ id: P.id }, { id: P2.id }], words: "@Codex 2 both" });
+  const all = get("⌫@Gemini @Codex 2 @Codex @Claude Code who are you?", c);
+  expect(all).toMatchObject({ to: { ...G, next: [{ ai: "connect:codex", called: "Codex" }], programs: [P2, P] }, words: "@Codex 2 @Codex @Claude Code who are you?" });
+  // A program's name before that of an AI here stays in the words: beside the message stands only the AI's.
+  const first = get("⌫@Claude Code @Gemini hi", c);
+  expect(first).toMatchObject({ to: { ...G, programs: [P] }, words: "@Claude Code @Gemini hi" });
+  // Back in the box each calls the same ones again.
+  for (const y of [all, first, get("ask @Claude Code", c)]) { const b = backInBox(y.words, y.to, { text: "", plain: false }, c); expect(whoIsCalled(b.text, b.plain, c).to).toEqual(y.to); }
   expect(get("⌫@Claude Code", c).words).toBe("");
   expect(callList(c, "claude")).toEqual([{ say: "Claude Code", note: "in its own window · listens now" }]);
 });
@@ -156,10 +186,10 @@ it("the line over the box is drawn again when anything it says changes, and not 
   expect(key("@Gemini hi", swap({ ...gemini, why: "full" }))).not.toBe(key("@Gemini hi")); // cant, and why
   expect(key("@Gemini hi", swap({ ...gemini, why: "full" }))).not.toBe(key("@Gemini hi", swap({ ...gemini, why: "away" })));
   expect(key("@Claude Code hi", swap({ ...own, own: { listens: true } }))).not.toBe(key("@Claude Code hi")); // own: whether it listens
-  expect(key("@Claude Code @Gemini hi")).not.toBe(key("@Claude Code hi")); // alone
+  expect(key("@Claude Code @Gemini hi")).not.toBe(key("@Claude Code hi")); // with whom
   expect(key("@Gemini and @Antigravity hi")).not.toBe(key("@Gemini and hi")); // not
   expect(key("@Antigravity hi")).not.toBe(key("hi")); // missing
   // Each field by itself.
   const base: Called = { note: false, to: {}, ais: [gemini], words: "hi" };
-  for (const x of [{ note: true }, { ais: [sonnet] }, { cant: gemini }, { own }, { alone: true as const }, { not: "Codex" }, { missing: "Codex" }]) expect(calledKey({ ...base, ...x }), JSON.stringify(x)).not.toBe(calledKey(base));
+  for (const x of [{ note: true }, { ais: [sonnet] }, { cant: gemini }, { own: [own] }, { not: "Codex" }, { missing: "Codex" }]) expect(calledKey({ ...base, ...x }), JSON.stringify(x)).not.toBe(calledKey(base));
 });

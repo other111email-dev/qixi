@@ -11,8 +11,8 @@
 import type { ReactNode } from "react";
 import { type Board, type TechLayer, labelsAt as dbLabelsAt, ratsnestSummary, shapesAt as dbShapesAt, textBox, instancesAt as dbInstancesAt, topCell, type Side, type Instance, type Layout } from "@zhinu/board";
 import { actionIn, comboOf, keymapOf, LAYOUT_ACTIONS, type LayoutAction, showCombo } from "@zhinu/core";
-import { type CommandDef, KeyStrip, registerCommands, setSituation, drawMode, typingIn } from "@qixi/workbench";
-import { type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CommandDef, KeyStrip, registerCommands, setSituation, drawMode, touchOnly, typingIn } from "@qixi/workbench";
+import { type PointerEvent as ReactPointerEvent, type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useZhinu } from "../../context.tsx";
 import { can } from "../../role.ts";
@@ -34,6 +34,27 @@ import { layoutOverlays, layoutStatusItems, layoutTool, layoutTools, onLayoutToo
 import { useConnectivity } from "./connectivity.ts";
 import { toggleRatsnest } from "./ratsnest-tool.ts";
 import { forgetRatsnestCache, ratsnestLines } from "./ratsnest-lines.ts";
+
+/** A finger that swipes the side panel to the right puts it away; it follows the finger meanwhile (up and down still scrolls). */
+let from: { id: number; x: number; y: number } | undefined; // outside: the editor draws again while a finger is down
+function swipeAway(close: () => void) {
+  const back = (el: HTMLElement) => ((from = undefined), (el.style.transform = ""));
+  return {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => void (from = e.pointerType === "touch" && e.isPrimary ? { id: e.pointerId, x: e.clientX, y: e.clientY } : undefined),
+    onPointerMove(e: ReactPointerEvent<HTMLElement>) {
+      if (from?.id !== e.pointerId) return;
+      const dx = e.clientX - from.x;
+      if (dx > 10 && dx > 2 * Math.abs(e.clientY - from.y)) e.currentTarget.style.transform = `translateX(${dx}px)`;
+    },
+    onPointerUp(e: ReactPointerEvent<HTMLElement>) {
+      if (from?.id !== e.pointerId) return;
+      const dx = e.clientX - from.x, dy = Math.abs(e.clientY - from.y);
+      back(e.currentTarget);
+      if (dx > 60 && dx > 2 * dy) close();
+    },
+    onPointerCancel: (e: ReactPointerEvent<HTMLElement>) => void back(e.currentTarget),
+  };
+}
 
 export interface LayoutEditorProps {
   board: Board;
@@ -64,6 +85,8 @@ export interface LayoutEditorProps {
   onMenu?(hit: { refdes: string; pad?: string; net?: string } | { net: string }, client: { x: number; y: number }, extra?: { remove?: () => void }): void;
   /** Show the side panel (the Layers chip in the row, e5). Default: shown. */
   sidePanel?: boolean;
+  /** Put the side panel away: its ×, or a swipe to the right. */
+  closeSidePanel?(): void;
 }
 
 /** A technology layer's colour, as the board view draws it. */
@@ -525,10 +548,11 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
             {p.checks}
           </div>
         </div>
-        {p.sidePanel !== false && <aside className="layout-side" aria-label="Layers">
+        {p.sidePanel !== false && <aside className="layout-side" aria-label="Layers" {...(p.closeSidePanel ? swipeAway(p.closeSidePanel) : {})}>
           <section className="layout-layers" aria-label="Layers">
             {/* The technology's name stays visible; it opens Layout settings… (Stackup left the side panel, e7, D0492). */}
-            <h3>Layers {p.fixed ? <span className="muted">{layout.technology.name}</span> : <button type="button" className="link muted layout-tech" onClick={() => openLayoutSettings(viewOnly)} title="Layout settings…: technology, stackup, board settings, rules">{layout.technology.name}</button>}</h3>
+            <h3>Layers {p.fixed ? <span className="muted">{layout.technology.name}</span> : <button type="button" className="link muted layout-tech" onClick={() => openLayoutSettings(viewOnly)} title="Layout settings…: technology, stackup, board settings, rules">{layout.technology.name}</button>}
+              {p.closeSidePanel && <button type="button" className="mini layout-side-close" onClick={p.closeSidePanel} aria-label="Close the layer list" title="Close (Layers in the window's row opens it again; on a touch screen: swipe it to the right)">×</button>}</h3>
             <div className="layout-layer-head" role="row">
               <span title="Shown on the board">👁 Show</span>
               <span title="Picked by clicks and box select (shown layers can be for reference only)">👆 Select</span>
@@ -563,7 +587,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
                 <span className="muted layout-layer-key" />
               </div>
             </div>
-            <p className="muted layout-hint">Click = active · 👁 show · 👆 selectable · Alt-click = only this one · + / − step · {showCombo(km.ratsnest?.[0] ?? "shift+n")} ratsnest</p>
+            <p className="muted layout-hint">{touchOnly() ? "Tap = active · 👁 show · 👆 selectable · swipe right to close" : <>Click = active · 👁 show · 👆 selectable · Alt-click = only this one · + / − step · {showCombo(km.ratsnest?.[0] ?? "shift+n")} ratsnest</>}</p>
           </section>
         </aside>}
       </div>

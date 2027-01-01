@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # server-setup.sh: Qixi on a plain Linux server with systemd (Qixi Q0059; docs/server.md says how to use it).
 #
-#   sudo scripts/server-setup.sh install --url https://<name> [--from <folder>] [--port 5173] [--backup-at 03:30] [--engine <file>] [--ngspice <file>] [--no-arduino]
-#   sudo qixi-server update --from <folder> [--engine <file>] [--ngspice <file>] [--no-arduino]     build another version, back up, switch to it; goes back by itself when it doesn't answer
+#   sudo scripts/server-setup.sh install --url https://<name> [--from <folder>] [--port 5173] [--backup-at 03:30] [--engine <file>] [--ngspice <file>] [--no-arduino] [--esp32]
+#   sudo qixi-server update --from <folder> [--engine <file>] [--ngspice <file>] [--no-arduino] [--esp32]     build another version, back up, switch to it; goes back by itself when it doesn't answer
 #   sudo qixi-server back [--with-data]         the version before; --with-data: also the data as it was before the update
 #   sudo qixi-server backup                     a backup now (nightly by itself)
 #   sudo qixi-server restore <backup file> [--only <id>]     put a backup's data back; the present data is moved aside, never deleted; --only: one knowledge base
@@ -11,6 +11,7 @@
 #   sudo qixi-server people …                   list, remove, cancel, set, remove-person, take-over, sign-in-with, asking, let-in, refuse, let-anyone-in, unlink (as `zhinu people`)
 #   sudo qixi-server status                     what is there, what is missing, and the line that adds it
 #   sudo qixi-server arduino                    the Arduino tools and the examples built with them, now
+#   sudo qixi-server arduino --esp32 | --no-esp32     what builds a program for an ESP32: get it, or take it away again
 #
 # <folder>: Qixi's source: a git checkout (its committed files are taken) or an unpacked copy. Default: this one.
 # --engine <file>: Niulang's native engine for this machine's processor (niulang-engine-linux-….tar.gz, docs/server.md).
@@ -23,6 +24,8 @@
 # The Arduino tools (compilers for the Uno and the Pico, the Servo library) come from their makers into /opt/qixi/arduino
 # (Q0113): about 200 MB to fetch, 1 GB on the disk, and again only when scripts/server-arduino.tsv changes. --no-arduino
 # leaves them out, from then on too, until `qixi-server arduino`. Without them, or without a connection, all else goes on.
+# --esp32: also what builds for an ESP32 (Q0500), from Espressif into /opt/qixi/esp32: 406 MB to fetch, 700 MB on the disk.
+# Asked for once, updates keep it, and fetch it again only when scripts/server-esp32.tsv changes.
 #
 # What it makes:
 #   /opt/qixi/releases/<id>/   the versions, root's, which Qixi can read and not change; /opt/qixi/current and previous point at two
@@ -379,7 +382,7 @@ links_stay() {
   local l to
   while IFS= read -r -d '' l; do
     to=$(realpath -m -- "$l")
-    case "$to" in "$(realpath -- "$1")"/*) ;; *) echo "$l leads to $to" >>"$OPT/arduino.log"; return 1 ;; esac
+    case "$to" in "$(realpath -- "$1")"/*) ;; *) echo "$l leads to $to" >>"${2:-$OPT/arduino.log}"; return 1 ;; esac
   done < <(find "$1" -type l -print0)
 }
 compiler_starts() {
@@ -410,6 +413,89 @@ arduino_in_place() {
     printf '\n# The Arduino tools that qixi-server fetched (docs/server.md, The Arduino tools).\nARDUINO_DIRECTORIES_DATA=/opt/qixi/arduino\n' >>"$ENV_FILE" || return 1
   fi
 }
+# ---- what builds for an ESP32 (Q0500) ----
+
+# Beside the Arduino tools and not in them: a server that never asks for it keeps what it has, and neither's list makes the
+# other come again. QIXI in the folder: the list it was made from. WANT_ESP32: the owner asked for it.
+ESP32=$OPT/esp32 ESP32_NEW=$OPT/.esp32-new WANT_ESP32=$ETC/esp32
+ESP32_AGAIN="Again: sudo qixi-server arduino --esp32"
+esp32_named() { grep -q '^QIXI_ESP32_TOOLS=' "$ENV_FILE"; }
+# Whether <list> will have something fetched.
+esp32_due() { [ -f "$1" ] && [ -e "$WANT_ESP32" ] && pins "$1" | grep -q '^tools/esp-x32/' && [ "$(cat "$ESP32/QIXI" 2>/dev/null)" != "$(pins "$1" | sha256sum | cut -c1-64)" ]; }
+drop_esp32() { rm -rf -- "${BUILD:?}/.esp32" "${OPT:?}/.esp32-new"; [ ! -d "$ESP32" ] || rm -rf -- "${OPT:?}/.esp32-old"; }
+# esp32_tools <the folder of the version that runs>: into $ESP32_NEW, if they are wanted and not there. False when they are
+# still missing; says why itself.
+esp32_tools() {
+  local v=$1 list=$1/server-esp32.tsv work=$BUILD/.esp32 log=$OPT/esp32.log f free need data gcc
+  [ -e "$WANT_ESP32" ] || return 0
+  if [ ! -f "$list" ]; then say "note: this version knows nothing of the ESP32's tools"; return 1; fi
+  if ! pins "$list" | grep -q '^tools/esp-x32/'; then say "note: there is no compiler for the ESP32 for $SYSTEM; going on without it"; return 1; fi
+  esp32_due "$list" || return 0
+  for f in "$OPT" "$BUILD"; do
+    free=$(df -Pk "$f" | awk 'NR==2 {print $4}')
+    need=2000000 data=0
+    if [ "$(stat -c %d "$f")" = "$(stat -c %d "$BACKUPS" 2>/dev/null || stat -c %d "${BACKUPS%/*}" 2>/dev/null)" ]; then data=$(du -sk "$VAR/kb" "$VAR/config" "$VAR/kbs" "$VAR/settings" 2>/dev/null | awk '{s+=$1} END {print s+0}'); fi
+    if [ "${free:-0}" -lt $((need + ${data:-0})) ]; then say "note: the ESP32's tools need 2 GB free for a moment, beside $((${data:-0} / 1024)) MB for the next backup; $f has $((${free:-0} / 1024)) MB. Going on without new ones. $ESP32_AGAIN"; return 1; fi
+  done
+  say "fetching what builds for an ESP32, from Espressif on github.com (406 MB, some minutes)…"
+  : >"$log"
+  # The build user fetches, checks and unpacks. Left out: the compiler's libraries for other chips and for picolibc, and the
+  # Zigbee stack, which no build here uses.
+  if ! { mkdir "$work" && own -h qixi-build:qixi-build "$work" && pins "$list" | as qixi-build HOME="$BUILD/home" timeout 14400 bash -euc '
+    cd "$1"
+    while IFS=$(printf "\t") read -r into address _ sum; do
+      curl -fsSL --proto =https --proto-redir =https --retry 3 --speed-limit 1 --speed-time 300 --max-filesize 500000000 -o archive "$address" </dev/null
+      echo "$sum  archive" | sha256sum -c - || { echo "${address##*/} is not the file that Qixi names"; exit 1; }
+      mkdir -p "out/$into"
+      case "$address" in
+        *.zip) "$2" --input-type=module -e "$4" "$3" "out/$into" </dev/null ;;
+        *) tar --no-same-owner -xzf archive -C "out/$into" --strip-components=1 --exclude="*/picolibc" --exclude="*esp32s[23]*" ;;
+      esac
+      rm archive
+    done' fetch "$work" "$NODE" "$v/packages/server/src/zip.ts" '
+      import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+      import { dirname, join } from "node:path";
+      process.on("uncaughtException", (e) => { console.error(e.message); process.exit(1); });
+      const [zip, out] = process.argv.slice(1);
+      const { readZip } = await import(zip);
+      for (const e of readZip(readFileSync("archive"), { entries: 20000, bytes: 1e9 })) {
+        const parts = e.name.split("/").slice(1);
+        if (e.link || e.name.startsWith("/") || parts.includes("..")) throw new Error(e.name + " is no plain file");
+        if (!parts.at(-1) || parts.at(-1).startsWith("libzboss")) continue;
+        const to = join(out, ...parts);
+        mkdirSync(dirname(to), { recursive: true });
+        writeFileSync(to, e.data);
+      }' >>"$log" 2>&1; }; then
+    tail -3 "$log" >&2
+    say "note: what builds for an ESP32 couldn't be fetched (above, and $log); going on with what is here. $ESP32_AGAIN"
+    return 1
+  fi
+  # Root's own copy, as with the Arduino tools.
+  gcc=$(pins "$list" | cut -f1 | grep '^tools/esp-x32/')/bin/xtensa-esp-elf-gcc
+  if ! { mkdir "$ESP32_NEW" && as qixi-build tar -C "$work/out" -c hardware tools 2>>"$log" </dev/null |
+      tar -x --no-same-owner --no-same-permissions -C "$ESP32_NEW" 2>>"$log" &&
+      [ -z "$(find "$ESP32_NEW" ! -type f ! -type d ! -type l -print -quit)" ] && links_stay "$ESP32_NEW" "$log" &&
+      chmod -R u=rwX,go=rX "$ESP32_NEW" && as qixi-build timeout 60 "$ESP32_NEW/$gcc" --version >>"$log" 2>&1 </dev/null &&
+      pins "$list" | sha256sum | cut -c1-64 >"$ESP32_NEW/QIXI" && chmod 644 "$ESP32_NEW/QIXI"; }; then
+    tail -3 "$log" >&2
+    rm -rf -- "${OPT:?}/.esp32-new"
+    say "note: what came for the ESP32 can't be used on this machine ($log); going on with what is here. $ESP32_AGAIN"
+    return 1
+  fi
+}
+# Qixi is stopped.
+esp32_in_place() {
+  if [ -f "$ESP32_NEW/QIXI" ]; then
+    rm -rf -- "${OPT:?}/.esp32-old"
+    if [ -d "$ESP32" ]; then mv -T -- "$ESP32" "$OPT/.esp32-old" || return 1; fi
+    if ! mv -T -- "$ESP32_NEW" "$ESP32"; then [ ! -d "$OPT/.esp32-old" ] || mv -T -- "$OPT/.esp32-old" "$ESP32"; return 1; fi
+  fi
+  if [ -f "$ESP32/QIXI" ] && ! esp32_named; then
+    printf '\n# What builds for an ESP32, fetched by qixi-server (docs/server.md, The ESP32).\nQIXI_ESP32_TOOLS=/opt/qixi/esp32\n' >>"$ENV_FILE" || return 1
+  fi
+}
+esp32_waits() { [ -f "$ESP32_NEW/QIXI" ] || { [ -f "$ESP32/QIXI" ] && ! esp32_named; }; }
+
 # The examples that a version ships without a build (Arduino's Servo library would be in it, D0532) are built here, by
 # Qixi's own code, into that version's folder: whoever adds one then has it built. <version's folder>
 unbuilt() { local f; for f in "$1"/fixtures/examples/*/program.json; do if [ -f "$f" ] && ! grep -q '"build": {' "$f"; then basename "$(dirname "$f")"; fi; done; }
@@ -445,21 +531,25 @@ build_examples() {
 arduino_now() {
   local v=$1 rc=0
   [ -f "$v/server-arduino.tsv" ] || return 0 # a version from before them
-  trap drop_arduino EXIT
+  trap 'drop_arduino; drop_esp32' EXIT
+  if [ ! -e "$ESP32" ] && [ -d "$OPT/.esp32-old" ]; then mv -T -- "$OPT/.esp32-old" "$ESP32" || true; fi
   # A run that died while it put new ones in place.
   if [ ! -e "$ARDUINO" ] && [ -d "$OPT/.arduino-old" ]; then mv -T -- "$OPT/.arduino-old" "$ARDUINO" || true; fi
-  drop_arduino
+  drop_arduino; drop_esp32
   arduino_tools "$v/server-arduino.tsv" || rc=1
-  if [ -f "$ARDUINO_NEW/QIXI" ] || { [ -f "$ARDUINO/QIXI" ] && ! arduino_named; }; then
-    say "Qixi restarts to use the Arduino tools; people using it are cut off for a moment"
+  trap 'drop_arduino; drop_esp32' EXIT
+  esp32_tools "$v" || rc=1
+  if esp32_waits || [ -f "$ARDUINO_NEW/QIXI" ] || { [ -f "$ARDUINO/QIXI" ] && ! arduino_named; }; then
+    say "Qixi restarts to use the tools that build programs; people using it are cut off for a moment"
     stop
     arduino_in_place || { rc=1; say "note: the Arduino tools couldn't be put in place. Again: sudo qixi-server arduino"; }
+    esp32_in_place || { rc=1; say "note: what builds for an ESP32 couldn't be put in place. $ESP32_AGAIN"; }
     start
-    trap drop_arduino EXIT
+    trap 'drop_arduino; drop_esp32' EXIT
     answers || rc=2
   fi
   [ $rc = 2 ] || build_examples "$v" || rc=1
-  drop_arduino
+  drop_arduino; drop_esp32
   trap - EXIT
   return $rc
 }
@@ -549,13 +639,18 @@ found_here() {
     if (!existsSync("packages/server/src/code/build-pico.ts")) process.exit(0);
     const { findPicoToolchain } = await import(process.cwd() + "/packages/server/src/code/build-pico.ts");
     const p = await findPicoToolchain(env);
-    console.log(`Pico tools: ${typeof p === "string" ? none : p.label}`);' 2>"$OPT/status.log" </dev/null) || { out="KiCad's libraries and the Arduino tools: Qixi's code couldn't be asked"; unsure "whether KiCad's libraries and the Arduino tools are there" "sudo cat $OPT/status.log"; }
+    console.log(`Pico tools: ${typeof p === "string" ? none : p.label}`);
+    if (!existsSync("packages/server/src/code/build-esp32.ts")) process.exit(0);
+    const { findEsp32Toolchain } = await import(process.cwd() + "/packages/server/src/code/build-esp32.ts");
+    const e = await findEsp32Toolchain(env);
+    console.log(`ESP32 tools: ${typeof e === "string" ? "none (docs/server.md, The ESP32)" : e.label}`);' 2>"$OPT/status.log" </dev/null) || { out="KiCad's libraries and the Arduino tools: Qixi's code couldn't be asked"; unsure "whether KiCad's libraries and the Arduino tools are there" "sudo cat $OPT/status.log"; }
   [ -z "$out" ] || while IFS= read -r l; do
     say "$l"
     case "$l" in
       "KiCad "*": none ("*) missing "${l%%:*}" "$(update_line)" ;;
       "Arduino tools: none ("*) missing "the Arduino tools, so no sketch can be built$own" "$line" ;;
       "Pico tools: none ("*) missing "what builds a program for a Pico$own" "$line" ;;
+      "ESP32 tools: none ("*) [ ! -e "$WANT_ESP32" ] || missing "what builds a program for an ESP32" "sudo qixi-server arduino --esp32" ;;
     esac
   done <<<"$out"
   id=$(unbuilt "$OPT/current" | tr '\n' ' ')
@@ -592,7 +687,7 @@ build() {
   for d in "$BUILD"/2*/; do [ ! -d "$d" ] || rm -rf -- "${d:?}"; done # what an interrupted build left
   drop_kicad
   # Of an Arduino fetch that was cut off: room this build may need.
-  rm -rf -- "${BUILD:?}/.arduino" "${BUILD:?}/.examples" "${OPT:?}/.arduino-new"
+  rm -rf -- "${BUILD:?}/.arduino" "${BUILD:?}/.examples" "${OPT:?}/.arduino-new" "${BUILD:?}/.esp32" "${OPT:?}/.esp32-new"
   trap 'drop_kicad; end_build' EXIT # interrupted from here on, nothing of the build runs on
   mkdir "$stage"
   if [ -n "$commit" ]; then git_in "$from" archive HEAD | tar -x -C "$stage"
@@ -617,8 +712,10 @@ build() {
     install -m 644 -- "$stage/scripts/fetch-kicad-libraries.mjs" "$OPT/releases/.fetch/fetch.mjs"
     install -m 644 -- "$stage/scripts/kicad-libraries.json" "$OPT/releases/.fetch/pin.json"
   fi
-  rm -f -- "$OPT/releases/.arduino.tsv"
-  if [ -f "$stage/scripts/server-arduino.tsv" ] && [ ! -L "$stage/scripts/server-arduino.tsv" ]; then cp -- "$stage/scripts/server-arduino.tsv" "$OPT/releases/.arduino.tsv"; fi
+  for d in arduino esp32; do
+    rm -f -- "$OPT/releases/.$d.tsv"
+    if [ -f "$stage/scripts/server-$d.tsv" ] && [ ! -L "$stage/scripts/server-$d.tsv" ]; then cp -- "$stage/scripts/server-$d.tsv" "$OPT/releases/.$d.tsv"; fi
+  done
   own -R qixi-build:qixi-build "$stage"
   PUT=""
   for p in engine ngspice; do
@@ -659,9 +756,11 @@ build() {
   trap drop_kicad EXIT
   [ -n "$R" ] || [ -z "$(find "$taken" ! -user root -print -quit)" ] || die "the build user still changed files of $ID; nothing else has changed"
   chmod -R u=rwX,go=rX "$taken"
-  rm -rf -- "${taken:?}/RELEASE" "${taken:?}/qixi-server" "${taken:?}/qixi-helper" "${taken:?}/server-arduino.tsv"
+  rm -rf -- "${taken:?}/RELEASE" "${taken:?}/qixi-server" "${taken:?}/qixi-helper" "${taken:?}/server-arduino.tsv" "${taken:?}/server-esp32.tsv"
   # As the script itself: the source's own, not what a package left in its place.
-  if [ -f "$OPT/releases/.arduino.tsv" ]; then mv -T -- "$OPT/releases/.arduino.tsv" "$taken/server-arduino.tsv"; chmod 644 "$taken/server-arduino.tsv"; fi
+  for d in arduino esp32; do
+    if [ -f "$OPT/releases/.$d.tsv" ]; then mv -T -- "$OPT/releases/.$d.tsv" "$taken/server-$d.tsv"; chmod 644 "$taken/server-$d.tsv"; fi
+  done
   mv -T -- "$OPT/releases/.command" "$taken/qixi-server"
   chmod 755 "$taken/qixi-server"
   if [ -f "$OPT/releases/.helper" ]; then mv -T -- "$OPT/releases/.helper" "$taken/qixi-helper"; chmod 755 "$taken/qixi-helper"; fi
@@ -1721,10 +1820,11 @@ END
 # ---- commands ----
 
 cmd_install() {
-  local url="" from=$HERE port=5173 at=03:30 engine="" ngspice="" unlisted=0 arduino=1
+  local url="" from=$HERE port=5173 at=03:30 engine="" ngspice="" unlisted=0 arduino=1 esp32=0
   while [ $# -gt 0 ]; do
     if [ "$1" = --unlisted ]; then unlisted=1; shift; continue; fi
     if [ "$1" = --no-arduino ]; then arduino=0; shift; continue; fi
+    if [ "$1" = --esp32 ]; then esp32=1; shift; continue; fi
     [ $# -ge 2 ] || die "$1 needs a value"
     case "$1" in
       --url) url=$2 ;;
@@ -1754,6 +1854,7 @@ cmd_install() {
     fi
   done
   [ $arduino = 1 ] || no_arduino
+  [ $esp32 = 0 ] || want_esp32
   build "$from" "$engine" "$ngspice" "$unlisted"
   # The parent stays root's: Qixi's user can't put something else in the place of its folders.
   mkdir -p "$VAR" "$CACHE" "$VAR/kb" "$VAR/config" "$VAR/home"
@@ -1784,10 +1885,11 @@ cmd_install() {
 }
 
 cmd_update() {
-  local from="" engine="" ngspice="" unlisted=0 arduino=1
+  local from="" engine="" ngspice="" unlisted=0 arduino=1 esp32=0
   while [ $# -gt 0 ]; do
     if [ "$1" = --unlisted ]; then unlisted=1; shift; continue; fi
     if [ "$1" = --no-arduino ]; then arduino=0; shift; continue; fi
+    if [ "$1" = --esp32 ]; then esp32=1; shift; continue; fi
     [ -n "${2:-}" ] || die "$1 needs a value"
     case "$1" in
       --from) from=$2 ;;
@@ -1797,10 +1899,11 @@ cmd_update() {
     esac
     shift 2
   done
-  [ -n "$from" ] || die "update --from <folder> [--engine <file>] [--ngspice <file>] [--no-arduino]: the new version's source, and the programs beside it"
+  [ -n "$from" ] || die "update --from <folder> [--engine <file>] [--ngspice <file>] [--no-arduino] [--esp32]: the new version's source, and the programs beside it"
   need_root; installed; find_node installed update; lock; no_half
   [ $arduino = 1 ] || no_arduino
-  if arduino_due "$from/scripts/server-arduino.tsv"; then say "Qixi stops twice in this update: for the new version, and some minutes later for the Arduino tools. People using it are cut off for a moment each time"; fi
+  [ $esp32 = 0 ] || want_esp32
+  if arduino_due "$from/scripts/server-arduino.tsv" || esp32_due "$from/scripts/server-esp32.tsv"; then say "Qixi stops twice in this update: for the new version, and some minutes later for the tools that build programs. People using it are cut off for a moment each time"; fi
   build "$from" "$engine" "$ngspice" "$unlisted"
   local new=$ID old before
   old=$(at current)
@@ -1852,6 +1955,7 @@ cmd_update() {
 }
 
 no_arduino() { mkdir -p "$ETC"; : >"$NO_ARDUINO"; rm -rf -- "${OPT:?}/.arduino-new" "${BUILD:?}/.arduino"; say "the Arduino tools are left out, from now on too (sudo qixi-server arduino gets them)"; }
+want_esp32() { mkdir -p "$ETC"; : >"$WANT_ESP32"; }
 # At the end of an install or an update: whatever happens to the Arduino tools, that is done.
 arduino_last() {
   local rc=0 was; arduino_now "$OPT/releases/$(at current)" || rc=$?
@@ -1862,16 +1966,34 @@ arduino_last() {
 }
 # The same by itself: after a download that failed, or --no-arduino.
 cmd_arduino() {
-  [ $# = 0 ] || die "arduino takes no arguments"
+  case "$*" in ""|--esp32|--no-esp32) ;; *) die "arduino [--esp32 | --no-esp32]" ;; esac
   need_root; installed; find_node installed; lock
   local v rc=0; v=$OPT/releases/$(at current)
   [ -f "$v/server-arduino.tsv" ] || die "this version knows nothing of the Arduino tools: update Qixi first"
-  rm -f -- "$NO_ARDUINO" "$ARDUINO_FAILS"
+  case "${1:-}" in
+    --no-esp32) no_esp32; return ;;
+    --esp32) [ -f "$v/server-esp32.tsv" ] || die "this version knows nothing of the ESP32's tools: update Qixi first, in its source folder and with that version's own script: sudo ./scripts/server-setup.sh update --from \"\$PWD\""; want_esp32 ;;
+    *) rm -f -- "$NO_ARDUINO" "$ARDUINO_FAILS" ;;
+  esac
   mkdir -p "$BUILD/home"; own -h qixi-build:qixi-build "$BUILD/home"
   arduino_now "$v" || rc=$?
   [ $rc != 2 ] || die "Qixi doesn't answer. Its log: sudo journalctl -u qixi -n 50"
   found_here
   [ $rc = 0 ] || die "not all of it is there (above)"
+}
+
+# Taken away again, from now on too.
+no_esp32() {
+  rm -f -- "$WANT_ESP32"
+  if [ -d "$ESP32" ] || esp32_named; then
+    say "Qixi restarts without them; people using it are cut off for a moment"
+    stop
+    sed -i -e '/^# What builds for an ESP32, fetched by qixi-server/d' -e '/^QIXI_ESP32_TOOLS=/d' "$ENV_FILE"
+    rm -rf -- "${OPT:?}/esp32" "${OPT:?}/.esp32-old"
+    start
+    answers || die "Qixi doesn't answer. Its log: sudo journalctl -u qixi -n 50"
+  fi
+  say "no program for an ESP32 can be built here now; those that are built still run (sudo qixi-server arduino --esp32 gets the tools again)"
 }
 
 # arduino-for-tests uno: the parts named, by the same list and the same checks, into <dir>/opt/qixi/arduino of a rehearsal,

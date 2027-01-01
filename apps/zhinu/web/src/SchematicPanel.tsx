@@ -10,7 +10,7 @@ import { GuideLine, useCellGuide } from "./guide.tsx";
 import { GUIDE_ID, REAL_ID } from "@zhinu/core";
 import { RealLine, useReal } from "./make-real.tsx";
 import { type PlacePick, placePick } from "./place-pick.ts";
-import { EdgeMarker, ElsewhereLine, narrowWindow, openHotkeyIndex, paletteAt, phoneLayout, PhoneRows, touchOnly, usePhoneLayout, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
+import { EdgeMarker, ElsewhereLine, narrowWindow, openHotkeyIndex, openWelcome, paletteAt, phoneLayout, PhoneRows, touchOnly, usePhoneLayout, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
 import { bundleMarks, designHash, expandBundles, hasBundles, isRunStale, type LibSymbol, resolveTarget, runsOf, stubFixAll } from "@zhinu/core";
 import { openTab } from "./workbench/tabs.ts";
 import { openKnowledgePage, wikiPageOf } from "./knowledge-link.ts";
@@ -58,7 +58,7 @@ import type { PersonHere } from "@zhinu/core";
 import { PeopleLayer, usePointerOut } from "./people.tsx";
 import { type AreaSelect, type LiveLayer, Viewer, type ViewerHandle } from "./Viewer.tsx";
 import { drawInk, type InkMapping, inkIn } from "@qixi/workbench";
-import { drawMode, useDrawing, useDrawTarget } from "@qixi/workbench";
+import { drawMode, talkInk, talkPoints, useDrawing, useDrawTarget } from "@qixi/workbench";
 import { designTarget } from "@qixi/workbench";
 import { drawStroke } from "@qixi/workbench";
 import { SheetBlocks, useSheetBlocks } from "./sketch/SheetBlocks.tsx";
@@ -109,7 +109,7 @@ const EXPLODE_WARN_PARTS = 20000;
 function NoCell() {
   const z = useZhinu();
   if (!can(z.src.client, "edit_design")) return <>No cell is open. Click “No cell open” above to open one.</>;
-  return <>No cell is open. Click “No cell open” above to open one, <button type="button" className="link in-text" onClick={() => z.askNewDesign({ open: true })}>add your own</button> or <button type="button" className="link in-text" onClick={() => z.askNewDesign({ way: "example" })}>start from an example</button>.</>;
+  return <>No cell is open. Click “No cell open” above to open one, <button type="button" className="link in-text" onClick={() => z.askNewDesign({ open: true })}>add your own</button> or <button type="button" className="link in-text" onClick={() => z.askNewDesign({ way: "example" })}>start from an example</button>. New here? <button type="button" className="link in-text" onClick={openWelcome}>Show me round</button>.</>;
 }
 
 export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewOnly = false, setViewOnly }: Props) {
@@ -878,6 +878,17 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     },
     [boxes, settings.defaultSections],
   );
+
+  // Speaking meanwhile (Q0530): what a box or a lasso chose is said by these names.
+  useEffect(() => {
+    if (!talkInk.active || !scene || !project) return;
+    const doc = project.sheets[scene.file];
+    talkPoints.selected([...new Set(selection.flatMap((x) => {
+      if (x.kind === "symbol") return doc?.symbols.find((y) => y.uuid === x.id)?.annotations.find((a) => a.path === scene.path)?.reference ?? [];
+      const net = x.kind === "wire" || x.kind === "label" ? netlist?.itemNets.get(`${scene.path}|${x.id}`) : undefined;
+      return net ? [`net ${net}`] : [];
+    }))]);
+  }, [selection]);
 
   // The chat's /why follows the selection of the view in front (D0086, D0137): one part, or the net of one wire or label.
   useEffect(() => {

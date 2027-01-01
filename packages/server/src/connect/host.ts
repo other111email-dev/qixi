@@ -10,7 +10,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ChatEvent, ChatImage, ChatModel, TurnContext } from "@zhinu/agent";
-import { CONNECT_AIS, CONNECT_LATER, CONNECT_LIMITS as MOST, CONNECT_PATHS, CONNECT_VERSION, type ConnectAi, type ConnectFault, type ConnectJob, type ConnectMine, type ConnectRefusalKind, type ConnectSaid, type NextReply, PART_DONE } from "@zhinu/core";
+import { CONNECT_AIS, CONNECT_LATER, CONNECT_LIMITS as MOST, CONNECT_PATHS, CONNECT_VERSION, CONNECT_WORDS_FROM, type ConnectAi, type ConnectFault, type ConnectJob, type ConnectMine, type ConnectRefusalKind, type ConnectSaid, type NextReply, PART_DONE } from "@zhinu/core";
+import { Told } from "@zhinu/rooms-core";
 import { z } from "zod";
 import { personKey } from "../access/store.ts";
 import { HEAD, laterFor, NO_PICTURES, PROGRAM_SAYS, refuse } from "./offer.ts";
@@ -37,6 +38,9 @@ const tooOld = (program: string): boolean => olderThan(program, OLDEST);
 const KNOWS_CLAUDE = [0, 4, 0];
 const NOT_KNOWN = "Qixi Connect on your computer is older and doesn't know Claude Code. In Qixi, copy a new line and paste it on that computer: that brings the new one.";
 const NOT_OFFERED = "This Qixi doesn't offer Claude Code on your computer to you. Choose another AI";
+
+/** Whether it can be asked without Qixi's tools (Q0570). One before would start its AI with them for a room that strangers write in. */
+const knowsWords = (program: string): boolean => !olderThan(program, CONNECT_WORDS_FROM);
 
 /** One that a newer program names and this Qixi doesn't know is passed over, not refused. */
 const known = (ai: string): ai is ConnectAi => Object.hasOwn(CONNECT_AIS, ai);
@@ -79,9 +83,20 @@ interface Job {
   emit(e: ChatEvent): void;
   conversation?(id: string): void;
   model?(name: string): void;
-  /** It is over, however. `why`: in words, when it wasn't simply done. */
-  end(why?: string): void;
+  /** It is over, however. `why`: in words, when it wasn't simply done; `fault`: the same for a room, which isn't given a program's own words. */
+  end(why: string | undefined, fault: RoomFault): void;
 }
+/** What became of an answer for a room (Q0570). */
+type RoomFault = ConnectFault | "away" | "lost" | "old" | "closed";
+const ROOM_SAYS: Record<RoomFault, (ai: string, who: string) => string> = {
+  away: (_ai, who) => `${who}'s computer didn't take the question: it may be off or asleep`,
+  lost: (ai, who) => `${who}'s computer went away while ${ai} answered. Call it again once it is back`,
+  old: (ai, who) => `Qixi Connect on ${who}'s computer has to be updated before ${ai} can answer in rooms: ${who} copies a new line in Your account and pastes it there`,
+  closed: () => "The server stopped meanwhile. Call it again",
+  notInstalled: (ai, who) => `${ai} isn't on ${who}'s computer`, notSignedIn: (ai, who) => `${ai} on ${who}'s computer isn't signed in`,
+  limit: (ai, who) => `The limit of ${who}'s plan for ${ai} is reached for now`, tooLong: (ai) => `${ai} took too long, so it was ended`,
+  stopped: (_ai, who) => `It was stopped on ${who}'s computer`, failed: (ai, who) => `${ai} on ${who}'s computer ended without an answer`,
+};
 interface Link {
   id: string;
   person: string;
@@ -140,6 +155,10 @@ export class ConnectHost {
   private readonly old = new Set<string>();
   /** When each person's jobs of the last hour began. */
   private readonly lately = new Map<string, number[]>();
+  /** What each person's computer had when it was last heard of, so that a room can say that it is away. Until the server ends. */
+  private readonly had = new Map<string, ConnectAi[]>();
+  /** Questions of rooms that wait for a place. */
+  private readonly queue = new Set<() => void>();
   private timer: NodeJS.Timeout | undefined;
   private readonly now: () => number;
 
@@ -231,6 +250,7 @@ export class ConnectHost {
     l.program = p.program;
     const ais = p.ais.flatMap(({ ai, ...x }) => (known(ai) && this.may(person, ai) ? [{ ai, ...x }] : [])).map(({ ai, state, model }) => ((m) => ({ ai, state, ...(m ? { model: m } : {}) }))(l!.models.get(ai) ?? plain(model ?? "", 60))), other = JSON.stringify(ais) !== JSON.stringify(l.ais);
     l.ais = ais;
+    this.had.set(personKey(person), ais.filter((a) => a.state !== "missing").map((a) => a.ai));
     // The one before is a line that broke, and nobody here noticed.
     this.letGo(l);
     for (const j of this.jobs.values()) {
@@ -269,7 +289,10 @@ export class ConnectHost {
   }
   /** What a program has to hear now, if anything. */
   private replyTo(l: Link, unknown: readonly string[] = []): NextReply | undefined {
-    const now = this.now(), theirs = [...this.jobs.values()].filter((j) => j.link === l.id);
+    const now = this.now();
+    // Another program may be there now than when it was asked for.
+    if (!knowsWords(l.program)) for (const j of [...this.jobs.values()]) if (j.link === l.id && j.job.words && !j.run) this.over(j, undefined, false, "old");
+    const theirs = [...this.jobs.values()].filter((j) => j.link === l.id);
     const jobs = theirs.filter((j) => !j.run && !j.stopping && now - (j.offeredAt ?? -Infinity) >= AGAIN_MS);
     const stop = [...theirs.filter((j) => j.run && j.stopping).map((j) => j.job.id), ...unknown].filter((x) => now - (l.told.get(x) ?? -Infinity) >= AGAIN_MS);
     if (!jobs.length && !stop.length) return undefined;
@@ -316,6 +339,9 @@ export class ConnectHost {
 
   private heard(j: Job, s: ConnectSaid): void {
     const ai = CONNECT_AIS[j.job.ai];
+    // For a room it has no tool: one that names one isn't what was asked for. What it calls the conversation is kept nowhere.
+    if (j.job.words && (s.type === "tool" || s.type === "toolDone")) return this.over(j, undefined, false, "failed");
+    if (j.job.words && s.type === "conversation") return;
     if (s.type === "starting") j.emit({ type: "info", text: `Starting ${ai} on your computer…` });
     else if (s.type === "model") {
       const m = plain(s.model, 60), l = this.links.get(j.link), a = l?.ais.find((x) => x.ai === j.job.ai);
@@ -329,11 +355,11 @@ export class ConnectHost {
     else if (s.type === "tool" && !j.tools.has(s.id) && j.tools.size < 2000) j.tools.add(s.id), j.emit({ type: "tool_call", id: `${j.job.id}:${s.id}`, name: s.name, args: {} });
     else if (s.type === "toolDone" && j.tools.has(s.id)) j.emit({ type: "tool_result", id: `${j.job.id}:${s.id}`, text: s.ok ? "Done" : "It didn't work", isError: !s.ok });
     else if (s.type === "text" && s.text.trim()) {
-      if ((j.letters += s.text.length) > MOST.answer) return this.over(j, `The answer became too long, so Qixi ended it. ${maybe}`);
+      if ((j.letters += s.text.length) > MOST.answer) return this.over(j, `The answer became too long, so Qixi ended it. ${maybe}`, false, "failed");
       j.emit({ type: "text", text: s.text.replace(/[^\P{Cc}\n\t]/gu, "") });
     } else if (s.type === "done") this.over(j, undefined, true);
     // The person's own Stop needs no reason.
-    else if (s.type === "error") this.over(j, s.kind === "stopped" && j.stopping ? undefined : `${FAULT[s.kind](ai)}${plain(s.says ?? "", 300) ? `${PROGRAM_SAYS}“${plain(s.says!, 300)}”` : ""}`, true);
+    else if (s.type === "error") this.over(j, s.kind === "stopped" && j.stopping ? undefined : `${FAULT[s.kind](ai)}${plain(s.says ?? "", 300) ? `${PROGRAM_SAYS}“${plain(s.says!, 300)}”` : ""}`, true, s.kind);
   }
 
   // ---- The chat's side ----
@@ -346,9 +372,9 @@ export class ConnectHost {
     const l = this.linkOf(person);
     return { has: this.o.has(person), ...(this.may(person, "claude") ? { claude: true as const } : {}), connected: !!l, ais: l?.ais ?? [], ...(l ? { computers: this.linksOf(person).map(({ id, ais }) => ({ id, ais })) } : this.isOld(person) ? { why: OLD, old: this.oldOf(person) } : {}) };
   }
-  /** The jobs this computer has taken. `asked`: the chat of one that goes on; none: it is over or being stopped, though its AI may not know. */
+  /** The jobs this computer has taken, of those that have a key. `asked`: the chat of one that goes on; none: it is over or being stopped, though its AI may not know. */
   working(link: string): { id: string; asked?: string }[] {
-    return [...[...this.jobs.values()].filter((j) => j.link === link && j.run).map((j) => ({ id: j.job.id, ...(j.stopping ? {} : { asked: j.asked }) })), ...[...this.loose].filter(([, l]) => l === link).map(([id]) => ({ id }))];
+    return [...[...this.jobs.values()].filter((j) => j.link === link && j.run && !j.job.words).map((j) => ({ id: j.job.id, ...(j.stopping ? {} : { asked: j.asked }) })), ...[...this.loose].filter(([, l]) => l === link).map(([id]) => ({ id }))];
   }
   /** Which AI answers when none was picked: the first that can. */
   pick(person: string, wanted?: ConnectAi): ConnectAi {
@@ -394,7 +420,7 @@ export class ConnectHost {
     const no = this.why(person, ask.ai);
     if (no) throw new Error(no);
     if (ask.text.length > MOST.message) throw new Error("That message is too long for your computer's AI: make it shorter");
-    const now = this.now(), mine = [...this.jobs.values()].filter((j) => personKey(this.links.get(j.link)?.person ?? "") === personKey(person));
+    const now = this.now(), mine = this.jobsOf(person, false);
     if (mine.some((j) => j.job.chat === ask.chat)) throw new Error("Your computer still works on the message before");
     if (mine.length >= MOST.jobsAtOnce) throw new Error(`Your computer works in ${MOST.jobsAtOnce} chats already: wait for one of them, or stop it`);
     const lately = (this.lately.get(personKey(person)) ?? []).filter((t) => now - t < 3600_000);
@@ -402,7 +428,11 @@ export class ConnectHost {
     this.lately.set(personKey(person), [...lately, now]);
     const l = this.linkOf(person, ask.ai)!, [on, conversation] = splitOnce(ask.conversation);
     const job: ConnectJob = { id: `job-${randomBytes(12).toString("base64url")}`, chat: ask.chat, ai: ask.ai, text: ask.text, ...(on === l.id && conversation ? { conversation } : {}), minutes: MOST.jobMinutes };
-    await new Promise<void>((done, failed) => {
+    await this.give(l, job, ask.asked, o);
+  }
+  private jobsOf = (person: string, words: boolean): Job[] => [...this.jobs.values()].filter((j) => !!j.job.words === words && personKey(this.links.get(j.link)?.person ?? "") === personKey(person));
+  private give(l: Link, job: ConnectJob, asked: string, o: { signal: AbortSignal; emit(e: ChatEvent): void; conversation(id: string): void; model(name: string): void }): Promise<void> {
+    return new Promise<void>((done, failed) => {
       const stop = () => {
         const j = this.jobs.get(job.id);
         if (!j || j.stopping) return;
@@ -411,12 +441,13 @@ export class ConnectHost {
         this.wake(l.id);
       };
       this.jobs.set(job.id, {
-        job, asked: ask.asked, link: l.id, at: now, heard: now, n: 0, letters: 0, tools: new Set(), emit: o.emit,
+        job, asked, link: l.id, at: this.now(), heard: this.now(), n: 0, letters: 0, tools: new Set(), emit: o.emit,
         conversation: (id) => o.conversation(`${l.id}|${id}`), model: o.model,
-        end: (why) => {
+        end: (why, fault) => {
           o.signal.removeEventListener("abort", stop);
           // After a Stop the chat drops what goes wrong, so it is said as a line.
-          if (why && o.signal.aborted) o.emit({ type: "info", text: why }), done();
+          if (job.words && (why || fault !== "stopped")) failed(new Told(ROOM_SAYS[fault](CONNECT_AIS[job.ai], l.person)));
+          else if (why && o.signal.aborted) o.emit({ type: "info", text: why }), done();
           else if (why) failed(new Error(why));
           else done();
         },
@@ -428,11 +459,59 @@ export class ConnectHost {
     });
   }
 
+  // ---- For a shared room (Q0570) ----
+
+  /** The AIs that person has there, also while their computer is away. */
+  named(person: string): ConnectAi[] {
+    if (!this.o.offered(person) || !this.o.has(person)) return [];
+    const now = this.linkOf(person)?.ais.filter((a) => a.state !== "missing").map((a) => a.ai);
+    return (now ?? this.had.get(personKey(person)) ?? []).filter((ai) => this.may(person, ai));
+  }
+  /** Why it can't answer in a room now, for everybody there to read; undefined: it can. */
+  notInRoom(person: string, ai: ConnectAi): string | undefined {
+    const who = this.linksOf(person)[0]?.person ?? person, says = (f: RoomFault) => ROOM_SAYS[f](CONNECT_AIS[ai], who);
+    if (ai === "claude") return `Claude Code on ${who}'s computer answers only ${who}'s own chat`;
+    if (!this.may(person, ai) || !this.o.has(person)) return `Qixi Connect isn't there for ${who}`;
+    const l = this.roomLink(person, ai);
+    if (!l) return this.isOld(person) ? says("old") : `${who}'s computer isn't connected: it may be off or asleep`;
+    const state = l.ais.find((a) => a.ai === ai)?.state ?? "missing";
+    return state !== "ready" ? says(state === "missing" ? "notInstalled" : "notSignedIn") : knowsWords(l.program) ? undefined : says("old");
+  }
+  /** The model it answered with last, as the program says. */
+  modelOf = (person: string, ai: ConnectAi): string | undefined => this.roomLink(person, ai)?.ais.find((a) => a.ai === ai)?.model;
+  /** Of several computers the one that can. */
+  private roomLink(person: string, ai: ConnectAi): Link | undefined {
+    const can = (l: Link) => (l.ais.some((a) => a.ai === ai && a.state === "ready") ? 2 : 0) + Number(knowsWords(l.program));
+    return this.linksOf(person).sort((a, b) => can(b) - can(a) || b.heard - a.heard)[0];
+  }
+  /**
+   * One answer in words for a room. The program is given no key, no conversation and no address of Qixi, and says in `ConnectJob.words` why. Its place is
+   * not one of the person's own chat; a question over that waits, for as long as whoever asks does. Throws `Told`.
+   */
+  async words(person: string, ai: ConnectAi, text: string, signal: AbortSignal): Promise<{ text: string; model?: string }> {
+    while (!signal.aborted && this.jobsOf(person, true).length >= MOST.wordsAtOnce) await new Promise<void>((go) => {
+      const next = () => (this.queue.delete(next), signal.removeEventListener("abort", next), go());
+      this.queue.add(next);
+      signal.addEventListener("abort", next, { once: true });
+    });
+    if (signal.aborted) throw new Told("It was stopped");
+    const no = this.notInRoom(person, ai);
+    if (no) throw new Told(no);
+    if (text.length > MOST.message) throw new Told("The messages here are too long for it");
+    const l = this.roomLink(person, ai)!, said: string[] = [];
+    let model: string | undefined;
+    const job: ConnectJob = { id: `job-${randomBytes(12).toString("base64url")}`, chat: `room-${randomBytes(12).toString("base64url")}`, ai, text, minutes: MOST.wordsMinutes, words: true };
+    await this.give(l, job, "", { signal, emit: (e) => void (e.type === "text" && said.push(e.text)), conversation: () => undefined, model: (m) => (model = m || undefined) });
+    return { text: said.join("\n\n"), ...(model ? { model } : {}) };
+  }
+
   /** `said`: the program itself said that it is over; else it has to hear so. */
-  private over(j: Job, why?: string, said = false): void {
+  private over(j: Job, why?: string, said = false, fault: RoomFault = said ? "stopped" : "lost"): void {
     if (!this.jobs.delete(j.job.id)) return;
-    if (j.run && !said) this.loose.set(j.job.id, j.link);
-    j.end(why);
+    // One without a key can't call here any more either.
+    if (j.run && !said && !j.job.words) this.loose.set(j.job.id, j.link);
+    j.end(why, fault);
+    for (const next of [...this.queue]) next();
     const l = j.run && !said ? this.links.get(j.link) : undefined;
     if (l?.held && l.run === j.run) this.letGo(l, () => this.reply(l, l.held!.res, { v: CONNECT_VERSION, jobs: [], stop: [j.job.id] }));
   }
@@ -444,11 +523,11 @@ export class ConnectHost {
       const l = this.links.get(j.link);
       if (!l || !this.still(j.link)) this.over(j, `Your computer isn't connected to Qixi any more.${j.run ? ` ${maybe}` : ""}`);
       else if (!j.run) {
-        if (now - j.at >= MOST.takeMs) this.over(j, `${away} Your message wasn't started.`);
+        if (now - j.at >= MOST.takeMs) this.over(j, `${away} Your message wasn't started.`, false, "away");
         else this.wake(j.link);
       } else if (j.stopping && now - j.stopping >= STOP_MS) this.over(j, `Your computer hasn't said that it stopped. ${maybe}`);
       else if (now - Math.max(j.heard, this.here(l) ? l.heard : 0) >= MOST.lostMs) this.over(j, `Your computer went away while it worked. ${maybe}`);
-      else if (now - j.takenAt! >= (MOST.jobMinutes + 1) * 60_000) this.over(j, FAULT.tooLong(CONNECT_AIS[j.job.ai]));
+      else if (now - j.takenAt! >= (MOST.jobMinutes + 1) * 60_000) this.over(j, FAULT.tooLong(CONNECT_AIS[j.job.ai]), false, "tooLong");
       else if (j.stopping) this.wake(j.link);
     }
     for (const l of [...this.links.values()]) {
@@ -474,7 +553,7 @@ export class ConnectHost {
   close(): void {
     clearInterval(this.timer);
     this.timer = undefined;
-    for (const j of [...this.jobs.values()]) this.over(j, `Qixi was started again while your computer worked. ${maybe}`);
+    for (const j of [...this.jobs.values()]) this.over(j, `Qixi was started again while your computer worked. ${maybe}`, false, "closed");
     for (const l of this.links.values()) this.letGo(l);
     this.links.clear();
     this.loose.clear();

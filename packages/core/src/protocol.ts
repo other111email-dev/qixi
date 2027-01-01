@@ -60,6 +60,7 @@ import type { TrashEvents, TrashMethods } from "./trash-protocol.ts";
 import type { ProjectCopyMethods } from "./project-copy.ts";
 import type { OpenDialogMethods } from "./open-protocol.ts";
 import type { PourMethods } from "./pour-protocol.ts";
+import type { TouchupMethods } from "./touchup-protocol.ts";
 import type { ParasiticsEvents, ParasiticsMethods } from "./parasitics-protocol.ts";
 import type { LayoutMeasureEvents, LayoutMeasureMethods } from "./layout-measure-protocol.ts";
 import type { RouteMethods } from "./route-protocol.ts";
@@ -384,7 +385,10 @@ export interface SavedAttachment {
 
 /** One question and its answer in a design's saved chat (D0057). */
 export interface ChatExchange {
+  /** When it was saved: of an answer, when that was over. */
   at: string;
+  /** When the question was asked (optional, additive): older exchanges don't say. */
+  askedAt?: string;
   /** The person who asked. */
   by: string;
   /** The model that answered. */
@@ -599,8 +603,10 @@ export type ChatEvent =
    * An answer that this page didn't see from its start (Qixi Q0250; additive), to a page that asked (`chat.now`): the question and all that was
    * said and done so far. `id`: the same answer sent again takes the place of the one before. `running`: more events follow. `instead`: it is the saved chat's last exchange, shown with its steps. `ended`: why it isn't whole.
    */
-  | { type: "resume"; id: string; question: string; /** As in `ChatExchange`. */ called?: string; calledAi?: AiChoice; follows?: number; attachments?: ChatAttachment[]; saved?: SavedAttachment[]; events: ChatEvent[]; running: boolean; instead?: true; ended?: string }
+  | { type: "resume"; id: string; question: string; at?: string; /** When it was over, of one that is. */ over?: string; /** As in `ChatExchange`. */ called?: string; calledAi?: AiChoice; follows?: number; attachments?: ChatAttachment[]; saved?: SavedAttachment[]; events: ChatEvent[]; running: boolean; instead?: true; ended?: string }
   /** What became of a message to a program of the person's own (Qixi Q0490; additive), to the pages that show its chat. `back`: it was taken back. */
+  /** The message went to these programs of the person's own as well (Qixi Q0510). */
+  | { type: "called"; to: ToProgram[] }
   | { type: "program"; call: string; state: OwnCallState | "back"; answer?: { name: string; text: string } }
   /** Who wrote the text just said (Qixi Q0360; additive): the words that `ChatExchange.model` keeps. */
   | { type: "by"; model: string }
@@ -702,7 +708,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, OwnCallsMethods, SafetyMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, TouchupMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, OwnCallsMethods, SafetyMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**
@@ -1023,7 +1029,11 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
    * the server once) in `mesh` instead of the STEP in `base64`, so the page never reads a STEP (occt-import-js). A
    * model that couldn't be meshed (not a STEP, unreadable) still comes as `base64`.
    */
-  "footprint.model": { params: { path: string; mesh?: boolean }; result: { found: true; file: string; base64?: string; mesh?: string; record?: { id: string; footprint: string; line: string; level: string } } | { found: false; reason: string; tried: string[]; fetchable?: { library: string; name: string; tag: string } } };
+  /**
+   * `value` (additive): the part's value, for an LED's colour. `drawn` (additive): KiCad's file isn't here, so Qixi drew
+   * the part from its footprint (0550); `fetchable` then still says KiCad's own can be fetched.
+   */
+  "footprint.model": { params: { path: string; mesh?: boolean; value?: string }; result: { found: true; file: string; base64?: string; mesh?: string; drawn?: true; fetchable?: { library: string; name: string; tag: string }; record?: { id: string; footprint: string; line: string; level: string } } | { found: false; reason: string; tried: string[]; fetchable?: { library: string; name: string; tag: string } } };
   "footprint.check": { params: { refs?: string[] }; result: { available: boolean; parts: FootprintCheck[] } };
   /** Voice input on this machine (D0036): is it set up? */
   "voice.status": { params: Record<string, never>; result: VoiceStatus };
@@ -1236,10 +1246,10 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** Start answering; the answer arrives as "chat" events to this client only. */
   /** `focus`: where the person is (D0447), optional and additive. */
   /** `ask`: the page's own name for this question (20 to 64 letters nobody can guess; Qixi Q0250, additive). It goes on without the page for a while; `chat.now` with it says whether it arrived. */
-  "chat.send": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; /** For this message only (Qixi Q0450); absent: the one that they chose for their chat. */ ai?: AiChoice; /** Its name, as it was called. */ called?: string; /** The others that the message calls, who answer after it in this order. */ next?: { ai: AiChoice; called: string }[] }; result: null };
+  "chat.send": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; /** For this message only (Qixi Q0450); absent: the one that they chose for their chat. */ ai?: AiChoice; /** Its name, as it was called. */ called?: string; /** The others that the message calls, who answer after it in this order. */ next?: { ai: AiChoice; called: string }[]; /** The person's own programs that it calls as well (Qixi Q0510): each gets the words at once. */ programs?: { id: string; called: string }[] }; result: null };
   /** A note to oneself, kept in the chat (Qixi Q0450): no AI gets it. Answers with it as it was saved. */
   /** `program`: it goes to this program of the person's own (`rooms.own.programs`), and to no other AI (Qixi Q0490). */
-  "chat.note": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; program?: { id: string; called: string } }; result: ChatExchange };
+  "chat.note": { params: { text: string; attachments?: ChatAttachment[]; focus?: ChatFocus; ask?: string; program?: { id: string; called: string }; /** More of them, called in the same message (Qixi Q0510). */ programs?: { id: string; called: string }[] }; result: ChatExchange & { /** What became of those. */ beside?: ToProgram[] } };
   /**
    * An old paper or scanned schematic (an image sent with a chat message, by its id, or given here) read by the
    * image model into a proposed schematic: plain code checks it (symbols, connections, ERC) and marks what's
@@ -1421,7 +1431,8 @@ export interface Events extends DatasheetEvents, Models3dEvents, LayoutEditEvent
   /** Set up the BOM & configs window (Qixi Q0115), as asked by `by`; `here`: the cell is the one this window has open. */
   bomView: BomViewRequest & { cell: string; here: boolean; by: Actor };
   /** The person's agent made a cell that none of their windows shows (batch 55 item 7; additive in zhinu/v6): said there, with a way to it. To that person's windows. */
-  agentMade: { cell: string; title: string; by: Actor };
+  /** `threeD`: it has no schematic, so it is shown in 3D. */
+  agentMade: { cell: string; title: string; by: Actor; threeD?: boolean };
   /** An open cell's id changed (Qixi Q0084; additive in zhinu/v6): a KiCad file kept as a cell for the first time, or its README's id changed. The same cell stays open. `note`: another cell has the KiCad file's name, so there are two now (Q0101). */
   cellId: { from: string; to: string; note?: string };
   /** An open cell's changes can't be saved in its folder (Qixi Q0084; additive in zhinu/v6): `text` says why and where they are kept; none: they are saved again. */

@@ -9,7 +9,7 @@ import { plainError } from "../plain-error.ts";
 import { usePhoneLayout } from "../shell/narrow.ts";
 import { phoneSide } from "../shell/phone-side.ts";
 import { ADD_AI, type ChatAi } from "./AiPicker.tsx";
-import { type Called, calledKey, type ChatCalls, whoIsCalled } from "./at-call.ts";
+import { type CallAi, type Called, calledKey, type ChatCalls, isHere, whoIsCalled } from "./at-call.ts";
 import { boxText } from "./box-text.ts";
 import { isChatCommand } from "./commands.ts";
 
@@ -31,6 +31,12 @@ function useRead(calls: ChatCalls): Read {
   });
 }
 
+const names = (l: readonly CallAi[]): string => (l.length > 1 ? `${l.slice(0, -1).map((a) => a.name).join(", ")} and ${l.at(-1)!.name}` : l[0]!.name);
+const whoListens = (l: readonly CallAi[]): string => {
+  const later = l.filter((a) => !a.own!.listens);
+  return !later.length ? (l.length > 1 ? "They listen now." : "It listens now.") : `${names(later)} do${later.length > 1 ? "n't" : "esn't"} listen now: it waits until ${later.length > 1 ? "they look" : "it looks"}.`;
+};
+
 /** `settings`: opens the settings of this computer's own AI, for whoever has nothing else to choose. */
 export function CallLine({ ai, settings }: { ai: ChatAi; settings?: (() => void) | undefined }) {
   // A phone's box is there while the chat isn't: only what is about the words stands over the drawing.
@@ -43,9 +49,11 @@ export function CallLine({ ai, settings }: { ai: ChatAi; settings?: (() => void)
   const account = <button type="button" className="mini" onClick={() => openAccount("ais")}>Your account</button>;
   if (!command) {
     if (c.own) {
-      const { name, own } = c.own;
-      if (c.alone) return <Say><strong>Call {name} in a message of its own.</strong> It answers when it has looked, and gets nothing that others say here. Nothing is sent like this.</Say>;
-      return <Say><strong>{name}</strong> gets this in its own window, with what you wrote to it here before and nothing else from this chat. {own!.listens ? "It listens now." : "It doesn't listen now: this waits here until it looks, and until then you can take it back."}</Say>;
+      const [one, more] = c.own;
+      // The default one, and it listens: all is as usual.
+      if (!more && one!.id === calls.primary?.id && (empty || one!.own!.listens)) return null;
+      if (more) return <Say><strong>{names(c.own)}</strong> each get this in a window of their own, and are told who else got it. {whoListens(c.own)}</Say>;
+      return <Say><strong>{one!.name}</strong> gets this in its own window, with what you wrote to it here before and nothing else from this chat. {one!.own!.listens ? "It listens now." : "It doesn't listen now: this waits here until it looks, and until then you can take it back."}</Say>;
     }
     if (c.cant) {
       const s = mine?.server.find((x) => `server:${x.id}` === c.cant!.id), by = s?.by ?? "the server admin";
@@ -61,6 +69,9 @@ export function CallLine({ ai, settings }: { ai: ChatAi; settings?: (() => void)
       );
     }
     const not = c.not !== undefined && <> {c.not} can't be called here and gets nothing.</>;
+    const here = c.ais.filter(isHere), own = c.ais.filter((a) => a.own);
+    if (own.length)
+      return <Say><strong>{here.map((a) => a.name).join(", then ")}</strong> answer{here.length > 1 ? " here in this order" : "s here"}. <strong>{names(own)}</strong> get{own.length > 1 ? "" : "s"} it at the same time, in {own.length > 1 ? "windows of their" : "a window of its"} own: your words, and no pictures. Each is told who else got it. {whoListens(own)}{not}</Say>;
     if (c.ais.length > 1) {
       // An AI on their own computer is told nothing that others said.
       const alone = c.ais.slice(1).filter((a) => a.id.startsWith("connect"));
@@ -80,5 +91,6 @@ export function CallLine({ ai, settings }: { ai: ChatAi; settings?: (() => void)
         <strong>No AI yet.</strong> What you write here stays a note to yourself.
       </Say>
     );
-  return <Say buttons={account}>{mine?.choice === "program" ? <><strong>Your coding agent works in its own window.</strong> </> : <><strong>No AI is picked for your chat.</strong> </>}Call one with @, or pick in Your account which one answers.</Say>;
+  // One that they can call, only none answers by itself: the box and the chat's first words say so already (Ben, 2026-12-31).
+  return null;
 }

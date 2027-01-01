@@ -31,7 +31,10 @@ describe("the permission table", () => {
     const everyones = ["chat.status", "chat.send", "chat.note", "chat.attachment", "chat.history", "chat.now", "chat.list", "chat.open", "chat.rename", "chat.delete", "chat.stop", "chat.permission", "chat.agent", "chat.reset", "chat.windows", "chat.recent", "cloud.consent"];
     // Q0116: a scope on somebody's own desk, which is theirs and not this server's (lab-shared.test.ts). The server's bench, every other lab.*, stays the owner's.
     const ownDesk = ["lab.shared.list", "lab.shared.start", "lab.shared.answer", "lab.shared.access", "lab.shared.people", "lab.shared.stop", "lab.shared.frame", "lab.shared.settings", "lab.shared.setup", "lab.shared.fit", "lab.shared.capture"];
-    expect(owners.filter(([, l]) => l !== "owner").map(([m]) => m).sort()).toEqual([...everyones, ...ownDesk].sort());
+    // Q0520 (Ben, 2026-12-31: "I want all users be able have this feature"): speaking, where the server writes it down itself.
+    // A cloud service stays the owner's, which session.ts checks; so does setting speech up (voice.configure).
+    const speaking = ["voice.status", "voice.transcribe"];
+    expect(owners.filter(([, l]) => l !== "owner").map(([m]) => m).sort()).toEqual([...everyones, ...ownDesk, ...speaking].sort());
   });
 });
 
@@ -65,6 +68,8 @@ describe("what a non-owner's parameters may reach", () => {
     for (const path of ["projects/p/chat/files/a.hex", "_kb/a.hex", "projects/.git/a.hex", "outside.hex"]) expect(lets("sim.firmware.set", { symbol: "x", path }), path).toBe(false);
     expect(lets("footprint.model", { path: "${KICAD9_3DMODEL_DIR}/R.3dshapes/R_0603.step" })).toBe(true);
     for (const path of ["/etc/passwd", "${KIPRJMOD}/../../x.step", "${HOME}/x.step", "${KIPRJMOD}/x.json"]) expect(lets("footprint.model", { path }), path).toBe(false);
+    expect(lets("footprint.model", { path: "libraries/smd-leds/red/views/3d/red.step" })).toBe(true);
+    for (const path of ["libraries/../_kb/x.step", "libraries/a/chat/x.step", "libraries/a/x.json", "projects/p/x.step", "libraries/a/${HOME}/x.step"]) expect(lets("footprint.model", { path }), path).toBe(false);
     expect(lets("jobs.cancel", { id: "hers" })).toBe(true);
     expect(lets("jobs.cancel", { id: "his" })).toBe(false);
   });

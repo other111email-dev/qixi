@@ -23,7 +23,7 @@ import { anchorPoint, useViewer, drawMarkers, drawPadRings, resolveHighlight, ty
 import { frameBox, useBoardMarkers, type ViewHandle } from "./Board2D.tsx";
 import { boardBounds, hitTest, type Hit } from "./geometry.ts";
 import { boardObjects, createScene, disposeGroup, fitCamera, stepMeshes, type Scene3D, webglAvailable } from "./scene3d.ts";
-import { chosenModels, loadModel, type ModelsState } from "./models3d.ts";
+import { chosenModels, loadModel, modelKey, type ModelsState } from "./models3d.ts";
 import { matchStep, readStepOrMesh, stepParts, type StepMatch } from "./step.ts";
 
 interface Props {
@@ -153,13 +153,13 @@ function Drawn({ board, side, highlight, background, highlightColor, useStep, on
     const t = three.current;
     // Parts the view draws: not DNP, and with a model or a box (a flat test point has neither).
     const drawn = board.footprints.filter((f) => !f.dnp && (modelsOf(f).length || objects.parts.has(f.refdes)));
-    const state: ModelsState = { parts: drawn.length, shown: 0, reading: 0, files: 0, noModel: [], missing: [], readMs: 0 };
+    const state: ModelsState = { parts: drawn.length, shown: 0, reading: 0, files: 0, noModel: [], drawn: 0, missing: [], readMs: 0 };
     const group = new THREE.Group();
     group.name = "part-models";
     const users = new Map<string, Footprint[]>();
     for (const f of drawn) {
       if (!modelsOf(f).length || !client) state.noModel.push(f.refdes);
-      else for (const m of modelsOf(f)) users.set(m.path, [...(users.get(m.path) ?? []), f]);
+      else for (const m of modelsOf(f)) users.set(modelKey(m.path, f.value), [...(users.get(modelKey(m.path, f.value)) ?? []), f]);
     }
     if (!client) state.noModel = drawn.map((f) => f.refdes);
     // Which of a part's paths are settled, and whether any of them showed.
@@ -194,7 +194,7 @@ function Drawn({ board, side, highlight, background, highlightColor, useStep, on
             state.readMs += r.ms;
             const template = stepMeshes(r.result);
             for (const f of fps) {
-              for (const m of modelsOf(f).filter((x) => x.path === path)) {
+              for (const m of modelsOf(f).filter((x) => modelKey(x.path, f.value) === path)) {
                 const inst = template.clone(true);
                 inst.traverse((o) => {
                   if (!(o instanceof THREE.Mesh)) return;
@@ -209,6 +209,7 @@ function Drawn({ board, side, highlight, background, highlightColor, useStep, on
               if (!shown.has(f.refdes)) {
                 shown.add(f.refdes);
                 state.shown++;
+                if (r.drawn) state.drawn++;
                 const box = objects.parts.get(f.refdes);
                 if (box) box.visible = false;
               }

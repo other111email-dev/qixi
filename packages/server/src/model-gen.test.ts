@@ -4,9 +4,9 @@
  * repeats byte for byte (same footprint, same model, same record), sits within a few tenths of KiCad's own model's box,
  * and is chosen for a part through the parts policy (D0427). The board's 3D view finds it (models3d.chosenFor).
  */
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { readStep } from "@qixi/step";
 import { type Actor, generateModel, parseOhms, resistorCode } from "@zhinu/core";
 import { describe, expect, it } from "vitest";
@@ -91,6 +91,19 @@ describe.skipIf(!have)("generated models on KiCad's footprints (installed KiCad 
     expect(v.chosen[1]).toBeNull(); // no footprint-wide choice yet
     expect(v.chosen[2]).toBeNull();
   }, 60_000);
+
+  it("with nothing chosen, a part's own shape from its library cell is drawn, only when made for this footprint (0550)", () => {
+    const fp = "LED_SMD:LED_0603_1608Metric", file = "libraries/shared/X/views/3d/imported/X-3d.step";
+    mkdirSync(join(ws, dirname(file)), { recursive: true });
+    writeFileSync(join(ws, file), generateModel(fp, libs.get(fp)!, { colour: "green" }).step);
+    const own = modelRecordHandlers({ workspace: () => ws, footprint: (id) => libs.get(id), changed: () => {}, cellModel: (ref) => (ref === "D1" ? file : undefined) });
+    const ask = (footprint: string, ref: string) => (own["models3d.chosenFor"]({ parts: [{ footprint, ref }] }, agent) as { chosen: ({ path: string } | null)[] }).chosen[0];
+    expect(ask("LED_SMD:LED_0805_2012Metric", "D1")).toBeNull();
+    expect(ask(fp, "D2")).toBeNull();
+    expect(ask(fp, "D1")).toMatchObject({ path: file, placement: { offset: { x: 0, y: 0, z: 0 } } });
+    writeFileSync(join(ws, file), "ISO-10303-21; a maker's");
+    expect(ask(fp, "D1")).toBeNull();
+  });
 
   it("refuses footprints no generator covers, saying which exist", () => {
     const fp = libs.get("Package_TO_SOT_SMD:SOT-23")!;

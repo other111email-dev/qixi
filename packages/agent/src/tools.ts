@@ -20,6 +20,7 @@ import { BOARD_SKETCH_TOOLS } from "./board-sketch-tools.ts";
 import { LAYOUT_TOOLS } from "./layout-tools.ts";
 import { DRC_TOOLS } from "./drc-tools.ts";
 import { POUR_TOOLS } from "./pour-tools.ts";
+import { TOUCHUP_TOOLS } from "./touchup-tools.ts";
 import { LAYOUT_MEASURE_TOOLS } from "./layout-measure-tools.ts";
 import { PARASITICS_TOOLS } from "./parasitics-tools.ts";
 import { LAYOUT_FAB_TOOLS } from "./layout-fab-tools.ts";
@@ -657,8 +658,13 @@ export const TOOLS: ToolDef[] = [
     return [`Open now: ${st?.designId ?? "(none)"}${mine ? ` (project ${mine})` : ""}`, ...list.map((d) => `${d.id}  ${d.label}`), ...(projects.length ? [`Projects: ${projects.map((p) => `${p.folder}${p.title && p.title !== p.folder ? ` (${p.title})` : ""}: ${p.items.join(", ")}`).join("; ")}`] : [])].join("\n");
   }),
 
-  tool("open_cell", "Open a cell to work on: in the user's window you work with, when one has a cell open (their other windows keep their own cells), else for you alone; the answer says which. Use an id from list_cells.", { id: z.string() }, async ({ id }, ctx) => {
-    const r = await ctx.call("cell.open", { id });
+  tool("open_cell", "Open a cell to work on: in the user's window you work with, when one has a cell open (their other windows keep their own cells), else for you alone; the answer says which. A cell with only a 3D shape is shown in 3D in the person's window. Use an id from list_cells.", { id: z.string() }, async ({ id }, ctx) => {
+    const r = await ctx.call("cell.open", { id }).catch(async (e: unknown) => {
+      // A cell with only a 3D shape has nothing to work on here, but it can be looked at (Ben asked for one on 2026-12-31 and got "No design").
+      if (!(e instanceof Error && e.message === `No design ${id}`) || !(await ctx.call("projects.list", {})).some((p) => p.items.includes(id))) throw e;
+      return ctx.call("view.openTab", { tab: "3d", cell: id });
+    });
+    if (r && "delivered" in r) return `${id} has no schematic. ${r.delivered ? "Its 3D view is opened in the person's window" : "Nobody has a Qixi window open to show its 3D view in"}; the cell open for you is the same as before.`;
     await ctx.reload?.();
     const now = r?.designId ?? id;
     return `Opened ${now}.${r?.guess ? ` "${id}" is an old name that no cell has now; ${now} is the one whose folder is called that. Make sure it is the cell that was meant before you change anything.` : now !== id ? ` It was called ${id} before.` : ""}${r?.saveProblem ? ` ${r.saveProblem}.` : ""}${notShown(r?.shown)}`;
@@ -2295,6 +2301,7 @@ export const TOOLS: ToolDef[] = [
   ...inModule("layout", BOARD_DELETE_TOOLS),
   ...inModule("layout", DRC_TOOLS),
   ...inModule("layout", POUR_TOOLS),
+  ...inModule("layout", TOUCHUP_TOOLS),
   ...inModule("layout", LAYOUT_MEASURE_TOOLS),
   ...inModule("parasitics", PARASITICS_TOOLS),
   ...inModule("layout", LAYOUT_FAB_TOOLS),

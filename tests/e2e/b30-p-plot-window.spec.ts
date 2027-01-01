@@ -146,7 +146,7 @@ test("one legend, Import with names first, per-strip zoom, Ctrl+wheel never the 
     await card.getByRole("button", { name: "Point cross" }).click();
     await card.getByRole("button", { name: "Join line" }).click();
     await expect.poll(() => view()?.styles["CH1"]).toEqual({ color: "#D55E00", marker: "cross", join: "line" });
-    expect(view()?.schemaVersion).toBe(6); // the current plot view version (C: 4, D0503; N: 5, D0502; P: 6, D0505)
+    expect(view()?.schemaVersion).toBe(7); // the current plot view version (C: 4, D0503; N: 5, D0502; P: 6, D0505)
     // One card at a time. The card opens beside the square, so CH2's square below it is clickable (batch 32 review fix:
     // it used to open under CH1's square, over CH2's).
     await tree.getByRole("button", { name: "Colour and style of CH2" }).click();

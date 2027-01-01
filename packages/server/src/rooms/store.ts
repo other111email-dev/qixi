@@ -72,9 +72,15 @@ export interface KeptMessage {
   files?: RoomFile[];
   helpers?: string[];
   calls?: KeptCall[];
+  /** From a browser that nobody had said is this person's; also of a program that such a message may have called (Q0570). */
+  fresh?: true;
+  /** Of a program that calls another one of its person's: who else had called it before that, by name (Q0570). */
+  asked?: string[];
   /** A person's @everyone. */
   everyone?: true;
   removed?: { at: string; by: string };
+  /** People's reactions, one each. An older Qixi passes over them. */
+  reactions?: (Whom & { emoji: string; at: string })[];
   /** Written in Discord (Q0340): its id there, when it was written and changed, and what each of `files` is there. `person` is then `discord:<their id>`, which no id of this Qixi's list can be. */
   discord?: { id: string; at: string; edited?: string; files?: string[]; /** Whose account it was then, of the people here (Q0380). */ is?: Whom; /** What it answers there: another's words. */ quote?: string };
   /** What Qixi itself says about the link; `discord` is there too. */
@@ -163,7 +169,7 @@ export class Room {
     if (this.kept && stamp === this.stamp) return this.kept;
     const out: KeptMessage[] = [], byId = new Map<string, KeptMessage>();
     for (const line of stamp ? readFileSync(this.file, "utf8").split("\n") : []) {
-      let x: Partial<Omit<KeptMessage, "sent">> & { set?: string; call?: Whom & { ai?: string; state: RoomCallState; by: string; at: string }; sent?: string | string[]; to?: string[] };
+      let x: Partial<Omit<KeptMessage, "sent">> & { set?: string; call?: Whom & { ai?: string; state: RoomCallState; by: string; at: string }; sent?: string | string[]; to?: string[]; react?: string; who?: Whom; emoji?: string };
       try {
         x = JSON.parse(line);
       } catch {
@@ -171,6 +177,7 @@ export class Room {
       }
       if (!x || typeof x !== "object") continue;
       if (x.set !== undefined) decide(byId.get(x.set), x.call);
+      else if (typeof x.react === "string") react(byId.get(x.react), x.who, x.emoji, x.at);
       else if (typeof x.sent === "string") {
         const m = byId.get(x.sent);
         if (m && Array.isArray(x.to)) m.sent = x.to;
@@ -305,12 +312,27 @@ export class Room {
     return true;
   }
 
+  /** `emoji`: undefined takes theirs off. False: it is that already. */
+  react(id: string, who: Whom, emoji: string | undefined, at = new Date().toISOString()): boolean {
+    const has = this.messages().find((x) => x.id === id);
+    if (!has || has.removed || has.reactions?.find((x) => sameWhom(x, who))?.emoji === emoji) return false;
+    this.change((all) => {
+      const m = all.find((x) => x.id === id);
+      if (!m || m.removed) return;
+      react(m, who, emoji, at);
+      this.sizes.delete(m);
+      if (statSync(this.file).size > this.bytes().words + SPARE) this.rewrite(all);
+      else this.append({ react: id, who, ...(emoji ? { emoji } : {}), at });
+    });
+    return true;
+  }
+
   remove(id: string, by: string): void {
     this.change((all) => {
       const m = all.find((x) => x.id === id);
       if (!m) return;
       // Whom it called stays: a thread's title may still have its words (`Rooms.withheld`), and calls are counted.
-      const { text: _t, files: _f, helpers: _h, ...rest } = m;
+      const { text: _t, files: _f, helpers: _h, reactions: _r, ...rest } = m;
       this.rewrite(all.map((x) => (x === m ? { ...rest, text: "", removed: { at: new Date().toISOString(), by } } : x)), [m]);
     });
   }
@@ -385,6 +407,13 @@ export const writer = (m: KeptMessage): Whom => ({ name: m.by, ...(m.person !== 
 const meant = (c: KeptCall, call: (Whom & { ai?: string }) | undefined): boolean => (call?.ai === undefined ? !!c.agent && sameWhom(c, call) : c.ai?.id === call.ai);
 function decide(m: KeptMessage | undefined, call: (Whom & { ai?: string; state: RoomCallState; by: string; at: string }) | undefined): void {
   if (call) for (const c of m?.calls ?? []) if (meant(c, call)) Object.assign(c, { state: call.state, by: call.by, at: call.at });
+}
+
+function react(m: KeptMessage | undefined, who: Whom | undefined, emoji: string | undefined, at = ""): void {
+  if (!m || m.removed || !who || typeof who.name !== "string") return;
+  const rest = (m.reactions ?? []).filter((x) => !sameWhom(x, who)), next = emoji ? [...rest, { ...who, emoji, at }] : rest;
+  if (next.length) m.reactions = next;
+  else delete m.reactions;
 }
 
 const fold = (s: string) => s.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
@@ -467,6 +496,8 @@ export interface PersonState {
   discord?: { id: string; name: string; at: string };
   /** Q0220, optional: whom they let call their agent may call their AIs that answer from the server too. Until they say so those answer only them. */
   chatAis?: true;
+  /** Q0570, optional: their own agents may call each other. An older Qixi leaves it as it is and lets none. */
+  agentsCall?: true;
   /** By room: the time of the last message read. */
   read: Record<string, string>;
   agentRead: Record<string, string>;

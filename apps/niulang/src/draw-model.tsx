@@ -78,7 +78,8 @@ export function useDrawState(call: NiulangCall, item: string | undefined, run: R
     void run("Reading the drawing…", async () => {
       const a = await call("draw.read", params);
       if (a.readings.length) { setDraft({ params, answer: a, reading: 1, set: {}, marks }); setNote(undefined); }
-      else { setDraft(undefined); setNote(drawNote(a)); }
+      // An arrow beside the part points something out to somebody: no feature was asked for, so nothing is said (Ben, 2026-12-31).
+      else { setDraft(undefined); setNote(a.text.startsWith("Nothing to read: the drawing isn't on a part") ? undefined : drawNote(a)); }
     });
   }, [call, run]);
 

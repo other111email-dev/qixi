@@ -17,6 +17,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { useZhinu } from "../../context.tsx";
 import { can } from "../../role.ts";
 import { download, TableView, toast } from "../TableView.tsx";
+import { lostWords } from "@qixi/workbench";
 import { type InterconnectFocus, matchConnection, onInterconnectFocus, takeInterconnectFocus } from "../interconnect-focus.ts";
 
 type Data = { table: import("@zhinu/core").InterconnectTable; states: Record<string, RowState>; progress: import("@zhinu/core").Progress };
@@ -156,7 +157,7 @@ export function InterconnectSource({ verify = true, pivot, next }: { verify?: bo
       onEdit={(r, c, value) => {
         const cable = t && singleCable(t, boardConns.find((x) => x.key === r.id)!);
         if (!cable || !client) return;
-        void client.call("interconnect.setCable", { uuid: cable.uuid, [c.key === "Part number" ? "partNumber" : "description"]: value }).then((x) => toast(x.node ? `Saved; knowledge entry ${x.node}` : "Saved on the cable"), (e: Error) => toast(e.message));
+        void client.call("interconnect.setCable", { uuid: cable.uuid, [c.key === "Part number" ? "partNumber" : "description"]: value }).then((x) => toast(x.node ? `Saved; knowledge entry ${x.node}` : "Saved on the cable"), (e: Error) => (value.trim() ? lostWords(value, `${c.key}: ${e.message}`) : toast(e.message)));
       }}
       onExport={() => void exportCsv()}
       top={

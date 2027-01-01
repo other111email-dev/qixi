@@ -122,7 +122,7 @@ test("switching the schematic to another cell leaves the chat list and the open 
   await expect(l.locator(".chat-chats-title")).toHaveText(titlesBefore);
   await expect(l.locator(".chat-chats-row.on .chat-chats-title")).toHaveText("What is V1's gain?");
   await expect(l.locator(".chat-chats-group")).toHaveCount(0);
-  await expect(page.locator(".chat .msg-user")).toHaveText([holds("What is V1's gain?")]);
+  await expect(page.locator(".chat .msg-user .said-words")).toHaveText([holds("What is V1's gain?")]);
   await shot(page, "2-switched-to-y-harness.png");
 
   // The next message is about the Y harness cell (what is open and in front when it is sent).

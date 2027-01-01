@@ -6,7 +6,7 @@
  */
 import { endedWords, lostRun } from "./code/lost-run.ts";
 import { useLibraryFromUrl } from "./library-cells.ts";
-import { beginNotices, TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
+import { clockWords, setClockChoice, beginNotices, TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
 import { AgentMade } from "./AgentMade.tsx";
@@ -278,7 +278,7 @@ interface CellParams {
   viewerId?: string;
   /** View only in this window (batch 28 e3, D0488): kept with the window's layout across reloads. */
   viewOnly?: boolean;
-  /** The layout window's side panel (Layers) hidden (batch 28 e5, D0489). */
+  /** The layout window's side panel (Layers) hidden (batch 28 e5, D0489). Not chosen yet: shown on a computer, away on a phone. */
   layersHidden?: boolean;
   /** The board side a layout window opened for a step card shows (batch 28 e9, D0493). */
   side?: "top" | "bottom";
@@ -287,13 +287,14 @@ interface CellParams {
 /** A window's own choices (view only, the Layers panel), kept in its dock parameters (D0488, D0489). */
 function useWindowPrefs(p: IDockviewPanelProps<CellParams>): BoardWindowPrefs {
   const { api, params } = p;
+  const phone = usePhoneLayout();
   return useMemo(() => ({
     viewOnly: !!params.viewOnly,
     setViewOnly: (on: boolean) => api.updateParameters({ ...params, viewOnly: on || undefined } as CellParams),
-    layers: !params.layersHidden,
-    setLayers: (on: boolean) => api.updateParameters({ ...params, layersHidden: on ? undefined : true } as CellParams),
+    layers: params.layersHidden === undefined ? !phone : !params.layersHidden,
+    setLayers: (on: boolean) => api.updateParameters({ ...params, layersHidden: on ? (phone ? false : undefined) : true } as CellParams),
     ...(params.side ? { side: params.side } : {}),
-  }), [api, params]);
+  }), [api, params, phone]);
 }
 
 /** A window on a cell of its own (L7, D0456): its cell lives in the dock's parameters, so a saved layout keeps it. */
@@ -1414,11 +1415,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   useEffect(() => {
     const c = src.client;
     if (!c) return;
-    return c.on("local", ({ by, theme, keyStrip, viewCube }) => {
+    return c.on("local", ({ by, theme, keyStrip, clock, viewCube }) => {
       if (theme) setThemeChoice.current(theme);
       if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
+      if (clock) setClockChoice(clock);
       const who = by.kind === "agent" ? by.model : by.id;
-      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ");
+      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", clock ? `the clock to ${clockWords(clock)}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ");
       toast(`${who} set ${what}.`);
     });
   }, [src.client]);
@@ -1696,7 +1698,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         status={src.status}
         kept={kept ? { words: kept, copy: () => void navigator.clipboard.writeText(keptText()).then(() => toast("Copied."), () => toast("The browser didn't allow copying.")) } : undefined}
       />
-      {src.mode === "live" && src.client && <AddAiHost client={src.client} showChat={() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "chat" }))} showSettings={() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "settings" }))} />}
+      {src.mode === "live" && src.client && <AddAiHost client={src.client} showChat={() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "chat" }))} showSettings={() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "settings" }))} example={editor0 ? () => void examples.add("blink") : undefined} />}
       <div className="body">
         <div className="dock">
           <DockviewReact

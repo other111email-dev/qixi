@@ -1,7 +1,7 @@
 /** The cells an agent made that the person hasn't seen yet, for one line about them (AgentMade.tsx). */
 import type { Prefs } from "@zhinu/core";
 
-export interface Made { cell: string; title: string; at: number }
+export interface Made { cell: string; title: string; at: number; /** Shown in 3D: it has no schematic. */ threeD?: boolean }
 
 /** The newest last; one made again under the same id once. */
 export const withMade = (list: readonly Made[], m: Made): Made[] => [...list.filter((x) => x.cell !== m.cell), m];

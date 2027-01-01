@@ -122,9 +122,9 @@ describe("set_preference, the one entry point for settings (D0498)", () => {
     w2.on("local", (d) => got.w2!.push(d));
     other.on("local", (d) => got.other!.push(d));
     const bot = await connect(agent);
-    expect(await run(bot, { theme: "dark", keyStrip: "hidden" })).toMatch(/theme = dark, key strip hidden \(sent to 2 windows/);
+    expect(await run(bot, { theme: "dark", keyStrip: "hidden", clock: "24" })).toMatch(/theme = dark, key strip hidden, clock = 24 \(sent to 2 windows/);
     await expect.poll(() => got.w1!.length + got.w2!.length).toBe(2);
-    expect(got.w1![0]).toMatchObject({ theme: "dark", keyStrip: false, by: { kind: "agent", model: "claude-opus-5-5" } });
+    expect(got.w1![0]).toMatchObject({ theme: "dark", keyStrip: false, clock: "24", by: { kind: "agent", model: "claude-opus-5-5" } });
     expect(got.w2![0]).toMatchObject({ theme: "dark", keyStrip: false });
     expect(got.other).toEqual([]);
     // The view cube, per kind of screen (batch 50 item 16).

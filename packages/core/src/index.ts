@@ -158,6 +158,7 @@ export * from "./wiki-protocol.ts";
 export * from "./kb-structure.ts";
 export * from "./jsonl-preview.ts";
 export * from "./pour-protocol.ts";
+export * from "./touchup-protocol.ts";
 export * from "./layout-measure-protocol.ts";
 export * from "./parasitics-protocol.ts";
 export * from "./route-protocol.ts";

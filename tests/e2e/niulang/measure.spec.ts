@@ -70,7 +70,7 @@ test("Niulang Measure: a dot on the snapped corner, found from just outside the 
   // The first pick's card, top right: what's picked and what's next (the row above the strip is gone).
   const card = page.getByTestId("measure-card");
   await expect(card).toContainText("the corner");
-  await expect(card).toContainText("Click a second thing, or");
+  await expect(card).toContainText("Now another corner: the distance.");
   await expect(page.getByTestId("tool-row")).toHaveCount(0);
   // The first pick keeps its dot; the second corner gives the edge's length.
   expect(await page.evaluate(() => (window as unknown as { niulangTest: Hook }).niulangTest.snapDot("picked"))).toBeTruthy();
@@ -81,6 +81,7 @@ test("Niulang Measure: a dot on the snapped corner, found from just outside the 
   await expect(card.getByTestId("card-title")).toHaveText("20.00 mm");
   await expect(card).toContainText("the corner to the corner");
   await expect(card).toContainText("ΔX 20.00 · ΔY 0.00 · ΔZ 0.00 mm");
+  await expect(card).toContainText("A third corner gives the angle here.");
   await expect(card.getByRole("button", { name: "Keep" })).toBeVisible();
   // In the corner: its right edge near the view's right edge, its top near the top.
   const vb = (await page.getByTestId("viewer").boundingBox())!, cb = (await card.boundingBox())!;
@@ -129,4 +130,49 @@ test("Niulang Measure: Keep puts it in Items › Measurements; hide from the car
   await expect(row).toHaveAttribute("data-hidden", "0");
   await expect(page.getByTestId("dims")).toHaveAttribute("data-count", "1");
   if (process.env.NIULANG_SHOTS) await page.screenshot({ path: `${process.env.NIULANG_SHOTS}/measure-kept.png` });
+});
+
+/** Taps on a phone: an edge, a rim or a side says its own size at once; corners go on from one to the next (Niulang 0271). */
+test("Niulang Measure on a phone: one tap gives a size, corners give distance and angle, and the part stays in sight", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const item = "e2e-measure-tap", ben = await makeCube(item);
+  await ben.call("niulang.feature.add", { item, feature: { feature: "hole", title: "Bore", from: "top", at: [0, 0], diameter: 6, depth: "through" } }).catch(() => undefined);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, baseURL: `http://localhost:${PORT}` });
+  const page = await ctx.newPage();
+  await page.goto(`/?item=${item}`);
+  await loaded(page);
+  await page.evaluate((c) => (window as unknown as { niulangTest: Hook }).niulangTest.setCamera(c), { ...CAMERA, position: [63, -96, 80] });
+  await page.keyboard.press("m");
+  const tap = async (p: V3) => { const q = await at(page, p); await page.touchscreen.tap(q.x, q.y); };
+  const card = page.getByTestId("measure-card"), title = card.getByTestId("card-title"), dims = page.getByTestId("dims");
+  // An edge, at its middle too.
+  await tap([0, -10, 20]);
+  await expect(title).toHaveText("20.00 mm");
+  // The part stays in sight: the card is small, at the top.
+  const vb = (await page.getByTestId("viewer").boundingBox())!, cb = (await card.boundingBox())!;
+  expect(cb.height).toBeLessThan(vb.height * 0.4);
+  if (process.env.NIULANG_SHOTS) await page.screenshot({ path: `${process.env.NIULANG_SHOTS}/tap-edge.png` });
+  // A side: its width and height, in the place of the edge's.
+  await tap([0, -10, 8]);
+  await expect(title).toHaveText("20.00 × 20.00 mm");
+  await expect(dims).toHaveAttribute("data-count", "1");
+  await card.getByRole("button", { name: "Whole part" }).click();
+  await expect(card).toContainText("X 20.00 · Y 20.00 · Z 20.00 mm");
+  // Corners: a distance, then the next one and the angle between them.
+  const before = Number(await dims.getAttribute("data-count"));
+  await tap([-10, -10, 20]);
+  await expect(card).toContainText("Now another corner: the distance.");
+  await tap([10, -10, 20]);
+  await expect(title).toHaveText("20.00 mm");
+  await tap([10, 10, 20]);
+  await expect(title).toHaveText("90.0°");
+  await expect(dims).toHaveAttribute("data-count", String(before + 3));
+  if (process.env.NIULANG_SHOTS) await page.screenshot({ path: `${process.env.NIULANG_SHOTS}/tap-angle.png` });
+  // From one edge to another.
+  await tap([0, -10, 20]);
+  await card.getByRole("button", { name: "Distance from here" }).click();
+  await expect(card).toContainText("Now the other thing");
+  await tap([0, 10, 20]);
+  await expect(title).toHaveText("20.00 mm");
+  await ctx.close();
 });

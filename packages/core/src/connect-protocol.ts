@@ -42,6 +42,8 @@ export const CONNECT_LIMITS = {
   nextPerMinute: 60, tellPerMinute: 300,
   /** Jobs of one person at once (one for each chat), and in an hour. */
   jobsAtOnce: 2, jobsPerHour: 60,
+  /** The same for answers in shared rooms (`ConnectJob.words`), counted apart, so that a room never takes the place of the person's own chat. */
+  wordsAtOnce: 2, wordsPerHour: 30, wordsMinutes: 2,
   /** Computers of one person. */
   computers: 3,
 } as const;
@@ -54,6 +56,9 @@ export const CONNECT_AIS: Record<ConnectAi, string> = { codex: "Codex", antigrav
  * it to this person: so the program looks for one of these, starts it and speaks of it only while `NextReply.more` names it.
  */
 export const CONNECT_LATER: readonly ConnectAi[] = ["claude"];
+
+/** The first program that knows `ConnectJob.words`. */
+export const CONNECT_WORDS_FROM = [0, 5, 0] as const;
 
 /** Every credential of a link looks so. It is good for next, tell and end, and for nothing else in Qixi. */
 export const CONNECT_LINK = /^qixi-computer-[\w-]{43}$/;
@@ -133,6 +138,12 @@ export interface ConnectJob {
   conversation?: string;
   /** The program ends the AI after this many minutes and says `tooLong`. */
   minutes: number;
+  /**
+   * An answer for a shared room (Qixi Q0570): `text` has words of others, strangers among them. The AI gets no Qixi, no key, no tool and no
+   * conversation; it answers in words, and nothing of it is kept. Only for a program from `CONNECT_WORDS_FROM` on: one before
+   * would start it as for the person's own chat.
+   */
+  words?: true;
 }
 export interface NextReply {
   v: number;

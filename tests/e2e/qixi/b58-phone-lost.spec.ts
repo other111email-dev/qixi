@@ -220,7 +220,7 @@ test("back from another app the page is there by itself, with the words, the fil
   await expect.poll(async () => (await rpc.call("rooms.read", { room: thread })).messages.map((m) => [m.text, m.files?.length ?? 0])).toEqual([["M3, as in the file", 1]]);
 
   // No connection, in sight: choosing an AI says so where it was chosen.
-  const ais = await yourAis(p), answers = ais.getByRole("combobox", { name: "Answers in your chat" }), chosen = await answers.inputValue();
+  const ais = await yourAis(p), answers = ais.getByRole("combobox", { name: "Default AI" }), chosen = await answers.inputValue();
   net(false);
   await cut();
   await answers.selectOption({ label: "Server AI: Sonnet 5.6" });

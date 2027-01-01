@@ -3,13 +3,14 @@
  * they are asked, since on a server somebody else can make a link in anybody's name. "It wasn't me" first says all that ends with it. A browser
  * that is new itself only says it. In Your account and nowhere else (Ben, 2026-12-30).
  */
+import { clockTime } from "../settings/clock.ts";
 import { type KbsAsk, type KbsMine, SERVICE_NAME } from "@zhinu/core";
 import { useState } from "react";
 import { askKbs, lookAtKbs, useKbs } from "./kbs.ts";
 import { NewHere } from "./NewHere.tsx";
 
 type Device = NonNullable<KbsMine["newDevices"]>[number];
-const time = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => clockTime(iso, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const and = (all: readonly string[]) => (all.length < 2 ? (all[0] ?? "") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`);
 
 /** What ends when it wasn't them, before they say so. */

@@ -6,7 +6,7 @@ import { type AccessMe, type AiChoice, type AiMine, type AiProgram, type KbMine,
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { followAi } from "../chat/follow-ai.ts";
 import { useOwnStatus } from "../chat/own-status.ts";
-import { usePrograms } from "../chat/programs.ts";
+import { useOwnPrograms, usePrograms } from "../chat/programs.ts";
 import { YourAgent } from "./YourAgent.tsx";
 import { KbWindow, WHAT_THE_ADMIN_SEES } from "../kbs/KbWindow.tsx";
 import { askKbs, kbIdHere, kbPage, type KbWindowAsk, lookAtKbs, useKbs, whoSees } from "../kbs/kbs.ts";
@@ -155,6 +155,9 @@ function SigningIn({ client, me, load }: { client: SettingsClient; me: AccessMe;
 /** How Qixi looks on a person's phone (Ben, 2026-12-30): kept with their preferences, so set on any device. */
 function OnYourPhone({ client }: { client: SettingsClient }) {
   const [prefs, setPrefs] = useState<Prefs>(), [error, setError] = useState("");
+  // Not said: 🎤 is there where this Qixi writes speech down itself.
+  const [speaks, setSpeaks] = useState(false);
+  useEffect(() => { client.call("voice.status", {}).then((v) => setSpeaks(v.available), () => undefined); }, [client]);
   // What is ticked while an answer is on its way counts: the next tick builds on it, and an older answer doesn't take it back.
   const now = useRef<Prefs | undefined>(undefined), going = useRef(0);
   const show = useCallback((p: Prefs | undefined) => setPrefs((now.current = p)), []);
@@ -185,7 +188,7 @@ function OnYourPhone({ client }: { client: SettingsClient }) {
             {TALK_WINDOWS.map((w) => box(w.label, clear.includes(w.id), (on) => set({ clearTalk: on ? [...ticked(), w.id] : ticked().filter((x) => x !== w.id) })))}
           </div>
         } />
-        <Row name={box("Microphone beside the message box", !!prefs?.phoneMic, (phoneMic) => set({ phoneMic }))} about="Your keyboard has one already. Tablets and computers always show Qixi's." />
+        <Row name={box("Microphone beside the message box", prefs?.phoneMic ?? speaks, (phoneMic) => set({ phoneMic }))} about="Qixi's own also knows what you draw while you speak. Tablets and computers always show Qixi's." />
       </ul>
       <Failed why={error} />
     </Part>
@@ -197,7 +200,7 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
   const [error, setError] = useState(""), [open, setOpen] = useState<string>(), [busy, setBusy] = useState(false);
   const fail = (e: Error) => setError(plainError(e));
   useEffect(() => followAi(client, { mine: setMine, status: () => undefined, failed: () => undefined, missing: fail }).stop, [client]);
-  const status = useOwnStatus(client, mine), [programs, setPrograms] = usePrograms(client, mine, true, fail);
+  const status = useOwnStatus(client, mine), [programs, setPrograms] = usePrograms(client, mine, true, fail), theirs = useOwnPrograms(client, programs);
   const act = (p: Promise<unknown>) => {
     setBusy(true);
     p.then(() => (setError(""), setOpen(undefined)), fail).finally(() => setBusy(false));
@@ -242,19 +245,19 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
     );
   };
   return (
-    <Part title="Your AIs" part="ais" hint="Your own ones answer only you, unless you let others call them, under Your agent.">
+    <Part title="Your AIs" part="ais">
       {!mine && !error && <p className="muted">Asking…</p>}
       {mine && !rows.length && <p>{mine.gone === undefined ? "None yet." : `Server AI: ${mine.gone} isn't open to you now.`} Everything but the chat works without one.</p>}
       {mine && picks.length > 0 && <label className="account-model">
-        Answers in your chat{" "}
-        <select data-kept aria-label="Answers in your chat" value={now} disabled={busy} onChange={(e) => act(client.call("ai.choose", { choice: e.target.value as AiChoice }).then(setMine))}>
+        Default AI{" "}
+        <select data-kept aria-label="Default AI" value={now} disabled={busy} onChange={(e) => act(client.call("ai.choose", { choice: e.target.value as AiChoice }).then(setMine))}>
           {!picks.some((x) => x.choice === now) && now !== "none" && <option value={now}>{now === "computer" ? "Asking…" : "One that isn't there now"}</option>}
           {picks.map((x) => <option key={x.choice} value={x.choice} disabled={!!x.why && x.choice !== now}>{x.label}{x.why ? ` (${x.why})` : ""}</option>)}
           <option value="none">No AI</option>
         </select>
       </label>}
       {mine && picks.length > 0 && <>
-        <p className="muted">The message box begins with its @. In one message you can call another AI instead, by its @. Without any @ it is a note to yourself, which no AI gets.</p>
+        <p className="muted">{now === "none" ? "In Only me a message is a note to yourself, until you call an AI with @." : now === "program" && theirs?.length === 0 ? "It can't be called from Only me now: chat with it in its own window." : "Its @ is filled in for you in Only me. Delete it to write a note to yourself, or call another."}</p>
         <AboutChosen client={client} mine={mine} busy={busy} set={(p) => act(p.then(setMine))} />
       </>}
       {rows.length > 0 && <ul>

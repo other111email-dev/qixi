@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DockviewReact, type DockviewApi, type IDockviewPanelProps, themeAbyssSpaced, themeLightSpaced } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
+import { clockWords, setClockChoice, drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { useTheme } from "@qixi/ui";
 import { type Actor, keymapOf, showCombo, kbAddress } from "@zhinu/core";
 import { chatStore, niulangChatInk } from "./chat.ts";
@@ -189,11 +189,12 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   // if picked on the Settings page, with a note saying who changed it. Niulang keeps its own theme choice; the agent's goes to both.
   const setTheme = useRef(theme.setChoice);
   setTheme.current = theme.setChoice;
-  useEffect(() => client.on("local", ({ by, theme: t, keyStrip, viewCube }) => {
+  useEffect(() => client.on("local", ({ by, theme: t, keyStrip, clock, viewCube }) => {
     if (t) setTheme.current(t);
     if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
+    if (clock) setClockChoice(clock);
     const who = by.kind === "agent" ? by.model : by.id;
-    say(`${who} set ${[t ? `the theme to ${t === "system" ? "follow the system" : t}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ")}.`);
+    say(`${who} set ${[t ? `the theme to ${t === "system" ? "follow the system" : t}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", clock ? `the clock to ${clockWords(clock)}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ")}.`);
   }), [client]);
   useEffect(() => followPointing(client, "niulang"), [client]);
   // Settings from an agent (open_tab "settings", or "features", its old name) and from find a command (Niulang D0047).

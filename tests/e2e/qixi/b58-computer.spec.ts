@@ -115,7 +115,7 @@ test("connected once on the computer, it answers on the phone, and Stop ends it"
 
   const p = await signIn(browser, url, false);
   await expect(p.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
-  const list = p.locator(".chat-call", { hasText: "No AI yet." }), choice = p.getByRole("region", { name: "Your AIs" }).getByRole("combobox", { name: "Answers in your chat" }), add = p.getByRole("dialog", { name: "Add an AI" });
+  const list = p.locator(".chat-call", { hasText: "No AI yet." }), choice = p.getByRole("region", { name: "Your AIs" }).getByRole("combobox", { name: "Default AI" }), add = p.getByRole("dialog", { name: "Add an AI" });
   await expect(list).toBeVisible({ timeout: 60_000 });
   await addAi(p);
   await add.getByRole("button", { name: /^ChatGPT/ }).click();

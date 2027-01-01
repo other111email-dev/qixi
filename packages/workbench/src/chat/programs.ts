@@ -45,10 +45,10 @@ export function usePrograms(client: Pick<SessionClient, "call"> | undefined, min
 const NONE: OwnProgram[] = [];
 /**
  * Those of them that an @ in the person's own chat calls, and whether each listens now (Q0490). Asked again when one begins or ends to listen,
- * when the list of programs changed, and when an @ is written: one without a key is known only once it connected. None while the rooms are off.
+ * when the list of programs changed, and when an @ is written: one without a key is known only once it connected. None while the rooms are off; undefined: not known yet.
  */
-export function useOwnPrograms(client: Pick<SessionClient, "call" | "on"> | undefined, programs: AiProgram[] | undefined): OwnProgram[] {
-  const [list, show] = useState(NONE), asked = useRef(0), at = useSyncExternalStore(boxText.subscribe, () => boxText.get().includes("@"));
+export function useOwnPrograms(client: Pick<SessionClient, "call" | "on"> | undefined, programs: AiProgram[] | undefined): OwnProgram[] | undefined {
+  const [list, show] = useState<OwnProgram[]>(), asked = useRef(0), at = useSyncExternalStore(boxText.subscribe, () => boxText.get().includes("@"));
   const look = useCallback(() => {
     if (!client) return;
     const nth = ++asked.current;

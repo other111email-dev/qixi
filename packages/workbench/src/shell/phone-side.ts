@@ -31,6 +31,8 @@ export interface PhoneSide extends Places {
   cut: number;
   /** Where the drawing tools go: a place in the row at the bottom (UniversalInk.tsx puts them there). */
   ink: HTMLElement | null;
+  /** Beside "Hide talk": where Draw's "Add to chat" goes (Q0126). */
+  inkTalk: HTMLElement | null;
   /** To be put back once its cell is there (PhoneFoot.tsx). */
   back?: PhoneBack | undefined;
 }
@@ -43,7 +45,7 @@ export const roomNow = (): Room => {
   const { width, height } = pageSize();
   return roomOf(width, height, window.screen);
 };
-let state: PhoneSide = { seen: [], used: undefined, chat: false, files: false, tucked: false, menu: undefined, ink: null, room: typeof window === "undefined" || !window.innerWidth ? "one" : roomNow(), cut: 50 };
+let state: PhoneSide = { seen: [], used: undefined, chat: false, files: false, tucked: false, menu: undefined, ink: null, inkTalk: null, room: typeof window === "undefined" || !window.innerWidth ? "one" : roomNow(), cut: 50 };
 /** What was seen when there was room for two. */
 let before: Places | undefined;
 /** What is seen, and nothing else of the state. */

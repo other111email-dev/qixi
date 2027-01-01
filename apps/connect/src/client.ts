@@ -8,7 +8,7 @@ import type { Agent, Host, Look } from "./agent.ts";
 import { shown } from "./shown.ts";
 import { CONVERSATION, forgetLink, knowsConversation, laterOnes, loadLink, rememberConversation, saidYes, sameQixi, saveLink, type Link } from "./store.ts";
 
-export const PROGRAM = "0.4.0";
+export const PROGRAM = "0.5.0";
 
 export const needsYes = (ai: ConnectAi) => `it isn't used until you say yes on that computer. Type there: qixi-connect allow ${ai}`;
 
@@ -112,9 +112,9 @@ export function connect(o: Options): Client {
   const all = new AbortController();
   /** The last message of each chat, until its AI is gone: a stopped one takes some seconds, and the next goes on with the same conversation. */
   const ofChat = new Map<string, Promise<void>>();
-  const jobs = new Map<string, AbortController>(), seen = new Set<string>(), working = new Set<Promise<void>>();
+  const jobs = new Map<string, AbortController>(), words = new Set<string>(), seen = new Set<string>(), working = new Set<Promise<void>>();
   /** When this program began each message of the last hour. The server counts too, but it is the server that this is against. */
-  let began: number[] = [];
+  let began: { at: number; words: boolean }[] = [];
   let connected = false, says = "Not connected yet.", looks: Look[] = [], lookedAt = 0, looking: Promise<void> | undefined;
   let resolve!: (w: "stopped" | "ended" | "newer") => void;
   const over = new Promise<"stopped" | "ended" | "newer">((r) => (resolve = r));
@@ -191,6 +191,8 @@ export function connect(o: Options): Client {
     const say = (given: ConnectSaid) => {
       const s = readable(given);
       if (last || !s) return;
+      // Of an answer for a shared room no conversation is kept, here or in Qixi, and none is gone on with.
+      if (s.type === "conversation" && job.words) return;
       if (s.type === "conversation") rememberConversation(o.dir, s.id);
       if (s.type === "text" && (told += s.text.length) > CONNECT_LIMITS.answer) return stop.abort();
       if (s.type === "done" || s.type === "error") last = true;
@@ -211,18 +213,18 @@ export function connect(o: Options): Client {
     })();
     say({ type: "starting" });
     // For the person it is over at once; the AI gets its moment to end. The place is free as soon as Qixi has heard it.
-    void telling.then(() => jobs.delete(job.id));
+    void telling.then(() => (jobs.delete(job.id), words.delete(job.id)));
     const stopped = () => say({ type: "error", kind: "stopped" });
     stop.signal.addEventListener("abort", stopped, { once: true });
     if (stop.signal.aborted) stopped();
     await before;
     const agent = o.agents.find((a) => a.ai === job.ai && may(a.ai));
-    if (tooMany) say({ type: "error", kind: "failed", says: `Not started: this computer takes ${CONNECT_LIMITS.jobsPerHour} messages an hour.` });
+    if (tooMany) say({ type: "error", kind: "failed", says: job.words ? `Not started: this computer takes ${CONNECT_LIMITS.wordsPerHour} questions from shared rooms an hour.` : `Not started: this computer takes ${CONNECT_LIMITS.jobsPerHour} messages an hour.` });
     else if (!agent) say({ type: "error", kind: "failed", says: Object.hasOwn(CONNECT_AIS, job.ai) && offered(job.ai) && !saidYes(o.dir, link.qixi, job.ai) ? `Not started: ${needsYes(job.ai)}` : "Not started: it is off in Qixi Connect on this computer." });
     else if (!stop.signal.aborted) {
-      const minutes = Math.min(CONNECT_LIMITS.jobMinutes, Number(job.minutes) > 0 ? Number(job.minutes) : CONNECT_LIMITS.jobMinutes);
+      const longest = job.words ? CONNECT_LIMITS.wordsMinutes : CONNECT_LIMITS.jobMinutes, minutes = Math.min(longest, Number(job.minutes) > 0 ? Number(job.minutes) : longest);
       const answer = await agent
-        .ask(o.host, { text: job.text, qixi: { mcp: link.mcp, key: link.key }, ms: minutes * 60_000, signal: stop.signal, say, ...(job.conversation && knowsConversation(o.dir, job.conversation) && { conversation: job.conversation }) })
+        .ask(o.host, { text: job.text, ...(!job.words && { qixi: { mcp: link.mcp, key: link.key } }), ms: minutes * 60_000, signal: stop.signal, say, ...(!job.words && job.conversation && knowsConversation(o.dir, job.conversation) && { conversation: job.conversation }) })
         .catch((e: Error) => ({ type: "error", kind: "failed", says: e.message.replaceAll(link.key, "…").slice(0, 300) }) as const);
       if (answer.type === "error") lookedAt = 0;
       say(answer);
@@ -234,18 +236,20 @@ export function connect(o: Options): Client {
   function take(job: ConnectJob) {
     if (seen.has(job.id)) return;
     seen.add(job.id);
-    if (typeof job.text !== "string" || !job.text.trim() || job.text.length > CONNECT_LIMITS.message || jobs.size >= CONNECT_LIMITS.jobsAtOnce) return;
+    if (typeof job.text !== "string" || !job.text.trim() || job.text.length > CONNECT_LIMITS.message || (job.words ? words.size >= CONNECT_LIMITS.wordsAtOnce : jobs.size - words.size >= CONNECT_LIMITS.jobsAtOnce)) return;
     const now = Date.now();
-    began = began.filter((t) => now - t < 3_600_000);
-    const tooMany = began.length >= CONNECT_LIMITS.jobsPerHour;
-    if (!tooMany) began.push(now);
+    began = began.filter((t) => now - t.at < 3_600_000);
+    const tooMany = began.filter((t) => t.words === !!job.words).length >= (job.words ? CONNECT_LIMITS.wordsPerHour : CONNECT_LIMITS.jobsPerHour);
+    if (!tooMany) began.push({ at: now, words: !!job.words });
     const stop = new AbortController();
     jobs.set(job.id, stop);
-    o.log(`A message for ${Object.hasOwn(CONNECT_AIS, job.ai) ? CONNECT_AIS[job.ai] : "an AI that Qixi Connect doesn't know"}.`); // Never its words.
+    if (job.words) words.add(job.id);
+    o.log(`${job.words ? "A question from a shared room" : "A message"} for ${Object.hasOwn(CONNECT_AIS, job.ai) ? CONNECT_AIS[job.ai] : "an AI that Qixi Connect doesn't know"}.`); // Never its words.
     const p = work(job, stop, tooMany, ofChat.get(job.chat))
       .catch((e: Error) => o.log(`Something went wrong: ${e.message.replaceAll(link.key, "…").replaceAll(link.link, "…")}`))
       .finally(() => {
         jobs.delete(job.id);
+        words.delete(job.id);
         working.delete(p);
         if (ofChat.get(job.chat) === p) ofChat.delete(job.chat);
         o.log("Finished.");

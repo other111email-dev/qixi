@@ -156,13 +156,20 @@ export const liveDrag: { value: Map<string, Instance> | undefined } = { value: u
  */
 export const liveTracks: { value: FollowingTrack[] | undefined } = { value: undefined };
 
-/** The card's picks that still exist in a new revision (e6, D0492): vias and the pour by index, the pad with its part. */
+/** Where the picked items are in the new list: by id, since teardrops and stitching come and go in it (D0551); by place without one. */
+function movedTo(was: readonly { id?: string | undefined }[] | undefined, now: readonly { id?: string | undefined }[] | undefined, picks: readonly number[]): number[] {
+  return picks.flatMap((k) => {
+    const id = was?.[k]?.id, i = id ? (now ?? []).findIndex((x) => x.id === id) : k;
+    return i >= 0 && i < (now?.length ?? 0) ? [i] : [];
+  });
+}
+/** The card's picks that still exist in a new revision (e6, D0492): vias and the pour, the pad with its part. */
 function keptPicks(was: EditorState, s: LayoutState): Pick<EditorState, "vias" | "zone" | "pad"> {
   if (was.designId !== s.designId || !s.layout) return { vias: [], zone: undefined, pad: undefined };
   const top = topCell(s.layout);
-  const nv = top.vias?.length ?? 0, nz = top.zones?.length ?? 0;
+  const old = was.layout ? topCell(was.layout) : undefined;
   const pad = was.pad && was.selected.includes(was.pad.slice(0, was.pad.lastIndexOf("."))) && top.instances.some((i) => i.name === was.pad!.slice(0, was.pad!.lastIndexOf("."))) ? was.pad : undefined;
-  return { vias: (was.vias ?? []).filter((k) => k < nv), zone: was.zone !== undefined && was.zone < nz ? was.zone : undefined, pad };
+  return { vias: movedTo(old?.vias, top.vias, was.vias ?? []), zone: was.zone === undefined ? undefined : movedTo(old?.zones, top.zones, [was.zone])[0], pad };
 }
 
 /** Fetch the layout and show its board in the store's window (projected here: no second round trip for the board). */

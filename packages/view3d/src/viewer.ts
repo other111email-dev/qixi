@@ -13,7 +13,7 @@ import { freeOrbit, levelUp } from "@qixi/workbench/orbit";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
-import { type BodyColours, type BodyMoves, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, compose, type FaceFit, fitFace, followFaces, inverse, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
+import { type BodyColours, type BodyMoves, type BodyView, type Box3, boxInView, fitDistance, unionBox, colourOfFace, type Corner, type InkBody, cornersOf, isCornerRef, compose, type FaceFit, fitFace, flatSize, followFaces, inverse, type MeasureTarget, type MeshEdge, meshEdges, type NamedRef, nearestSnap, placeTarget, type RouteSegment, type SliceLayers, type SnapPoint, snapPoints, type StrengthField, type Transform, type Vec3 } from "@niulang/core";
 import { colourVertices } from "./colour-vertices.ts";
 import { scaleColour } from "./strength-colours.ts";
 import { colourRuns, decodeStepMesh, faceOfTriangle, materialOf, readStep, STEP_MESH_SUFFIX, stepFaces, type OcctMesh, type OcctResult, type StepFace } from "@qixi/step";
@@ -276,6 +276,7 @@ export class Viewer {
   /** Measure's snap dots (batch 17 item 5). */
   private snapDots = new THREE.Group();
   private pickMode: PickMode = "faces";
+  private cornersFirst = false;
   /** Corners picked outside Measure (batch 18 item 5); off while Fillet / Chamfer or a direct edit takes the clicks. */
   private cornerPick = true;
   private lastEdgeMarks: EdgeMark[] = [];
@@ -1094,7 +1095,15 @@ export class Viewer {
     this.onHover?.(hit, { x: e.clientX - r.left, y: e.clientY - r.top });
   }
 
-  private pick(e: PointerEvent): Hit | undefined {
+  /** What is at a screen point, without anything being picked by it (what one points at while talking, Q0530). */
+  hitAt(clientX: number, clientY: number): Hit | undefined {
+    const was = this.lastFacePoint;
+    const hit = this.pick({ clientX, clientY, shiftKey: false });
+    this.lastFacePoint = was;
+    return hit;
+  }
+
+  private pick(e: Pick<PointerEvent, "clientX" | "clientY" | "shiftKey">): Hit | undefined {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
@@ -1105,7 +1114,7 @@ export class Viewer {
     // Measure snaps first, from every visible body's points (not just the face under the pointer), batch 17 item 5.
     const px = { x: e.clientX - r.left, y: e.clientY - r.top };
     if (this.pickMode === "measure") {
-      const snap = this.snapAt(px, targets);
+      const snap = this.snapAt(px, targets, this.cornersFirst && !e.shiftKey);
       if (snap) return snap;
       const dim = this.dimAt(px);
       if (dim) return dim;
@@ -1117,7 +1126,8 @@ export class Viewer {
       const dim = this.dimAt(px);
       if (dim) return dim;
     }
-    if (hh && (!hit || hh.distance <= hit.distance + 0.5)) return { kind: "hole", hole: this.holes.get(hh.object.userData.hole as string)!.spec };
+    // Measure asks the part itself, not a mark on it.
+    if (this.pickMode !== "measure" && hh && (!hit || hh.distance <= hit.distance + 0.5)) return { kind: "hole", hole: this.holes.get(hh.object.userData.hole as string)!.spec };
     if (!hit || hit.faceIndex == null) return undefined;
     const b = this.bodies.get(hit.object.userData.body as string)!;
     const f = faceOfTriangle(b.faces, hit.object.userData.mesh as number, hit.faceIndex);
@@ -1135,6 +1145,11 @@ export class Viewer {
   setPickMode(m: PickMode) {
     this.pickMode = m;
     if (m !== "measure") { this.setSnapDot("hover", undefined); this.setSnapDot("picked", undefined); }
+  }
+
+  /** Measure with nothing picked yet: corners only, so that a tap on an edge or a rim is the edge, also at its middle. With Shift (a distance from the last thing) everything snaps. */
+  setCornersFirst(on: boolean) {
+    this.cornersFirst = on;
   }
 
   /** Corners picked outside Measure on or off (off while a tool that wants faces or edges is on). */
@@ -1181,7 +1196,7 @@ export class Viewer {
       if (s && (!best || s.d < best.d)) {
         const v = toWorld(s.at);
         // Its corner (faces, edges) only outside Measure: Measure takes a point and stays as it was.
-        const corner = cornersOnly && s.what === "corner" ? geo.corners.find((c) => c.at === s.at || c.at.every((x, i) => Math.abs(x - s.at[i]!) < 1e-6)) : undefined;
+        const corner = cornersOnly && this.pickMode !== "measure" && s.what === "corner" ? geo.corners.find((c) => c.at === s.at || c.at.every((x, i) => Math.abs(x - s.at[i]!) < 1e-6)) : undefined;
         best = { d: s.d, hit: { kind: "vertex", body: b.spec.key, at: [v.x, v.y, v.z], what: s.what, ...(corner ? { corner } : {}) } };
       }
     }
@@ -1279,7 +1294,8 @@ export class Viewer {
     if (!b) return undefined;
     const t = b.spec.transform;
     if (hit.kind === "edge") return placeTarget({ kind: "edge", edge: hit.edge, ...(hit.refs[0] && hit.refs[1] ? { label: `the edge between ${hit.refs[0].name} and ${hit.refs[1].name}` } : {}) }, t);
-    return placeTarget({ kind: "face", face: this.geoOf(b).fits[hit.face]!, ...(hit.ref ? { label: hit.ref.name } : {}) }, t);
+    const f = this.geoOf(b).fits[hit.face]!, size = f.surface === "plane" ? flatSize(hit.face, f.normal, this.geoOf(b).edges) : undefined;
+    return placeTarget({ kind: "face", face: f, ...(size ? { size } : {}), ...(hit.ref ? { label: hit.ref.name } : {}) }, t);
   }
 
   /** A body's overall box in assembly mm (its vertices where it is). */
@@ -2066,6 +2082,22 @@ export class Viewer {
   /** The canvas (for the picture "Show the chat" takes of the view's ink). */
   get canvas(): HTMLCanvasElement {
     return this.renderer.domElement;
+  }
+
+  /** The slicer's layers are shown in place of the parts and what is drawn on them. */
+  get layers(): boolean {
+    return !!this.sliced;
+  }
+  /** Is there something in front of this point that hides it: a part or a board, not one that is clear, nor what a section cut away? The slicer's layers take the place of it all. */
+  isHidden(p: Vec3): boolean {
+    if (this.sliced) return true;
+    const cam = this.camera.position, dir = new THREE.Vector3(...p).sub(cam), far = dir.length();
+    this.raycaster.set(cam, dir.normalize());
+    const solid = [...[...this.bodies.values()].filter((b) => b.group.visible).flatMap((b) => b.meshes), ...[...this.plates.values()].map((x) => x.mesh)];
+    const mat = (o: THREE.Object3D) => { const m = (o as THREE.Mesh).material; return (Array.isArray(m) ? m[0] : m) as THREE.Material | undefined; };
+    const first = this.raycaster.intersectObjects(solid.filter((o) => mat(o)?.depthWrite !== false), false)
+      .find((h) => !mat(h.object)?.clippingPlanes?.some((c) => c.distanceToPoint(h.point) < 0));
+    return !!first && first.distance < far - Math.max(0.02, far * 1e-3);
   }
 
   /** Where a point in assembly coordinates is on screen (for labels), or undefined behind the camera. */

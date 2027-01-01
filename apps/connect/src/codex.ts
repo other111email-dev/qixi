@@ -11,10 +11,10 @@
  * else is in it only Codex's own packages and caches stay visible; the person's settings, conversations, skills and other
  * sign-ins are covered up, and what is written over them inside is gone afterwards. Nothing of it is read here but the names.
  */
-import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { CONNECT_LIMITS } from "../../../packages/core/src/connect-protocol.ts";
-import { ABOUT, blocks, faultOf, findProgram, isScript, json, plain, type Agent, type Answer, type Ask, type Host, type Look, type QixiAccess } from "./agent.ts";
+import { ABOUT, ABOUT_WORDS, blocks, faultOf, findProgram, isScript, json, plain, type Agent, type Answer, type Ask, type Host, type Look, type QixiAccess } from "./agent.ts";
 import { holdPlaces, type Hold } from "./placeholders.ts";
 import { agentEnv, runInWall } from "./run.ts";
 import type { Place, Wall } from "./wall.ts";
@@ -75,10 +75,13 @@ function helperOf(program: string, host: Host): string | undefined {
 }
 /** Codex's own helpers around MCP and its plan. FITTED: the event has only a name, and no page lists them. */
 const HARMLESS = new Set(["tool_search", "update_plan", "list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource", "request_user_input"]);
+/** In a shared room (Q0570) only its plan, which reaches nothing. Not the JavaScript of code mode either: there is nothing for it to call. */
+const ROOM_HARMLESS = new Set(["update_plan"]);
 
 const toml = (s: string) => JSON.stringify(s);
 
-export function codexSettings(qixi?: QixiAccess): string[] {
+/** `words`: for a shared room (Q0570), without Qixi. */
+export function codexSettings(qixi?: QixiAccess, words = false): string[] {
   const set = [
     `approval_policy="never"`, `approvals_reviewer="user"`, `sandbox_mode="read-only"`, `web_search="disabled"`,
     "agents.enabled=false", "project_doc_max_bytes=0", `history.persistence="none"`, "check_for_update_on_startup=false",
@@ -91,9 +94,12 @@ export function codexSettings(qixi?: QixiAccess): string[] {
     // Nobody is there to be asked; Qixi itself decides what this key may do.
     `mcp_servers.qixi.default_tools_approval_mode="approve"`,
   );
+  else if (words) set.push(`developer_instructions=${toml(ABOUT_WORDS)}`);
   return set.flatMap((s) => ["-c", s]);
 }
 
+/** Where the folders of each answer for a shared room are; gone with it. */
+export const CODEX_ROOMS = "ai/codex/rooms";
 const sessionsOf = (host: Host) => join(host.own, "ai/codex/sessions");
 export const codexFolder = (host: Host) => (process.env["CODEX_HOME"]?.startsWith("/") && !host.standIn ? process.env["CODEX_HOME"] : join(host.home, ".codex"));
 
@@ -101,6 +107,8 @@ interface Room {
   wall: Wall;
   env: Record<string, string>;
   inside: Hold["inside"];
+  /** Where the conversations of this run are. */
+  sessions: string;
   /** Always, when nothing runs in there any more. */
   leave: Hold["release"];
 }
@@ -109,7 +117,7 @@ interface Room {
  * one's name (codex-rs/login/src/auth/storage.rs `write`, 0.180.0). Shown alone in a private folder the file couldn't be renewed, and a
  * copy would leave the person's own Codex a sign-in that is used up (Q0330).
  */
-async function room(host: Host, program: string): Promise<Room | undefined> {
+async function room(host: Host, program: string, words = false): Promise<Room | undefined> {
   let real: string;
   const at = codexFolder(host);
   try {
@@ -118,26 +126,33 @@ async function room(host: Host, program: string): Promise<Room | undefined> {
     return undefined; // Never started: so not signed in either.
   }
   const own = join(host.own, "ai/codex");
-  for (const d of [join(own, "nothing"), join(own, "sessions"), join(own, "state")]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  mkdirSync(join(own, "nothing"), { recursive: true, mode: 0o700 });
+  // What Codex writes for a shared room (Q0570) goes with the run: nothing that came of others' words is there at the person's next message.
+  if (words) mkdirSync(join(host.own, CODEX_ROOMS), { recursive: true, mode: 0o700 });
+  const kept = words ? mkdtempSync(join(host.own, CODEX_ROOMS, "run-")) : own, end = () => { if (words) rmSync(kept, { recursive: true, force: true }); };
+  for (const d of [join(kept, "sessions"), join(kept, "state")]) mkdirSync(d, { recursive: true, mode: 0o700 });
   writeFileSync(join(own, "empty"), "", { mode: 0o600 });
-  if (!existsSync(join(own, MODELS))) writeFileSync(join(own, MODELS), NO_MODELS, { mode: 0o600 });
+  if (!existsSync(join(kept, MODELS))) writeFileSync(join(kept, MODELS), NO_MODELS, { mode: 0o600 });
   for (const [name, what] of Object.entries(COVER_FILES)) writeFileSync(join(own, `cover-${name}`), what, { mode: 0o600 });
-  const helper = helperOf(program, host);
-  const was = new Set(readdirSync(real));
-  // "sessions" is where ours is laid over.
-  const hold = await holdPlaces(real, own, { ...COVER_FILES, [MODELS]: NO_MODELS }, [...COVER_FOLDERS, "sessions"]);
+  let hold: Hold | undefined;
   try {
-    const wall = wallOf(host, program, helper, real, own, at);
+    const helper = helperOf(program, host);
+    const was = new Set(readdirSync(real));
+    // "sessions" is where ours is laid over.
+    const held = (hold = await holdPlaces(real, own, { ...COVER_FILES, [MODELS]: NO_MODELS }, [...COVER_FOLDERS, "sessions"]));
+    const wall = wallOf(host, program, helper, real, own, kept, at);
     const leave = async () => {
-      await hold.release();
+      await held.release().finally(end);
       tellNew(host, real, was);
     };
-    if (wall) return { wall, env: agentEnv(host.home, { CODEX_HOME: at, CODEX_SQLITE_HOME: "/ai/state" }), inside: hold.inside, leave };
+    if (wall) return { wall, env: agentEnv(host.home, { CODEX_HOME: at, CODEX_SQLITE_HOME: "/ai/state" }), inside: held.inside, sessions: join(kept, "sessions"), leave };
   } catch (e) {
-    await hold.release();
+    await hold?.release();
+    end();
     throw e;
   }
   await hold.release();
+  end();
   return undefined;
 }
 /**
@@ -156,14 +171,14 @@ function tellNew(host: Host, real: string, was: Set<string>) {
   for (const n of now) told.add(join(real, n));
   if (now.length) host.tell?.(`New in Codex's folder since this message, made by it or by your own Codex: ${plain(now.slice(0, 5).join(", "), [])}${now.length > 5 ? ", …" : ""}.`);
 }
-/** What is seen inside; undefined: something there can't be covered up. */
-function wallOf(host: Host, program: string, helper: string | undefined, real: string, own: string, at: string): Wall | undefined {
+/** What is seen inside; undefined: something there can't be covered up. `kept`: where what Codex writes goes. */
+function wallOf(host: Host, program: string, helper: string | undefined, real: string, own: string, kept: string, at: string): Wall | undefined {
   const places: Place[] = [{ type: "write", from: real, at }];
   for (const name of readdirSync(real)) {
     const p = join(at, name);
-    if (name === "sessions") places.push({ type: "write", from: join(own, "sessions"), at: p });
+    if (name === "sessions") places.push({ type: "write", from: join(kept, "sessions"), at: p });
     else if (name === "packages") places.push({ type: "read", from: join(real, name), at: p });
-    else if (name === MODELS && lstatSync(join(real, name)).isFile()) places.push({ type: "write", from: join(own, MODELS), at: p });
+    else if (name === MODELS && lstatSync(join(real, name)).isFile()) places.push({ type: "write", from: join(kept, MODELS), at: p });
     else if (!KEEP.has(name)) {
       const s = lstatSync(join(real, name), { throwIfNoEntry: false });
       if (s?.isDirectory()) places.push({ type: "empty", at: p });
@@ -172,7 +187,7 @@ function wallOf(host: Host, program: string, helper: string | undefined, real: s
     }
   }
   if (helper) places.push({ type: "read", from: helper, at: `/ai/${HELPER}` });
-  places.push({ type: "read", from: program, at: "/ai/codex" }, { type: "read", from: join(own, "nothing"), at: "/ai/empty" }, { type: "write", from: join(own, "state"), at: "/ai/state" });
+  places.push({ type: "read", from: program, at: "/ai/codex" }, { type: "read", from: join(own, "nothing"), at: "/ai/empty" }, { type: "write", from: join(kept, "state"), at: "/ai/state" });
   try {
     places.push({ type: "read", from: realpathSync("/etc/codex"), at: "/etc/codex" }); // An organisation's rules for Codex go on holding.
   } catch {
@@ -221,7 +236,7 @@ export function wrongSwitches(features: string, servers: string, withQixi: boole
     /* said below */
   }
   if (!Array.isArray(list) || list.some((x) => typeof x?.name !== "string" || typeof x?.enabled !== "boolean")) return "its list of MCP servers can't be read";
-  const names = list.filter((x) => x.enabled).map((x) => x.name as string), others = names.filter((n) => n !== "qixi");
+  const names = list.filter((x) => x.enabled).map((x) => x.name as string), others = names.filter((n) => !withQixi || n !== "qixi");
   if (others.length) return `it would also use the MCP server ${others.join(", ").slice(0, 60)}`;
   return withQixi && !names.includes("qixi") ? "it doesn't see Qixi" : undefined;
 }
@@ -276,10 +291,10 @@ export const codex: Agent = {
   async ask(host, a: Ask): Promise<Answer> {
     const found = findProgram("codex", host);
     if (!found || (found.script && !host.standIn)) return { type: "error", kind: "notInstalled" };
-    const r = await room(host, found.path);
+    const r = await room(host, found.path, !a.qixi);
     if (!r) return { type: "error", kind: "notSignedIn" };
     try {
-      return await answer(r, a, sessionsOf(host));
+      return await answer(r, a);
     } finally {
       await r.leave();
     }
@@ -315,14 +330,15 @@ export function modelIn(sessions: string, conversation?: string): string | undef
 }
 
 /** One message, in the room that was made for it. */
-async function answer(r: Room, a: Ask, sessions: string): Promise<Answer> {
-  const env = { ...r.env, [KEY_ENV]: a.qixi.key }, settings = codexSettings(a.qixi), secrets = [a.qixi.key];
-  const until = Date.now() + a.ms;
-  const { wrong } = await checked({ wall: r.wall, env, inside: r.inside }, settings, true, a.signal);
+async function answer(r: Room, a: Ask): Promise<Answer> {
+  const { sessions } = r, conversation = a.qixi && a.conversation;
+  const env = { ...r.env, ...(a.qixi && { [KEY_ENV]: a.qixi.key }) }, settings = codexSettings(a.qixi, !a.qixi), secrets = a.qixi ? [a.qixi.key] : [];
+  const until = Date.now() + a.ms, harmless = a.qixi ? HARMLESS : ROOM_HARMLESS;
+  const { wrong } = await checked({ wall: r.wall, env, inside: r.inside }, settings, !!a.qixi, a.signal);
   if (a.signal.aborted) return { type: "error", kind: "stopped" };
   if (wrong) return { type: "error", kind: "failed", says: plain(wrong, secrets) };
 
-  let refused = "", failed = "", answered = false, finished = false, thread = a.conversation, model = "", asked = false, rerouted = false;
+  let refused = "", failed = "", answered = false, finished = false, thread = conversation, model = "", asked = false, rerouted = false;
   const says = (m: string | undefined) => { if (m && m !== model) a.say({ type: "model", model: (model = m) }); };
   const once = async (conversation?: string) => runInWall({
     wall: r.wall, env, inside: r.inside, ms: Math.max(1, until - Date.now()), signal: a.signal, stdin: a.text,
@@ -333,7 +349,7 @@ async function answer(r: Room, a: Ask, sessions: string): Promise<Answer> {
       const e = json(l);
       if (!e) return undefined;
       const item = e["item"] as Record<string, any> | undefined;
-      if (e["type"] === "thread.started" && typeof e["thread_id"] === "string") a.say({ type: "conversation", id: (thread = e["thread_id"]) });
+      if (e["type"] === "thread.started" && typeof e["thread_id"] === "string") ((thread = e["thread_id"] as string), a.qixi && a.say({ type: "conversation", id: thread }));
       else if (e["type"] === "turn.started") a.say({ type: "working" });
       else if (e["type"] === "turn.completed") return (finished = true), "end";
       else if (e["type"] === "turn.failed") return (failed = String(e["error"]?.message ?? "It failed.")), "end";
@@ -343,20 +359,20 @@ async function answer(r: Room, a: Ask, sessions: string): Promise<Answer> {
         if (!asked) (asked = true), says(modelIn(sessions, thread));
         // Its maker let another one answer (event_processor_with_jsonl_output.rs: "model rerouted: {} -> {} ({:?})").
         if (item["type"] === "error") { const to = /^model rerouted: \S+ -> (\S+)/.exec(String(item["message"] ?? ""))?.[1]?.slice(0, 60); if (to) (rerouted = true), says(to); }
-        if (item["type"] === "mcp_tool_call" && item["server"] === "qixi") {
+        if (a.qixi && item["type"] === "mcp_tool_call" && item["server"] === "qixi") {
           if (e["type"] === "item.started") a.say({ type: "tool", id, name: String((item["tool"] === "call_tool" && (item["arguments"] as { name?: unknown } | undefined)?.name) || item["tool"]) });
           else if (done) a.say({ type: "toolDone", id, ok: item["status"] === "completed" && !item["error"] });
         } else if (item["type"] === "agent_message") {
           if (done && typeof item["text"] === "string") for (const text of blocks(item["text"], CONNECT_LIMITS.block)) (answered = true), a.say({ type: "text", text });
-        } else if (!["reasoning", "todo_list", "error"].includes(item["type"]) && !(item["type"] === "tool_call" && (HARMLESS.has(item["tool"]) || CODE_MODE.has(item["tool"]))) && !(item["type"] === "function_call_output" && HARMLESS.has(item["name"])))
+        } else if (!["reasoning", "todo_list", "error"].includes(item["type"]) && !(item["type"] === "tool_call" && (harmless.has(item["tool"]) || (a.qixi && CODE_MODE.has(item["tool"])))) && !(item["type"] === "function_call_output" && harmless.has(item["name"])))
           return (refused = String(item["type"] === "mcp_tool_call" ? `the MCP server ${item["server"]}` : item["tool"] ?? item["type"])), "stop";
       }
       return undefined;
     },
   });
-  let end = await once(a.conversation);
+  let end = await once(conversation);
   // The conversation is gone on this computer: a new one. Only when nothing at all had begun.
-  if (a.conversation && end.why === "exit" && end.code !== 0 && !answered && !finished && /no (saved |rollout|conversation|session|thread)|not found/i.test(failed || end.err)) (failed = ""), (end = await once());
+  if (conversation && end.why === "exit" && end.code !== 0 && !answered && !finished && /no (saved |rollout|conversation|session|thread)|not found/i.test(failed || end.err)) (failed = ""), (end = await once());
   // At the first word its file may have named the message before only.
   if (!rerouted && thread) says(modelIn(sessions, thread));
   if (end.why === "stopped") return { type: "error", kind: "stopped" };

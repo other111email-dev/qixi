@@ -32,7 +32,7 @@ export function zhinuChatHost(client: SessionClient, live: { current: { commands
     safety: safetyOf(client),
     status: () => live.current.status,
     send: (text, attachments, focus, ask, to) => client.call("chat.send", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}), ...to }).then(() => undefined),
-    note: (text, attachments, focus, ask, program) => client.call("chat.note", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}), ...(program ? { program } : {}) }),
+    note: (text, attachments, focus, ask, programs) => client.call("chat.note", { text, ...(attachments.length ? { attachments } : {}), ...(focus ? { focus } : {}), ...(ask ? { ask } : {}), ...(programs?.[0] ? { program: programs[0] } : {}), ...(programs?.[1] ? { programs: programs.slice(1) } : {}) }),
     takeBack: (call) => client.call("rooms.own.back", { call }).then(() => undefined),
     onEvent: (fn) => client.on("chat", fn),
     history: (ask) => client.call("chat.history", ask ? { ask } : {}),

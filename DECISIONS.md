@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 158 records.
+Cited in code as Q0001. 165 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -266,10 +266,17 @@ Cited in code as Q0001. 158 records.
 - **Q0460** On Discord an agent is a real mention, by a role of its own — proposed
 - **Q0470** Claude Code answers through Qixi Connect, only for those a setting of its own names — proposed
 - **Q0490** One's own agent in its own window is called with an @ in one's own chat, by the rooms' names, and answers there — proposed
+- **Q0500** A server builds programs for an ESP32 only when its owner asks for the tools; three archives from Espressif, by hash, beside the Arduino tools — proposed
+- **Q0510** One message calls every kind of agent, and each is told who else was called — proposed
+- **Q0520** Everybody may speak where the server writes it down itself — proposed
+- **Q0530** The microphone also sees what one points at — proposed
+- **Q0540** Somebody new is asked which AI they use, then shown round — proposed
+- **Q0550** A message is held, answered with a quote and reacted to, as in Signal — proposed
+- **Q0570** One's own agents may call each other in shared rooms once their person says so, up to a limit; Codex and Antigravity on one's computer answer there with words alone — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 482 records.
+Cited in code as D0001 (or Zhinü D0001). 486 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -753,10 +760,14 @@ Cited in code as D0001 (or Zhinü D0001). 482 records.
 - **D0541** A cell's layout is placed in the layout above as one block, a copy that whatever reads copper takes apart — proposed
 - **D0542** Displays in the live run are simulated at their pins, and what they show is in the run's state — proposed
 - **D0543** Cells' layouts to any depth and on the other side of the board, taken apart from the inside out — proposed
+- **D0544** A plot's measurement is taken by its label, and strips by the line between them — proposed
+- **D0550** Where KiCad's 3D models are not here, common parts are drawn from their footprints — proposed
+- **D0551** Teardrops and stitching vias are commands without buttons; teardrops are KiCad's, stitching is a named set — proposed
+- **D0552** On the layout one finger pans, two zoom, and only what was tapped first moves — proposed
 
 ### Niulang (mechanical CAD)
 
-Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 236 records.
+Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 237 records.
 
 - **N0001** Build Niulang the same way as Zhinü, with the same documentation and rules — proposed
 - **N0002** Niulang is a separate project and a client of Zhinü's knowledge base engine — proposed
@@ -994,3 +1005,4 @@ Cited in code as Niulang 0001 or Niulang D0001; listed here as N0001. 236 record
 - **N0268** An assembly and its breadboard come in one first picture — proposed
 - **N0269** Ink belongs to the part, however the part is turned for show — proposed
 - **N0270** An assembly moves in a world, and a world is any other assembly; MJCF goes out and comes in — proposed
+- **N0271** One tap measures a thing, corners measure from one to the next — proposed

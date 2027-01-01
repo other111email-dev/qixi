@@ -182,13 +182,13 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["412x91
       await expect(talk.locator(".msg-user", { hasText: `and you, ${words}?` })).toHaveCount(1);
       await expect(then).toHaveCount(had + 1);
       // Which one is filled in didn't change, and is picked in Your account.
-      const answers = (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" });
+      const answers = (await yourAis(p)).getByRole("combobox", { name: "Default AI" });
       await expect(answers.locator("option:checked")).toHaveText("Server AI: Sonnet 5.6");
       if (name !== "412x915") await shot(p, `${app}-${name}-6-account`);
       await answers.selectOption({ label: "Server AI: Haiku 5.5" });
       if (phone) await goTo(p, "Chat");
       await expect(box).toHaveValue("@Haiku 5.5 ");
-      await (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" }).selectOption({ label: "Server AI: Sonnet 5.6" });
+      await (await yourAis(p)).getByRole("combobox", { name: "Default AI" }).selectOption({ label: "Server AI: Sonnet 5.6" });
       await p.context().close();
     });
 
@@ -239,7 +239,7 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["360x78
     await send.click();
     await card.getByRole("button", { name: "OK" }).click();
     await expect(talk).toContainText(`Waits for ${agent}, which hasn't looked yet.`);
-    await talk.getByRole("button", { name: "Take back" }).click();
+    await talk.getByRole("button", { name: "Take back", exact: true }).click();
     await expect(talk.locator(".msg-note", { hasText: never })).toBeVisible();
 
     const waits = codex.call("rooms.news", { seconds: 45 });
@@ -254,14 +254,78 @@ for (const [name, size] of [["computer", { width: 1360, height: 820 }], ["360x78
     await expect(talk.locator(".msg-ai strong", { hasText: "3" }).last()).toBeVisible();
     await expect(box).toHaveValue("@Sonnet 5.6 ");
     await shot(p, `own-${name}-2-answered`);
-    // With another AI in one message nothing goes, and that is said.
+    // Together with an AI that answers here: one message, both get it, and the line over the box says how (Q0510).
+    expect(stub!.calls.length).toBe(asked);
     await box.click();
     await box.pressSequentially(`ask @${agent} too`);
-    await expect(line).toContainText(`Call ${agent} in a message of its own.`);
+    await expect(line).toContainText(`${agent} gets it at the same time`);
+    await shot(p, `own-${name}-3-both`);
     await send.click();
-    await expect(box).toHaveValue(`@Sonnet 5.6 ask @${agent} too`);
-    expect(stub!.calls.length).toBe(asked);
+    await expect(talk).toContainText(`Waits for ${agent}, which hasn't looked yet.`);
+    await expect(talk.locator(".msg-user", { hasText: `ask @${agent} too` })).toHaveCount(1);
+    await expect.poll(() => stub!.calls.length).toBe(asked + 1);
+    const both = await codex.call("rooms.news", {});
+    expect(both.own).toMatchObject([{ text: `ask @${agent} too`, with: ["Sonnet 5.6"] }]);
+    await codex.call("rooms.own.answer", { call: both.own![0]!.call, text: "Me too" });
+    await expect(talk.locator(".msg-ai", { hasText: "Me too" }).last()).toBeVisible();
+    // The same after the page is loaded again.
+    await p.reload();
+    if (phone) await goTo(p, "Chat");
+    await expect(talk.locator(".msg-user", { hasText: `ask @${agent} too` })).toHaveCount(1);
+    await expect(talk).toContainText(`${agent} answered.`);
+    await shot(p, `own-${name}-4-loaded`);
     expect(await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     for (const c of [me, codex]) c.close();
     await p.context().close();
   });
+
+/** Ben, 2026-12-31: "the @ will be printed by default when message in Only me". What can't go to it stands in the box, and isn't lost. */
+test("one's own agent as the default: its @ is filled in, and what nobody typed there isn't lost", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const p = await (await browser.newContext({ viewport: { width: 1360, height: 820 }, ...(state ? { storageState: state } : {}) })).newPage();
+  p.setDefaultTimeout(20_000);
+  await p.goto(state ? BASE : mei);
+  if (!state) await p.getByRole("button", { name: /^Sign in/ }).click();
+  const box = says(p), send = p.getByRole("button", { name: "Send", exact: true }), talk = p.locator(".chat"), card = p.getByTestId("ask-card").filter({ visible: true });
+  await expect(box).toHaveValue(/^@/, { timeout: 60_000 });
+  state ??= await p.context().storageState();
+  const with_ = (headers: Record<string, string>) => class extends WebSocket { constructor(url: string) { super(url, { headers } as never); } } as never, rpc = `${BASE.replace("http", "ws")}/rpc`;
+  const cookie = (await p.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
+  const me = await connectSession(rpc, { kind: "human", id: "Mei" } as Actor, with_({ cookie, origin: BASE }), 20_000);
+  for (const a of (await me.call("ai.programs", {})).programs) await me.call("ai.program.end", { id: a.id });
+  // The first by name never connected: the other one is the default.
+  await me.call("ai.program.add", { name: "Aider" });
+  const { key } = await me.call("ai.program.add", { name: "Codex" });
+  const codex = await connectSession(rpc, { kind: "agent", id: "codex", model: "gpt-x", provider: "openai" }, with_({ authorization: `Bearer ${key}` }), 20_000);
+  const before = (await me.call("ai.mine", {})).choice;
+  try {
+    const answers = (await yourAis(p)).getByRole("combobox", { name: "Default AI" });
+    await expect(answers.locator("option", { hasText: "Codex, in its own window" })).toHaveCount(1, { timeout: 15_000 });
+    await answers.selectOption({ value: "program" });
+    await expect(box).toHaveValue("@Codex ");
+    await shot(p, "own-default-account");
+    for (const a of (await me.call("safety.mine", {})).ais) if (a.id.startsWith("agent:")) await me.call("safety.ai.withdraw", { id: a.id });
+    // A prepared question goes as speech does: not from the box. The first time it is asked, and the question is in the box meanwhile.
+    const ask = (t: string) => p.evaluate(async ([at, words]) => ((await import(/* @vite-ignore */ at!)) as { askInChat(t: string): void }).askInChat(words!), [`/@fs${new URL("../../../packages/workbench/src/chat/queue.ts", import.meta.url).pathname}`, t]);
+    await ask("what is R1 for?");
+    await expect(card).toContainText("This would go to your own agent");
+    await expect(box).toHaveValue("@Codex what is R1 for?");
+    await card.getByRole("button", { name: "OK" }).click();
+    await expect(talk).toContainText("Waits for Codex, which hasn't looked yet.");
+    await expect(box).toHaveValue("@Codex ");
+    // A picture doesn't go there: said, and picture and words stay.
+    await p.getByLabel("Attach images or PDFs").first().setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAMElEQVR4nO3NQQkAAAgEsItkBCMa2RKCn8H+S0+9iFgsFovFYrFYLBaLxWKxWHxnAe1QQFstVmEfAAAAAElFTkSuQmCC", "base64") });
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(talk).toContainText("Only words go to Codex.");
+    await ask("and this?");
+    await expect(box).toHaveValue("@Codex and this?");
+    await expect(talk).toContainText("Only words go to a program of your own");
+    await shot(p, "own-default-picture");
+    expect((await codex.call("rooms.news", {})).own?.map((x) => x.text)).toEqual(["what is R1 for?"]);
+  } finally {
+    await me.call("ai.choose", { choice: before });
+    for (const c of [me, codex]) c.close();
+    await p.context().close();
+  }
+});

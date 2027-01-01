@@ -109,11 +109,25 @@ test("☰ lists past chats: reopen and continue, rename, delete, search; reopeni
   const designId = await setup(page);
   await ask(page, "What is the LED current?");
   await ask(page, "And the resistor power?");
+  // Each message says when it was written, the day once; the same after a reload.
+  const times = () => page.locator(".chat .msg-when").evaluateAll((l) => l.map((t) => (t as HTMLElement).dataset["when"]));
+  await expect.poll(async () => (await times()).length).toBe(4);
+  for (const t of await times()) expect(t).toMatch(/\d{1,2}.\d{2}/);
+  await expect(page.locator(".chat .chat-day")).toHaveText(["Today"]);
+  // With the clock of this device: 24 hours, then as before (Auto).
+  await page.evaluate(() => localStorage.setItem("qixi.clock", "24"));
+  await page.reload();
+  await expect.poll(async () => (await times()).length).toBe(4);
+  for (const t of await times()) expect(t).toMatch(/^([01]\d|2[0-3]):\d{2}$/);
+  await page.evaluate(() => localStorage.removeItem("qixi.clock"));
 
   // The chat window closed and reopened (a reload): the same chat, not a new one.
   await page.reload();
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator(".chat .msg-user")).toHaveText([holds("What is the LED current?"), holds("And the resistor power?")]);
+  await expect(page.locator(".chat .msg-user .said-words")).toHaveText([holds("What is the LED current?"), holds("And the resistor power?")]);
+  expect(await times()).toHaveLength(4);
+  await expect(page.locator(".chat .chat-day")).toHaveText(["Today"]);
+  await page.screenshot({ path: `${process.env["ZHINU_SHOTS"] ?? "shots"}/chat-times.png` });
 
   // New chat: empty; the old one waits in ☰.
   await chatsButton(page).click();
@@ -138,11 +152,11 @@ test("☰ lists past chats: reopen and continue, rename, delete, search; reopeni
   await list.getByRole("button", { name: /What is the LED current\?/ }).click();
   // An overlay closes; beside the transcript (a grown chat) the list stays, as on a wide one.
   await expect(page.locator(".chat-chats:not(.pinned)")).toHaveCount(0);
-  await expect(page.locator(".chat .msg-user")).toHaveText([holds("What is the LED current?"), holds("And the resistor power?")]);
+  await expect(page.locator(".chat .msg-user .said-words")).toHaveText([holds("What is the LED current?"), holds("And the resistor power?")]);
   const before = seen.length;
   await ask(page, "So is 20 mA fine?");
   // Nothing of the other chat came in meanwhile, though its answer is only a moment old (Q0250).
-  await expect(page.locator(".chat .msg-user")).toHaveText([holds("What is the LED current?"), holds("And the resistor power?"), holds("So is 20 mA fine?")]);
+  await expect(page.locator(".chat .msg-user .said-words")).toHaveText([holds("What is the LED current?"), holds("And the resistor power?"), holds("So is 20 mA fine?")]);
   const user = seen[before]!.find((m) => m.role === "user")!;
   const sent = typeof user.content === "string" ? user.content : (user.content ?? []).map((p) => p.text ?? "").join("");
   expect(sent).toContain("And the resistor power?");

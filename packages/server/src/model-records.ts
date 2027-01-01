@@ -14,7 +14,7 @@
  * - verify: people verify (D0016); anyone may dispute, with a reason.
  */
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -47,6 +47,7 @@ import {
   libraryCellId,
   loadLibrary,
   saveLibrary,
+  plainRelativePath,
 } from "@zhinu/core";
 import { libraryCellNiulangStepFile, libraryCellStepFile } from "@zhinu/kb";
 import { isInside, isLibraryFolder, keepMachinePathsLocal, readLibraryFolderFiles, writeLibraryCells, writeLibraryFolderFiles } from "@zhinu/kb-host";
@@ -72,6 +73,8 @@ export interface ModelRecordsHost {
   now?(): string;
   /** The open design's part numbers for a designator (its schematic fields), for per-part choices in the views. */
   partNumbers?(ref: string): string[];
+  /** The STEP kept in the library cell a placed part is bound to: its path in the knowledge base. */
+  cellModel?(ref: string): string | undefined;
 }
 
 const needWs = (h: ModelRecordsHost) => {
@@ -503,15 +506,23 @@ export function modelRecordHandlers(host: ModelRecordsHost): MHandlers {
         }
         return cache.get(fp);
       };
+      // Nothing chosen: the shape in the part's own library cell (0550), when Qixi's generators drew it for this very
+      // footprint, so that it lies as the footprint does. A maker's STEP may lie any way: it has to be recorded and checked.
+      const ofCell = (footprint: string | undefined, ref: string | undefined) => {
+        const path = footprint && ref ? host.cellModel?.(ref) : undefined;
+        if (!ws || !path || !plainRelativePath(path) || !existsSync(join(ws, path))) return null;
+        const drawn = /'(zhinu-[a-z-]+) v\d+ for ([^',]+)/.exec(beginning(join(ws, path)));
+        return drawn?.[2] === footprint ? { footprint: footprint!, model: drawn![1]!, path, line: "the part's own, from its library", placement: { offset: { x: 0, y: 0, z: 0 }, rotate: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } } } : null;
+      };
       return {
         chosen: parts.map(({ footprint, mpns, ref }) => {
           const f = footprint ? recs(footprint) : undefined;
-          if (!f) return null;
+          if (!f) return ofCell(footprint, ref);
           const numbers = [...(mpns ?? []), ...(ref ? (host.partNumbers?.(ref) ?? []) : [])];
           const forPart = numbers.map((m) => currentChoice(f, m)).find((c) => c?.mpn);
           const c = forPart ?? currentChoice(f);
           const m = c ? f.models.find((x) => x.id === c.model && x.status === "candidate") : undefined;
-          if (!c || !m) return null;
+          if (!c || !m) return ofCell(footprint, ref);
           return { footprint: f.footprint, model: m.id, path: m.file, line: modelRecordLine(m), ...(m.placement ? { placement: m.placement } : {}), ...(c.mpn ? { mpn: c.mpn } : {}) };
         }),
       };
@@ -532,6 +543,17 @@ export function modelRecordHandlers(host: ModelRecordsHost): MHandlers {
     },
   };
   return handlers;
+}
+
+/** The first 2 KB of a file, where a STEP file says what made it. */
+function beginning(file: string): string {
+  const fd = openSync(file, "r");
+  try {
+    const b = Buffer.alloc(2048);
+    return b.subarray(0, readSync(fd, b, 0, b.length, 0)).toString("latin1");
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** KiCad's installed footprint libraries, for the command line's checks. */

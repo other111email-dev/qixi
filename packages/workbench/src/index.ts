@@ -39,13 +39,13 @@ export * from "./early-whoami.ts";
 export * from "./reconnect.ts";
 export * from "./plain-error.ts";
 export * from "./keep-typed.tsx";
-export { notSaved, savingPrefs } from "./settings/not-saved.ts";
+export { lostWords, notSaved, savingPrefs } from "./settings/not-saved.ts";
 export * from "./chat/agent-modes.ts";
 export * from "./chat/Chat.tsx";
 export * from "./chat/is-owner.ts";
 export * from "./chat/AiPicker.tsx";
 export { AddAiHost } from "./add-ai/AddAiHost.tsx";
-export { openAddAi } from "./add-ai/open.ts";
+export { openAddAi, openWelcome } from "./add-ai/open.ts";
 // An agent points at a button by its name (Qixi Q0127).
 export * from "./point/follow.ts";
 export * from "./chat/ChatChats.tsx";
@@ -111,6 +111,7 @@ export * from "./shell/keys.ts";
 export * from "./shell/HotkeyIndex.tsx";
 // Commands by their words: the key strip and find a command (D0262, amending D0035), shared by every window.
 export * from "./commands/registry.ts";
+export * from "./settings/clock.ts";
 export * from "./commands/KeyStrip.tsx";
 // Settings, one window per tool (batch 12 item 13, Zhinü D0295–D0297, Niulang D0047–D0048).
 export * from "./settings/model.ts";
@@ -121,6 +122,7 @@ export * from "./settings/commands.ts";
 export { applyViewCube, setViewCubeShown, useViewCubeShown, viewCubeShown } from "./shell/view-cube-shown.ts";
 export { noteError, watchErrors } from "./settings/problem.ts";
 export * from "./media/talk-ink.ts";
+export * from "./media/talk-points.ts";
 export * from "./media/talk-send.ts";
 
 // The library view's inputs → output → card, shared by Zhinü and Niulang (Zhinü D0376, Niulang D0130).

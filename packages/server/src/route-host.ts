@@ -60,16 +60,21 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
     cache = { key, db, inputs, rules: resolveRules(db, inputs), maps: new Map() };
     return cache;
   };
-  const worker = () => d.jobs().worker({ name: "router", kind: "autoroute", command: process.execPath, args: ["--no-warnings", ROUTE_WORKER], cancelGraceMs: 3000 });
+  const worker = () => d.jobs().worker({ name: "router", kind: "autoroute", oneAtATime: true, command: process.execPath, args: ["--no-warnings", ROUTE_WORKER], cancelGraceMs: 3000 });
+
+  /** A route takes minutes: it is proposed on the cell it was made for, or not at all. Its own layout may change meanwhile (D0318). */
+  const sameCell = (now: ReturnType<LayoutEditor["pin"]>) => {
+    if (now()?.cell) throw new Error("Another cell is open now: the route wasn't proposed. Route again in the cell it was for");
+  };
 
   /** The ops as a proposal, with our DRC on the result (so the person sees whether it's clean before keeping it). */
   const propose = (c: Cached, ops: PlaceOp[], actor: Actor, why: string, stack = false) => {
     if (!ops.length) return { drc: undefined, proposal: undefined, kept: false, replaced: undefined, note: undefined, pours: "" };
     const p = { by: who(actor), origin: actor.kind === "human" ? "human" as const : "ai" as const, at: new Date().toISOString() };
     // Planes and filled pours refilled round the new copper, as part of the proposal (D0323).
-    const refill = refillOps(c.db, ops, c.rules, (db, o) => applyPlaceOps(db, o, p).db);
+    const refill = refillOps(c.db, ops, c.rules, (db, o) => applyPlaceOps(db, o, p, { rules: c.rules }).db);
     ops = [...ops, ...refill.ops];
-    const after = applyPlaceOps(c.db, ops, p).db;
+    const after = applyPlaceOps(c.db, ops, p, { rules: c.rules }).db;
     // Kept as it is, the board has these fills: current, unless something else changes before.
     const zones = topCell(after).zones ?? [], was = topCell(c.db).zones ?? [];
     if (!refill.failed.length) poursFilled(d.env().designId, after, zones.flatMap((z, i) => (!z.keepout && z.net && (z.outline?.length ?? 0) >= 3 && (was[i]?.fills.length || isPlane(after, z)) ? [i] : [])));
@@ -96,11 +101,12 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
       return planRoute(c.db, c.rules, { net, layer, from, to, ...(width ? { width } : {}) }, { items: c.items, maps: c.maps });
     },
     "layout.route.autoroute": async ({ nets, unroute, rounds, layers, pitch, why, stack, widths }, client) => {
-      const c = await current();
+      const now = d.layout.pin(), c = await current();
       const pre = unroute ? unrouteOps(c.db, nets) : [];
       const start = pre.length ? applyPlaceOps(c.db, pre, { by: who(client.actor), origin: "human", at: new Date().toISOString() }).db : c.db;
       const job = worker().request<AutorouteResult>("autoroute", { db: start, inputs: c.inputs, options: { ...(nets ? { nets } : {}), ...(rounds ? { rounds } : {}), ...(layers ? { layers } : {}), ...(pitch ? { pitch } : {}), ...(widths ? { widths } : {}) } }, { by: who(client.actor), label: `autoroute ${nets?.length ? nets.join(", ") : "the board"}`, timeoutMs: 30 * 60_000 });
       const r = await job.done;
+      sameCell(now);
       const ops = [...pre, ...r.ops];
       const tracks = r.ops.filter((o) => o.op === "add_shape").length, vias = r.ops.length - tracks;
       const reason = why ?? `autorouter (D0282): ${r.routed} net${r.routed === 1 ? "" : "s"} routed${r.failed.length ? `, ${r.failed.length} not` : ""}${pre.length ? `, after taking ${pre.length} old tracks and vias off` : ""}`;
@@ -146,7 +152,7 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
     "layout.route.freeroute": async ({ passes, unroute }, client) => {
       const fr = process.env["ZHINU_FREEROUTING"];
       if (!fr) throw new Error("Freerouting isn't set up: set ZHINU_FREEROUTING to its jar (java -jar) or launcher. It isn't installed on this machine (Freerouting 2.x needs Java 21 or later). Zhinü's own autorouter works without it (/ Autoroute).");
-      const c = await current();
+      const now = d.layout.pin(), c = await current();
       const folder = d.folder();
       if (!folder) throw new Error("No knowledge base folder to write the DSN into");
       const out = exportsDirOf(folder, "layout");
@@ -158,6 +164,7 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
       const [cmd, args] = fr.endsWith(".jar") ? ["java", ["-jar", fr]] : [fr, [] as string[]];
       const job = d.jobs().run({ kind: "freerouting", label: "Freerouting", by: who(client.actor), command: cmd, args: [...args, "-de", dsn, "-do", ses, "-mp", String(passes ?? 20)], cwd: out, timeoutMs: 30 * 60_000 });
       const res = await job.done;
+      sameCell(now);
       if (!existsSync(ses)) throw new Error(`Freerouting wrote no session (exit ${res.code}): ${res.stderr.split("\n").filter(Boolean).slice(-4).join(" · ")}`);
       const s = readSes(readFileSync(ses, "utf8"), start);
       const { proposal, kept, drc, pours } = s.ops.length ? propose(c, [...pre, ...s.ops], client.actor, `Freerouting (session ${basename(ses)}, D0284)`) : { proposal: undefined, kept: false, drc: undefined, pours: "" };

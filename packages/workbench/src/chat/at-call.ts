@@ -3,7 +3,7 @@
  * chose in "Your account"; without any @ the message is a note to oneself, which no AI gets. The filled-in @ isn't part of what stands in the
  * box (box-text.ts): so an untouched box is an empty one for everything that asks. How an @ names an AI is core's (agent-names.ts).
  */
-import { agentCall, agentsMissing, agentsNamed, type AiChoice, aiFullText, type AiMine, aiNames, aiUntilText, type ChatStatus, type KnownAi, namedAis, type OwnProgram, unquoted } from "@zhinu/core";
+import { agentCall, agentsMissing, agentsNamed, type AiChoice, aiFullText, type AiMine, type AiProgram, aiNames, aiUntilText, type ChatStatus, type KnownAi, namedAis, type OwnProgram, unquoted } from "@zhinu/core";
 import { type AiPick, setUpHere } from "../account/ais.ts";
 import { pickedThere } from "./MyComputer.tsx";
 
@@ -27,20 +27,18 @@ export interface ChatCalls {
   known: boolean;
   ais: readonly CallAi[];
   /** The one whose @ the box fills in. */
-  primary?: HereAi | undefined;
+  primary?: CallAi | undefined;
 }
 /** Whom a message is for: absent parts are the chosen one. `called`: its name, as the talk shows it. `next`: who answers after it, in this order. */
-export interface CallTo { ai?: AiChoice; called?: string; next?: { ai: AiChoice; called: string }[] }
+export interface CallTo { ai?: AiChoice; called?: string; next?: { ai: AiChoice; called: string }[]; /** Programs of the person's own that get it as well, each at once (Qixi Q0510). */ programs?: { id: string; called: string }[] }
 export interface Called {
   /** A note to oneself: no AI is called. */
   note: boolean;
   to: CallTo;
   /** Who answers, in the order written. */
   ais: readonly CallAi[];
-  /** The one of them that is a program of the person's own: it gets the message as `words`, kept like a note, and no AI is asked. */
-  own?: CallAi;
-  /** That one was called together with others: nothing goes until it has a message of its own. */
-  alone?: true;
+  /** Only programs of the person's own are called: each gets the message as `words`, kept like a note, and no AI is asked. With AIs that answer here they are in `to`. */
+  own?: CallAi[];
   /** The first of them that can't answer now: then none is asked. */
   cant?: CallAi;
   /** What the AI gets, or the note: without the call it begins with. */
@@ -77,19 +75,22 @@ export const filledIn = (c: ChatCalls | undefined): string => (c?.known && c.pri
 /** `text`: what stands in the box, without the filled-in @. `plain`: that one was taken out. */
 export function whoIsCalled(text: string, plain: boolean, c: ChatCalls | undefined): Called {
   if (!c?.known) return { note: !!c && plain, to: {}, ais: [], words: text };
-  const { named, gone, not } = callsIn(text, c), first = named[0], leads = !!first && !text.slice(0, first.at).trim();
+  // An answer begins with what it answers; whom it calls comes after that.
+  const lead = /^(?:>.*(?:\n|$))*/.exec(text)![0].length;
+  const { named, gone, not } = callsIn(text, c), first = named[0], leads = !!first && !text.slice(lead, first.at).trim();
   // Nobody else gets what was meant for one that isn't here.
-  if (gone && (plain || !c.primary || !text.slice(0, gone.at).trim())) return { note: true, to: {}, ais: [], words: text, missing: gone.missing };
+  if (gone && (plain || !c.primary || !text.slice(lead, gone.at).trim())) return { note: true, to: {}, ais: [], words: text, missing: gone.missing };
   const of = (n: (typeof named)[number]) => (n.ai ? c.ais.find((a) => a.id === n.ai!.id) : c.primary);
   // One that is written at once after the filled-in one takes its place.
-  const all = [...(!plain && !leads ? [c.primary] : []), ...named.map(of)].filter((x) => x !== undefined), ais = all.filter((x, i) => all.findIndex((y) => y.id === x.id) === i), [ai, ...next] = ais;
+  const all = [...(!plain && !leads ? [c.primary] : []), ...named.map(of)].filter((x) => x !== undefined), ais = all.filter((x, i) => all.findIndex((y) => y.id === x.id) === i), ai = ais[0];
   if (!ai) return { note: true, to: {}, ais, words: text };
   // Names alone ask nothing.
   const bare = named.reduceRight((t, n) => t.slice(0, n.at) + t.slice(n.end), text), cant = ais.find((a) => a.why !== undefined);
-  const own = ais.find((a) => a.own);
-  const words = named.length && !/[\p{L}\p{N}]/u.test(bare) ? "" : leads ? text.slice(first!.end).replace(/^[,:]?\s/, "") : text;
-  if (own) return { note: false, to: {}, ais, words, own, ...(next.length ? { alone: true as const } : {}), ...(not ? { not: not.missing } : {}) };
-  return { note: false, to: { ai: ai.id as AiChoice, called: ai.name, ...(next.length ? { next: next.filter(isHere).map((a) => ({ ai: a.id, called: a.name })) } : {}) }, ais, words, ...(cant ? { cant } : {}), ...(not ? { not: not.missing } : {}) };
+  const own = ais.filter((a) => a.own), [here, ...next] = ais.filter(isHere);
+  // The call it begins with is said beside the message; one of a program, before an AI that answers here, stays in the words.
+  const words = named.length && !/[\p{L}\p{N}]/u.test(bare) ? "" : leads && !lead && !(here && ai.own) ? text.slice(first!.end).replace(/^[,:]?\s/, "") : text;
+  if (!here) return { note: false, to: {}, ais, words, own, ...(not ? { not: not.missing } : {}) };
+  return { note: false, to: { ai: here.id, called: here.name, ...(next.length ? { next: next.map((a) => ({ ai: a.id, called: a.name })) } : {}), ...(own.length ? { programs: own.map((a) => ({ id: a.id, called: a.name })) } : {}) }, ais, words, ...(cant ? { cant } : {}), ...(not ? { not: not.missing } : {}) };
 }
 
 /** Whether the text begins with a whole call and goes on after it: it then stands instead of the filled-in one. */
@@ -104,6 +105,8 @@ export const beginsWithCall = (text: string, c: ChatCalls | undefined): boolean 
  */
 export function typedInto(shown: string, was: { text: string; plain: boolean }, prefix: string, c: ChatCalls | undefined): { text: string; plain: boolean } {
   if (!prefix) return { text: shown, plain: was.plain };
+  // Written by the person themself it is no filled-in one: it stays when others are called behind it (Q0510).
+  if (was.plain && shown.startsWith(prefix)) return { text: shown, plain: true };
   if (shown.startsWith(prefix)) {
     const text = shown.slice(prefix.length);
     return beginsWithCall(text, c) ? { text, plain: true } : { text, plain: false };
@@ -117,14 +120,14 @@ export function typedInto(shown: string, was: { text: string; plain: boolean }, 
  * whoever wants an answer calls again.
  */
 export function backInBox(words: string, to: CallTo, box: { text: string; plain: boolean }, c: ChatCalls | undefined): { text: string; plain: boolean } {
-  const there = box.text.trim(), other = to.called !== undefined && to.ai !== c?.primary?.id;
+  const there = box.text.trim(), other = to.called !== undefined && (to.ai !== c?.primary?.id || !!to.programs);
   if (there && whoIsCalled(box.text, box.plain, c).note) {
     // An @ within the words would call that one, with the note: as a quote they call nobody.
     const all = `${words}\n${box.text}`;
     return { text: whoIsCalled(all, true, c).note ? all : `${words.replace(/^/gm, "> ")}\n\n${box.text}`, plain: true };
   }
   // With a comma where the name would go on into the words ("@Claude Code review", "@Codex 2 parts").
-  const said = (gap: string) => (other ? `@${to.called}${gap}${words}` : words), text = whoIsCalled(said(" "), other, c).to.ai === to.ai ? said(" ") : said(", ");
+  const said = (gap: string) => (other ? `@${to.called}${gap}${words}` : words), text = other && whoIsCalled(words, true, c).to.ai === to.ai ? words : whoIsCalled(said(" "), other, c).to.ai === to.ai ? said(" ") : said(", ");
   return { text: there ? `${text}\n${box.text}` : text, plain: other };
 }
 
@@ -135,8 +138,11 @@ export function callList(c: ChatCalls | undefined, typed: string): { say: string
   return c.ais.filter((a) => !a.why && a.name.toLowerCase().includes(q)).slice(0, 8).map((a) => ({ say: a.name, note: a.id === c.primary?.id ? `${a.about} · answers unless you call another` : a.about }));
 }
 
-/** `picks`: what `chatAis` has, for how each one is. `own`: this computer's own AI. `programs`: what an @ calls in a window of its own, by the rooms' names. */
-export function chatCalls(mine: AiMine | undefined, picks: readonly AiPick[], own: ChatStatus | undefined, programs: readonly OwnProgram[] = []): ChatCalls {
+/** `picks`: what `chatAis` has, for how each one is. `own`: this computer's own AI. `programs`: what an @ calls in a window of its own, by the rooms' names; "asking": not known yet. `all`: the person's programs, which say whether each has ever connected. */
+export function chatCalls(mine: AiMine | undefined, picks: readonly AiPick[], own: ChatStatus | undefined, theirs: readonly OwnProgram[] | "asking" = [], all?: readonly AiProgram[]): ChatCalls {
+  const programs = theirs === "asking" ? [] : theirs;
+  // Until then nothing goes: it would stay a note, while the person's default is about to stand in the box.
+  if (mine?.choice === "program" && theirs === "asking") return { known: false, ais: [] };
   if (!mine || (mine.choice === "computer" && mine.computer && !own)) return { known: false, ais: [] };
   const here = own && setUpHere(own), at = pickedThere(mine);
   const known: KnownAi[] = [
@@ -163,6 +169,11 @@ export function chatCalls(mine: AiMine | undefined, picks: readonly AiPick[], ow
   if (at === "connect") ais.push({ id: "connect", name: "computer", about: "your computer", why: why("connect") ?? "no AI is ready there" });
   // After the AIs, so whoever answers here keeps its name: with a "Codex" among them the program is "Codex 2".
   for (const p of aiNames([...ais, ...programs]).slice(ais.length)) ais.push({ id: p.id as `program:${string}`, name: p.name, about: programs.find((x) => x.id === p.id)!.listens ? "in its own window · listens now" : "in its own window", own: { listens: !!programs.find((x) => x.id === p.id)!.listens } });
-  // One's own agent isn't filled in: what goes to it waits until it looks, so it is called on purpose.
-  return { known: true, ais, primary: at === "none" || at === "program" ? undefined : ais.filter(isHere).find((a) => a.id === at) };
+  // One's own coding agent too (Ben, 2026-12-31: "the @ will be printed by default"); of several the first by name, as the choice in Your account names it.
+  // One that never connected isn't it: what goes there would wait for good.
+  // By its key, as one may have two of one name; of those the one that listens, then the one heard last.
+  const its = new Map((all ?? []).map((p) => [`program:${p.id}`, p])), named = (p: OwnProgram) => its.get(p.id)?.name ?? p.name, heard = (p: OwnProgram) => its.get(p.id)?.lastSeen ?? "";
+  const agents = programs.filter((p) => !its.has(p.id) || heard(p)).sort((a, b) => named(a).localeCompare(named(b)) || Number(!!b.listens) - Number(!!a.listens) || heard(b).localeCompare(heard(a)));
+  const agent = at === "program" && agents[0] ? ais.find((a) => a.id === agents[0]!.id) : undefined;
+  return { known: true, ais, primary: at === "none" ? undefined : agent ?? ais.filter(isHere).find((a) => a.id === at && at !== "program") };
 }

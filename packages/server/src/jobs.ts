@@ -92,6 +92,11 @@ export interface WorkerSpec {
   cancelGraceMs?: number;
   /** How long the worker may take to say ready (default 30 s). */
   readyTimeoutMs?: number;
+  /**
+   * For work that holds the worker and stands alone (a fill, a route, a touch-up): it gets one request at a time, so
+   * stopping one, or one that crashes it, leaves the others waiting, and they go on in a new worker.
+   */
+  oneAtATime?: boolean;
 }
 
 export interface RequestOptions extends JobOwner {
@@ -360,6 +365,9 @@ interface Pending {
   cancelledBy?: string;
   cancelled?: boolean;
   label: string;
+  /** What to send, kept until it is sent. */
+  method: string;
+  params?: unknown;
 }
 
 /** A child process that answers requests, one JSON object per line (D0252). */
@@ -378,6 +386,11 @@ export class Worker {
   private closing = false;
   /** Ended because a person stopped a request it didn't let go of: not a crash. */
   private endedByStop = false;
+  /** `oneAtATime`: the requests not sent yet, and the one the worker has. */
+  private queue: string[] = [];
+  private running: string | undefined;
+  /** The worker was told to drop what it has; it may end for that, whatever it was given since. */
+  private told = false;
 
   constructor(runner: JobRunner, spec: WorkerSpec) {
     this.runner = runner;
@@ -470,7 +483,14 @@ export class Worker {
         if (this.state === "crashed") this.lastError = why;
         if (!isReady) reject(new JobError("crashed", why));
         // Every request still waiting gets an error: the caller never hangs on a dead worker.
+        // One at a time: only the one it had is concerned, the others go on in a new worker.
+        const had = this.running, others = !!this.spec.oneAtATime && !wasClosing, told = this.told;
+        this.running = undefined;
+        this.told = false;
+        if (others && had && told && this.pending.has(had) && !this.pending.get(had)!.cancelled) this.queue.unshift(had);
+        if (wasClosing) this.queue = [];
         for (const [id, p] of this.pending) {
+          if (others && this.queue.includes(id)) continue;
           clearTimeout(p.timer);
           this.pending.delete(id);
           if (p.cancelled) {
@@ -482,6 +502,7 @@ export class Worker {
           }
         }
         this.runner.changed();
+        this.next();
       });
     });
     // A failed start is reported to the request that caused it; don't leave an unhandled rejection.
@@ -496,6 +517,10 @@ export class Worker {
 
   private onMessage(msg: FromWorker): void {
     if (msg.type === "ready") return;
+    if (msg.type !== "progress" && msg.id === this.running) {
+      this.running = undefined;
+      queueMicrotask(() => this.next());
+    }
     const p = this.pending.get(msg.id);
     if (!p) return;
     if (msg.type === "progress") {
@@ -526,7 +551,7 @@ export class Worker {
     if (no) return no;
     const info = this.runner.begin(what, (by) => this.cancelRequest(id, by));
     const done = new Promise<T>((resolve, reject) => {
-      const p: Pending = { jobId: info.id, resolve: resolve as (v: unknown) => void, reject, label, ...(opts.onProgress ? { onProgress: opts.onProgress } : {}) };
+      const p: Pending = { jobId: info.id, resolve: resolve as (v: unknown) => void, reject, label, method, ...(params !== undefined ? { params } : {}), ...(opts.onProgress ? { onProgress: opts.onProgress } : {}) };
       this.pending.set(id, p);
       if (opts.timeoutMs) {
         p.timer = setTimeout(() => {
@@ -535,21 +560,54 @@ export class Worker {
           const msg = `${label} took longer than ${duration(opts.timeoutMs!)} and was stopped`;
           this.runner.end(info.id, "failed", { error: msg });
           reject(new JobError("timeout", msg));
-          this.send({ type: "cancel", id });
+          if (this.spec.oneAtATime && id !== this.running) this.queue = this.queue.filter((q) => q !== id);
+          else this.drop(id);
         }, opts.timeoutMs);
       }
-      this.start().then(() => {
-        if (!this.pending.has(id)) return; // cancelled or timed out before the worker was up
-        this.send({ type: "request", id, method, ...(params !== undefined ? { params } : {}) });
-      }, (e: Error) => {
-        if (!this.pending.has(id)) return;
-        clearTimeout(p.timer);
-        this.pending.delete(id);
-        this.runner.end(info.id, "failed", { error: e.message });
-        reject(e);
-      });
+      if (this.spec.oneAtATime) {
+        this.queue.push(id);
+        this.next();
+      } else this.give(id);
     });
     return { id: info.id, done };
+  }
+
+  /** Send a request once the worker is up. */
+  private give(id: string): void {
+    this.start().then(() => {
+      const p = this.pending.get(id);
+      if (p) this.send({ type: "request", id, method: p.method, ...(p.params !== undefined ? { params: p.params } : {}) });
+      else if (this.running === id) (this.running = undefined), this.next(); // cancelled or timed out before the worker was up
+    }, (e: Error) => {
+      const p = this.pending.get(id);
+      if (p) {
+        clearTimeout(p.timer);
+        this.pending.delete(id);
+        this.runner.end(p.jobId, "failed", { error: e.message });
+        p.reject(e);
+      }
+      if (this.running === id) (this.running = undefined), this.next();
+    });
+  }
+
+  /** `oneAtATime`: the next one waiting, when the worker has none. */
+  private next(): void {
+    if (this.running !== undefined) return;
+    this.running = this.queue.shift();
+    if (this.running !== undefined) this.give(this.running);
+  }
+
+  /** Tell the worker to drop what it is doing; one deep in its work, which reads nothing until it is done, is ended. */
+  private drop(id: string): void {
+    this.told = true;
+    this.send({ type: "cancel", id });
+    if (!this.spec.oneAtATime) return;
+    const child = this.child;
+    setTimeout(() => {
+      if (!child || this.child !== child || (this.running !== undefined && this.running !== id)) return;
+      this.endedByStop = true;
+      stop(child);
+    }, this.spec.cancelGraceMs ?? 2000).unref();
   }
 
   private cancelRequest(id: string, by?: string): void {
@@ -557,14 +615,16 @@ export class Worker {
     if (!p) return;
     p.cancelled = true;
     if (by) p.cancelledBy = by;
-    if (this.state !== "ready") {
+    if (this.state !== "ready" || (this.spec.oneAtATime && id !== this.running)) {
       // Not sent yet: answer now.
+      this.queue = this.queue.filter((q) => q !== id);
       clearTimeout(p.timer);
       this.pending.delete(id);
       this.runner.end(p.jobId, "cancelled", by ? { cancelledBy: by } : {});
       p.reject(new JobError("cancelled", `${p.label} was stopped${by ? ` by ${by}` : ""}`));
       return;
     }
+    this.told = true;
     this.send({ type: "cancel", id });
     // A worker deep in an engine call may not read stdin until it's done: restart it if it doesn't answer.
     const child = this.child;

@@ -8,7 +8,7 @@
  */
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { agoWords } from "@zhinu/core";
-import { CellFinder, cellName, type FinderAction, type FinderItem, lazyPanel, PhoneRows } from "@qixi/workbench";
+import { CellFinder, cellName, type FinderAction, type FinderItem, lazyPanel, PhoneRows, usePhoneLayout } from "@qixi/workbench";
 import { exampleActions, useExamples } from "./examples.ts";
 import { type ItemRow, type NiulangState, SlotsCtx, useNiulang } from "./state.tsx";
 import { showPanel } from "./panels.tsx";
@@ -157,7 +157,7 @@ export function CellRow({ searchFirst, find, rows }: { searchFirst?: number | un
   useEffect(() => { if (s.selected) setSearching(false); }, [s.selected]);
   // The pill takes the focus back after Esc (it is drawn again in the field's place).
   const pillRef = useRef<HTMLButtonElement | null>(null);
-  const refocus = useRef(false);
+  const refocus = useRef(false), phone = usePhoneLayout();
   // When a new, empty window opened its search by itself (not a click on the pill).
   const openedAt = useRef(searchFirst ? Date.now() : 0);
   useEffect(() => { if (searchFirst) openedAt.current = Date.now(); }, [searchFirst]);
@@ -231,7 +231,8 @@ export function CellRow({ searchFirst, find, rows }: { searchFirst?: number | un
           {name}{s.model?.row && s.model.id === s.selected ? <span className="win-cell-row" data-row={s.model.row.row}> · {s.model.row.row}</span> : null}{s.model?.rowError && s.model.id === s.selected ? <span className="win-cell-row" data-row-error title={`Its table: ${s.model.rowError}`}> · table not read</span> : null}<span className="caret" aria-hidden="true">▾</span>
         </button>
       )}
-      {!searching && s.slot.given?.follow && <button type="button" className="mini" data-testid="cell-follow" onClick={s.slot.given.follow} title="This window stays on its own cell: show the open cell again, and follow it">Follow the open cell</button>}
+      {/* On a phone: pick the open cell in the search (Ben, 2026-12-31: not in the menu). */}
+      {!searching && !phone && s.slot.given?.follow && <button type="button" className="mini" data-testid="cell-follow" onClick={s.slot.given.follow} title="This window stays on its own cell: show the open cell again, and follow it">Follow the open cell</button>}
       {!searching && rows}
       {!searching && find}
     </div>

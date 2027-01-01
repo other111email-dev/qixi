@@ -18,15 +18,16 @@ export type ShownAttachment = { title?: string; text?: string; src?: string; sav
 
 export type ChatItem =
   /** `called`: the AI it was put to with an @ (Q0450); `ai`: which one that is. `follows`: the same question, now to the next AI that it called. */
-  | { kind: "user"; text: string; called?: string; ai?: AiChoice; follows?: true; attachments?: ShownAttachment[] }
+  | { kind: "user"; text: string; called?: string; ai?: AiChoice; follows?: true; attachments?: ShownAttachment[]; /** When it was written. */ at?: string; /** Of one from before Qixi kept that: a time of the same talk, for its day alone. */ day?: string }
   /** To oneself: no AI got it. */
   /** `to`: it went to a program of the person's own (Q0490), and what became of it. */
-  | { kind: "note"; text: string; attachments?: ShownAttachment[]; to?: ToProgram }
+  | { kind: "note"; text: string; attachments?: ShownAttachment[]; to?: ToProgram; at?: string }
   /** That program's answer; `of`: how the message began that it answers. */
-  | { kind: "program"; text: string; name: string; call: string; of: string }
+  | { kind: "program"; text: string; name: string; call: string; of: string; at?: string }
   /** `actions`: buttons under a command's answer, drawn by the app (`renderActions`). */
   /** `by`: who wrote it, as the saved chat keeps it (`ChatExchange.model`); nobody: Qixi itself; "": not said yet. */
-  | { kind: "text"; text: string; actions?: unknown[]; by?: string }
+  /** `at`: when the answer was over; its last words have it. */
+  | { kind: "text"; text: string; actions?: unknown[]; by?: string; at?: string }
   | { kind: "tool"; id: string; name: string; args: unknown; result?: { text: string; isError: boolean } }
   /** `again`: the question to ask again, when the answer isn't whole (Qixi Q0250). `files`: pictures went with it, which it doesn't have any more. `begun`: part of it may be done, so it goes on instead. */
   | { kind: "info" | "error"; text: string; actions?: unknown[]; again?: Again; /** Also in a phone's small talk, which leaves plain notes out. */ shown?: true; /** Another model that goes on with this chat, at one tap (Qixi Q0210). */ goOn?: { model: string; name: string } }
@@ -55,36 +56,49 @@ export const newAsk = (): string => [...crypto.getRandomValues(new Uint8Array(16
 export const answered = (a: AskedNow): AskedNow => ({ id: a.id, raw: "", text: "", files: 0, there: true });
 
 /** A question in the talk. The next AI's of a message that calls several is that message again: with what went with it, and not shown twice. */
-export function askedItem(text: string, x: { called?: string; calledAi?: AiChoice; follows?: number }, files: readonly ShownAttachment[], before: readonly ChatItem[]): ChatItem {
+export function askedItem(text: string, x: { called?: string; calledAi?: AiChoice; follows?: number; at?: string; day?: string }, files: readonly ShownAttachment[], before: readonly ChatItem[]): ChatItem {
   const first = x.follows ? before.findLast((i) => i.kind === "user") : undefined, had = first?.kind === "user" ? first.attachments : files;
-  return { kind: "user", text, ...(x.called !== undefined ? { called: x.called } : {}), ...(x.calledAi ? { ai: x.calledAi } : {}), ...(first ? { follows: true as const } : {}), ...(had?.length ? { attachments: [...had] } : {}) };
+  return { kind: "user", text, ...(x.called !== undefined ? { called: x.called } : {}), ...(x.calledAi ? { ai: x.calledAi } : {}), ...(first ? { follows: true as const } : x.at ? { at: x.at } : x.day ? { day: x.day } : {}), ...(had?.length ? { attachments: [...had] } : {}) };
 }
 
 /** The talk with one more event of an answer in it. */
 const begins = (s: string): string => { const l = s.replace(/\s+/g, " ").trim(); return l.length > 60 ? `${l.slice(0, 59)}…` : l; };
 /** An answer of a program of the person's own, under the message it answers (Q0490). */
-export const programItem = (items: readonly ChatItem[], call: string, a: { name: string; text: string }): ChatItem => {
+export const programItem = (items: readonly ChatItem[], call: string, a: { name: string; text: string }, at?: string): ChatItem => {
   const q = items.find((x) => x.kind === "note" && x.to?.call === call);
-  return { kind: "program", text: a.text, name: a.name, call, of: q?.kind === "note" ? begins(q.text) : "" };
+  return { kind: "program", text: a.text, name: a.name, call, of: q?.kind === "note" ? begins(q.text) : "", ...(at ? { at } : {}) };
 };
 /** What became of a call of such a program. */
 export function withProgram(before: readonly ChatItem[], e: Extract<ChatEvent, { type: "program" }>, running: boolean): ChatItem[] {
   const items = before.map((x): ChatItem => {
     if (x.kind !== "note" || x.to?.call !== e.call) return x;
     const { to, ...note } = x;
-    return e.state === "back" ? note : { ...note, to: { ...to, state: e.state } };
+    return e.state === "back" && !to.with?.length ? note : { ...note, to: { ...to, state: e.state } };
   });
   if (!e.answer || items.some((x) => x.kind === "program" && x.call === e.call)) return items;
   // Not into the middle of an answer that is being written: before its question, where the saved chat has it too.
   const at = running ? items.findLastIndex((x) => x.kind === "user" && !x.follows) : -1;
-  items.splice(at < 0 ? items.length : at, 0, programItem(items, e.call, e.answer));
+  // To the question that is being answered itself (Q0510): under the lines that say whom it went to.
+  const to = items.findIndex((x) => x.kind === "note" && x.to?.call === e.call);
+  const under = at >= 0 && to > at ? items.findLastIndex((x) => x.kind === "note" && x.to?.beside === "question") + 1 : at;
+  items.splice(at < 0 ? items.length : under, 0, programItem(items, e.call, e.answer, new Date().toISOString()));
   return items;
+}
+
+/** The answer is over: its last words get the time, as the saved chat has it. A "/" command's answer, which no AI wrote (no `by`), has its own. */
+function withTime(items: ChatItem[], at = new Date().toISOString()): ChatItem[] {
+  const i = items.findLastIndex((x) => x.kind === "text" && x.by !== undefined), x = items[i];
+  return x?.kind === "text" && !x.at ? items.with(i, { ...x, at }) : items;
 }
 
 function withEvent(before: ChatItem[], e: ChatEvent): ChatItem[] {
   const items = [...before];
   // An AI's words wait for a name (""); Qixi's own, the answer to a "/" command between them, have none to wait for.
-  if (e.type === "text") items.push({ kind: "text", text: e.text, by: "" });
+  // The message went to programs of their own too (Q0510): once, also for a page that has it from the saved chat.
+  if (e.type === "called") {
+    const q = items.findLast((x) => x.kind === "user"), text = q?.kind === "user" ? q.text : "";
+    items.push(...e.to.filter((t) => !items.some((x) => x.kind === "note" && x.to?.call === t.call)).map((to): ChatItem => ({ kind: "note", text, to })));
+  } else if (e.type === "text") items.push({ kind: "text", text: e.text, by: "" });
   else if (e.type === "by") return items.map((x) => (x.kind === "text" && x.by === "" ? { ...x, by: e.model } : x));
   else if (e.type === "tool_call") items.push({ kind: "tool", id: e.id, name: e.name, args: e.args });
   else if (e.type === "tool_result") {
@@ -300,22 +314,24 @@ export function createChatStore(o: { onCodes?: (codes: NonNullable<ChatAttachmen
         // An answer that went on while this page was away (Q0250): its question and all of it so far, once. Its cards may be here already.
         const cards = new Set(e.events.flatMap((x) => (x.type === "permission" ? [x.request.id] : [])));
         const shown = [...(e.saved?.map(shownSaved) ?? []), ...(e.attachments?.map(shownOf) ?? [])];
+        // Lines of this very message, which the saved chat has before its question (Q0510), and what came to them: they go under it.
+        const its = new Set(e.events.flatMap((x) => (x.type === "called" ? x.to.map((t) => t.call) : []))), loose = (x: ChatItem) => (x.kind === "note" && !!x.to && its.has(x.to.call)) || (x.kind === "program" && its.has(x.call));
         // A page that loads asks more than once: before it knows its cell, and after.
         const again = store.cameBack?.id === e.id ? store.items.indexOf(store.cameBack.at) : -1;
-        const before = (again >= 0 ? store.items.slice(0, again) : store.items).filter((x) => !(x.kind === "permission" && cards.has(x.request.id)) && !(e.instead && store.lastSaved?.includes(x)));
+        const before = (again >= 0 ? store.items.slice(0, again) : store.items).filter((x) => !(x.kind === "permission" && cards.has(x.request.id)) && !(e.instead && store.lastSaved?.includes(x)) && !loose(x));
         const said = askedItem(e.question, e, shown, before);
         // The answer before it is over: one that isn't whole says how to ask again.
-        const items = e.events.reduce(withEvent, [...(e.follows ? withAgain(before) : before), said]);
+        const items = e.events.reduce(withEvent, [...(e.follows ? withAgain(store.running ? withTime(before) : before) : before), said, ...store.items.filter(loose)]);
         store.cameBack = { id: e.id, at: said };
         if (e.instead) store.lastSaved = undefined;
         // One its person stopped has no error to end on.
         if (e.ended !== undefined && items.at(-1)?.kind !== "error") items.push({ kind: "info", text: e.ended, again: againOf({ text: e.question, files: shown.length > 0, called: e.called, ai: e.calledAi }, e.events.some((x) => x.type === "tool_call"), e.ended) });
-        store.set(e.running ? items : withAgain(items), e.running);
+        store.set(e.running ? items : withAgain(e.over ? withTime(items, e.over) : items), e.running);
         return;
       }
       if (e.type === "done") {
         if (store.asked?.there) store.asked = answered(store.asked);
-        store.set(store.running ? withAgain(store.items) : store.items, false);
+        store.set(store.running ? withAgain(withTime(store.items)) : store.items, false);
         return;
       }
       store.set(withEvent(store.items, e), store.running);

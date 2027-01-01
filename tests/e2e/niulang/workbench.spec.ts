@@ -292,7 +292,7 @@ test("Niulang talk while drawing: releasing the talk key sends the words, the ch
 
     // Talking again with nothing new drawn: the words alone (the arrow went already).
     await page.evaluate(() => (window as unknown as { qixiTalkTest: { start(): Promise<void>; release(t: string): Promise<void> } }).qixiTalkTest.start().then(() => (window as unknown as { qixiTalkTest: { release(t: string): Promise<void> } }).qixiTalkTest.release("and deeper")));
-    await expect(chat.locator(".msg-user").last()).toHaveText("@scripted 🎤 and deeper");
+    await expect(chat.locator(".msg-user .said-words").last()).toHaveText("@scripted 🎤 and deeper");
     await page.getByRole("button", { name: "Done" }).click();
   } finally {
     await c.call("chat.reset", {}).catch(() => undefined);

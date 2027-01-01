@@ -132,7 +132,7 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await expect(sheet).toBeVisible();
   await who.tap();
   // Which AI answers is chosen in Your account.
-  const answers = (await yourAis(p)).getByRole("combobox", { name: "Answers in your chat" });
+  const answers = (await yourAis(p)).getByRole("combobox", { name: "Default AI" });
   await expect(answers.locator("option")).toHaveText(["Server AI: Sonnet 5.6", "No AI"]);
   await shot(p, "ai-rows");
   // Its last row leads to Your account, where they are set up (Q0370), and one's own agent says where to do that.
@@ -148,11 +148,11 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await add.getByRole("button", { name: "Close" }).tap();
   await pickAi(p, "No AI");
   await goTo(p, "Chat");
-  // She has one, only none is picked: how to call it, and where to pick (Q0450).
+  // She has one, only none is picked: the box says so itself, and nothing stands over it (Ben, 2026-12-31).
   const gets = p.locator(".chat-call");
-  await expect(gets).toContainText("No AI is picked for your chat. Call one with @");
   // What the box says without an AI for it fits a phone (Ben, 2026-12-29: it was cut off at "You chat in your own coding").
   await expect(p.getByRole("textbox", { name: "Message" }).filter({ visible: true })).toHaveAttribute("placeholder", "A note, or @ to call an AI");
+  await expect(gets).toHaveCount(0);
   // It isn't said in a room, nor over the drawing.
   await expect(who).toBeVisible();
   const chats = p.getByRole("complementary", { name: "Chats" }), ofChats = p.locator(".phone-chat-head").getByRole("button", { name: "Chats" });
@@ -166,7 +166,8 @@ test("a tester picks the AI beside the box, is shown round, and isn't sent to a 
   await wide(p, "whole-chat-list-rooms", listed);
   await chats.getByRole("button", { name: "Only me" }).tap();
   await chats.getByRole("button", { name: "Close the list of chats" }).tap();
-  await expect(gets).toBeVisible();
+  await expect(p.getByTestId("room")).toBeHidden();
+  await expect(gets).toHaveCount(0);
   await goTo(p, "Schematic");
   await expect(gets).toHaveCount(0);
   await shot(p, "no-ai-over-the-drawing");

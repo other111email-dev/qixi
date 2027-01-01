@@ -51,7 +51,7 @@ export function zhinuInkStore(o: {
       return dispatch([{ type: "ink.stroke.edit", args: { uuid: m.id, id: stroke.id, text } }], text ? `edited Draw text "${stroke.text ?? ""}"${was} → "${text}"` : `deleted Draw text "${stroke.text ?? ""}"${was}`).then(() => undefined);
     },
     // Your own design step, with the note on what it undid (D0362).
-    undoOther: (which) => void undoRedo(client, which),
+    undoOther: (which) => void undoRedo(client, which, false, true),
     describe: (space: InkSpace, marks: InkMark[], t: DrawTarget | undefined): InkDescription => {
       if (!project) return { where: "", marks: [], text: "", anchors: [] };
       const list = overlaysOf(marks);

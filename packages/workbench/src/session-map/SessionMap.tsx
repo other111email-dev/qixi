@@ -22,6 +22,7 @@
 import {
   type ActivityPulse, type Actor, buildSessionMap, type ChatAgentState, CLAUDE_CODE_MODES, type ClaudeCodeMode, DATA_TYPES, type DataType, describeLeaves, MAP_GEOMETRY, type MapNode, type MapPoint, type NodeStatus, pathMiddle, placeSessionMap, type SessionMap, wireSessionMap,
 } from "@zhinu/core";
+import { clockTime } from "../settings/clock.ts";
 import { type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { SHOW_PERMISSION_EVENT } from "../adapters.ts";
 
@@ -261,7 +262,7 @@ export function SessionMapView(props: SessionMapProps) {
     // The summary goes into the picture too.
     const ns = "http://www.w3.org/2000/svg";
     const head = document.createElementNS(ns, "g");
-    const lines = [`Zhinü session · ${new Date(map.at).toLocaleString()}`, ...leaves];
+    const lines = [`Zhinü session · ${clockTime(map.at)}`, ...leaves];
     lines.forEach((l, i) => {
       const t = document.createElementNS(ns, "text");
       t.setAttribute("x", String(layout.minX + 24));

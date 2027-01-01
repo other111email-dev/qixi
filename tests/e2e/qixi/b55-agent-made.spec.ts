@@ -107,4 +107,24 @@ test("the page says what the person's agent made and lists it, and opens nothing
   // Opened from the Workspace instead: the line has nothing left to say.
   await row("Fan").click();
   await expect(line).toHaveCount(0);
+
+  // A part in 3D, which has no schematic (Ben, 2026-12-31: "see it now in 3d, but not in workspace even when search for it").
+  const pad = (cell: string, cellTitle: string) => run("niulang_pad", { cell, cellTitle, title: "Cube", length: 40, rectangle: { width: 40, height: 40, holes: [{ center: [20, 20], diameter: 20 }] } });
+  expect(await pad("cube-with-hole", "Cube with hole")).toContain("is in the person's Workspace list");
+  await expect(line).toContainText("Your agent made Cube with hole");
+  await expect(row("Cube with hole")).toBeVisible();
+  await shot(page, "4-cube");
+  await line.getByRole("button", { name: "Show it" }).click();
+  await expect(line).toHaveCount(0);
+  await expect(page.locator(".dv-tab, .phone-foot").filter({ hasText: /3D|Cube with hole/ }).first()).toBeVisible({ timeout: 30_000 });
+  // One that isn't in the list is found by its name and joins it.
+  const s = await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000);
+  const cells = (await s.call("prefs.get", {})).workspace!.cells!;
+  await s.call("prefs.set", { prefs: { workspace: { cells: cells.filter((c) => c !== "cube-with-hole") } } });
+  await expect(row("Cube with hole")).toHaveCount(0);
+  await page.getByLabel("Find a cell", { exact: true }).fill("cube");
+  await shot(page, "5-found");
+  await page.getByRole("option", { name: /^Cube with hole/ }).click();
+  await expect(row("Cube with hole")).toBeVisible();
+  s.close();
 });

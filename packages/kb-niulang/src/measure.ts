@@ -18,7 +18,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { boxOf, describeEdge, dist, type FaceFit, IDENTITY, isCornerRef, type ItemView, type KeptMeasurement, matchFaces, type MeasureAnswer, type MeasureAt, type MeasureTarget, measureOne, measureThree, measureTwo, meshEdges, type Methods, mm, type NamedRef, placeTarget, sizeOf, stepFaces, type Transform, type Vec3, applyPoint } from "@niulang/core";
+import { boxOf, describeEdge, dist, type FaceFit, IDENTITY, isCornerRef, type ItemView, type KeptMeasurement, matchFaces, type MeasureAnswer, type MeasureAt, type MeasureTarget, measureOne, measureThree, measureTwo, flatSize, meshEdges, type Methods, mm, type NamedRef, placeTarget, sizeOf, stepFaces, type Transform, type Vec3, applyPoint } from "@niulang/core";
 import { recordWrite } from "@zhinu/kb-host";
 import { knowledgeWritePath, type Writer } from "@zhinu/kb";
 import { readStep } from "./step.ts";
@@ -137,6 +137,14 @@ export function measureHandlers(ctx: Ctx): Pick<{ [M in keyof Methods]: H<M> }, 
     return found;
   }
 
+  /** One flat face's width and height, as the view gives it. */
+  async function sizeOf1(p: Placed, fs: FaceFit[]): Promise<{ size?: [number, number] }> {
+    const f = fs[0]!;
+    if (fs.length !== 1 || f.surface !== "plane") return {};
+    const s = await step(p), size = flatSize(f.index, f.normal, meshEdges(s.meshes, stepFaces(s.meshes)));
+    return size ? { size } : {};
+  }
+
   async function target(bodies: Placed[], at: MeasureAt, others: Others): Promise<{ t?: MeasureTarget; size?: [Vec3, Vec3]; words: string }> {
     if ("measure" in at) {
       // The kept measurements of this call's own folder (batch 41 rn: not `currentDir`, which a call for another item
@@ -154,7 +162,7 @@ export function measureHandlers(ctx: Ctx): Pick<{ [M in keyof Methods]: H<M> }, 
       const fs = await refFaces(p, ref);
       const big = fs.reduce((a, b) => (b.area > a.area ? b : a));
       const one = fs.length === 1 || fs.every((f) => f.surface === big.surface && (f.surface === "cylinder" || f.surface === "plane"));
-      const t: MeasureTarget = one ? { kind: "face", face: big, label: ref.name } : { kind: "point", at: centre(fs), label: ref.name };
+      const t: MeasureTarget = one ? { kind: "face", face: big, ...(await sizeOf1(p, fs)), label: ref.name } : { kind: "point", at: centre(fs), label: ref.name };
       return { t: placeTarget(t, p.transform), words: ref.name };
     }
     if ("edge" in at) {
@@ -177,7 +185,7 @@ export function measureHandlers(ctx: Ctx): Pick<{ [M in keyof Methods]: H<M> }, 
       if (!f) throw new Error(`face ${at.face} isn't a face of ${p.body.body.title} (it has ${s.faces.length})`);
       const ref = p.body.refs.find((r) => !r.lost && !isCornerRef(r) && matchFaces(r.faces, s.faces)?.some((x) => x.index === f.index));
       const words = ref?.name ?? `face ${at.face} of ${p.body.body.title}`;
-      return { t: placeTarget({ kind: "face", face: f, label: words }, p.transform), words };
+      return { t: placeTarget({ kind: "face", face: f, ...(await sizeOf1(p, [f])), label: words }, p.transform), words };
     }
     if (at.edgeFaces) {
       const [x, y] = [...at.edgeFaces].sort((m, n) => m - n) as [number, number];

@@ -269,6 +269,8 @@ export async function startFront(o: FrontOptions): Promise<Front> {
       try {
         if (status === undefined) throw new Error(`it answered with the status ${r.statusCode}`);
         res.writeHead(status, headers as never);
+        // Node keeps the head back until there are words. A channel for news has none for long, and a program that opens one (MCP) waits for its head.
+        if (r.headers["content-type"]?.startsWith("text/event-stream")) res.flushHeaders();
       } catch (e) {
         log(`Qixi: ${kb.id}: ${(e as Error).message}`);
         up.destroy();
