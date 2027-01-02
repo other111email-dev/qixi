@@ -25,6 +25,7 @@
  *
  * Portable (D0019).
  */
+import { shownText } from "./shown-texts.ts";
 import { type Box, libSymbolBox, overlaps, paperBox } from "./bounds.ts";
 import { computeNetlist, type NetlistResult, sheetInstances } from "./connectivity.ts";
 import type { ErcItem } from "./erc.ts";
@@ -141,7 +142,7 @@ export function checkReadability(project: Project, opts: ReadabilityOptions = {}
         const v = f === "Reference" ? refOf(s) : s.fields[f];
         // Text under MIN_TEXT_MM is a way to hide a field (old KiCad demos: Footprint at 0.254 or 0.508 mm); nobody reads it.
         if (fs.style.hidden || !v || v === "~" || fs.style.size < MIN_TEXT_MM) continue;
-        texts.push({ box: fieldBox(s, fs, v), what: `${name(s.uuid)}'s ${f === "Reference" ? "reference" : f === "Value" ? "value" : f}`, owner: s.uuid, uuid: s.uuid, ...(isPower(s) ? { ref: refOf(s) } : {}) });
+        texts.push({ box: fieldBox(s, fs, shownText(f, v)), what: `${name(s.uuid)}'s ${f === "Reference" ? "reference" : f === "Value" ? "value" : f}`, owner: s.uuid, uuid: s.uuid, ...(isPower(s) ? { ref: refOf(s) } : {}) });
       }
     }
     for (const l of doc.labels) texts.push({ box: labelBox(l), what: `label ${l.text}`, ...(l.uuid ? { uuid: l.uuid } : {}) });

@@ -548,7 +548,14 @@ test("drawing over the layout: no hint lines in the way, and Undo says nothing",
 test("R1 picked: the button says so, and has what can be done with it; Wire shows as the tool in hand", async ({ browser }) => {
   test.setTimeout(120_000);
   const p = await open(browser, "zhinu", [390, 780]);
-  const v = JSON.parse((await drawing(p, "zhinu").getAttribute("data-view"))!) as { scale: number; ox: number; oy: number };
+  // The sheet is fitted once more just after it opens: tap where R1 is once the view stands still.
+  const view = () => drawing(p, "zhinu").getAttribute("data-view");
+  await expect(async () => {
+    const was = await view();
+    await p.waitForTimeout(500);
+    expect(await view()).toBe(was);
+  }).toPass({ timeout: 20_000 });
+  const v = JSON.parse((await view())!) as { scale: number; ox: number; oy: number };
   await p.touchscreen.tap(100 * v.scale + v.ox, 80 * v.scale + v.oy); // R1 is at 100, 80 mm
   const part = tools(p).getByRole("button", { name: "Tools: R1" });
   await expect(part).toBeVisible();
@@ -596,6 +603,7 @@ test("Computer layout and back, by the person's own choice, kept over a reload",
 test("1280x800 with a mouse: the bar, the titles and the windows as they were; a small window and back leaves them so", async ({ browser }) => {
   test.setTimeout(150_000);
   const p = await open(browser, "zhinu", [1280, 800], { touch: false });
+  await slow(p);
   const windows = () => p.locator(".dv-groupview").evaluateAll((l) => l.map((g) => { const r = g.getBoundingClientRect(); return { title: g.querySelector(".dv-tab")?.textContent?.trim(), x: Math.round(r.x / 4), y: Math.round(r.y / 4), w: Math.round(r.width / 4) }; }).sort((a, b) => a.x - b.x));
   await expect(p.locator(".chat")).toBeVisible();
   await expect(p.locator(".phone-foot")).toHaveCount(0);
@@ -618,6 +626,74 @@ test("1280x800 with a mouse: the bar, the titles and the windows as they were; a
   const near = async () => { const now = await windows(); return now.length === was.length && now.every((w, i) => w.title === was[i]!.title && w.y === was[i]!.y && Math.abs(w.x - was[i]!.x) <= 2 && Math.abs(w.w - was[i]!.w) <= 2) ? "as they were" : JSON.stringify(now); };
   await expect.poll(near).toBe("as they were");
   await expect(box(p)).toHaveValue("on its way");
+  await p.context().close();
+});
+
+/** QIXI_E2E_SLOW=5: the page as on a computer five times slower, to see what only happens there. */
+async function slow(p: Page) {
+  const rate = Number(process.env["QIXI_E2E_SLOW"] ?? 0);
+  if (rate > 1) await (await p.context().newCDPSession(p)).send("Emulation.setCPUThrottlingRate", { rate });
+}
+/** The windows' titles and widths in px, left to right. */
+const wide = (p: Page) => p.locator(".dv-groupview").evaluateAll((l) => l.map((g) => ({ title: [...g.querySelectorAll(".dv-tab")].map((t) => t.textContent!.trim()).join(" + "), x: g.getBoundingClientRect().x, w: Math.round(g.getBoundingClientRect().width) })).sort((a, b) => a.x - b.x).map(({ title, w }) => ({ title, w })));
+/** As before, and still so when everything has come to rest. Within 10 px: a page starts with Files and Chat at 216 and 354, and Zhinü's width keeper makes them its 220 and 360 at some point, the schematic 9 px less. */
+async function widthsAre(p: Page, was: { title: string; w: number }[]) {
+  const near = async () => { const now = await wide(p); return now.length === was.length && now.every((w, i) => w.title === was[i]!.title && Math.abs(w.w - was[i]!.w) <= 10) ? "as they were" : JSON.stringify({ was, now }); };
+  await expect.poll(near).toBe("as they were");
+  await p.waitForTimeout(1000);
+  expect(await near()).toBe("as they were");
+}
+async function laptop(browser: Browser): Promise<Page> {
+  const p = await open(browser, "zhinu", [1280, 800], { touch: false });
+  await slow(p);
+  await expect(p.locator(".chat")).toBeVisible();
+  await p.waitForTimeout(1500);
+  return p;
+}
+const narrower = async (p: Page, widths: readonly number[]) => {
+  for (const width of widths) {
+    await p.setViewportSize({ width, height: 800 });
+    await p.waitForTimeout(500); // squeezed and folded at each width
+  }
+};
+
+test("a browser window made narrow bit by bit and wide again: each window has the width the person gave it", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const p = await laptop(browser);
+  // Files made 90 px wider by hand.
+  const first = (await wide(p))[0]!.w, sash = await p.locator(".dv-sash").evaluateAll((l) => l.map((e) => e.getBoundingClientRect()).filter((r) => r.height > 300).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })).sort((a, b) => a.x - b.x)[0]!);
+  await p.mouse.move(sash.x, sash.y);
+  await p.mouse.down();
+  await p.mouse.move(sash.x + 90, sash.y, { steps: 6 });
+  await p.mouse.up();
+  await expect.poll(async () => (await wide(p))[0]!.w).toBeGreaterThan(first + 70);
+  const was = await wide(p);
+  expect(was).toHaveLength(3);
+  // As far as the phone's layout, and back at once or bit by bit.
+  await narrower(p, [900, 720, 600, 1280]);
+  await widthsAre(p, was);
+  await narrower(p, [900, 720, 600, 720, 900, 1280]);
+  await widthsAre(p, was);
+  // Not as far: one window is folded into another at 720 and comes out again.
+  await narrower(p, [900, 720]);
+  expect(await wide(p)).toHaveLength(2);
+  await narrower(p, [1280]);
+  await widthsAre(p, was);
+  await p.context().close();
+});
+
+test("the page is wide again before the dock is: no window is folded for it, and each has its width", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const p = await laptop(browser), was = await wide(p);
+  await narrower(p, [600, 1280]);
+  // On a busy computer the dock hears of the small size once more after the page is wide; done here by hand. Nothing tells it
+  // of the right one then: it has to look.
+  await p.evaluate(async () => {
+    const url = performance.getEntriesByType("resource").map((r) => r.name).find((n) => /\/phone-dock\.ts/.test(n))!;
+    const { phoneDock } = await import(/* @vite-ignore */ url);
+    phoneDock.api().layout(600, 732, true);
+  });
+  await widthsAre(p, was);
   await p.context().close();
 });
 
@@ -911,7 +987,8 @@ test("Plot's Measure says what to do where it is seen, and two touches measure",
   await drag((i) => [{ x: g.x + g.width / 2, y: g.y + g.height / 2 - 5 * i }]);
   await expect.poll(() => height(0)).toBeLessThan(above - 35);
   expect(await height(1)).toBeGreaterThan(below + 35);
-  expect(await strips.nth(0).locator(".plot-chart").evaluate((e) => (e.firstElementChild as HTMLElement).getBoundingClientRect().bottom - e.getBoundingClientRect().bottom)).toBeLessThan(2);
+  // The chart takes its strip's new height a moment after the strip has it.
+  await expect.poll(() => strips.nth(0).locator(".plot-chart").evaluate((e) => (e.firstElementChild as HTMLElement).getBoundingClientRect().bottom - e.getBoundingClientRect().bottom)).toBeLessThan(2);
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/plot-strips.png` });
   await expect.poll(() => { try { return (JSON.parse(readFileSync(resolve(dir, "two.csv.view.json"), "utf8")) as { strips: { height?: number }[] }).strips.map((x) => x.height! < 1); } catch { return []; } }).toEqual([true, false]);
   c.close();

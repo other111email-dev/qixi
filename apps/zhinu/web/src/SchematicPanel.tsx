@@ -6,7 +6,7 @@
 import { said, t } from "@zhinu/core/words";
 import { useCellVisit } from "./cell-renames.ts";
 import { drawUnfitted, useCellRows } from "./cell-rows.ts";
-import { isAutoNetName, SHOWS_FIELD, shownNotes, showsTarget, unfittedRefs } from "@zhinu/core";
+import { isAutoNetName, SHOWS_FIELD, shownNotes, showsTarget, unfittedRefs, isShown, showable } from "@zhinu/core";
 import { copyCircuit } from "./circuit-open.ts";
 import { openKnowledge } from "./knowledge-open.ts";
 import { GuideLine, useCellGuide } from "./guide.tsx";
@@ -1684,6 +1684,16 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
                   const inSel = selection.some((x) => x.id === part.uuid);
                   if (!inSel) setSelection([{ id: part.uuid, kind: "symbol" }]);
                   const n = inSel ? selection.length : 1;
+                  // Which of its texts show (D0600): the one line for doing by hand what the chat does for many parts at once.
+                  const ids = inSel ? selection.filter((x) => x.kind === "symbol").map((x) => x.id) : [part.uuid];
+                  items.push({
+                    label: "Texts",
+                    run: () => undefined,
+                    items: showable(part).map((name) => ({
+                      label: `${isShown(part, name) ? "✓ " : ""}${name}`,
+                      run: () => void src.client?.call("dispatch", { commands: { type: "symbol.showTexts", args: { uuids: ids, show: { [name]: !isShown(part, name) } } } }).catch((e: Error) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: e.message }))),
+                    })),
+                  });
                   items.push({ label: `Delete${n > 1 ? ` ${n} items` : ""}`, run: () => ed().actions.remove() });
                 }
               }

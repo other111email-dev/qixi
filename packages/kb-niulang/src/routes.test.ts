@@ -32,7 +32,7 @@ function cableProject(): Project {
     ["vin", "gnd"].forEach((net, k) => labels.push({ uuid: `l-${ref}-${k}`, kind: "local", text: net, at: { x: i * 20, y: -k * 10 }, angle: 0, size: 1.27 } as never));
   });
   return {
-    schemaVersion: 31, name: "w-power-lead", rootFile: "w.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "w-power-lead", rootFile: "w.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "w.kicad_sch": { file: "w.kicad_sch", uuid: "root", libSymbols: { [lib.libId]: lib }, symbols, labels, wires: [], junctions: [], noConnects: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as unknown as Project;
 }

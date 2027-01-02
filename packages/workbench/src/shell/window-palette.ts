@@ -36,6 +36,7 @@ export const WINDOW_PALETTE: Readonly<Record<string, Palette>> = {
   whiteboard: "shared",
   library: "shared",
   knowledge: "shared",
+  datasheet: "shared",
   simulate: "shared",
   plot: "shared",
 };

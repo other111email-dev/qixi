@@ -1,7 +1,7 @@
 /**
  * A datasheet's figure as a plot (Qixi Q0597; Ben, 2027-01-01: a click on a curve opens it in Qixi's own plot window). Every line
  * of the figure with its own read points; nothing between them is worked out. The title says the part, the figure and its page.
- * Portable (D0019).
+ * Portable (D0019). An entry of its own (`@zhinu/core/curve-plot`): only a page needs it, not what reads files.
  */
 import type { WikiCurve, WikiInline } from "@zhinu/kb";
 import type { PlotData } from "./plot.ts";

@@ -9,7 +9,7 @@ import { asksBeforeClose } from "./before-close.ts";
 import { onLayout, phoneLayout } from "./narrow.ts";
 import { CHAT_PLACE, FILES_PLACE, notClosed, type Room, tooMany } from "./phone-places.ts";
 import { type PhoneBack, phoneSide } from "./phone-side.ts";
-import { backToWide, type LayoutJson } from "./wide-layout.ts";
+import { backToWide, type LayoutJson, withGaps } from "./wide-layout.ts";
 
 const SIDES: readonly string[] = [CHAT_PLACE, FILES_PLACE];
 
@@ -31,12 +31,29 @@ const subscribe = (f: () => void) => {
 };
 
 let lost = false;
+let between = () => false, puttingBack = false;
+/**
+ * The dock at the size it really has room for. dockview hears of a change a frame or more later, and only once: a size set in
+ * between, or an old one that comes late, would stand. Measured on the shell around it (`.zh-dock` itself has the size dockview
+ * gave it last). Nothing where there is no page to measure.
+ */
+export function trueSize(a: DockviewApi): void {
+  const shell = a.groups.find((g) => g.api.location.type === "grid")?.element.closest<HTMLElement>(".dv-shell");
+  if (!shell?.clientWidth || !shell.clientHeight) return;
+  const s = getComputedStyle(shell), px = (v: string) => parseFloat(v) || 0;
+  const width = shell.clientWidth - px(s.paddingLeft) - px(s.paddingRight), height = shell.clientHeight - px(s.paddingTop) - px(s.paddingBottom);
+  if (width > 0 && height > 0 && (Math.abs(width - a.width) > 1 || Math.abs(height - a.height) > 1)) a.layout(width, height, true);
+}
 export const phoneDock = {
   /** The computer's windows couldn't be put back after a small page: this page doesn't save its arrangement any more. */
   arrangementLost: () => lost,
   /** A cell's saved arrangement was put back: what stands here is the computer's again. */
   arrangementBack: () => void (lost = false),
   api: () => api,
+  /** The page has the other layout already, and the windows don't yet: what stands in the dock belongs to neither. */
+  between: () => between(),
+  /** The computer's windows are being put back, each with its width: they aren't windows somebody opened. */
+  puttingBack: () => puttingBack,
   /** The dock takes the room it is given now, in the same step: its own watch comes a frame later, with the old size drawn meanwhile. */
   fit(): void {
     const el = api?.groups.find((g) => g.api.location.type === "grid")?.element.closest<HTMLElement>(".zh-dock");
@@ -107,13 +124,14 @@ function putBack(b: PhoneBack): void {
   if (b.front) api.getPanel(b.front)?.api.setActive();
 }
 
-/** Follows the dock, and lays its windows out for the page: called once, when the dock is there (setUpWindows). */
-export function installPhoneDock(a: DockviewApi): { dispose(): void } {
+/** Follows the dock, and lays its windows out for the page: called once, when the dock is there (setUpWindows).
+ * `ease`: gives every window its own width again where the dock has squeezed or folded it, before they are written down. */
+export function installPhoneDock(a: DockviewApi, ease: () => void = () => undefined): { dispose(): void } {
   api = a;
   phoneSide.windows = windowsNow;
   phoneSide.front = () => phoneDock.shown()?.id;
   recent = [];
-  let was: LayoutJson | undefined, busy = false, phone = phoneLayout(), timer: ReturnType<typeof setTimeout> | undefined;
+  let was: LayoutJson | undefined, busy = false, phone = phoneLayout(), timer: ReturnType<typeof setTimeout> | undefined, measure: ReturnType<typeof setTimeout> | undefined;
   const titles = new Map<string, { dispose(): void }>();
   /** What is to be seen was said (the list, Back, a page put back), not come from the dock. */
   let told = false;
@@ -175,8 +193,16 @@ export function installPhoneDock(a: DockviewApi): { dispose(): void } {
     phone = now;
     made = undefined; // the computer's layout has its own groups
     if (now) {
+      // A browser window made narrower bit by bit has squeezed the windows to their least, or folded one into another, before it
+      // is a phone's: those widths are not the person's, and would be all there is to go back to.
+      const order = recent;
+      // Windows come forward while it does that, none of them because somebody asked.
+      busy = true;
+      try { ease(); } finally { busy = false; }
+      recent = order;
       was = a.toJSON() as unknown as LayoutJson;
       settle();
+      trueSize(a);
       return;
     }
     const files = phoneSide.get().files, back = was && a.groups.every((g) => g.api.location.type === "grid") ? backToWide(was, a.toJSON() as unknown as LayoutJson, SIDES) : undefined;
@@ -188,7 +214,11 @@ export function installPhoneDock(a: DockviewApi): { dispose(): void } {
       // The dock still has the small page's size here: read into that, every window's width would be squeezed to its least and stay so.
       const { width: w, height: h } = (back as unknown as { grid: { width: number; height: number } }).grid;
       a.layout(w, h, true);
-      a.fromJSON(back as never, { reuseExistingPanels: true });
+      puttingBack = true;
+      try { a.fromJSON(withGaps(back) as never, { reuseExistingPanels: true }); } finally { puttingBack = false; }
+      // Measured once the page has the computer's edges round the dock: now it still has the phone's, which has none.
+      clearTimeout(measure);
+      measure = setTimeout(() => !phone && trueSize(a), 100);
     }
     // Opened as a phone's page, so there is nothing to go back to: the chat comes up as a window, and the files if they were open.
     else for (const id of files ? [FILES_PLACE, CHAT_PLACE] : [CHAT_PLACE]) phoneSide.asWindow?.(id);
@@ -207,6 +237,7 @@ export function installPhoneDock(a: DockviewApi): { dispose(): void } {
   };
   a.panels.forEach(follow);
   const off = onLayout(width);
+  between = () => phone !== phoneLayout();
   let had = phoneSide.get();
   const offSide = phoneSide.subscribe(() => {
     const now = phoneSide.get(), other = now.seen !== had.seen || now.room !== had.room || now.cut !== had.cut;
@@ -232,7 +263,8 @@ export function installPhoneDock(a: DockviewApi): { dispose(): void } {
       subs.forEach((s) => s.dispose());
       titles.forEach((s) => s.dispose());
       clearTimeout(timer);
-      if (api === a) api = undefined;
+      clearTimeout(measure);
+      if (api === a) api = undefined, between = () => false;
     },
   };
 }

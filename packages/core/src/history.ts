@@ -113,6 +113,11 @@ export function describe(t: Transaction, state: Project, log: readonly Transacti
         const at = a.at as { x: number; y: number };
         return `moved ${refOf(state, id)}'s ${a.name === "Reference" ? "reference" : a.name === "Value" ? "value" : String(a.name)} to (${fmt(at.x)}, ${fmt(at.y)})`;
       }
+      case "symbol.showTexts": {
+        const show = Object.entries((a.show as Record<string, boolean>) ?? {}), ids = (a.uuids as string[]) ?? [];
+        const names = (on: boolean) => show.filter(([, v]) => v === on).map(([n]) => n.toLowerCase() === n || n === n.toUpperCase() ? n : n.toLowerCase()).join(", ");
+        return `${[names(true) && `showed ${names(true)}`, names(false) && `hid ${names(false)}`].filter(Boolean).join(", ") || "changed texts"} on ${ids.slice(0, 6).map((u) => refOf(state, u)).join(", ")}${ids.length > 6 ? ` and ${ids.length - 6} more` : ""}`;
+      }
       case "symbol.autoplaceFields":
         return `placed ${refOf(state, id)}'s texts beside it`;
       case "symbol.rotate":

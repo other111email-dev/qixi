@@ -1,6 +1,7 @@
 /** A datasheet's figure in the Plot window (Qixi Q0597), on a made-up one. */
 import { expect, it } from "vitest";
-import { checkPlotView, curvePlot, type WikiCurve } from "./index.ts";
+import { curvePlot } from "./curve-plot.ts";
+import { checkPlotView, type WikiCurve } from "./index.ts";
 
 const curve: WikiCurve = {
   title: "Current against frequency", at: "supply 5 V", x: { label: "Frequency", unit: "kHz", log: true }, y: { label: "Current", unit: "mA", log: true },

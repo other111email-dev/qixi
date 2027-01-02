@@ -144,7 +144,7 @@ async function simulate(ctx: ToolContext, args: { analysis?: z.infer<typeof Anal
     const kbFile = run.dir ? await ctx.call("plot.runFile", { run: run.uuid }).then((f) => kbPathOf(f.file), () => undefined) : undefined;
     const r = await ctx.call("view.openTab", kbFile ? { tab: "plot", kbFile, title: plotFileWhat(kbFile).label } : run.dir ? { tab: "plot", file: `${run.dir}/out.raw`, title: `${run.sim ?? "sim"}: ${run.dir.split("/").pop()}` } : run.uuid ? { tab: "plot", run: run.uuid, plot: 0, title: run.plots[0]!.title ?? "Simulation" } : { tab: "plot", data: run.plots[0]!, title: run.plots[0]!.title ?? "Simulation" });
     if (r.delivered) opened.push("Opened the waveforms in the person's Plot tab.");
-  }
+  } else if (run.plots.length) opened.push("Nothing was opened on the person's screen: show_plot does that, for the finished result or when they ask.");
   const n = p ? await ctx.call("sim.netlist", {}) : undefined;
   return [runText(run, n?.designHash), firmwareText(res.firmware), standInText(res), run.dir ? `Run folder: ${run.dir} (deck.cir, out.raw, log.txt, run.json) of sims/${run.sim}.cir.` : "", ...opened, run.op ? "The voltages are on the schematic and saved as simulated knowledge on each net (they go out of date when the cell changes)." : ""].filter(Boolean).join("\n");
 }
@@ -224,6 +224,9 @@ const Check = z.object({
   })).min(1),
 });
 
+/** A person works in the same window (D0598): what an agent tries stays off their screen. */
+const SHOW_PLOT = "Open the waveforms on the person's screen. Leave it off while you work: runs go on in the background and each is in the cell's run list. Turn it on once, for the finished result of what they asked, or when they ask to see it";
+
 export const SIM_TOOLS: ToolDef[] = [
   tool(
     "simulate",
@@ -232,7 +235,7 @@ export const SIM_TOOLS: ToolDef[] = [
       analysis: Analysis.optional(),
       sim: z.string().optional().describe("The sim file (sims/<name>.cir): with analysis, the file to write it into; alone, run that file as it is"),
       step: z.object({ ref: z.string(), values: z.array(z.string()).min(1).max(50) }).optional(),
-      show_plot: z.boolean().default(true),
+      show_plot: z.boolean().default(false).describe(SHOW_PLOT),
       save_all: z.boolean().optional().describe("Keep every node voltage (sub-circuits too) and every device and pin current, to browse a big run afterwards (arrange_plot); bigger results (D0123)"),
       why: z.string().optional().describe("What the person wants to know, for the record"),
     },
@@ -248,7 +251,7 @@ export const SIM_TOOLS: ToolDef[] = [
     "Run your own small ngspice deck against the open cell's circuit (circuit.cir: every part, net and model, stand-ins included), through the same runner and safety checks as Simulate: sources, analyses (any ngspice analysis: .op, .tran, .ac, .dc, .noise, .tf, .sens, .pz…), .options, .param, .temp, .meas, .step <part> list …, a .control script. Use this instead of running ngspice yourself (never use a shell for it). Lines only: circuit.cir is included for you; node names are the circuit's (see circuit.cir; GND is ground). Nothing is saved as a sim file; the run goes to views/simulation/scratch/<time>/. A .control script that reaches outside the run (shell, other files) is refused: write it as a sim file and ask the person to approve it. Returns the results, the .meas lines and ngspice's messages.",
     {
       lines: z.string().describe('e.g. ".tran 1u 2m\\n.meas tran vpk max v(/OUT)"'),
-      show_plot: z.boolean().default(false),
+      show_plot: z.boolean().default(false).describe(SHOW_PLOT),
       why: z.string().optional(),
     },
     async (a, ctx) => {
@@ -397,7 +400,7 @@ export const SIM_TOOLS: ToolDef[] = [
       to: z.number().optional(),
       count: z.number().int().min(2).max(50).default(5),
       analysis: Analysis.default({ kind: "op" }),
-      show_plot: z.boolean().default(true),
+      show_plot: z.boolean().default(false).describe(SHOW_PLOT),
     },
     async (a, ctx) => {
       await design(ctx);

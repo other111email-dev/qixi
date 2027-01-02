@@ -10,6 +10,8 @@
     ".": "./src/index.ts",
     "./ink-arrows": "./src/ink-arrows.ts",
     "./get-app": "./src/get-app.ts",
+    "./curve-plot": "./src/curve-plot.ts",
+    "./svd": "./src/svd.ts",
     "./kb-address": "./src/kb-address.ts",
     "./words": "./src/words.ts",
     "./agent-access": "./src/agent-access.ts",

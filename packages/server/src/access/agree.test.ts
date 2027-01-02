@@ -50,7 +50,7 @@ it("until then a browser gets the page with the rules, at whatever address, and 
     const r = await ask(path, { headers: HTML });
     expect(r.status, path).toBe(200);
     expect(r.body, path).not.toContain("THE APP");
-    if (path !== "/sign-in") expect(r.body, path).toContain("You're signed in as Mei");
+    if (path !== "/sign-in") expect(r.body, path).toContain("Good to have you here, Mei");
   }
   // Files without a page's wish, the API, uploads, the program address and every socket.
   for (const path of ["/assets/app.js", "/src/main.tsx", "/fixtures/x", "/kb-file/a.png", "/sw.js", "/mcp"]) expect((await ask(path)).status, path).toBe(403);
@@ -70,11 +70,13 @@ it("what a page that was open, and a phone's app, need not to lose anything", as
 
 it("the page has every word of the rules, the version it is about, and the ways out", () => {
   const html = agreePage({ nonce: "n", person: "<b>Mei</b>" }), text = html.replace(/<(script|style)[\s\S]*?<\/\1>/g, "").replace(/<[^>]+>/g, "").replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n)));
-  for (const p of words.parts) for (const x of [p.title, p.text, p.why, ...(p.list ?? []).map((l) => l.text)]) if (x) expect(text).toContain(x.replaceAll("**", ""));
+  for (const p of words.parts) for (const x of [p.title, p.before, p.text, p.why, ...(p.list ?? []).map((l) => l.text)]) if (x) expect(text).toContain(x.replaceAll("**", ""));
   expect(html).toContain("&#60;b&#62;Mei");
   expect(html).toContain(`agree: ${RULES_VERSION}`);
   // Agreed to are the rules; the privacy policy is only linked. And nobody has to agree in order to leave.
-  for (const x of ['href="/privacy"', 'id="out"', 'href="/delete-account"', 'role="region"', 'tabindex="0"', 'role="status"']) expect(html).toContain(x);
+  for (const x of ['href="/privacy"', 'id="out"', 'href="/delete-account"', 'role="alert"']) expect(html).toContain(x);
+  // Agreeing comes after the last rule.
+  expect(html.indexOf('id="agree"')).toBeGreaterThan(html.indexOf(words.parts.at(-1)!.title));
   // A rule is never only behind "Why?".
   for (const d of html.match(/<details>.*?<\/details>/g)!) expect(words.parts.map((p) => p.why).some((w) => d.replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).includes(w)), d).toBe(true);
 });
@@ -110,7 +112,7 @@ it("agreed: everything opens, for every browser of that person and nobody else, 
     expect(await socket("/rpc", { cookie: c, origin })).toBe(101);
   }
   expect(JSON.parse((await ask("/api/whoami")).body)).not.toEqual({});
-  expect((await ask("/", { as: "Lan", headers: HTML })).body).toContain("You're signed in as Lan");
+  expect((await ask("/", { as: "Lan", headers: HTML })).body).toContain("Good to have you here, Lan");
   const kept = JSON.stringify(JSON.parse(readFileSync(join(cfg, "safety.json"), "utf8")));
   expect(kept).toMatch(new RegExp(`"rules":\\{"at":"20[^"]+Z","version":${RULES_VERSION}\\}`));
   // Once more changes nothing of when it was.
@@ -121,7 +123,7 @@ it("agreed: everything opens, for every browser of that person and nobody else, 
 it("who agreed to older rules is asked again, and told why", async () => {
   comes("Kim");
   (gate.safety as unknown as { write(w: object, f: (p: { rules?: object }) => void): void }).write(store.named("Kim"), (p) => void (p.rules = { at: "2026-12-30T00:00:00.000Z", version: RULES_VERSION - 1 }));
-  expect((await ask("/", { as: "Kim", headers: HTML })).body).toContain("The rules have changed");
+  expect((await ask("/", { as: "Kim", headers: HTML })).body).toContain("A few rules have changed");
   expect(await socket("/rpc", { cookie: cookie["Kim"]!, origin })).toBe(403);
   await say({ agree: RULES_VERSION }, {}, "Kim");
   expect((await ask("/", { as: "Kim", headers: HTML })).body).toBe("THE APP");

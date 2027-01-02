@@ -6,7 +6,8 @@
  * Showing never moves the view (Q0044): Show selects and marks on the schematic, off screen an edge marker; a part or
  * net page marks it the same way. A cell that isn't the open one opens first (its schematic window), then shows.
  */
-import { type Anchor, curvePlot, datasheetTarget, type WikiAct, type WikiCurve } from "@zhinu/core";
+import { type Anchor, datasheetTarget, type WikiAct, type WikiCurve } from "@zhinu/core";
+import { curvePlot } from "@zhinu/core/curve-plot";
 import { type CircuitActs, KnowledgeChapter, KnowledgeWindow, type KnowledgeTarget } from "@qixi/workbench";
 import type { IDockviewPanelProps } from "dockview-react";
 import { type ReactNode, useMemo, useRef } from "react";

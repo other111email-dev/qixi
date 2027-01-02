@@ -5,7 +5,8 @@
   "parts": [
     {
       "id": "dont",
-      "title": "Don't",
+      "title": "Be decent to each other",
+      "before": "Please don't:",
       "list": [
         { "text": "Threaten, harass or incite hate or violence." },
         { "text": "Post sexual content, or anything that harms children." },
@@ -17,7 +18,7 @@
     },
     {
       "id": "if",
-      "title": "If somebody does",
+      "title": "If somebody isn't",
       "text": "Use **Report…** or **Block** in the message's menu. We may remove anything, or anyone, from this server.",
       "why": "Somebody has to be able to act when one person spoils it for the others."
     },

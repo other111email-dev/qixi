@@ -12,7 +12,7 @@ import { reviewQueue } from "./review.ts";
 import { loadProject, saveProject, stableJson } from "./storage.ts";
 
 const project = (): Project => ({
-  schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+  schemaVersion: 32, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
   sheets: { "r.kicad_sch": { file: "r.kicad_sch", uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
 });
 const ben = { kind: "human", id: "Ben" } as const;
@@ -84,7 +84,7 @@ describe("design format v29: ink by place, comments as knowledge (Q0024)", () =>
     for (const [k, v] of Object.entries(now)) if (!k.startsWith("ink/") && k !== "knowledge/knowledge.jsonl") old[k] = v;
     old["overlays.json"] = stableJson(Object.fromEntries(Object.entries(p.overlays).filter(([, o]) => o.lifetime === "persisted")));
     old["comments.json"] = stableJson(p.comments);
-    old["schematic.jsonl"] = old["schematic.jsonl"]!.replace('"schemaVersion":31', '"schemaVersion":28');
+    old["schematic.jsonl"] = old["schematic.jsonl"]!.replace('"schemaVersion":32', '"schemaVersion":28');
     const read = loadProject(old).project;
     expect(read.comments).toEqual(p.comments);
     expect(read.overlays).toEqual(Object.fromEntries(Object.entries(p.overlays).filter(([, o]) => o.lifetime === "persisted")));
@@ -92,7 +92,7 @@ describe("design format v29: ink by place, comments as knowledge (Q0024)", () =>
     expect(next["comments.json"]).toBeUndefined();
     expect(Object.keys(JSON.parse(next["overlays.json"]!))).toEqual(["v"]);
     expect(Object.keys(next).filter((k) => k.startsWith("ink/"))).toHaveLength(2);
-    expect(JSON.parse(next["schematic.jsonl"]!.split("\n")[0]!).schemaVersion).toBe(31);
+    expect(JSON.parse(next["schematic.jsonl"]!.split("\n")[0]!).schemaVersion).toBe(32);
   });
 
   it("an ink file that isn't a cell's (a kb.ink node, another tool's) is skipped", () => {

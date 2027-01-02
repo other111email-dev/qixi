@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { findRegister, parseRegisters, registerFindings, registersText } from "@zhinu/kb";
 import { expect, it } from "vitest";
-import { exportSvd, importSvd, parseXml, svdDifferences } from "@zhinu/core";
+import { exportSvd, importSvd, parseXml, svdDifferences } from "@zhinu/core/svd";
 
 const dir = join(import.meta.dirname, "../../../fixtures/registers"), svd = readFileSync(join(dir, "QX32-DEMO.svd"), "utf8"), own = readFileSync(join(dir, "registers.jsonl"), "utf8");
 const source = { id: "s1", name: "QX32-DEMO.svd" } as never;

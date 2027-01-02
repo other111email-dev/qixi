@@ -726,7 +726,7 @@ describe("breaks", () => {
     d.instead(`POST /webhooks/${d.hooks()[0]!.id}`, 2, { status: 429, body: { message: "You are being rate limited.", retry_after: 0.3, global: false }, headers: { "retry-after": "0.3", "x-ratelimit-scope": "user" } });
     const from = Date.now();
     for (let i = 0; i < 5; i++) await a.call("bao", "rooms.write", { room: l.room, text: `n${i}` });
-    await expect.poll(l.there).toEqual(["n0", "n1", "n2", "n3", "n4"]);
+    await expect.poll(l.there, { timeout: 10_000 }).toEqual(["n0", "n1", "n2", "n3", "n4"]); // the waits alone are 0.6 s, of 1 s by default
     expect(Date.now() - from).toBeGreaterThanOrEqual(600);
   });
 

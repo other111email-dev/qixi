@@ -13,11 +13,12 @@ const ben: Actor = { kind: "human", id: "Ben" };
 const fixture = (f: string) => readFileSync(join(import.meta.dirname, "../../fixtures/registers", f), "utf8");
 let c: SessionClient | undefined;
 let dir = "";
+let project = "";
 test.afterEach(async () => {
-  if (c && dir) await c.call("files.delete", { paths: [dir], root: "kb", why: "b60 datasheet spec cleanup", confirm: true }).catch((e: unknown) => console.warn(`b60 cleanup: ${(e as Error).message}`));
+  for (const path of [dir, project]) if (c && path) await c.call("files.delete", { paths: [path], root: "kb", why: "b60 datasheet spec cleanup", name: path.split("/").at(-1)!, confirm: true });
   c?.close();
   c = undefined;
-  dir = "";
+  dir = project = "";
 });
 
 test("a part's registers in the Datasheet window; an erratum's mark opens Knowledge, which leads back; a narrow window scrolls", async ({ page }) => {
@@ -56,10 +57,11 @@ test("a part's registers in the Datasheet window; an erratum's mark opens Knowle
   await expect.poll(() => box.evaluate((e) => e.scrollHeight > e.clientHeight + 200 && e.clientHeight < 800)).toBe(true);
 });
 
-test("an example circuit's picture opens its schematic, view only, and its bar offers a copy (Q0596)", async ({ page }) => {
+test("an example circuit's picture opens its schematic, view only, and its bar copies it into the project one works in (Q0596)", async ({ page }) => {
   c = await connectSession(RPC, ben, WebSocket as never);
   const l = await c.call("files.list", {}), kb = l.kb?.dir ?? l.workspace ?? "", tag = Date.now().toString(36), id = `made-up-${tag}-qx32`;
   dir = `libraries/made-up-${tag}`;
+  await c.call("libraries.create", { name: `made-up-${tag}` });
   const put = (path: string, text: string) => (mkdirSync(dirname(join(kb, path)), { recursive: true }), writeFileSync(join(kb, path), text));
   put(`${dir}/QX32-DEMO/README.md`, `---\nid: ${id}\nname: QX32-DEMO\nmanufacturer: Made Up Semiconductor\n---\n`);
   put(`${dir}/QX32-DEMO/views/datasheet/registers.jsonl`, fixture("registers.jsonl"));
@@ -68,10 +70,16 @@ test("an example circuit's picture opens its schematic, view only, and its bar o
   await c.call("cell.open", { id: designId });
   await c.call("libraries.place", { library: "generic", cell: "R", at: { x: 50.8, y: 50.8 }, why: "test" });
   const home = (await c.call("knowledge.wiki", {})).dir;
+  expect(home).toContain(dir);
   const readme = readFileSync(join(kb, home, "README.md"), "utf8");
   put(`${home}/README.md`, readme.replace(/^---\n/, `---\nshows:\n  - ${id}\ndrawing: application\n`));
+  // The cell the person works on, in a project of its own.
+  const { designId: work } = await c.call("cell.create", { name: `work ${tag}`, project: `lamp-${tag}` });
+  const inLamp = async () => (await c!.call("cells.list", {})).filter((d) => d.project?.folder === `lamp-${tag}`).map((d) => d.id);
+  expect(await inLamp()).toEqual([work]);
+  project = `projects/lamp-${tag}`;
 
-  await page.goto("/");
+  await page.goto(`/?design=${encodeURIComponent(work)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
   await page.evaluate((cell) => window.dispatchEvent(new CustomEvent("zhinu-knowledge", { detail: { cell, page: "datasheet#application" } })), `lib:made-up-${tag}/QX32-DEMO`);
   const circuit = page.locator(".wiki:visible .wiki-circuit");
@@ -80,4 +88,13 @@ test("an example circuit's picture opens its schematic, view only, and its bar o
   const sheet = page.locator(".dv-groupview", { hasText: "Schematic (view only)" });
   await expect(sheet.getByRole("button", { name: "Copy into my project" })).toBeVisible({ timeout: 20_000 });
   await expect(circuit).toBeVisible(); // the datasheet stays where it was
+
+  await sheet.getByRole("button", { name: "Copy into my project" }).click();
+  await expect.poll(async () => (await inLamp()).length, { timeout: 15_000 }).toBe(2);
+  const mine = (await inLamp()).find((d) => d !== work)!;
+  await c.call("cell.open", { id: mine });
+  const made = (await c.call("knowledge.wiki", {})).dir;
+  expect(made.startsWith(`${project}/`)).toBe(true);
+  expect(readFileSync(join(kb, made, "README.md"), "utf8")).toContain(designId); // says what it was copied from
+  expect(JSON.stringify(await c.call("bom.whole", { cell: mine }))).toMatch(/"R\d/); // the resistor came along
 });
