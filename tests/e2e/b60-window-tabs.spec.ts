@@ -8,7 +8,6 @@
  */
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
-import { runCommand } from "./open-window.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -134,8 +133,7 @@ test("a popped-out window takes its tabs along, and Dock brings them back togeth
 test("what was scrolled is where it was when its tab is in front again", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 600 });
   await open(page);
-  await runCommand(page, "Settings").catch(() => undefined);
-  if (!(await page.locator(".settings").count())) await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.locator(".settings")).toBeVisible();
   // The element of Settings that scrolls, marked, and scrolled.
   const mark = () => page.evaluate(() => {

@@ -16,21 +16,23 @@ export function WindowMenu({ api, containerApi }: IDockviewPanelHeaderProps) {
   const mark = useRef<HTMLElement>(null);
   const [at, setAt] = useState<{ x: number; y: number; keys: boolean }>();
   useEffect(() => {
-    let tab: HTMLElement | null = null, held: ReturnType<typeof setTimeout> | undefined, from = { x: 0, y: 0 };
+    let tab: HTMLElement | null = null, held: ReturnType<typeof setTimeout> | undefined, from = { x: 0, y: 0 }, byKey = false;
     // A field in the title has the browser's own menu.
     const ours = (e: Event) => !narrowWindow() && !(e.target as Element).closest("input, textarea");
     const open = (e: MouseEvent) => {
       if (!ours(e)) return;
       e.preventDefault();
       letGo();
-      // The menu key has no pointer; a Mac's Ctrl+click has, and button 0 too.
-      const keys = e.button === 0 && !(e as PointerEvent).pointerType, r = (e.currentTarget as Element).getBoundingClientRect();
+      const keys = byKey, r = (e.currentTarget as Element).getBoundingClientRect();
       setAt(keys ? { x: r.left, y: r.bottom, keys } : { x: e.clientX, y: e.clientY, keys });
     };
     // Held with a finger: Safari says nothing of it itself.
     const letGo = () => clearTimeout(held);
+    // Browsers disagree on the button and pointer they give the menu key's event: what was pressed last says it.
+    const key = () => void (byKey = true);
     const down = (e: PointerEvent) => {
       letGo();
+      byKey = false;
       if (e.pointerType !== "touch" || !ours(e)) return;
       from = { x: e.clientX, y: e.clientY };
       held = setTimeout(() => setAt({ ...from, keys: false }), 600);
@@ -39,6 +41,7 @@ export function WindowMenu({ api, containerApi }: IDockviewPanelHeaderProps) {
     const off = () => {
       letGo();
       tab?.removeEventListener("contextmenu", open);
+      tab?.removeEventListener("keydown", key);
       tab?.removeEventListener("pointerdown", down);
       tab?.removeEventListener("pointermove", move);
       for (const e of ["pointerup", "pointercancel"]) tab?.removeEventListener(e, letGo);
@@ -50,6 +53,7 @@ export function WindowMenu({ api, containerApi }: IDockviewPanelHeaderProps) {
       off();
       tab = now;
       tab?.addEventListener("contextmenu", open);
+      tab?.addEventListener("keydown", key);
       tab?.addEventListener("pointerdown", down);
       tab?.addEventListener("pointermove", move);
       for (const e of ["pointerup", "pointercancel"]) tab?.addEventListener(e, letGo);

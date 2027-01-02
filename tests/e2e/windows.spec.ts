@@ -55,7 +55,9 @@ test("views open as their own tiled windows with worded buttons", async ({ page 
   const target = page.locator(".dv-groupview", { has: page.locator(".schematic") }).first();
   await windowOf(page, "Settings").locator(".dv-tab").dragTo(target.locator(".dv-tab"));
   await expect(windowOf(page, "Settings").locator(".dv-tab")).toHaveCount(2);
-  await hoverClick(windowOf(page, "Settings").getByRole("button", { name: "Own window" }));
+  // (From the title's menu: the button is there from 480 px on, and one of five windows is narrower.)
+  await windowOf(page, "Settings").locator(".dv-tab", { hasText: "Settings" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Own window", exact: true }).click();
   for (const g of await page.locator(".dv-groupview").all()) await expect(g.locator(".dv-tab")).toHaveCount(1);
 
   // Close takes the window away.
