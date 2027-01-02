@@ -7,7 +7,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { type Actor, connectSession, RULES_VERSION } from "@zhinu/core";
+import { type Actor, connectSession } from "@zhinu/core";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
@@ -64,7 +64,6 @@ test("a name that was typed and saved holds no page back; a half-written one doe
       super(url, { headers: { cookie, origin: BASE } } as never);
     }
   } as never, 20_000);
-  await rpc.call("safety.rules", { version: RULES_VERSION });
   await rpc.call("rooms.write", { room: "general", text: "Written before the restart" });
   const { id } = await rpc.call("rooms.start", { title: "A thread" });
   await rpc.call("rooms.write", { room: id, text: "Its first message" });

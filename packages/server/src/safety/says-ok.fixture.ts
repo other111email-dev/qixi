@@ -1,20 +1,19 @@
 /**
- * For tests whose people have long said OK (Q0420): the rules at once, where people sign in, and each AI when it is asked, as the page does
- * with its card. Through the same methods as everybody, so nothing in the product knows of tests.
+ * For tests whose people have long said OK (Q0420): each AI when it is asked, as the page does with its card. Through the same
+ * methods as everybody, so nothing in the product knows of tests. The rules (Q0590) are agreed to before a page connects: access/agree.test.ts.
  */
 import type { Gate } from "../access/gate.ts";
-import { askedOf, RULES_VERSION, type SessionClient } from "@zhinu/core";
+import { askedOf, type SessionClient } from "@zhinu/core";
 
-export async function saysOk<C extends Pick<SessionClient, "call">>(c: C, o: { rules?: boolean } = {}): Promise<C> {
+export async function saysOk<C extends Pick<SessionClient, "call">>(c: C): Promise<C> {
   const call = c.call.bind(c) as (m: string, p: unknown) => Promise<unknown>;
-  if (o.rules !== false) await call("safety.rules", { version: RULES_VERSION });
   c.call = (async (m: string, p: unknown) => {
     for (let asked = 0; ; asked++) {
       try {
         return await call(m, p);
       } catch (e) {
         const a = askedOf(e);
-        if (!a || !("ai" in a) || asked === 5) throw e;
+        if (!a || asked === 5) throw e;
         await call("safety.ai.ok", { id: a.ai.id, name: a.ai.name });
       }
     }

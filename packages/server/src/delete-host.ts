@@ -10,7 +10,7 @@
  */
 import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import { deleteNeedsName } from "@zhinu/core";
+import { deleteNeedsName, TRASH_DAYS } from "@zhinu/core";
 import type { Actor, TrashWho, DeleteLink, DeleteProposal, DeleteReport, DeleteResult, Methods, TrashEntry } from "@zhinu/core";
 import { incoming, matchesHome, own, rulesFor } from "@zhinu/kb";
 import { cellIdNow, isInside, type OpenedKb, unitHomes } from "@zhinu/kb-host";
@@ -41,6 +41,8 @@ export interface DeleteHost {
   changed(e: { paths: string[]; designs: string[]; restored: boolean; by: string }): void;
   proposalsChanged(pending: number): void;
   now(): string;
+  /** What is in the trash is erased after TRASH_DAYS (Qixi Q0590). */
+  erases?(): boolean;
 }
 
 /** Is `path` (followed through links) inside `base` (followed too)? */
@@ -247,7 +249,7 @@ export function deleteHandlers(host: DeleteHost): Handlers {
     "files.trash": ({ all }) => {
       const w = host.workspace();
       if (!w) return { entries: [], proposals: [] };
-      return { entries: listTrash(w, !!all), proposals: listProposals(w, !!all) };
+      return { entries: listTrash(w, !!all), proposals: listProposals(w, !!all), ...(host.erases?.() ? { erasedAfterDays: TRASH_DAYS } : {}) };
     },
     "files.restore": async ({ id }, { actor }) => {
       const who = whoOf(actor);

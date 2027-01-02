@@ -47,8 +47,8 @@ beforeAll(async () => {
   const http = await serve(0, { fixtures: join(REPO, "fixtures/kicad") }, { workspace: kb });
   url = `ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`;
   stop = () => http.close();
-  a = await saysOk(await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never), { rules: false });
-  b = await saysOk(await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never), { rules: false });
+  a = await saysOk(await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never));
+  b = await saysOk(await connectSession(url, { kind: "human", id: "Ben" }, WebSocket as never));
   await a.call("chat.configure", { config: { provider: "claude-code", model: "claude-opus-5-5" } });
 });
 afterAll(() => stop?.());

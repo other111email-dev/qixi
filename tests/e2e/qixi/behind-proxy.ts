@@ -30,6 +30,8 @@ export interface ServerBehindProxy {
   invite(name: string, level: string): string;
   /** `sudo qixi-server people …`, with what is typed. */
   people(args: string[], typed?: string): string;
+  /** Its server ends, `between` happens, and it starts again: an update, for the pages that are open. */
+  restart(between?: () => void): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -45,24 +47,28 @@ export async function serverBehindProxy(port: number, extra: NodeJS.ProcessEnv =
 
 /**
  * Qixi on `port` over a throwaway copy of the knowledge base, the proxy on `port + 1`. `program`: another one than Qixi's own
- * start. `tls`: a certificate for qixi.test; `change`: what the proxy does to what a browser sends; `answer`: true when it answered itself.
+ * start. Nobody is asked for the rules (Q0590) unless `extra` says who runs it, or QIXI_RULES: "". `tls`: a certificate for qixi.test; `change`: what the proxy does to what a browser sends; `answer`: true when it answered itself.
  */
 export async function behindProxy(port: number, extra: NodeJS.ProcessEnv = {}, program = "apps/qixi/src/main.ts", o: { tls?: { key: string; cert: string }; change?: (h: IncomingHttpHeaders) => IncomingHttpHeaders; answer?: (req: IncomingMessage, res: ServerResponse) => boolean } = {}): Promise<Omit<ServerBehindProxy, "browser"> & { front: Server }> {
   const change = o.change ?? ((h) => h);
   const tmp = e2eTmp("server-"), ws = join(tmp, "kb");
   cpSync(join(REPO, "fixtures/niulang/ecc83-kb"), ws, { recursive: true });
   const base = `https://${NAME}:${port + 1}`, config = join(tmp, "config");
-  const env: NodeJS.ProcessEnv = { ...process.env, ZHINU_KB: ws, ZHINU_CONFIG_DIR: config, ZHINU_FEATURES: "all", QIXI_PORT: String(port), QIXI_SERVER: "1", QIXI_PUBLIC_URL: base, ...extra };
+  const env: NodeJS.ProcessEnv = { ...process.env, ZHINU_KB: ws, ZHINU_CONFIG_DIR: config, ZHINU_FEATURES: "all", QIXI_PORT: String(port), QIXI_SERVER: "1", QIXI_PUBLIC_URL: base, QIXI_RULES: extra["QIXI_OPERATOR"] ? "" : "later", ...extra };
   let log = "";
   const sockets = new Set<import("node:stream").Duplex>();
-  const server = spawn(process.execPath, [program], { cwd: REPO, env, stdio: ["ignore", "pipe", "pipe"] });
-  for (const s of [server.stdout!, server.stderr!]) s.on("data", (d) => (log += d));
   const status = () => new Promise<number>((ok) => request({ host: "127.0.0.1", port, path: "/api/whoami", headers: { host: `${NAME}:${port + 1}` } }, (r) => (r.resume(), ok(r.statusCode ?? 0))).on("error", () => ok(0)).end());
-  for (const until = Date.now() + 90_000; (await status()) !== 403; await new Promise((ok) => setTimeout(ok, 200))) {
-    if (server.exitCode === null && Date.now() < until) continue;
-    server.kill();
-    throw new Error(`The server didn't start:\n${log}`);
-  }
+  const start = async () => {
+    const s = spawn(process.execPath, [program], { cwd: REPO, env, stdio: ["ignore", "pipe", "pipe"] });
+    for (const x of [s.stdout!, s.stderr!]) x.on("data", (d) => (log += d));
+    for (const until = Date.now() + 90_000; (await status()) !== 403; await new Promise((ok) => setTimeout(ok, 200))) {
+      if (s.exitCode === null && Date.now() < until) continue;
+      s.kill();
+      throw new Error(`The server didn't start:\n${log}`);
+    }
+    return s;
+  };
+  let server = await start();
 
   const { key, cert } = o.tls ?? selfSignedCert([NAME], ["127.0.0.1"]);
   const front = createServer({ key, cert }, (req, res) => {
@@ -96,6 +102,11 @@ export async function behindProxy(port: number, extra: NodeJS.ProcessEnv = {}, p
     log: () => log,
     invite: (name, level) => /https:\S+\/sign-in#[\w-]{43}/.exec(execFileSync(process.execPath, ["packages/cli/src/main.ts", "people", "invite", name, "--as", level, "--url", base], { cwd: REPO, env, encoding: "utf8" }))![0],
     people: (args, typed = "") => execFileSync(process.execPath, ["packages/cli/src/main.ts", "people", ...args], { cwd: REPO, env, encoding: "utf8", input: typed }),
+    restart: async (between) => {
+      await endServer(server);
+      between?.();
+      server = await start();
+    },
     stop: async () => {
       for (const s of sockets) s.destroy();
       front.close();

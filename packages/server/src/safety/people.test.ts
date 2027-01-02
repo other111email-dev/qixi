@@ -4,13 +4,14 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AccessLevel, type Actor, askedOf, connectSession, REPORT_LIMITS, RULES_VERSION, type SessionClient } from "@zhinu/core";
+import { type AccessLevel, type Actor, askedOf, connectSession, REPORT_LIMITS, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket as WS } from "ws";
 
 const cfg = (process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-safe-cfg-")));
 process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-safe-kb-"));
 process.env.ZHINU_FEATURES = "rooms";
+process.env.QIXI_RULES = ""; // agents of somebody who hasn't agreed are refused
 const { Gate } = await import("../access/gate.ts"), { AccessStore } = await import("../access/store.ts"), { serve } = await import("../index.ts"), { saysOk } = await import("./says-ok.fixture.ts");
 const { Reports } = await import("./reports.ts"), { SafetyOfKb, SafetyStore } = await import("./store.ts"), { Room } = await import("../rooms/store.ts"), { backFromOlder, FOR_NEWER } = await import("./kept.ts");
 
@@ -26,6 +27,7 @@ async function connect(actor: Actor, headers: Record<string, string>) {
 }
 async function enter(person: string, level: AccessLevel) {
   const { token } = store.redeem(store.invite({ person, level, by: "test" }).code, "")!;
+  gate.safety.accept(store.named(person)); // as at POST /terms: access/agree.test.ts
   return connect({ kind: "human", id: person }, { cookie: `qixi_device_${port}=${token}`, origin: `http://127.0.0.1:${port}` });
 }
 let nth = 0;
@@ -48,19 +50,18 @@ afterAll(() => {
 });
 beforeEach(() => void (told.length = 0));
 
-describe("the rules", () => {
-  it("come once before one writes, for a person's agent too, and nothing is lost or written before", async () => {
-    for (const p of [mei.call("rooms.write", { room: "general", text: "hello" }), mei.call("rooms.start", { title: "New" })]) expect(askedOf(await err(p))).toEqual({ rules: RULES_VERSION });
-    const robot = await agent(mei, "Robot");
-    expect(askedOf(await err(robot.call("rooms.write", { room: "general", text: "hello" })))).toEqual({ rules: RULES_VERSION });
-    expect((await ben.call("rooms.read", { room: "general" })).messages).toEqual([]);
-    expect(await why(robot.call("safety.rules", { version: RULES_VERSION }))).toMatch(/no program says it|person/);
-    expect(await why(mei.call("safety.rules", { version: RULES_VERSION + 1 }))).toMatch(/have changed/);
-    expect((await mei.call("safety.rules", { version: RULES_VERSION })).rules).toEqual({ at: expect.any(String) });
-    await mei.call("rooms.write", { room: "general", text: "hello" });
+describe("an agent of somebody who hasn't agreed to the rules", () => {
+  it("goes on reading and working, writes to nobody, and hears what its person can do (Q0590)", async () => {
+    const has = vi.spyOn(gate.safety, "accepted").mockReturnValue(false); // the rules changed while she was away
+    const robot = await agent(mei, "Robot"), no = (await err(robot.call("rooms.write", { room: "general", text: "hello" })))!;
+    expect(no.message).toMatch(/^Nothing was sent: your person hasn't agreed.*only they can.*press Agree/);
+    expect(askedOf(no)).toBeUndefined();
+    expect(await why(robot.call("rooms.start", { title: "New" }))).toMatch(/hasn't agreed/);
+    expect((await robot.call("rooms.read", { room: "general" })).messages).toEqual([]);
+    expect((await robot.call("chat.status", {}))).toBeTruthy();
+    has.mockRestore();
     await robot.call("rooms.write", { room: "general", text: "beep" });
-    // Reading needs no OK.
-    expect((await lan.call("rooms.read", { room: "general" })).messages.map((m) => m.text)).toEqual(["hello", "beep"]);
+    expect((await lan.call("rooms.read", { room: "general" })).messages.map((m) => m.text)).toEqual(["beep"]);
     for (const c of [ben, mei, lan]) await saysOk(c);
   });
 });
@@ -70,7 +71,6 @@ describe("an agent called in a room", () => {
     const c = await enter("Kim", "editor");
     await agent(mei, "Codex");
     await mei.call("rooms.mine", { whenCalled: "itself" });
-    await c.call("safety.rules", { version: RULES_VERSION });
     const n = (await mei.call("rooms.read", { room: "general" })).messages.length, a = askedOf(await err(c.call("rooms.write", { room: "general", text: "@Mei's agent what is R1?" })));
     expect(a).toEqual({ ai: { id: `agent:${store.personId("Mei")}`, name: "Mei's agent", way: "a program of theirs, and the maker of its AI" } });
     expect((await mei.call("rooms.read", { room: "general" })).messages).toHaveLength(n);
@@ -311,7 +311,7 @@ describe("/terms", () => {
     const r = await fetch(`http://127.0.0.1:${port}/terms`), body = await r.text();
     expect(r.status).toBe(200);
     expect(body).toContain("Nobody has filled in who runs this Qixi");
-    expect(body).not.toMatch(/mailto:|<script|lawyer|liab/i);
+    expect(body).not.toMatch(/mailto:|<script|lawyer/i);
     expect((await fetch(`http://127.0.0.1:${port}/terms/x`)).status).toBe(401);
   });
 });

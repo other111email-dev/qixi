@@ -16,6 +16,7 @@
     "./several": "./src/several.ts",
     "./before-format": "./src/before-format.ts",
     "./limits": "./src/access/limits.ts",
+    "./accounts": "./src/access/accounts.ts",
     "./access-handlers": "./src/access/handlers.ts",
     "./methods": "./src/access/methods.ts",
     "./ai-programs": "./src/ai/programs.ts",
@@ -47,6 +48,8 @@
     "./open-dialog-host": "./src/open-dialog-host.ts",
     "./model-records": "./src/model-records.ts",
     "./trash": "./src/trash.ts",
+    "./operator": "./src/access/operator.ts",
+    "./trash-days": "./src/trash-days.ts",
     "./cell-edit": "./src/cell-edit.ts",
     "./parts": "./src/parts/host.ts",
     "./jobs": "./src/jobs.ts",
@@ -65,6 +68,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@qixi/words": "workspace:*",
     "@napi-rs/canvas": "1.1.0",
     "@qixi/step": "workspace:*",
     "@zhinu/agent": "workspace:*",

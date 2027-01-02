@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { type NiulangSessionMethods, rectangleSketch } from "@niulang/core";
 import { serverEngine } from "@niulang/engine";
 import { type Actor, connectSession, type Methods } from "@zhinu/core";
+import { cellIndex } from "@zhinu/kb-host";
 import { serve } from "@zhinu/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NIULANG_ADDON_ID, niulangAddon } from "./session-addon.ts";
@@ -147,6 +148,28 @@ describe("undo your own changes in Niulang (D0107)", () => {
     await hers.call("niulang.pad", { item: "plate-g", body: (await his.call("niulang.item.get", { item: "plate-g" })).bodies[0]!.body.id, title: "Hers", sketch: plate as never, length: 9, reason: "a boss" });
     const r = await his.call("niulang.undo", {});
     expect(r?.refused ?? r?.text).toMatch(/Claude \(another agent\) has since/);
+  }, 240_000);
+
+  it("redo brings back no part whose id another has by now", async () => {
+    const [b, g] = [await join_(url, { kind: "human", id: "Redo B" }), await join_(url, { kind: "human", id: "Redo G" })];
+    const cells = () => cellIndex(dir).filter((c) => c.id === "p3").map((c) => c.dir);
+    await b.call("niulang.pad", { item: "p3", itemTitle: "P3", sketch: plate as never, length: 3 });
+    const [was] = cells();
+    await b.call("niulang.undo", {});
+    expect(cells()).toEqual([]);
+    // Somebody else makes one of that name.
+    await g.call("niulang.pad", { item: "p3", itemTitle: "P3", sketch: plate as never, length: 5 });
+    expect(cells()).toEqual(["projects/p3-2/p3"]);
+    for (const anyway of [false, true]) {
+      const r = await b.call("niulang.redo", { anyway }).catch((e: Error) => ({ text: e.message, refused: undefined }));
+      expect(r?.refused ?? r?.text).toMatch(/p3.*projects\/p3-2\/p3/);
+      expect(cells()).toEqual(["projects/p3-2/p3"]);
+      expect(existsSync(join(dir, was!))).toBe(false);
+    }
+    // It is kept: once the other is gone, redo brings it back.
+    await g.call("niulang.undo", {});
+    expect(await b.call("niulang.redo", {})).toMatchObject({ text: expect.stringMatching(/^Redid/) });
+    expect(cells()).toEqual([was]);
   }, 240_000);
 
   it("a feature takes no sketch of another part", async () => {

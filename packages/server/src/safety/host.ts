@@ -4,7 +4,7 @@
  *
  * What is reported or blocked is looked up in the room itself, as the person who asks sees it, never taken from the page.
  */
-import { type Actor, type AiAsk, REPORT_LIMITS as MOST, REPORT_REASONS, type Report, type ReportAbout, type ReportList, type ReportPreview, RULES_VERSION, type SafetyMethods } from "@zhinu/core";
+import { type Actor, type AiAsk, REPORT_LIMITS as MOST, REPORT_REASONS, type Report, type ReportAbout, type ReportList, type ReportPreview, type SafetyMethods } from "@zhinu/core";
 import type { Access } from "../access/gate.ts";
 import type { Operator } from "../access/operator.ts";
 import { type Named, samePerson } from "../access/store.ts";
@@ -123,12 +123,6 @@ export function safetyHandlers(host: () => SafetyHost): Handlers {
 
   return {
     "safety.mine": (_p, c) => mine(c),
-    "safety.rules": ({ version }, c) => {
-      const h = host(), { me } = signedIn(c, h);
-      if (version !== RULES_VERSION) throw new Error("The rules have changed: load the page again and read them");
-      h.safety.accept(me);
-      return told(c, h);
-    },
     "safety.ai.ok": (p, c) => {
       const h = host(), w = person(c, h), line = (s: unknown) => (typeof s === "string" ? s.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, 200) : "");
       const a: AiAsk = { id: line(p.id), name: line(p.name) };
@@ -161,7 +155,7 @@ export function safetyHandlers(host: () => SafetyHost): Handlers {
     },
     "report.preview": async ({ about: a }, c) => {
       const h = host(), { me } = signedIn(c, h), { kept } = await about(h, me, a), to = readers(h, kept), t = target(kept);
-      const by = h.operator && { name: h.operator.name, contact: h.operator.contact };
+      const by = h.operator && { name: h.operator.name, ...(h.operator.contact ? { contact: h.operator.contact } : {}) };
       return {
         admins: to.length, ...(to.some((p) => p.id === me.id) ? { you: true } : {}), ...(t !== undefined && h.admins().some((p) => p.id === t) ? { aboutAdmin: true } : {}), ...(by ? { operator: by } : {}),
         ...(kept.kind === "message" ? { message: { by: kept.by.name, ...(kept.agent !== undefined ? { agent: kept.agent } : {}), ...(kept.discord !== undefined ? { discord: true } : {}), text: kept.text, files: kept.files.map((f) => f.name), at: kept.at, title: kept.title, ...(kept.kbName !== undefined ? { kb: kept.kbName } : {}) } } : {}),

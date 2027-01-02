@@ -57,6 +57,21 @@ The app also has its own chat panel. It works with no model at all (slash comman
 | [NOTICE.md](NOTICE.md), [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) | Qixi's licence in short; what others made that Qixi includes |
 | [apps/niulang/README.md](apps/niulang/README.md) | Niulang in more detail |
 
+## Use at your own risk
+
+- Qixi is free and comes as it is, without any warranty. It can have faults, lose data or stop.
+- Parts, models, checks and AI answers can be wrong. **Check your design yourself before you build, power or sell it,** above all where somebody could get hurt.
+- Whoever makes Qixi isn't liable for any damage from using it.
+- What you make stays yours.
+
+<details><summary>Why?</summary>
+
+Volunteers are the lifeblood of Qixi and are the ones who keep it free and open source for everyone. They can't check your design, don't know where it will be used, and couldn't pay if something burned. A wrong number in a datasheet, a model or an AI's answer looks just like a right one, so the last check has to be yours.
+
+</details>
+
+This is a notice, not a contract: see [Licence](#licence), and sections 15 and 16 of [LICENSE](LICENSE) for warranty and liability in full.
+
 ## Licence
 
 Copyright (C) 2026 Ben <370136257+other111email-dev@users.noreply.github.com>

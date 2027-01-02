@@ -3,7 +3,8 @@
  * same commands. Schematic objects go through `object.delete` (and are proposals like any agent edit, D0041);
  * files, folders and a cell's layout through `files.delete` / `layout.remove`, where a record (designs,
  * knowledge, units, libraries) waits for the person's Keep / Drop and derived files (exports, the index,
- * caches; simulation runs are records since Q0016) go straight to the trash. Nothing is removed for good: everything can be restored.
+ * caches; simulation runs are records since Q0016) go straight to the trash. Nothing is removed for good at once: everything can be
+ * restored, in a private knowledge base on a server for 30 days (Q0590).
  */
 import type { DeleteResult, Project } from "@zhinu/core";
 import { z } from "zod";
@@ -101,11 +102,12 @@ export const DELETE_TOOLS: ToolDef[] = [
     "What is in the trash (deleted files with who deleted them and why) and the deletes waiting for a person's Keep / Drop.",
     {},
     async (_a, ctx) => {
-      const { entries, proposals } = await ctx.call("files.trash", {});
+      const { entries, proposals, erasedAfterDays: days } = await ctx.call("files.trash", {});
       if (!entries.length && !proposals.length) return "The trash is empty and no delete is waiting.";
       return [
         ...proposals.map((p) => `[waiting] ${p.id}: ${p.paths.join(", ")} (proposed by ${p.by}${p.why ? `: ${p.why}` : ""})`),
         ...entries.map((e) => `[trash] ${e.id}: ${e.paths.join(", ")} (deleted by ${e.by} at ${e.at}${e.why ? `: ${e.why}` : ""})`),
+        ...(days && entries.length ? [`This knowledge base is private: each is erased for good ${days} days after it was deleted, unless something here still uses it.`] : []),
       ].join("\n");
     },
   ),

@@ -17,7 +17,7 @@ const FRONT: Record<FrontMethod, true> = {
   "access.letIn": true, "access.linkAsked": true, "access.refuse": true, "access.phone": true, "ai.programs": true, "ai.program.add": true, "ai.program.code": true, "ai.program.antigravity": true, "ai.program.end": true,
   "backups.list": true, "backups.make": true, "backups.download": true, // they hold the sign-in files
   // What a person said once, on the whole server, and reports to its admins (Q0420): no knowledge base's process may say it for them.
-  "safety.mine": true, "safety.rules": true, "safety.ai.ok": true, "safety.ai.withdraw": true, "safety.block": true, "safety.unblock": true,
+  "safety.mine": true, "safety.ai.ok": true, "safety.ai.withdraw": true, "safety.block": true, "safety.unblock": true,
   "report.preview": true, "report.send": true, "report.list": true, "report.file": true, "report.done": true, "report.remove": true,
 };
 export const isFrontMethod = (m: string): m is FrontMethod => Object.hasOwn(FRONT, m);

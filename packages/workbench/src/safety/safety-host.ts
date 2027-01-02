@@ -19,7 +19,7 @@ export const safetyOf = (client: Pick<SessionClient, "call" | "hello">): SafetyC
 });
 
 /** The person's OK to what was asked. */
-export const sayOk = (s: Pick<SafetyClient, "call">, a: Asked): Promise<unknown> => ("ai" in a ? s.call("safety.ai.ok", a.ai) : s.call("safety.rules", { version: a.rules }));
+export const sayOk = (s: Pick<SafetyClient, "call">, a: Asked): Promise<unknown> => s.call("safety.ai.ok", a.ai);
 
 /** One's own agent in a room, or somebody else's; else a service. */
 export const isAgent = (a: Pick<AiAsk, "id">): boolean => a.id.startsWith("agent:");

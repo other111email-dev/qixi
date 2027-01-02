@@ -45,11 +45,11 @@ const signIn = async (page: Page, url: string) => {
   await page.goto(url);
   await page.getByRole("button", { name: /^Sign in/ }).click();
 };
-/** Says yes in their name to the AIs that are asked for, and to the rules unless `rules` is false (Q0420). */
-const sessionOf = async (page: Page, rules = true) => {
+/** Says yes in their name to the AIs that are asked for (Q0420). */
+const sessionOf = async (page: Page) => {
   const cookie = (await page.context().cookies()).map((c) => `${c.name}=${c.value}`).join("; ");
   const Socket = class extends WebSocket { constructor(url: string) { super(url, { headers: { cookie, origin: BASE } } as never); } };
-  return saysOk(await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000), { rules });
+  return saysOk(await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" }, Socket as never, 20_000));
 };
 
 /** A phone whose connection and whose being looked at are in the test's hands. */
@@ -166,7 +166,7 @@ test("back from another app the page is there by itself, with the words, the fil
   // Ben, 2026-12-29 07:14: the chosen AI can't answer, "Test" sent and not sent, the whole chat open, another app, and back.
   await whole(p);
   // Picked, not only offered: whoever never used one is told that there is none.
-  const hers = await sessionOf(p, false); // she is asked about the rules herself, below
+  const hers = await sessionOf(p);
   await hers.call("ai.choose", { choice: `server:${(await hers.call("ai.mine", {})).server[0]!.id}` });
   hers.close();
   await rpc.call("ai.off", { off: true });
@@ -212,11 +212,6 @@ test("back from another app the page is there by itself, with the words, the fil
   await expect(head(p)).toHaveCount(0);
   expect(await said(p)).toBeNull();
   await p.getByRole("button", { name: "Send", exact: true }).tap();
-  // The rules, once (Q0420): the question stands by the box with another window in front too, and the words and the file stay.
-  await expect(p.getByTestId("ask-card")).toBeInViewport();
-  await expect(box(p)).toHaveValue("M3, as in the file");
-  await shot(p, "rules-over-another-window");
-  await p.getByTestId("ask-card").getByRole("button", { name: "OK" }).tap();
   await expect(box(p)).toHaveValue("");
   await expect.poll(async () => (await rpc.call("rooms.read", { room: thread })).messages.map((m) => [m.text, m.files?.length ?? 0])).toEqual([["M3, as in the file", 1]]);
 

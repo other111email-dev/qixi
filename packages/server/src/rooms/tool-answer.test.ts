@@ -7,7 +7,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AccessLevel, type Actor, connectSession, GENERAL_ROOM, RULES_VERSION, type SessionClient, type ShownCallRow } from "@zhinu/core";
+import { type AccessLevel, type Actor, connectSession, GENERAL_ROOM, type SessionClient, type ShownCallRow } from "@zhinu/core";
 import { vi, afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { WebSocket as WS } from "ws";
 import { type Stub, STUB_KEY, stubAi } from "../ai/stub.ts";
@@ -37,7 +37,6 @@ beforeAll(async () => {
   http = await serve(0, { fixtures: join(REPO, "fixtures/kicad"), workspace: KB } as never, { gate: new Gate({ signIn: true, store }) });
   port = (http.address() as AddressInfo).port;
   [ben, mei, george] = [await enter("Ben", "owner"), await enter("Mei", "editor"), await enter("George", "editor")];
-  for (const c of open) await c.call("safety.rules", { version: RULES_VERSION });
   await ben.call("ai.own.set", { kind: "anthropic", key: STUB_KEY, model: "claude-haiku-5-5", keep: true });
   await mei.call("ai.own.set", { kind: "anthropic", key: STUB_KEY, model: "claude-haiku-5-5", keep: true });
   await rules({ is: "off", rules: [], rest: "off" }, true, mei);

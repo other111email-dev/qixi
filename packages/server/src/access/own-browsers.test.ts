@@ -10,7 +10,7 @@ import { METHOD_ACCESS } from "./methods.ts";
 import { DEFAULT_LIMITS } from "./server-mode.ts";
 import { AccessStore } from "./store.ts";
 
-const server = { origin: "https://q.example.com", host: "q.example.com", limits: DEFAULT_LIMITS };
+const server = { origin: "https://q.example.com", host: "q.example.com", limits: DEFAULT_LIMITS, rulesLater: true as const };
 const set = () => {
   const clock = { t: Date.parse("2026-12-01T12:00:00Z") }, store = new AccessStore(mkdtempSync(join(tmpdir(), "qixi-own-browsers-")), () => clock.t);
   store.several = true;

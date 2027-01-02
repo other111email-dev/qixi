@@ -17,7 +17,7 @@ import { type Front, peopleIn, startFront } from "./front.ts";
 import { type KbEntry, KbList } from "./kbs.ts";
 import { type KbProcess, startProcess } from "./spawn.ts";
 
-const NAME = "qixi.example.com", ORIGIN = `https://${NAME}`, server: ServerMode = { origin: ORIGIN, host: NAME, limits: DEFAULT_LIMITS };
+const NAME = "qixi.example.com", ORIGIN = `https://${NAME}`, server: ServerMode = { origin: ORIGIN, host: NAME, limits: DEFAULT_LIMITS, rulesLater: true };
 const top = mkdtempSync(join(tmpdir(), "qixi-discord-")), o = { config: join(top, "config"), shared: join(top, "kb"), dir: join(top, "kbs") };
 const dist = { zhinu: join(top, "dist-z"), niulang: join(top, "dist-n") }, tokenFile = join(top, "token"), log: string[] = [];
 const belongs: Record<string, KbMember[]> = {}, id: Record<string, string> = {}, cookie: Record<string, string> = {};

@@ -21,7 +21,7 @@ import { serve } from "./index.ts";
 const KB = (process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-there-")));
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
 process.env.ZHINU_FEATURES = "all";
-const store = new AccessStore(), gate = new Gate({ store, server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, freeBytes: 1 } } });
+const store = new AccessStore(), gate = new Gate({ store, server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, freeBytes: 1 }, rulesLater: true } });
 enablePatches();
 let http: Server, mei: SessionClient, bo: SessionClient;
 const open: SessionClient[] = [];

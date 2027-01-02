@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serverEngine } from "@niulang/engine";
-import { type AccessLevel, type Actor, connectSession, GENERAL_ROOM, RULES_VERSION, type SessionClient, type ShownCallRow } from "@zhinu/core";
+import { type AccessLevel, type Actor, connectSession, GENERAL_ROOM, type SessionClient, type ShownCallRow } from "@zhinu/core";
 import { AccessStore, Gate, serve } from "@zhinu/server";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { Worker } from "../../server/src/jobs.ts";
@@ -39,7 +39,6 @@ beforeAll(async () => {
   http = await serve(0, {}, { workspace: KB, addons: [niulangAddon()], gate: new Gate({ signIn: true, store }) });
   port = (http.address() as AddressInfo).port;
   [ben, mei, george] = [await enter("Ben", "owner"), await enter("Mei", "editor"), await enter("George", "editor")];
-  for (const c of open) await c.call("safety.rules", { version: RULES_VERSION });
   for (const c of [ben, mei]) await c.call("ai.own.set", { kind: "anthropic", key: STUB_KEY, model: "claude-haiku-5-5", keep: true });
   await rules(named("Mei", "George"));
   await rules({ is: "off", rules: [], rest: "off" }, mei);

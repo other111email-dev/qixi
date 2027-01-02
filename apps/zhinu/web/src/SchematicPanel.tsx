@@ -57,9 +57,9 @@ import { centreOf, colorFor, type DrawOverlay, drawOverlays, hasNote, innerNetAt
 import { useNetHighlight } from "./useNetHighlight.tsx";
 import { useSettings } from "./settings.ts";
 import { useFrontView, views } from "./views.ts";
-import { KeyStrip } from "@qixi/workbench";
+import { KeyStrip, usePointerOut } from "@qixi/workbench";
 import type { PersonHere } from "@zhinu/core";
-import { PeopleLayer, usePointerOut } from "./people.tsx";
+import { PeopleLayer } from "./people.tsx";
 import { type AreaSelect, type LiveLayer, Viewer, type ViewerHandle } from "./Viewer.tsx";
 import { drawInk, type InkMapping, inkIn } from "@qixi/workbench";
 import { drawMode, talkInk, talkPoints, useDrawing, useDrawTarget } from "@qixi/workbench";
