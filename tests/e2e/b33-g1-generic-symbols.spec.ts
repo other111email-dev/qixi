@@ -78,7 +78,7 @@ test("library: generic cells show Style chips; the switch is drawn for its poles
   await col("Cell").locator('[data-cell="Switch"]').click();
   // A switch has a footprint (a pin header per contact, for a panel switch on wires): its Footprint follows the throws too.
   await expect(lib.getByLabel("Footprint preview")).toContainText("PinHeader_1x02");
-  await lib.getByRole("button", { name: "Symbol has it" }).click();
+  await lib.getByRole("button", { name: "Symbol", exact: true }).click();
   await expect(preview).toContainText("Zhinu_Generic:SW_1P1T_TOGGLE");
   await inputs.getByRole("combobox", { name: /Throws/ }).selectOption("2");
   await expect(preview).toContainText("Zhinu_Generic:SW_1P2T_TOGGLE ·");
@@ -98,7 +98,7 @@ test("library: generic cells show Style chips; the switch is drawn for its poles
   await inputs.getByRole("group", { name: "Poles" }).getByRole("button", { name: "1", exact: true }).click();
   await inputs.getByRole("group", { name: "Style" }).getByRole("button", { name: "IEC", exact: true }).click();
   await expect(preview).toContainText("Zhinu_Generic:SW_1P2T_TOGGLE_IEC");
-  await lib.getByRole("button", { name: "Footprint has it" }).click();
+  await lib.getByRole("button", { name: "Layout", exact: true }).click();
   await expect(lib.getByLabel("Footprint preview")).toContainText("PinHeader_1x03");
   await lib.getByRole("button", { name: "Place with these inputs", exact: true }).click();
   const box = (await page.locator("canvas.viewer").first().boundingBox())!;

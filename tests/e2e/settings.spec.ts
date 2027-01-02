@@ -113,6 +113,10 @@ test("core only: an add-on's files show as kept while it is off", async ({ page 
     if ((await files.getAttribute("aria-pressed")) !== "true") await files.click();
     await page.locator('[data-files-tab="files"]').click();
     const product = page.locator('.tree-group[data-root="product"]');
+    // A cell's files show once its arrow is opened (Qixi Q0578); a root that is the cell itself has no row for it.
+    await expect(product.locator(".tree-arrow, .tree-dir").first()).toBeVisible();
+    const arrow = product.locator(".tree-arrow").first();
+    if ((await arrow.count()) && (await arrow.getAttribute("aria-expanded")) !== "true") await arrow.click();
     for (const name of ["production", "units", "E2E-OFF-1"]) {
       const folder = product.locator(".tree-dir", { hasText: new RegExp(`^. ${name}$`) }).first();
       await expect(folder).toBeVisible();

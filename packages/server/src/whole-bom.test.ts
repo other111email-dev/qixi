@@ -74,7 +74,7 @@ it("the buying file: beside the design, only what is named changes, told to ever
   await call("bom.setPlan", { cell: "rover", change: { build: { Standard: 2 }, boards: { "motor-board": "bare" } } });
   const r = await call("bom.setPlan", { cell: "rover", change: { build: { Explorer: 1 }, have: { "mpn:D-100": 3 } } });
   expect(r.plan).toEqual({ schemaVersion: 1, build: { Standard: 2, Explorer: 1 }, have: { "mpn:D-100": 3 }, ordered: {}, boards: { "motor-board": "bare" }, maker: {} });
-  expect(JSON.parse(readFileSync(join(kb, "projects/rover/rover/production/buying.json"), "utf8"))).toEqual(r.plan);
+  expect(JSON.parse(readFileSync(join(kb, "projects/rover/rover.cell/production/buying.json"), "utf8"))).toEqual(r.plan);
   expect(told).toEqual(["rover", "rover"]);
   await expect(call("bom.setPlan", { cell: "rover", change: { have: { "mpn:D-100": -1 } } })).rejects.toThrow(/whole number/);
   await expect(call("bom.setPlan", { cell: "rover", change: { price: { x: 1 } } as never })).rejects.toThrow(/no "price"/);
@@ -83,7 +83,7 @@ it("the buying file: beside the design, only what is named changes, told to ever
   expect(list).toMatchObject({ complete: true, missing: [], said: [] });
   expect(buyCsv(w, r.plan, list)).toContain("Motor,MOT-S,Maker D,D-100,5,");
   // A file from a newer Qixi is said, and not written over.
-  const file = join(kb, "projects/rover/rover/production/buying.json"), was = readFileSync(file, "utf8");
+  const file = join(kb, "projects/rover/rover.cell/production/buying.json"), was = readFileSync(file, "utf8");
   writeFileSync(file, `{"schemaVersion":2}`);
   await expect(call("bom.setPlan", { cell: "rover", change: { build: { Standard: 1 } } })).rejects.toThrow(/newer Qixi/);
   expect(readFileSync(file, "utf8")).toBe(`{"schemaVersion":2}`);
@@ -109,7 +109,7 @@ it("an open cell counts as it is on screen, and a board with no variant chosen i
   const two = await named();
   expect(Object.keys(two.parts)).not.toContain("mpn:GL-1");
   expect(Object.values(two.nodes).flatMap((n) => n.missing ?? []).join()).toContain("2 cells are named Lens holder: put its id in the part's Design field");
-  for (const id of ["lens", "lens-glass", "lens-2"]) rmSync(join(kb, `projects/rover/${id}`), { recursive: true });
+  for (const id of ["lens", "lens-glass", "lens-2"]) rmSync(join(kb, `projects/rover/${id}.cell`), { recursive: true });
   await call("undo", {});
   await call("undo", {});
 });
@@ -123,12 +123,12 @@ it("Knob arm: the servo is one part, the supply is said, the stand and the arm a
   ]);
   expect(list.missing).toEqual(["V1 (6) is only in the simulation. What powers Servo FS90 isn't drawn, so it isn't on the list."]);
   expect(list.power).toEqual([{ cell: "knob-arm", title: "Knob arm", sources: ["V1 (6)"], feeds: ["Servo FS90"] }]);
-  expect(existsSync(join(kb, "projects/knob-arm/knob-arm/production"))).toBe(false); // looking writes nothing
+  expect(existsSync(join(kb, "projects/knob-arm/knob-arm.cell/production"))).toBe(false); // looking writes nothing
 });
 
 it("lines added by hand: kept with the design, with who and a history, taken back, and by an agent with its model", async () => {
   const buy = async () => { const w = await call("bom.whole", { cell: "knob-arm" }), l = buyList(w, { boards: {} }, { "As drawn": 1 }); return { complete: l.complete, power: l.power.length, names: l.lines.map((x) => w.parts[x.part]!.name) }; };
-  const folder = join(kb, "projects/knob-arm/knob-arm/views/config"), r = await call("bom.setLines", { cell: "knob-arm", change: { set: [{ name: "Battery holder, 4 × AA", qty: 1, kind: "buy", powers: true }] } });
+  const folder = join(kb, "projects/knob-arm/knob-arm.cell/views/config"), r = await call("bom.setLines", { cell: "knob-arm", change: { set: [{ name: "Battery holder, 4 × AA", qty: 1, kind: "buy", powers: true }] } });
   expect(r.ids).toEqual(["battery-holder-4-aa"]);
   expect(await buy()).toMatchObject({ complete: true, power: 0, names: expect.arrayContaining(["Battery holder, 4 × AA"]) as never });
   expect(readFileSync(join(folder, "config.jsonl"), "utf8")).toMatch(/"schemaVersion":4[^]*"line":"battery-holder-4-aa".*"by":"Ben","at":"20/);
@@ -178,7 +178,7 @@ it("two people change different lines at once, and both keep theirs", async () =
 
 it("a file that can't be read, in part or whole, makes the list incomplete and says why", async () => {
   writeCell(kb, "holder", "Holder", { instances: [["C1", "rover-camera"], ["C2", "rover-camera"], ["C3", "rover-camera"]] });
-  const file = join(kb, "projects/rover/holder/views/assembly/assembly.jsonl"), good = readFileSync(file, "utf8"), lines = good.trim().split("\n");
+  const file = join(kb, "projects/rover/holder.cell/views/assembly/assembly.jsonl"), good = readFileSync(file, "utf8"), lines = good.trim().split("\n");
   const look = async (text: string, cell = "holder") => {
     writeFileSync(file, text);
     const w = await call("bom.whole", { cell });
@@ -192,18 +192,18 @@ it("a file that can't be read, in part or whole, makes the list incomplete and s
   writeCell(kb, "above", "Above", { instances: [["H", "holder"]] });
   expect((await look("{broken", "above")).missing[0]).toMatch(/The assembly of Holder can't be read/);
   writeFileSync(file, good);
-  mkdirSync(join(kb, "projects/rover/holder/views/config"), { recursive: true });
-  writeFileSync(join(kb, "projects/rover/holder/views/config/config.jsonl"), '{"kind":"config","schemaVersion":99}\n');
+  mkdirSync(join(kb, "projects/rover/holder.cell/views/config"), { recursive: true });
+  writeFileSync(join(kb, "projects/rover/holder.cell/views/config/config.jsonl"), '{"kind":"config","schemaVersion":99}\n');
   expect((await look(good, "above")).missing.join("\n")).toMatch(/The variants of Holder can't be read[^]*counted as drawn/);
-  rmSync(join(kb, "projects/rover/holder/views/config"), { recursive: true });
+  rmSync(join(kb, "projects/rover/holder.cell/views/config"), { recursive: true });
 });
 
 it("a frame's cut list isn't on the list, and that is said; what is supplied with a part isn't bought", async () => {
   writeCell(kb, "table-frame", "Table frame", { modelled: true });
-  const file = join(kb, "projects/rover/table-frame/views/3d/3d.jsonl");
+  const file = join(kb, "projects/rover/table-frame.cell/views/3d/3d.jsonl");
   writeFileSync(file, `${readFileSync(file, "utf8")}{"id":"table-frame-pad-1","kind":"feature","feature":"frame"}\n`);
   writeCell(kb, "framed", "Framed", { instances: [["F", "table-frame"], ["Cam", "rover-camera"]] });
-  const asm = join(kb, "projects/rover/framed/views/assembly/assembly.jsonl");
+  const asm = join(kb, "projects/rover/framed.cell/views/assembly/assembly.jsonl");
   writeFileSync(asm, readFileSync(asm, "utf8").replace('"name":"Cam"', '"name":"Cam","supplied":true'));
   const w = await call("bom.whole", { cell: "framed" }), l = buyList(w, { boards: {} }, { "As drawn": 1 });
   expect(l.lines.map((x) => w.parts[x.part]!.name)).toEqual(["Table frame"]);
@@ -214,7 +214,7 @@ it("asked again, the answer is kept until something of it changes", async () => 
   writeCell(kb, "kept", "Kept", { instances: [["C1", "rover-camera"]] });
   const libraries = new PartLibraries(() => kb);
   const h = wholeBomHandlers({ workspace: () => kb, openCell: () => undefined, live: () => new Map(), libraries: () => libraries, changed: () => {}, linesChanged: () => {} });
-  const old = new Date(Date.now() - 60_000), files = ["kept/README.md", "kept/views/assembly/assembly.jsonl", "rover-camera/README.md"].map((f) => join(kb, "projects/rover", f));
+  const old = new Date(Date.now() - 60_000), files = ["kept.cell/README.md", "kept.cell/views/assembly/assembly.jsonl", "rover-camera.cell/README.md"].map((f) => join(kb, "projects/rover", f));
   for (const f of files) utimesSync(f, old, new Date(Date.now() - 60_000));
   // (A file changed in the last two seconds isn't trusted by its time: read again.)
   await new Promise((ok) => setTimeout(ok, 2100));

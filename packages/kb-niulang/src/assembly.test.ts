@@ -64,7 +64,7 @@ describe("assemblies and driving a joint, through the session", () => {
     expect(r.text).toMatch(/Made Hinge \(`hinge`\): 2 parts \(Plate A, Plate B\)\. Placed Plate A at \(0, 0, 0\) mm; Plate B at \(50, 0, 0\) mm/);
     const rows = await b.call("niulang.items.list", {});
     expect(rows.find((x) => x.id === "hinge")).toMatchObject({ cellKind: "assembly", children: ["plate-a", "plate-b"] });
-    const item = readCellReadme(readFileSync(join(dir, "projects/hinge/hinge/README.md"), "utf8"))!.meta;
+    const item = readCellReadme(readFileSync(join(dir, "projects/hinge/hinge.cell/README.md"), "utf8"))!.meta;
     expect(item).not.toHaveProperty("children"); // the assembly view is the parts list (e11)
     expect(item.provenance).toMatchObject({ by: "Ben" });
     const asm = await b.call("niulang.assembly.get", { item: "hinge" });
@@ -77,7 +77,7 @@ describe("assemblies and driving a joint, through the session", () => {
     const call = ((m: string, p: unknown) => a.call(`niulang.${m}` as never, p as never)) as Parameters<(typeof NIULANG_TOOLS)[number]["run"]>[1];
     const tool = (n: string) => NIULANG_TOOLS.find((t) => t.name === n)!;
     expect(await tool("niulang_assembly_create").run({ title: "Two plates", parts: [{ item: "plate-a" }, { item: "Plate B" }] }, call)).toMatch(/^Made Two plates \(`two-plates`\): 2 parts/);
-    expect(readCellReadme(readFileSync(join(dir, "projects/two-plates/two-plates/README.md"), "utf8"))!.meta.provenance).toMatchObject({ by: "qwen3-coder-30b" });
+    expect(readCellReadme(readFileSync(join(dir, "projects/two-plates/two-plates.cell/README.md"), "utf8"))!.meta.provenance).toMatchObject({ by: "qwen3-coder-30b" });
     expect(await tool("niulang_assembly_add").run({ assembly: "two-plates", item: "plate-b", qty: 2 }, call)).toMatch(/4 parts \(Plate A, Plate B, Plate B 2, Plate B 3\)/);
     const asm = await a.call("niulang.assembly.get", { item: "two-plates" });
     const xs = asm.instances.map((i) => i.transform.translate[0]);

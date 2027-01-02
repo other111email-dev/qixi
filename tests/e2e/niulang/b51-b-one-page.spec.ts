@@ -108,7 +108,7 @@ test("a part, an assembly and a drawing: every window opens in the one page, no 
   await shots(page, "drawing");
   await page.keyboard.press("Escape");
   // Undo isn't kept for drawings: it must not take the part's last change, the hole, in its place.
-  const features = () => (readdirSync(join(dir, "kb"), { recursive: true }) as string[]).filter((x) => /one-plate\/.*\.jsonl?$/.test(x) && !/_kb|history/.test(x)).map((x) => readFileSync(join(dir, "kb", x), "utf8").match(/pocket/g)?.length ?? 0).reduce((n, x) => n + x, 0);
+  const features = () => (readdirSync(join(dir, "kb"), { recursive: true }) as string[]).filter((x) => /one-plate\.cell\/.*\.jsonl?$/.test(x) && !/_kb|history/.test(x)).map((x) => readFileSync(join(dir, "kb", x), "utf8").match(/pocket/g)?.length ?? 0).reduce((n, x) => n + x, 0);
   const had = features();
   expect(had).toBeGreaterThan(0);
   await page.keyboard.press("Control+z");

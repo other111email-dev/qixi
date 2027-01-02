@@ -4,20 +4,23 @@ import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
   BUYING_FILE, parseCellInk, PROJECT_COPY_EXT, PROJECT_COPY_FORMAT, PROJECT_COPY_LIMITS, PROJECT_COPY_MANIFEST, PROJECT_COPY_SCHEMA_VERSION, type ProjectCopyManifest, SCHEMA_VERSION,
+  GENERIC_LIBRARY, KICAD_LIBRARY, LIBRARY_LINKS_FILE, PUBLIC_LIBRARIES, publicLibrary, STANDARD_HARDWARE_LIBRARY,
 } from "@zhinu/core";
-import { CELL_PRODUCTION_DIR, CHAT_DIR, type ChatCellRef, CHAT_INK_DIR, KB_CONFIG_PATH, libraryCellFolder, readKbConfig, TECHNOLOGIES_DIR } from "@zhinu/kb";
+import { bareCellPath, cellKeyOf, CELL_PRODUCTION_DIR, CHAT_DIR, type ChatCellRef, CHAT_INK_DIR, KB_CONFIG_PATH, libraryCellFolder, readKbConfig, TECHNOLOGIES_DIR } from "@zhinu/kb";
 import { type CellEntry, cellIndex, findCellByRef, listProjects } from "@zhinu/kb-host";
 import { readExchanges, readIndex, shownIn } from "../chat-folder.ts";
 import { isOf, type Named } from "../access/store.ts";
 import { ArchiveWriter, doubled, nameProblem, sameName, sha256 } from "./archive.ts";
 import { tooMuchText, type Walked, walk } from "./files.ts";
 import { withoutOwn, withoutPlaces } from "./places.ts";
-import { collectLinks, noLinks } from "./links.ts";
-import { SHARED_LIBRARY } from "../shared-library/plan.ts";
+import { collectLinks, homesOf, listedCells, noLinks } from "./links.ts";
 import { keptFolder, keptVersions } from "../shared-library/versions.ts";
 
 /** What is never in a file, whatever is in the project's folder. */
 export const NEVER = "AI keys, sign-in data, invites, settings and other projects: never part of a project file";
+
+/** Libraries every Qixi has. */
+const BUILT_IN = new Set([GENERIC_LIBRARY, KICAD_LIBRARY, STANDARD_HARDWARE_LIBRARY]);
 
 const some = (names: string[], n = 5) => `${names.slice(0, n).join(", ")}${names.length > n ? ` and ${names.length - n} more` : ""}`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -64,16 +67,26 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
   const roots = [top];
   const seen: Walked[] = [await walk(kb, top)];
   const links = noLinks();
-  await collectLinks(kb, seen[0]!.files, links);
 
   // Library parts, and the parts those use, until nothing new is named.
   const parts = new Map<string, CellEntry>(), others = new Map<string, CellEntry>(), technologies = new Set<string>();
   /** Files that go along under another path than they have here. */
   const from = new Map<string, string>();
-  const libraryCells = new Map(index.filter((c) => c.top === "libraries").map((c) => [sameName(c.dir), c]));
+  const dirs = new Set(index.map((c) => c.dir));
+  await collectLinks(kb, seen[0]!.files, links, dirs);
+  const libraryCells = new Map(index.filter((c) => c.top === "libraries").map((c) => [sameName(bareCellPath(c.dir)), c]));
+  /** What each library lists from another, and which of those this project uses; the parts bound to that aren't here. */
+  const lists = listedCells(kb), listedHere = new Map<string, Set<string>>(), gone = new Set<string>();
   for (let again = true; again; ) {
     again = false;
-    const named = [...[...links.ids, ...links.paths].map((ref) => findCellByRef(kb, ref, index)), ...[...links.bound.values()].map((b) => libraryCells.get(sameName(`libraries/${b.library}/${libraryCellFolder(b.cell)}`)))];
+    const named = [...links.ids, ...links.paths].map((ref) => findCellByRef(kb, ref, index));
+    for (const b of links.bound.values()) {
+      const at = homesOf(b, lists).map((l) => libraryCells.get(sameName(`libraries/${l}/${libraryCellFolder(b.cell)}`))).find((c) => c);
+      named.push(at);
+      // Listed there from another library: that line of its list goes along, or the part isn't found under this name.
+      if (at && at.home !== b.library && lists.get(`${b.library}/${b.cell}`) === at.home) listedHere.set(b.library, (listedHere.get(b.library) ?? new Set()).add(b.cell));
+      if (!at && !BUILT_IN.has(b.library) && (publicLibrary(b.library) || existsSync(join(kb, "libraries", b.library)))) gone.add(`${b.cell} (${b.library})`);
+    }
     for (const c of named) {
       if (!c || parts.has(c.dir)) continue;
       if (c.top !== "libraries") {
@@ -82,7 +95,8 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
       }
       parts.set(c.dir, c);
       // A shared part goes along in the version this project was made with (Q0573), in the part's usual place.
-      const used = links.versions.get(`${c.home}/${c.folder}`), version = c.home === SHARED_LIBRARY && used ? Math.max(...used) : undefined;
+      // One that moved between the public libraries may be bound under either name.
+      const all = (publicLibrary(c.home) ? PUBLIC_LIBRARIES.map((l) => l.name) : [c.home]).flatMap((l) => [...(links.versions.get(`${l}/${c.folder}`) ?? [])]), used = all.length ? new Set(all) : undefined, version = publicLibrary(c.home) && used ? Math.max(...used) : undefined;
       const kept = version !== undefined && keptVersions(kb, c.folder).includes(version) ? `${keptFolder(c.folder, version)}/${c.folder}` : undefined;
       if (used && used.size > 1) leftOut.push(`${c.title} in version ${[...used].filter((v) => v !== version).sort((a, b) => a - b).join(", ")}: a file holds one version of a part, here ${version}`);
       const w = await walk(kb, kept ?? c.dir);
@@ -104,10 +118,17 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
 
   const files = new Map<string, number>(seen.flatMap((w) => w.files.map((f) => [f.path, f.size] as const)));
   // Each library's page, and the 3D files a part keeps in its library's own folder.
-  for (const lib of new Set([...parts.values()].map((c) => c.home))) {
+  for (const lib of new Set([...[...parts.values()].map((c) => c.home), ...listedHere.keys()])) {
     const all = (await walk(kb, `libraries/${lib}`)).files;
     for (const f of all) if (f.path === `libraries/${lib}/README.md` || links.stored.has(f.path.slice(`libraries/${lib}/`.length))) files.set(f.path, f.size);
   }
+
+  const made = new Map([...listedHere].map(([lib, names]) => {
+    const path = `libraries/${lib}/${LIBRARY_LINKS_FILE}`, d = JSON.parse(readFileSync(join(kb, path), "utf8")) as { cells: { name: string }[] };
+    return [path, Buffer.from(`${JSON.stringify({ ...d, cells: d.cells.filter((c) => names.has(c.name)) }, null, 2)}\n`)] as const;
+  }));
+  for (const [path, data] of made) files.set(path, data.length);
+  if (gone.size) leftOut.push(`Library parts this project names that aren't here: ${some([...gone])}`);
 
   // Chats and drawings: asked for, and about nothing but this project.
   const mineIds = new Set(mine.flatMap((c) => [c.id, c.folder]));
@@ -118,7 +139,7 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
   const ink = (await walk(kb, CHAT_INK_DIR)).files.filter((f) => {
     if (!f.path.endsWith(".json")) return false;
     const item = parseCellInk(readFileSync(join(kb, f.path), "utf8"))?.item;
-    return typeof item === "string" && mine.some((c) => item === `${project.folder}/${c.folder}`);
+    return typeof item === "string" && mine.some((c) => item === cellKeyOf(c.dir));
   });
   let chatIndex: string | undefined;
   if (ask.chats) {
@@ -174,7 +195,7 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
   try {
     // Each file is read once, so what is hashed is what is sent, even when someone saves meanwhile.
     for (const p of [...files.keys()].sort()) {
-      const own = withoutOwn(p, await readFile(join(kb, from.get(p) ?? p)));
+      const own = withoutOwn(p, made.get(p) ?? (await readFile(join(kb, from.get(p) ?? p))));
       if (!own) continue; // a buying file that can't be read could hold what somebody has: it stays here
       const data = withoutPlaces(p, own, kb);
       if (data.length > L.fileBytes) throw new Error(`${p} grew past ${L.fileBytes / 1024 / 1024} MB while it was read`);

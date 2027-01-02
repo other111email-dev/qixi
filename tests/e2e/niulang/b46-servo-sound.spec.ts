@@ -86,7 +86,7 @@ test("the servo's arm turns to the pulse, the buzzer's pitch sounds, and another
   // The test's own program beside the example's, with its committed build.
   const FW = join(ROOT, "fixtures/firmware"), P = "a-servo-tone";
   const made = await c.call("code.write", { program: P, title: "Servo and tone", main: "servo-tone.ino", files: { "servo-tone.ino": readFileSync(join(FW, "servo-tone.ino"), "utf8") } });
-  const at = join(dir, "kb/projects/knob-servo/knob-servo/views/code", P);
+  const at = join(dir, "kb/projects/knob-servo.cell/views/code", P);
   mkdirSync(join(at, "build"), { recursive: true });
   for (const e of ["hex", "elf"]) copyFileSync(join(FW, `servo-tone.${e}`), join(at, "build", `servo-tone.${e}`));
   const code = JSON.parse(readFileSync(join(at, "code.json"), "utf8")) as object;

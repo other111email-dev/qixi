@@ -72,20 +72,20 @@ describe("cells by id (Q0007)", () => {
   it("card-a linked from two projects; moving it keeps the id link and rewrites the path link", () => {
     const { kb: root, put } = kb();
     const dry = moveCell(root, "card-a", "shared-cards", { dryRun: true, by: "Ben" });
-    expect(dry.to).toBe("projects/shared-cards/card-a");
+    expect(dry.to).toBe("projects/shared-cards/card-a.cell");
     expect(existsSync(join(root, "projects/cards/card-a"))).toBe(true);
     const r = moveCell(root, "card-a", "Shared cards", { by: "Ben", now: "2026-12-05T23:00:00Z" });
-    expect(r).toMatchObject({ id: "card-a", from: "projects/cards/card-a", to: "projects/shared-cards/card-a" });
+    expect(r).toMatchObject({ id: "card-a", from: "projects/cards/card-a", to: "projects/shared-cards/card-a.cell" });
     expect(r.notes).toContain("projects/shared-cards: a new project");
     expect(readProjectReadme(readFileSync(join(root, "projects/shared-cards/README.md"), "utf8"))?.meta.title).toBe("Shared cards");
     // The id link (workstation) needed nothing; the path link (server-line) follows; the unit moved with its cell.
     expect(readFileSync(join(root, "projects/workstation/workstation/views/schematic/sheets/workstation.kicad_sch.json"), "utf8")).toContain('"Zhinu_Item": "card-a"');
-    expect(readFileSync(join(root, "projects/server-line/server/views/schematic/sheets/server.kicad_sch.json"), "utf8")).toContain('"Zhinu_Item": "projects/shared-cards/card-a/views/schematic"');
+    expect(readFileSync(join(root, "projects/server-line/server/views/schematic/sheets/server.kicad_sch.json"), "utf8")).toContain('"Zhinu_Item": "projects/shared-cards/card-a.cell/views/schematic"');
     expect(r.rewritten).toEqual(expect.arrayContaining(["projects/server-line/server/views/schematic/sheets/server.kicad_sch.json"]));
     // The moved cell's own files follow too (its units' records), history aside.
-    expect(readFileSync(join(root, "projects/shared-cards/card-a/production/units/CA-0001/record.md"), "utf8")).toContain("item: projects/shared-cards/card-a/views/schematic");
-    expect(r.rewritten).toContain("projects/shared-cards/card-a/production/units/CA-0001/record.md");
-    expect(findCellByRef(root, "card-a")?.dir).toBe("projects/shared-cards/card-a");
+    expect(readFileSync(join(root, "projects/shared-cards/card-a.cell/production/units/CA-0001/record.md"), "utf8")).toContain("item: projects/shared-cards/card-a.cell/views/schematic");
+    expect(r.rewritten).toContain("projects/shared-cards/card-a.cell/production/units/CA-0001/record.md");
+    expect(findCellByRef(root, "card-a")?.dir).toBe("projects/shared-cards/card-a.cell");
     // Refusals: already there, taken, a project main is cleared.
     expect(() => moveCell(root, "card-a", "shared-cards")).toThrow(/already in/);
     // A project left with only its README is removed (its README kept with the backups); one with more keeps going.

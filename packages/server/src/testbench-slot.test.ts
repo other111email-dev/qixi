@@ -35,9 +35,9 @@ const partReadme = (id: string, name: string) => `---\nid: ${id}\nkind: cell\nsc
 /** A made-up resistor part with one model entry: a subcircuit of one resistor of `ohms`. */
 function resistorPart(name: string, ohms: string) {
   const id = `parts-${name.toLowerCase()}`;
-  put(`libraries/parts/${name}/README.md`, partReadme(id, name));
-  put(`libraries/parts/${name}/views/models/typ/${name}.lib`, `.subckt ${name} 1 2\nR1 1 2 ${ohms}\n.ends ${name}\n`);
-  put(`libraries/parts/${name}/views/models/typ/entry.json`, JSON.stringify({ id: `model:${id}:typ`, kind: "sim-model", title: `${name} (made up)`, simModelSchemaVersion: 2, entry: "typ", cell: id, part: { mpn: name, aliases: [] }, form: "subckt", file: `${name}.lib`, name, ports: ["1", "2"], method: "made up for a test", level: "electrical" }, null, 2));
+  put(`libraries/parts/${name}.cell/README.md`, partReadme(id, name));
+  put(`libraries/parts/${name}.cell/views/models/typ/${name}.lib`, `.subckt ${name} 1 2\nR1 1 2 ${ohms}\n.ends ${name}\n`);
+  put(`libraries/parts/${name}.cell/views/models/typ/entry.json`, JSON.stringify({ id: `model:${id}:typ`, kind: "sim-model", title: `${name} (made up)`, simModelSchemaVersion: 2, entry: "typ", cell: id, part: { mpn: name, aliases: [] }, form: "subckt", file: `${name}.lib`, name, ports: ["1", "2"], method: "made up for a test", level: "electrical" }, null, 2));
   return id;
 }
 put("libraries/parts/README.md", `---\nformat: zhinu-library\nschemaVersion: ${LIBRARY_SCHEMA_VERSION}\nid: library-parts\nkind: library\nname: parts\ntitle: Parts\n---\n# Parts\n`);
@@ -73,7 +73,7 @@ const connect = (a: Actor) => connectSession(url, a, WebSocket as never);
 const toolCtx = (c: SessionClient): ToolContext => ({ call: (m, p) => c.call(m, p), project: async () => (await c.call("state.get", {}))?.project });
 const part = (ref: string, value: string) => `[\n${ref}\nFP\n${value}\n\n\n\n]\n`;
 const net = (name: string, ...pins: string[]) => `(\n${name}\n${pins.join("\n")}\n)\n`;
-const BENCH = "libraries/testbenches/resistor-divider";
+const BENCH = "libraries/testbenches/resistor-divider.cell";
 
 /** The bench: R1 (the slot) over R2 = 1k from VIN (R3, 1000 MΩ, only gives VIN and GND a second pin each); a test that drives VIN with 1 V; its output V(VOUT). Moved into testbenches/. */
 async function makeBench(c: SessionClient) {
@@ -105,7 +105,7 @@ describe("a bench's slot (Q0045)", () => {
     if (!ngspice.available) return c.close();
     const a = await c.call("sim.setup.run", { fill: RA, wait: true });
     const b = await c.call("sim.setup.run", { fill: RB, wait: true });
-    expect(a.record.slot).toMatchObject({ refs: ["R1"], cell: RA, path: "libraries/parts/RA1K", how: "tests", model: `model:${RA}:typ` });
+    expect(a.record.slot).toMatchObject({ refs: ["R1"], cell: RA, path: "libraries/parts/RA1K.cell", how: "tests", model: `model:${RA}:typ` });
     expect(b.record.slot).toMatchObject({ cell: RB, model: `model:${RB}:typ` });
     const va = (await c.call("sim.runs.get", { dir: a.dir })).results[0]!.outputs["tran/vout"]!;
     const vb = (await c.call("sim.runs.get", { dir: b.dir })).results[0]!.outputs["tran/vout"]!;
@@ -130,7 +130,7 @@ describe("a bench's slot (Q0045)", () => {
       return c.close();
     }
     const r = await c.call("sim.setup.run", { fill: "rproj", pins: { "1": "A", "2": "B" }, wait: true });
-    expect(r.path).toMatch(/^projects\/rproj\/rproj\/views\/simulation\/benches\/[^/]+\/runs\//);
+    expect(r.path).toMatch(/^projects\/rproj\.cell\/views\/simulation\/benches\/[^/]+\/runs\//);
     expect(r.record.slot).toMatchObject({ cell: "rproj", how: "fits", model: "bench-fill:rproj", bench: { path: BENCH } });
     expect(md5s(join(WS, "libraries"))).toEqual(before);
     const rec = JSON.parse(readFileSync(join(WS, r.path!, "run.json"), "utf8"));
@@ -154,13 +154,13 @@ describe("a bench's slot (Q0045)", () => {
 
   it("fixT review: a project cell reached through a symbolic link fills no slot (nothing written where the link points)", async () => {
     const c = await connect(ben);
-    if (!existsSync(join(WS, "projects/rproj/rproj"))) await c.call("cell.importNetlist", { another: true, name: "rproj", text: part("R1", "3k") + part("R2", "1000Meg") + net("A", "R1-1", "R2-1") + net("B", "R1-2", "R2-2") });
+    if (!existsSync(join(WS, "projects/rproj.cell"))) await c.call("cell.importNetlist", { another: true, name: "rproj", text: part("R1", "3k") + part("R2", "1000Meg") + net("A", "R1-1", "R2-1") + net("B", "R1-2", "R2-2") });
     const outside = mkdtempSync(join(tmpdir(), "zhinu-slot-outside-"));
-    cpSync(join(WS, "projects/rproj/rproj"), join(outside, "linked"), { recursive: true });
+    cpSync(join(WS, "projects/rproj.cell"), join(outside, "linked"), { recursive: true });
     rmSync(join(outside, "linked/views/simulation/benches"), { recursive: true, force: true }); // the previous test's runs
     writeFileSync(join(outside, "linked", "README.md"),"---\nid: linked-cell\nkind: cell\nschemaVersion: 3\ntitle: linked\n---\n# linked\n");
     mkdirSync(join(WS, "projects/linkp"), { recursive: true });
-    symlinkSync(join(outside, "linked"), join(WS, "projects/linkp/linked"));
+    symlinkSync(join(outside, "linked"), join(WS, "projects/linkp/linked.cell"));
     await c.call("cell.open", { id: "my/resistor-divider" });
     const before = md5s(outside);
     await expect(c.call("sim.setup.run", { fill: "linked-cell", pins: { "1": "A", "2": "B" }, wait: true })).rejects.toThrow(/symbolic link/);

@@ -133,7 +133,7 @@ describe("design intent in the knowledge base, reasons as history (Niulang D0098
     ]);
     for (const f of facts) expect(f.about.map((x) => x.subject)).toEqual(holes.map((h) => `feature:${h}`));
     expect(facts[0]!.provenance).toMatchObject({ origin: "ai", verification: { level: "unverified" } });
-    expect([...d.facts.values()][0]!.file).toBe("projects/floss-pick/floss-pick/knowledge/roles.jsonl"); // Qixi Q0012; an intent in roles.jsonl (Q0042)
+    expect([...d.facts.values()][0]!.file).toBe("projects/floss-pick.cell/knowledge/roles.jsonl"); // Qixi Q0012; an intent in roles.jsonl (Q0042)
 
     // The reasons: the first (why it exists) stays first; the edit's is added, kept (no longer proposed).
     const h1 = d.features.get(holes[0]!)!.value;

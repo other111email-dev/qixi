@@ -11,7 +11,7 @@
  * nothing here is changed: how a server's install builds, on that server, what ships without a build (Q0113).
  */
 import { createHash } from "node:crypto";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -52,7 +52,8 @@ const { designId } = await s.call("examples.add", { id: ID });
 await s.call("cell.open", { id: designId });
 // The summary that ships came with the cell.
 if (!OUT) await s.call("code.write", { program: PROGRAM, summary: SUMMARIES[ID]! });
-const dir = join(tmp[0]!, "projects", ID, ID, "views/code", PROGRAM);
+// One made of several parts has a folder of its own (Qixi Q0577).
+const dir = join(tmp[0]!, "projects", ...(existsSync(join(tmp[0]!, "projects", ID)) ? [ID] : []), `${ID}.cell`, "views/code", PROGRAM);
 const record = () => JSON.parse(readFileSync(join(dir, "code.json"), "utf8")) as CodeJson;
 if (SHIPS) {
   const p = await s.call("code.build", { program: PROGRAM });

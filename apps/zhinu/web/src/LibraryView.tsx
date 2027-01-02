@@ -17,11 +17,11 @@
  *   (D0214, LibraryStack.tsx / library-stack.ts); the generic library has no
  *   "never" and no ×. Offline the stack shows read-only.
  * - Category: the cells' kinds, with counts. Cell: a small symbol each.
- * - View: Symbol, Footprint, Model, Datasheet, Sourcing, each ✓ or – (D0217).
+ * - View: the folders under the cell's `views/`, as the server read them (Qixi Q0598). Below a line, Knowledge, as in the Workspace's tree. Benches is a link in the card.
  * - Below: Inputs | Output | card (D0376); the Output is **one pane, the view
  *   picked in View** (batch 18, D0382): the symbol (the sheet's own renderer), the
  *   footprint (generated, or the board's drawing of KiCad's), the model, the
- *   datasheet or sourcing. The layout (search, path, columns, splitters, the
+ *   datasheet's two links. The layout (search, path, columns, splitters, the
  *   lower part filling the height) is @qixi/workbench's LibraryFrame, shared
  *   with Niulang.
  * - In a small window (batch 11 item 5) the Add to library form and a picked
@@ -38,10 +38,9 @@
  * server) it says so: libraries live in the workspace.
  */
 import { said } from "@zhinu/core/words";
-import { DatasheetRecords } from "./DatasheetRecords.tsx";
-import { CellModel3D, FootprintModel3D } from "./CellModel3D.tsx";
+import { CellModel3D } from "./CellModel3D.tsx";
 import { openCellWindow } from "./ItemsPanel.tsx";
-import { amongOthers, cellDefaultPackage, cellPackages, GENERIC_LIBRARY, PACKAGE_PARAM, KICAD_LIBRARY, kicadLibrariesHowTo, withInstalled, NPORT_CELL, type ReconfigureResult, type CellSummary,  type LibraryCell, type LibraryInfo, librariesOf, genericSimWords, normalizeStack, parametricCell, styledSymbol, categoryName, type BindResult, type SessionClient, type TestbenchListing } from "@zhinu/core";
+import { amongOthers, cellDefaultPackage, cellPackages, GENERIC_LIBRARY, PACKAGE_PARAM, KICAD_LIBRARY, kicadLibrariesHowTo, withInstalled, NPORT_CELL, type ReconfigureResult, type CellSummary,  type LibraryCell, type LibraryInfo, librariesOf, normalizeStack, parametricCell, styledSymbol, type PartKind, type BindResult, type SessionClient, type TestbenchListing, viewWord } from "@zhinu/core";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { stackEdits } from "./library-stack.ts";
 import { StackTools } from "./LibraryStack.tsx";
@@ -53,12 +52,13 @@ import { NPortEditor, nportParameters, nportPreview, type NPortValue, rowsOfPort
 import { useZhinu } from "./context.tsx";
 import { GenericStyleChips, useGenericStyle } from "./GenericStyleChips.tsx";
 import { KIND_NAME } from "./kind-names.ts";
+import { categoryName, JLC_PARTS, type LibraryTagField, onlyTagged, partNumbers, publicLibrary, samePart, withJlcParts } from "@zhinu/core";
 import { FootprintBox, PlacedPartViews, placedPart, placedPartByRef } from "./PartViews.tsx";
 import { SymbolDrawing } from "./SymbolDrawing.tsx";
 import { useSharedVersion } from "./shared-versions.ts";
 import { SharedVersion } from "./SharedVersion.tsx";
 import { FootprintView } from "./FootprintView.tsx";
-import { CellFacts, CellInputs, footprintCaption, GetSharedParts, LibraryFrame, MaskFacts, maskedPlaceNote, ModelNotReported, phoneLayout, useCellOutput, useMasks, usePoint, useSharedLibrary } from "@qixi/workbench";
+import { CellFacts, CellInputs, CellTags, PartNumbers, TagFilter, footprintCaption, GetLibraries, LibraryFrame, MaskFacts, maskedPlaceNote, ModelNotReported, phoneLayout, shownLibraryView, useCellOutput, useMasks, usePoint, useSharedLibrary, ViewColumn } from "@qixi/workbench";
 import { showOnSchematic } from "./show.ts";
 import { openKnowledge } from "./knowledge-open.ts";
 import { openDatasheet, openTab } from "./workbench/tabs.ts";
@@ -78,30 +78,24 @@ function modelEntryLine(e: Record<string, unknown>): string {
   const form = e["form"] === "kicad" ? "KiCad Sim fields" : String(e["language"] ?? e["form"] ?? "");
   return [e["level"], form, src.kind ? `from ${src.kind}` : "", link ? `link to ${link.cell}:${link.entry}` : v ? (v.pass ? "last checks pass" : "last checks fail") : e["form"] === "kicad" ? "" : "not validated", e["limits"] ? `leaves out: ${String(e["limits"])}` : ""].filter(Boolean).join(" · ");
 }
-/** How a cell simulates with no Sim fields, in words (R / C / L; the generic sources, switch, battery and fuse, D0511). */
-const inferred = (c: LibraryCell) => genericSimWords(c);
-
-type ViewId = "symbol" | "footprint" | "model" | "datasheet" | "sourcing" | "model3d" | "benches" | "knowledge";
-/** A cell off the board (Qixi Q0023, b6): no footprint; Footprint says what it plugs into. */
+/** A cell off the board (Qixi Q0023, b6): no footprint; its symbol says what it plugs into. */
 const offBoard = (c: LibraryCell) => c.board === "off";
-const hasFootprint = (c: LibraryCell) => Object.keys(cellPackages(c)).length > 0;
 /** A mechanical cell (a Niulang part saved as a cell, Niulang D0216): a 3D view and no symbol drawn. */
 const mechanicalOnly = (c: LibraryCell) => !!c.views.model3d && !c.symbol.pins.length && !c.symbol.graphics.length;
-const VIEWS: { id: ViewId; label: string; has(c: LibraryCell): boolean; title: string }[] = [
-  { id: "symbol", label: "Symbol", has: (c) => !mechanicalOnly(c), title: "The schematic symbol" },
-  { id: "footprint", label: "Footprint", has: (c) => hasFootprint(c) || offBoard(c), title: "The footprint of each package (KiCad's footprint libraries); an off-board part says what it plugs into" },
-  { id: "model", label: "Model", has: (c) => !!c.model || !!c.models?.length || !!inferred(c), title: "The simulation models: the cell's model entries (Qixi Q0020)" },
-  { id: "datasheet", label: "Datasheet", has: (c) => !!c.datasheet || !!c.datasheetFile, title: "The datasheet: the maker's PDF and its reading, kept in the cell's datasheet view (Qixi Q0023)" },
-  { id: "sourcing", label: "Sourcing", has: (c) => !!(c.sourcing?.mpn || c.sourcing?.lcsc), title: "Manufacturer, MPN, LCSC and distributors" },
-  { id: "model3d", label: "3D model", has: (c) => !!c.views.model3d || hasFootprint(c), title: "The part in 3D (a Niulang part's cell: its stored STEP or its preview at the defaults); without one, its footprint's 3D model, labelled" },
-  { id: "benches", label: "Benches", has: () => true, title: "The testbenches that test this part or that it fits (in libraries/testbenches/ or a project, Qixi Q0045), with its runs on each: never placed as parts" },
-  // The part's Knowledge wiki (Qixi Q0043, batch 38 b6): experience with the part, its notes; opens the Knowledge window.
-  { id: "knowledge", label: "Knowledge", has: () => true, title: "The part's Knowledge wiki: what it is, how it's used, what people learned using it (From experience), its notes and their history" },
-];
-
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
 /** A phone has no Esc: its Tools have Select. */
 const placeWords = (what: string) => (phoneLayout() ? `Tap the schematic to place ${what}. Select, in the tools at the bottom, stops.` : `Click on the schematic to place ${what} (Esc to stop).`);
+
+/** One object for the same cell and tag: what reads it does so again only when one changes. */
+const narrow = new WeakMap<LibraryCell, Map<string, LibraryCell>>();
+function narrowed(c: LibraryCell, tag: string | undefined, fields: LibraryTagField[] | undefined): LibraryCell {
+  if (!tag) return c;
+  const had = narrow.get(c) ?? new Map<string, LibraryCell>();
+  narrow.set(c, had);
+  const key = JSON.stringify([tag, fields]);
+  if (!had.has(key)) had.set(key, onlyTagged(c, tag, fields));
+  return had.get(key)!;
+}
 
 /** The parts of the open design bound to a cell (D0207 bindings), by designator. */
 function boundParts(project: ReturnType<typeof useZhinu>["project"], library: string, cell: string): { ref: string; uuid: string }[] {
@@ -111,7 +105,7 @@ function boundParts(project: ReturnType<typeof useZhinu>["project"], library: st
   for (const d of Object.values(project.sheets))
     for (const s of d.symbols) {
       const x = b[s.uuid];
-      if (x?.library === library && x.cell === cell) out.push({ uuid: s.uuid, ref: s.annotations[0]?.reference ?? s.fields["Reference"] ?? "?" });
+      if (x && samePart(x, { library, cell })) out.push({ uuid: s.uuid, ref: s.annotations[0]?.reference ?? s.fields["Reference"] ?? "?" });
     }
   return out.sort((a, c) => a.ref.localeCompare(c.ref, undefined, { numeric: true }));
 }
@@ -147,7 +141,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const dark = z.dark;
   const [libs, setLibs] = useState<LibraryInfo[]>([]);
   // KiCad's libraries are in the stack, last, when KiCad is installed and the design doesn't place them (D0335).
-  const stack = withInstalled(normalizeStack(librariesOf(z.project ?? {}).stack), libs.some((l) => l.name === KICAD_LIBRARY));
+  const stack = withJlcParts(withInstalled(normalizeStack(librariesOf(z.project ?? {}).stack), libs.some((l) => l.name === KICAD_LIBRARY)), libs.some((l) => l.name === JLC_PARTS));
   const stackKey = JSON.stringify(stack);
   /** An unbound part's link selects no library or category (batch 14 item 22): Choose a library part… picks them. */
   const unboundAsked = !!req.part && !req.library && !placedPart(z.project, req.part)?.binding;
@@ -168,9 +162,16 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const [category, setCategory] = useState<string>(req.kind ?? kicadCategory(req.library, req.cell));
   const [kicadCats, setKicadCats] = useState<{ name: string; count: number }[]>([]);
   const [cells, setCells] = useState<CellSummary[]>([]);
+  /** The tag picked, and the library whose tag it is: in another library it filters nothing (Qixi Q0580). */
+  const [tagPick, setTagPick] = useState<{ library: string; tag: string }>();
   const [cellName, setCellName] = useState(req.cell ?? "");
   const [cell, setCell] = useState<LibraryCell>();
-  const [view, setView] = useState<ViewId>("footprint");
+  /** Its views, by their folders, as the server read them (Qixi Q0598); the one picked. */
+  const [views, setViews] = useState<string[]>([]);
+  /** Its folder in the knowledge base; none for a built-in or KiCad cell. */
+  const [dir, setDir] = useState<string>();
+  const [benchesOpen, setBenchesOpen] = useState(false);
+  const [view, setView] = useState("layout");
   const [pkg, setPkg] = useState("");
   /** The other inputs (D0376): values given for the cell's parameters, over their defaults. `package` is `pkg`. */
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -191,7 +192,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const [tick, setTick] = useState(0);
   /** ＋ New library (D0231) and the Add to library form. */
   const [newLib, setNewLib] = useState(false);
-  /** Get shared parts (Qixi Q0057): open on the click, or when an agent asks for them. */
+  /** Get libraries (Qixi Q0577): open on the click, or when an agent asks for them. */
   const [getting, setGetting] = useState(false);
   const [shared] = useSharedLibrary(client);
   const sharedRef = useRef<HTMLDivElement>(null);
@@ -296,6 +297,11 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
     client.call("libraries.cell", { library, cell: cellName }).then((r) => {
       if (!live) return;
       setCell(r.cell);
+      setViews(r.views);
+      setDir(r.dir);
+      setBenchesOpen(false);
+      // It is in another library: one it moved to, or is listed from (Qixi Q0577).
+      if (r.library && r.library !== library) setLibrary(r.library);
       const own = shownRef.current;
       setTyped(new Set());
       // A placed part's own inputs when its link opened this cell; otherwise the defaults.
@@ -307,6 +313,16 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
     }, (e: Error) => live && toast(e.message));
     return () => void (live = false);
   }, [client, library, cellName]);
+
+  // Its folders changed while it is shown (an agent kept a datasheet, someone drew a symbol): the column follows.
+  const readAt = useRef(0);
+  useEffect(() => {
+    if (!client || readAt.current === tick || !library || !cellName) return;
+    readAt.current = tick;
+    let live = true; // another cell picked meanwhile: its own reading counts, not this one
+    client.call("libraries.cell", { library, cell: cellName }).then((r) => live && (setViews(r.views), setDir(r.dir)), () => undefined);
+    return () => void (live = false);
+  }, [client, tick, library, cellName]);
 
   // Search over every library (each one's cells matching the words).
   useEffect(() => {
@@ -345,10 +361,11 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   }, [client, bindTo, spec?.name, implementers]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const footprint = cell && pkg ? cellPackages(cell)[pkg]?.footprint : undefined;
+  const tag = tagPick?.library === library && !text.trim() && !real ? tagPick.tag : undefined, tagFields = libs.find((l) => l.name === library)?.tagFields;
   // Inputs → output (D0376): checked here as they change; the views for them from the server.
   const inputs = { ...vals, ...(pkg ? { [PACKAGE_PARAM]: pkg } : {}) };
   // A generic cell drawn for its inputs (the switch's poles × throws, D0511), in the style its Style chips pick.
-  const shaped = cell && library === GENERIC_LIBRARY ? parametricCell(cell, inputs) : cell;
+  const shaped = cell && library === GENERIC_LIBRARY ? parametricCell(cell, inputs) : cell && narrowed(cell, tag, tagFields);
   const gstyle = useGenericStyle(shaped, library === GENERIC_LIBRARY);
   const point = usePoint(shaped, inputs);
   const out = useCellOutput(client, library, cell?.kind === "nport" ? undefined : cell, inputs);
@@ -390,8 +407,11 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const notIn = libs.filter((l) => !inStack(l.name) && !l.error);
   const counts = new Map<string, number>();
   if (kicad) for (const c of kicadCats) counts.set(c.name, c.count);
-  else for (const c of cells) for (const k of c.categories ?? [c.kind]) counts.set(k, (counts.get(k) ?? 0) + 1);
-  const shownCells = found ?? cells.filter((c) => !category || (kicad ? c.category === category : (c.categories ?? [c.kind]).includes(category)));
+  // A cell is under each of its categories (Qixi Q0580 point 4); with a tag picked, only cells that have it.
+  const catsOf = (c: CellSummary) => c.categories ?? [c.kind];
+  const offered = tag ? cells.filter((c) => c.tags?.[tag]) : cells;
+  if (!kicad) for (const c of offered) for (const k of catsOf(c)) counts.set(k, (counts.get(k) ?? 0) + 1);
+  const shownCells = found ?? offered.filter((c) => !category || (kicad ? c.category === category : catsOf(c).includes(category)));
   const catName = categoryName;
   const generic = library === GENERIC_LIBRARY;
   const bound = cell ? boundParts(z.project, library, cell.name) : [];
@@ -403,6 +423,17 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const mismatch = own && footprint && own !== footprint ? own : undefined;
   const status = generic ? "generic" : cell?.provenance.verification.level ?? "unverified";
 
+  /** A tag picked: the cell's first part number that has it, so what is shown is one of them. */
+  const pickTag = (t: string | undefined) => {
+    setTagPick(t ? { library, tag: t } : undefined);
+    const first = t && cell && partNumbers(cell, tagFields).find((p) => p.tags.includes(t));
+    if (first) pickNumber(first.values);
+    else if (t && cell && !cells.find((x) => x.name === cell.name)?.tags?.[t]) setCellName("");
+  };
+  const pickNumber = (v: Record<string, string>) => {
+    setVals((x) => ({ ...x, ...v }));
+    if (v[PACKAGE_PARAM]) setPkg(v[PACKAGE_PARAM]);
+  };
   const addToStack = (name: string) => void stackEdits(client, stack).add(name).then((ok) => ok && setAdding(false));
   const pickLibrary = (n: string) => {
     setShown(undefined);
@@ -474,37 +505,24 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   };
 
   // One output pane, the view picked in View (batch 18 item 2, D0382; Ben: "just show one at a time, whatever view
-  // is selected"). A cell with no footprint (an n-port block, a power symbol) shows its symbol for Footprint.
-  // An off-board part (Q0023, b1/b6) shows what it plugs into under Footprint, not its symbol again.
-  const shownView: ViewId = cell && mechanicalOnly(cell) && (view === "footprint" || view === "symbol") ? "model3d" : cell && view === "footprint" && !VIEWS[1]!.has(cell) ? "symbol" : view;
-  const viewOf = VIEWS.find((v) => v.id === shownView)!;
+  // is selected"). A cell without the picked view shows the first it has; an off-board part (Q0023, b1/b6) what it plugs into, under its symbol.
+  const shownView = (cell && shownLibraryView(views, view, ...(mechanicalOnly(cell) ? ["3d"] : []))) ?? "", viewName = viewWord(shownView);
   const gen = out?.footprint.source === "generated" ? out.footprint : undefined;
-  // As placing has it: the row's own number and JLC class, the cell's only where no row has one.
-  const bought = out?.row?.identity, rowHas = (k: "lcsc" | "jlc") => !!cell?.table?.rows.some((r) => r.identity?.[k]);
-  const lcsc = bought?.lcsc ?? (rowHas("lcsc") ? undefined : cell?.sourcing?.lcsc), jlc = bought?.jlc ?? (rowHas("jlc") ? undefined : cell?.sourcing?.jlc);
   const symbolPane: ReactNode = !cell ? null : (
     <figure className="libview-box" aria-label="Symbol preview">
       <SymbolDrawing symbol={npShown?.symbol ?? shownSymbol ?? cell.symbol} dark={dark} className="libview-symbol" label={`Symbol ${(npShown?.symbol ?? shownSymbol ?? cell.symbol).libId}`} />
       {!generic && <button className="mini libview-edit" onClick={() => openSymbolEditor({ library, cell: cell.name })} title="Open this cell's symbol in the symbol editor; save, then update the parts that use it (D0233)">Edit symbol</button>}
       <figcaption className="libview-caption">{npShown?.error ? <span className="fp-warn">{npShown.error}</span> : <>{(npShown?.symbol ?? shownSymbol ?? cell.symbol).libId}{out?.symbol.source === "generated" || cell.kind === "nport" ? ` · generated: ${out?.symbol.generator ?? "zhinu.nport v1"}` : " · stored"}</>}</figcaption>
+      {offBoard(cell) && !views.includes("layout") && <OffBoardNote cell={cell} onMate={(m) => (pickLibrary(m.library), setCellName(m.cell))} />}
     </figure>
   );
-  const right: ReactNode = !cell ? null : shownView === "model3d" ? (
-    // Its own 3D view; else (b1) the footprint's 3D model, labelled as only that.
-    cell.views.model3d || !footprint ? <CellModel3D out={out} client={client} {...(offBoard(cell) ? { offBoard: true } : {})} /> : <FootprintModel3D client={client} libId={footprint} {...(gen ? { fp: gen.footprint } : {})} />
-  ) : shownView === "footprint" && offBoard(cell) && !hasFootprint(cell) ? (
-    <OffBoardNote cell={cell} onMate={(m) => (pickLibrary(m.library), setCellName(m.cell))} />
-  ) : shownView === "benches" ? (
-    <Benches client={client} cell={cell} />
-  ) : shownView === "knowledge" ? (
-    <div className="libview-empty">
-      <p>The part's Knowledge wiki: what it is, how it's used, and what people learned using it.</p>
-      <button type="button" className="primary" onClick={() => openKnowledge({ cell: `lib:${library}/${cell.name}` })}>Open the Knowledge wiki</button>
-    </div>
-  ) : view === "symbol" || view === "footprint" ? (
+  const right: ReactNode = !cell ? null : shownView === "3d" ? (
+    // The footprint's 3D model is in Layout.
+    <CellModel3D out={out} client={client} {...(offBoard(cell) ? { offBoard: true } : {})} />
+  ) : shownView === "layout" ? (
     gen ? <><FootprintView fp={gen.footprint} /><div className="libview-caption">{footprintCaption(out)}</div></>
     : <FootprintBox client={client} libId={footprint} {...(out?.footprint.source === "stored" ? { caption: footprintCaption(out) } : {})} none={<>No footprint: a symbol only{cell.kind === "power" ? " (power symbols aren't on the board)" : ""}.</>} />
-  ) : view === "model" ? (
+  ) : shownView === "models" ? (
     cell.model || cell.models?.length ? (
       <div aria-label="Model entries">
         {(cell.models?.length ?? 0) > 0 && (
@@ -514,20 +532,19 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
         )}
         {cell.model && <dl className="libview-dl">{Object.entries(cell.model.fields).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}{cell.model.subckt && <div><dt>Subcircuit</dt><dd><pre>{cell.model.subckt}</pre></dd></div>}</dl>}
       </div>
-    ) : inferred(cell) ? <div className="muted libview-empty">{inferred(cell)}</div> : <div className="muted libview-empty">No simulation model.</div>
-  ) : view === "datasheet" ? (
-    cell.datasheet || cell.datasheetFile ? <><DatasheetLink cell={cell} client={client} /><DatasheetRecords cell={cell} client={client} /></> : <div className="muted libview-empty">No datasheet.</div>
-  ) : cell.sourcing ? (
-    <dl className="libview-dl">
-      {cell.sourcing.manufacturer && <div><dt>Manufacturer</dt><dd>{cell.sourcing.manufacturer}</dd></div>}
-      {cell.sourcing.mpn && <div><dt>MPN</dt><dd>{cell.sourcing.mpn}</dd></div>}
-      {lcsc && <div><dt>LCSC</dt><dd>{lcsc}{jlc ? ` (JLC ${jlc})` : ""}</dd></div>}
-      {(cell.sourcing.alternates ?? []).length > 0 && <div><dt>Alternates</dt><dd>{cell.sourcing.alternates!.map((a) => `${a.manufacturer} ${a.mpn}`).join(", ")}</dd></div>}
-    </dl>
-  ) : <div className="muted libview-empty">No sourcing: a generic part has no manufacturer until it is bound to a real one.</div>;
+    ) : <div className="muted libview-empty">No model entry here.</div>
+  ) : shownView === "datasheet" ? (
+    <div className="libview-empty" aria-label="Datasheet links">
+      {dir && <div><button className="link" onClick={() => openPartDatasheet(library, cell.name)}>Open the datasheet</button></div>}
+      <MakersPdf cell={cell} client={client} />
+    </div>
+  ) : shownView ? (
+    // A view this window has no drawing of (a drawing, a simulation, a folder Qixi doesn't know): its files.
+    <div className="libview-empty">{viewName} isn't drawn here.{dir && <> Its files are in {dir}/views/{shownView}.</>}</div>
+  ) : <div className="muted libview-empty">No views yet.</div>;
 
   const outputPane: ReactNode = !cell ? null : shownView === "symbol" ? symbolPane : (
-    <figure className="libview-box" aria-label={shownView === "footprint" ? "Footprint preview" : viewOf.label} data-view-shown={shownView}>{right}</figure>
+    <figure className="libview-box" aria-label={shownView === "layout" ? "Footprint preview" : viewName} data-view-shown={shownView}>{right}</figure>
   );
 
   return (
@@ -543,7 +560,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
         {library ? <button className="link" onClick={() => pickLibrary(library)}>{libs.find((l) => l.name === library)?.title ?? library}</button> : <span className="muted">no library chosen</span>}
         {library && (category || cell?.kind) && <> › <button className="link" onClick={() => (setCategory(category || cell!.kind), setCellName(""))}>{catName((category || cell?.kind)!)}</button></>}
         {library && !category && !cell && <> › All</>}
-        {cell && <> › <b>{cell.name}</b> › {viewOf.label}</>}
+        {cell && <> › <b>{cell.name}</b>{shownView && <> › {viewName}</>}</>}
         {unbound && <span className="libview-binding" role="note"> · <b>{unbound.ref} in this cell</b>, not in a library</span>}
         {bindTo && <span className="libview-binding"> · choosing a part for <b>{bindTo}</b> <button className="mini" onClick={() => (setBindTo(undefined), setDry(undefined))} aria-label="Stop binding">×</button></span>}
       </>}
@@ -555,10 +572,10 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
               const chosen = l.name === library && !found;
               return (
                 <div key={l.name} className="libview-lib">
-                <button className={`libview-row${l.name === library && !found ? " on" : ""}`} aria-pressed={l.name === library && !found} data-library={l.name} onClick={() => pickLibrary(l.name)} title={`${l.description || l.title}${l.error ? ` · can't be read: ${l.error}` : ""} · ${l.location}`}>
+                <button className={`libview-row${l.name === library && !found ? " on" : ""}`} aria-pressed={l.name === library && !found} data-library={l.name} onClick={() => pickLibrary(l.name)} title={`${l.description || l.title}${l.error ? ` · can't be read: ${l.error}` : ""}${e ? "" : " · not in this cell's stack"} · ${l.location}`}>
                   <span className="libview-num" aria-label={e ? `stack position ${n + 1}` : "not in the stack"}>{e ? n + 1 : ""}</span>
                   <span className="libview-name">{l.title || l.name}{l.error ? " ⚠" : ""}</span>
-                  <span className={`libview-tag${e ? ` libview-${e.policy}` : " libview-out"}`}>{e ? said(e.policy) : "not in stack"}</span>
+                  {e && <span className={`libview-tag libview-${e.policy}`}>{said(e.policy)}</span>}
                 </button>
                 {/* The chosen library's place in the stack (D0239): its policy, order, out of the stack; or in. */}
                 {chosen && e && <div className="libview-stack"><StackTools client={client} stack={stack} index={n} /></div>}
@@ -585,7 +602,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
               <>
                 <button className="link libview-row" onClick={() => setAdding(true)} title="Put another library of the knowledge base in this cell's stack">＋ Add library</button>
                 <button className="link libview-row" onClick={() => setNewLib(true)} title="Make a new library folder in the knowledge base (libraries/<name>/)">＋ New library</button>
-                {shared && <button className="link libview-row" onClick={() => setGetting(true)} title="Parts people share: see what's there and take them into this knowledge base">Get shared parts</button>}
+                {shared && <button className="link libview-row" onClick={() => setGetting(true)} title="Shared parts and JLC parts: see what's there, take and update each">Get libraries…</button>}
               </>
             )}
         </> },
@@ -593,7 +610,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
             {found ? <div className="muted libview-note">Search results from every library</div> : (
               <>
                 {!library && <div className="muted libview-note">Not in a library: pick one, or Choose a library part below.</div>}
-                {library && !kicad && <button className={`libview-row${!category ? " on" : ""}`} aria-pressed={!category} onClick={() => (setCategory(""), setCellName(""))}><span className="libview-name">All</span><span className="libview-count">{cells.length}</span></button>}
+                {library && !kicad && <button className={`libview-row${!category ? " on" : ""}`} aria-pressed={!category} onClick={() => (setCategory(""), setCellName(""))}><span className="libview-name">All</span><span className="libview-count">{offered.length}</span></button>}
                 {[...counts].sort((a, b) => catName(a[0]).localeCompare(catName(b[0]))).map(([k, n]) => (
                   <button key={k} className={`libview-row${category === k ? " on" : ""}`} aria-pressed={category === k} data-kind={k} onClick={() => (setCategory(k), setCellName(""), setReal(undefined))}>
                     <span className="libview-name">{catName(k)}</span><span className="libview-count">{n}</span>
@@ -615,37 +632,27 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
               </>
             ) : (
               <>
+                <TagFilter cells={cells} value={tag} onPick={pickTag} />
                 {shownCells.map((c) => (
-                  <button key={`${c.library}:${c.name}`} className={`libview-row libview-cell${c.library === library && c.name === cellName ? " on" : ""}`} aria-pressed={c.library === library && c.name === cellName} data-cell={c.name} onClick={() => pickCell(c.library, c.name)} title={c.description}>
+                  <button key={`${c.library}:${c.name}`} className={`libview-row libview-cell${c.library === library && c.name === cellName ? " on" : ""}`} aria-pressed={c.library === library && c.name === cellName} data-cell={c.name} onClick={() => pickCell(c.library, c.name)} title={c.proposed ? `Proposed by an agent: keep or drop it on its card. ${c.description ?? ""}` : c.description}>
                     {c.symbol && <SymbolDrawing symbol={c.symbol} dark={dark} className="libview-icon" label="" />}
                     <span className="libview-name">{c.name}</span>
-                    {c.proposed && <span className="libview-tag" title="Proposed by an agent: keep or drop it on its card (D0388)">proposed</span>}
-                    {found && <span className="libview-tag">{c.library}</span>}
+                    {found && <span className="muted">{libs.find((l) => l.name === c.library)?.title || c.library}</span>}
                   </button>
                 ))}
                 {!shownCells.length && <div className="muted libview-note">{found ? "Nothing matches in any library." : !library ? "" : kicad && !category ? "Pick one of KiCad's libraries." : "No cells here yet."}</div>}
-                {!found && !generic && library && !kicad && <button className="link libview-row" onClick={() => openSymbolEditor({ new: true, library })} title="Draw a new cell's symbol in the symbol editor (or paste its pin table)">＋ New cell</button>}
-                {!found && !generic && library && !kicad && <button className="link libview-row" onClick={() => setAddReq({ library })} title="A part from a KiCad symbol or a pin list, with its footprint and sourcing (D0231)">＋ Add a part…</button>}
+                {!found && !generic && library && !kicad && !publicLibrary(library) && <button className="link libview-row" onClick={() => openSymbolEditor({ new: true, library })} title="Draw a new cell's symbol in the symbol editor (or paste its pin table)">＋ New cell</button>}
+                {!found && !generic && library && !kicad && !publicLibrary(library) && <button className="link libview-row" onClick={() => setAddReq({ library })} title="A part from a KiCad symbol or a pin list, with its footprint and sourcing (D0231)">＋ Add a part…</button>}
               </>
             )}
         </> },
         { label: "View", body: <>
-            {cell ? (
-              <>
-                {VIEWS.map((v) => {
-                  const has = v.has(cell);
-                  return (
-                    <button key={v.id} className={`libview-row${view === v.id ? " on" : ""}`} aria-pressed={view === v.id} data-view={v.id} onClick={() => setView(v.id)} title={v.title}>
-                      <span className="libview-name">{v.label}</span><span className={has ? "libview-has" : "libview-missing"} aria-label={has ? "has it" : "missing"}>{has ? "✓" : "–"}</span>
-                    </button>
-                  );
-                })}
-              </>
-            ) : <div className="muted libview-note">Pick a cell.</div>}
+            {cell ? <ViewColumn views={views} shown={shownView} onPick={setView} onKnowledge={dir ? () => openKnowledge({ cell: `lib:${library}/${cell.name}` }) : undefined} />
+              : <div className="muted libview-note">Pick a cell.</div>}
         </> },
       ]}
       below={<>
-        {getting && <div className="libview-bottom libview-bottom-empty" ref={sharedRef}><GetSharedParts client={client} onClose={() => setGetting(false)} onShow={pickLibrary} /></div>}
+        {getting && <div className="libview-bottom libview-bottom-empty" ref={sharedRef}><GetLibraries client={client} onClose={() => setGetting(false)} onShow={pickLibrary} /></div>}
         {addReq && (
           <div className="libview-bottom libview-bottom-empty" ref={formRef}>
             <AddToLibraryForm client={client} libs={libs} req={{ ...addReq, ...(addReq.library ? {} : library !== GENERIC_LIBRARY ? { library } : {}) }} dark={dark} onCancel={() => setAddReq(undefined)}
@@ -682,10 +689,11 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
         // Inputs → output → card (D0347 point 14, D0376; the mockup library-cells-as-functions.html); one output pane (D0382).
         inputs: (
             <CellInputs cell={shaped ?? cell} values={inputs} onChange={setInput} point={cell.kind === "nport" ? undefined : point} {...(masks ? { masks } : {})}
+              foot={<PartNumbers cell={cell} fields={tagFields} only={tag} values={inputs} onPick={(p) => pickNumber(p.values)} />}
               {...(generic && shaped && cell.kind !== "nport" ? { top: <GenericStyleChips cell={shaped} style={gstyle.style} onPick={gstyle.pick} mine={gstyle.mine} setMine={gstyle.setMine} /> } : {})}
               {...(cell.kind === "nport" && np && !bindTo ? { extra: <NPortEditor value={np} onChange={(v) => (setNp(v), setChange(undefined))} /> } : {})} />
         ),
-        output: { sub: <>{viewOf.label.toLowerCase()} for these inputs</>, body: outputPane },
+        output: { sub: shownView && <>{viewName} for these inputs</>, body: outputPane },
         card: (
             <div className="libview-card" aria-label="Part info">
               <div className="libview-card-head">
@@ -698,7 +706,15 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
               {cell.proposal && !editing && <ProposalNotice cell={cell} library={library} client={client} onDecided={(kept) => (kept ? setCell(kept) : setCell(undefined))} />}
               {spec && !editing && <GenericNotice spec={spec} implementers={implementers} onOpen={(c) => pickCell(c.library, c.name)} />}
               <CellFacts cell={cell} out={out} point={cell.kind === "nport" ? undefined : point} />
+              {!kicad && <CellTags cell={cell} fields={tagFields} onPick={(k) => (setCategory(k), setText(""), setFound(undefined))} />}
               <MaskFacts m={masks} />
+              {!views.includes("datasheet") && (cell.datasheet || cell.datasheetFile) && <MakersPdf cell={cell} client={client} />}
+              {dir && (
+                <div className="libview-chips">
+                  <button className="link" aria-expanded={benchesOpen} onClick={() => setBenchesOpen((o) => !o)} title="The testbenches that test this part or that it fits, with its runs on each">Benches</button>
+                </div>
+              )}
+              {dir && benchesOpen && <Benches client={client} cell={cell} />}
               {bound.length > 0 && (
                 <div className="libview-used">In this cell: {bound.map((b, i) => <span key={b.uuid}>{i ? ", " : ""}<button className="link" onClick={() => showOnSchematic({ type: "symbol", id: b.uuid })}>{b.ref}</button></span>)}</div>
               )}
@@ -752,41 +768,42 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   );
 }
 
-/**
- * The datasheet view's link (D0387): a URL opens as it is; a workspace path (the kept copy in the cell's datasheet view,
- * `<cell>/views/datasheet/…` since Q0023, or `common/datasheets/…` before) opens from the workspace, not the design's folder (Ben: "zhinu browser wasn't able to");
- * a path outside the workspace (a cell made before the copy was kept) isn't opened: it says how to keep one.
- */
-function DatasheetLink({ cell, client }: { cell: LibraryCell; client: SessionClient | undefined }) {
-  // The kept copy first (it opens offline), else the datasheet as given (a URL); a cell that names only the maker's URL
-  // still opens the copy its datasheet view keeps (Q0023: the reading of its part number, `source.kept`).
-  const [kept, setKept] = useState<string | undefined>(undefined);
-  const mpn = cell.sourcing?.mpn ?? cell.name;
-  useEffect(() => {
-    setKept(undefined);
-    if (!client || cell.datasheetFile) return;
-    let live = true;
-    client.call("datasheet.get", { mpn }).then((r) => live && setKept(r.datasheet?.source.kept), () => {});
-    return () => void (live = false);
-  }, [client, mpn, cell.datasheetFile]);
-  const d = cell.datasheetFile?.path ?? kept ?? cell.datasheet!;
-  const url = /^https?:/i.test(d);
-  const outside = !url && (/^([/\\~]|[A-Za-z]:)/.test(d) || d.split(/[/\\]/).includes(".."));
-  const f = cell.datasheetFile;
-  return (
-    <div className="libview-empty">
-      {outside ? (
-        <div className="muted" role="note">The datasheet is at {d}, outside the knowledge base, so it can't be opened here. Ask the chat to read it (datasheet_read with that path): the knowledge base then keeps a copy.</div>
-      ) : (
-        <button className="mini" onClick={() => openDatasheet({ tab: "pdf", ...(url ? { url: d } : { fileId: `disk:workspace:${d}` }), title: `${cell.name} datasheet` })}>Open the datasheet</button>
-      )}
-      <div className="libview-caption">{!f && kept ? <>{d.split("/").pop()} · kept in this cell's datasheet view{cell.datasheet && /^https?:/i.test(cell.datasheet) ? <> · <a href={cell.datasheet} target="_blank" rel="noreferrer">maker's copy</a></> : null}</> : f ? <>{f.name ?? d} · {/\/views\/datasheet\//.test(f.path) ? "kept in this cell's datasheet view" : "kept in the knowledge base"} · sha256 {f.sha256.slice(0, 12)}…{f.url ? <> · <a href={f.url} target="_blank" rel="noreferrer">maker's copy</a></> : null}</> : d}</div>
-    </div>
-  );
-}
+/** Qixi's reading of a part's datasheet. Its own Datasheet window is being built (claude/datasheet-chapters); until it is in, the part's Knowledge window. */
+const openPartDatasheet = (library: string, cell: string) => openKnowledge({ cell: `lib:${library}/${cell}` });
 
 /**
- * An off-board part's Footprint (Qixi Q0023, b1 / b6; Ben: "for non ic big offboard stuff like that solenoid or solar
+ * The maker's datasheet: Ben, 2027-01-01: "can you just have two links ... one linking to open manufacturer pdf datasheet
+ * in new tab, and another to open up ours". The copy kept in the knowledge base (D0387) opens in Qixi, without a network
+ * too; one outside it (a cell made before copies were kept) isn't opened: it says how to keep one.
+ */
+function MakersPdf({ cell, client }: { cell: LibraryCell; client: SessionClient | undefined }) {
+  // A cell that names only its part number or an address may have a copy in its datasheet view (Q0023: the reading, `source.kept`).
+  const [found, setFound] = useState<{ mpn: string; kept?: string | undefined }>();
+  const mpn = cell.sourcing?.mpn ?? cell.name, f = cell.datasheetFile, web = [f?.url, cell.datasheet].find((u) => u && /^https?:/i.test(u));
+  useEffect(() => {
+    if (!client || f) return;
+    let live = true;
+    client.call("datasheet.get", { mpn }).then((r) => live && setFound({ mpn, kept: r.datasheet?.source.kept }), () => {});
+    return () => void (live = false);
+  }, [client, mpn, f]);
+  const copy = f?.path ?? (found?.mpn === mpn ? found.kept : undefined) ?? (web ? undefined : cell.datasheet);
+  const outside = !!copy && (/^([/\\~]|[A-Za-z]:)/.test(copy) || copy.split(/[/\\]/).includes(".."));
+  const open = () => openDatasheet({ tab: "pdf", fileId: `disk:workspace:${copy}`, title: `${cell.name} datasheet` });
+  if (web) return <div><a href={web} target="_blank" rel="noreferrer">Maker's PDF ↗</a><div className="libview-caption">{hostOf(web)}{copy && !outside && <>, or <button className="link" onClick={open}>the copy kept here</button></>}</div></div>;
+  if (!copy) return <div className="muted">No address of the maker's PDF is noted.</div>;
+  if (outside) return <div className="muted" role="note">The maker's PDF is at {copy}, outside the knowledge base, so it can't be opened here. Ask the chat to read it (datasheet_read with that path): the knowledge base then keeps a copy.</div>;
+  return <div><button className="link" onClick={open}>Maker's PDF</button><div className="libview-caption">{f?.name ?? copy.split("/").pop()}, the copy kept here</div></div>;
+}
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+};
+
+/**
+ * Under an off-board part's symbol (Qixi Q0023, b1 / b6; Ben: "for non ic big offboard stuff like that solenoid or solar
  * panel … footprint we see the header"): it has no footprint of its own; what it plugs into, and its board-side mate
  * (its own part, with its own footprint and BOM line) to open.
  */

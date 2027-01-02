@@ -60,7 +60,7 @@ async function probeWhile(s: QixiServer, heavy: () => Promise<unknown>) {
   const t0 = performance.now();
   const call = heavy().finally(() => (running = false));
   const loops = [loop(() => other.call("prefs.get", {}), prefs), loop(async () => {
-    const r = await fetch(`http://127.0.0.1:${s.port}/kb-file/projects/ecc83-pp/ecc83-enclosure/views/3d/imported/lid.step`);
+    const r = await fetch(`http://127.0.0.1:${s.port}/kb-file/projects/ecc83-pp/ecc83-enclosure.cell/views/3d/imported/lid.step`);
     expect(r.status).toBe(200);
     await r.arrayBuffer();
   }, files)];

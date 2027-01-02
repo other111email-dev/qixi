@@ -9,7 +9,7 @@
  */
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { libraryCellFolder, libraryCellId, libraryReadmeText, OWN_PARTS_LIBRARY, parseFrontMatter } from "@zhinu/kb";
+import { bareCellPath, cellFolderOf, cellKeyOf, cellNameOf, libraryCellFolder, libraryCellId, libraryReadmeText, OWN_PARTS_LIBRARY, parseFrontMatter } from "@zhinu/kb";
 import { LIBRARY_SCHEMA_VERSION, LibraryCell, modelCellSymbol, saveLibraryCell } from "@zhinu/core";
 import { cellFolders } from "./cell-layout.ts";
 
@@ -56,8 +56,7 @@ const norm = (s: string) => s.toUpperCase().replace(/[\s_-]+/g, ""); // as core'
 /** A cell's id (its README's, else what a library cell's would be). */
 export function cellIdOf(d: string, fm: Record<string, unknown>): string {
   if (typeof fm.id === "string" && fm.id) return fm.id;
-  const [top, g, c] = d.split("/");
-  return top === "libraries" ? libraryCellId(g ?? "", String(fm.name ?? c ?? "")) : `cell-${g}-${c}`.toLowerCase();
+  return d.startsWith("libraries/") ? libraryCellId(d.split("/")[1] ?? "", String(fm.name ?? cellNameOf(d))) : `cell-${cellKeyOf(d).replace(/\//g, "-")}`.toLowerCase();
 }
 
 export interface ModelCellInfo {
@@ -94,14 +93,15 @@ export function cellForPart(cells: ModelCellInfo[], mpn: string, aliases: string
 
 /** A cell by its id, its folder (relative), the "my/<folder>" it had before Qixi Q0084, or its folder's last part / name when that is unique. */
 export function cellByRef(cells: ModelCellInfo[], ref: string): ModelCellInfo | undefined {
-  const own = /^my\//.test(ref.trim()), r = ref.trim().replace(/\/+$/, "").replace(/^my\//, "");
+  const own = /^my\//.test(ref.trim()), r = bareCellPath(ref.trim().replace(/\/+$/, "").replace(/^my\//, ""));
+  const at = (c: ModelCellInfo) => bareCellPath(c.dir);
   const k = r.toLowerCase();
   // That one was a folder, never an id: another cell may carry it as its id.
-  const folder = own ? cells.filter((c) => c.dir.endsWith(`/${r}`)) : [];
+  const folder = own ? cells.filter((c) => at(c).endsWith(`/${r}`)) : [];
   if (folder.length) return folder.find((c) => c.dir.startsWith("projects/")) ?? folder[0];
-  const exact = cells.find((c) => c.id.toLowerCase() === k || c.dir === r);
+  const exact = cells.find((c) => c.id.toLowerCase() === k || at(c) === r);
   if (exact) return exact;
-  const byName = cells.filter((c) => c.dir.endsWith(`/${r}`) || c.names.some((n) => n.toLowerCase() === k));
+  const byName = cells.filter((c) => at(c).endsWith(`/${r}`) || c.names.some((n) => n.toLowerCase() === k));
   return byName.length === 1 ? byName[0] : undefined;
 }
 
@@ -109,14 +109,15 @@ export function cellByRef(cells: ModelCellInfo[], ref: string): ModelCellInfo | 
  * A new cell in the knowledge base's own library to hold a model of a part no cell has (its files, relative to the
  * knowledge base; the library's README too when the library is new). `prov`: the model's provenance (D0111 stamp).
  */
-export function newModelCell(kb: string, part: { mpn: string; manufacturer?: string }, ports: string[], prov: Record<string, unknown>, o: { now: string; by: string; why: string; from: string; taken?: string[] }): { dir: string; id: string; library: string; files: Record<string, string> } {
+export function newModelCell(kb: string, part: { mpn: string; manufacturer?: string }, ports: string[], prov: Record<string, unknown>, o: { now: string; by: string; why: string; from: string; taken?: string[]; /** Before kbSchemaVersion 22 (the v9 migration): a folder without `.cell`. */ plain?: boolean }): { dir: string; id: string; library: string; files: Record<string, string> } {
   const lib = OWN_PARTS_LIBRARY;
   const libDir = `libraries/${lib}`;
   const files: Record<string, string> = {};
   if (!isFile(join(kb, libDir, "README.md"))) files[`${libDir}/README.md`] = libraryReadmeText({ name: lib, title: "Parts", description: "The knowledge base's own parts.", schemaVersion: LIBRARY_SCHEMA_VERSION });
   const base = libraryCellFolder(part.mpn);
   let folder = base;
-  for (let i = 2; isDir(join(kb, libDir, folder)) || (o.taken ?? []).includes(`${libDir}/${folder}`); i++) folder = `${base}_${i}`;
+  for (let i = 2; isDir(join(kb, libDir, folder)) || isDir(join(kb, libDir, cellFolderOf(folder))) || (o.taken ?? []).some((t) => bareCellPath(t) === `${libDir}/${folder}`); i++) folder = `${base}_${i}`;
+  const onDisk = o.plain ? folder : cellFolderOf(folder);
   const human = prov.origin === "human";
   const cell = LibraryCell.parse({
     id: libraryCellId(lib, folder),
@@ -133,6 +134,6 @@ export function newModelCell(kb: string, part: { mpn: string; manufacturer?: str
       verification: { level: "unverified", stale: false, history: [] },
     },
   });
-  for (const [p, t] of Object.entries(saveLibraryCell(lib, cell))) files[`${libDir}/${p}`] = t;
-  return { dir: `${libDir}/${folder}`, id: cell.id!, library: lib, files };
+  for (const [p, t] of Object.entries(saveLibraryCell(lib, cell))) files[`${libDir}/${p.replace(/^[^/]+/, onDisk)}`] = t;
+  return { dir: `${libDir}/${onDisk}`, id: cell.id!, library: lib, files };
 }

@@ -4,11 +4,12 @@
  * in the workspace's `_kb/parts-policy.json` and explained in its AGENTS.md;
  * changed through `partsPolicy.set` (people only). Shared styles only.
  */
-import { ASPECT_SOURCES, type PartAspect, type PartsPolicy, type PartsPolicyState, type SessionClient, sourceWords } from "@zhinu/core";
+import { ASPECT_SOURCES, type PartAspect, type PartsPolicy, type PartsPolicyState, type SessionClient, sourceWords, viewWord } from "@zhinu/core";
 import { useEffect, useState } from "react";
 
 const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
-const ASPECTS: [PartAspect, string][] = [["symbol", "Symbol"], ["footprint", "Footprint"], ["model", "Model"], ["model3d", "3D model"]];
+/** Each in the view it goes into, called as everywhere (Qixi Q0598). */
+const ASPECTS: [PartAspect, string][] = [["symbol", viewWord("symbol")], ["footprint", viewWord("layout")], ["model", viewWord("models")], ["model3d", viewWord("3d")]];
 
 export function PartsPolicySection({ client }: { client: SessionClient }) {
   const [st, setSt] = useState<PartsPolicyState>();

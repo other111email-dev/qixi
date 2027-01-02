@@ -1,0 +1,1795 @@
+{
+  "aliases": [
+    "GL5528",
+    "GL55-GL56",
+    "GL5516",
+    "GL5537-1",
+    "GL5537-2",
+    "GL5539",
+    "GL5549",
+    "GL5606",
+    "GL5616",
+    "GL5626",
+    "GL5637-1",
+    "GL5637-2",
+    "GL5639",
+    "GL5649"
+  ],
+  "cell": "shared-gl55-gl56",
+  "checks": [
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=7.5k pgamma=0.5 prdark=0.5Meg lux=10",
+      "id": "r10-gl5516",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 7500,
+          "from": "datasheet",
+          "rel": 0.3333,
+          "where": "p3 table, GL5516: 10 lux, 5-10 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5516 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=7.5k pgamma=0.5 prdark=0.5Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=7.5k pgamma=0.5 prdark=0.5Meg lux=100",
+      "id": "gamma-gl5516",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.5,
+          "from": "datasheet",
+          "where": "p3 table, GL5516: gamma 100/10 = 0.5, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5516 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=7.5k pgamma=0.5 prdark=0.5Meg lux=0",
+      "id": "dark-gl5516",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 500000,
+          "from": "datasheet",
+          "where": "p3 table, GL5516: dark resistance 0.5 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5516 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=15.0k pgamma=0.6 prdark=1Meg lux=10",
+      "id": "r10-gl5528",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 15000,
+          "from": "datasheet",
+          "rel": 0.3333,
+          "where": "p3 table, GL5528: 10 lux, 10-20 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5528 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=15.0k pgamma=0.6 prdark=1Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=15.0k pgamma=0.6 prdark=1Meg lux=100",
+      "id": "gamma-gl5528",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.6,
+          "from": "datasheet",
+          "where": "p3 table, GL5528: gamma 100/10 = 0.6, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5528 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=15.0k pgamma=0.6 prdark=1Meg lux=0",
+      "id": "dark-gl5528",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 1000000,
+          "from": "datasheet",
+          "where": "p3 table, GL5528: dark resistance 1 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5528 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=25.0k pgamma=0.6 prdark=2Meg lux=10",
+      "id": "r10-gl5537-1",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 25000,
+          "from": "datasheet",
+          "rel": 0.2,
+          "where": "p3 table, GL5537-1: 10 lux, 20-30 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5537-1 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=25.0k pgamma=0.6 prdark=2Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=25.0k pgamma=0.6 prdark=2Meg lux=100",
+      "id": "gamma-gl5537-1",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.6,
+          "from": "datasheet",
+          "where": "p3 table, GL5537-1: gamma 100/10 = 0.6, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5537-1 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=25.0k pgamma=0.6 prdark=2Meg lux=0",
+      "id": "dark-gl5537-1",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 2000000,
+          "from": "datasheet",
+          "where": "p3 table, GL5537-1: dark resistance 2 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5537-1 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=40.0k pgamma=0.7 prdark=3Meg lux=10",
+      "id": "r10-gl5537-2",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 40000,
+          "from": "datasheet",
+          "rel": 0.25,
+          "where": "p3 table, GL5537-2: 10 lux, 30-50 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5537-2 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=40.0k pgamma=0.7 prdark=3Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=40.0k pgamma=0.7 prdark=3Meg lux=100",
+      "id": "gamma-gl5537-2",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.7,
+          "from": "datasheet",
+          "where": "p3 table, GL5537-2: gamma 100/10 = 0.7, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5537-2 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=40.0k pgamma=0.7 prdark=3Meg lux=0",
+      "id": "dark-gl5537-2",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 3000000,
+          "from": "datasheet",
+          "where": "p3 table, GL5537-2: dark resistance 3 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5537-2 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=75.0k pgamma=0.8 prdark=5Meg lux=10",
+      "id": "r10-gl5539",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 75000,
+          "from": "datasheet",
+          "rel": 0.3333,
+          "where": "p3 table, GL5539: 10 lux, 50-100 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5539 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=75.0k pgamma=0.8 prdark=5Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=75.0k pgamma=0.8 prdark=5Meg lux=100",
+      "id": "gamma-gl5539",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.8,
+          "from": "datasheet",
+          "where": "p3 table, GL5539: gamma 100/10 = 0.8, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5539 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=75.0k pgamma=0.8 prdark=5Meg lux=0",
+      "id": "dark-gl5539",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 5000000,
+          "from": "datasheet",
+          "where": "p3 table, GL5539: dark resistance 5 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5539 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=150.0k pgamma=0.9 prdark=10Meg lux=10",
+      "id": "r10-gl5549",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 150000,
+          "from": "datasheet",
+          "rel": 0.3333,
+          "where": "p3 table, GL5549: 10 lux, 100-200 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5549 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=150.0k pgamma=0.9 prdark=10Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=150.0k pgamma=0.9 prdark=10Meg lux=100",
+      "id": "gamma-gl5549",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.9,
+          "from": "datasheet",
+          "where": "p3 table, GL5549: gamma 100/10 = 0.9, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5549 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=150.0k pgamma=0.9 prdark=10Meg lux=0",
+      "id": "dark-gl5549",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 10000000,
+          "from": "datasheet",
+          "where": "p3 table, GL5549: dark resistance 10 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5549 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=5.5k pgamma=0.5 prdark=0.5Meg lux=10",
+      "id": "r10-gl5606",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 5500,
+          "from": "datasheet",
+          "rel": 0.2727,
+          "where": "p3 table, GL5606: 10 lux, 4-7 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5606 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=5.5k pgamma=0.5 prdark=0.5Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=5.5k pgamma=0.5 prdark=0.5Meg lux=100",
+      "id": "gamma-gl5606",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.5,
+          "from": "datasheet",
+          "where": "p3 table, GL5606: gamma 100/10 = 0.5, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5606 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=5.5k pgamma=0.5 prdark=0.5Meg lux=0",
+      "id": "dark-gl5606",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 500000,
+          "from": "datasheet",
+          "where": "p3 table, GL5606: dark resistance 0.5 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5606 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=7.5k pgamma=0.6 prdark=0.8Meg lux=10",
+      "id": "r10-gl5616",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 7500,
+          "from": "datasheet",
+          "rel": 0.3333,
+          "where": "p3 table, GL5616: 10 lux, 5-10 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5616 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=7.5k pgamma=0.6 prdark=0.8Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=7.5k pgamma=0.6 prdark=0.8Meg lux=100",
+      "id": "gamma-gl5616",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.6,
+          "from": "datasheet",
+          "where": "p3 table, GL5616: gamma 100/10 = 0.6, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5616 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=7.5k pgamma=0.6 prdark=0.8Meg lux=0",
+      "id": "dark-gl5616",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 800000,
+          "from": "datasheet",
+          "where": "p3 table, GL5616: dark resistance 0.8 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5616 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=15.0k pgamma=0.6 prdark=2Meg lux=10",
+      "id": "r10-gl5626",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 15000,
+          "from": "datasheet",
+          "rel": 0.3333,
+          "where": "p3 table, GL5626: 10 lux, 10-20 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5626 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=15.0k pgamma=0.6 prdark=2Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=15.0k pgamma=0.6 prdark=2Meg lux=100",
+      "id": "gamma-gl5626",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.6,
+          "from": "datasheet",
+          "where": "p3 table, GL5626: gamma 100/10 = 0.6, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5626 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=15.0k pgamma=0.6 prdark=2Meg lux=0",
+      "id": "dark-gl5626",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 2000000,
+          "from": "datasheet",
+          "where": "p3 table, GL5626: dark resistance 2 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5626 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=25.0k pgamma=0.7 prdark=3Meg lux=10",
+      "id": "r10-gl5637-1",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 25000,
+          "from": "datasheet",
+          "rel": 0.2,
+          "where": "p3 table, GL5637-1: 10 lux, 20-30 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5637-1 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=25.0k pgamma=0.7 prdark=3Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=25.0k pgamma=0.7 prdark=3Meg lux=100",
+      "id": "gamma-gl5637-1",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.7,
+          "from": "datasheet",
+          "where": "p3 table, GL5637-1: gamma 100/10 = 0.7, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5637-1 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=25.0k pgamma=0.7 prdark=3Meg lux=0",
+      "id": "dark-gl5637-1",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 3000000,
+          "from": "datasheet",
+          "where": "p3 table, GL5637-1: dark resistance 3 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5637-1 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=40.0k pgamma=0.8 prdark=4Meg lux=10",
+      "id": "r10-gl5637-2",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 40000,
+          "from": "datasheet",
+          "rel": 0.25,
+          "where": "p3 table, GL5637-2: 10 lux, 30-50 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5637-2 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=40.0k pgamma=0.8 prdark=4Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=40.0k pgamma=0.8 prdark=4Meg lux=100",
+      "id": "gamma-gl5637-2",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.8,
+          "from": "datasheet",
+          "where": "p3 table, GL5637-2: gamma 100/10 = 0.8, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5637-2 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=40.0k pgamma=0.8 prdark=4Meg lux=0",
+      "id": "dark-gl5637-2",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 4000000,
+          "from": "datasheet",
+          "where": "p3 table, GL5637-2: dark resistance 4 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5637-2 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=75.0k pgamma=0.9 prdark=8Meg lux=10",
+      "id": "r10-gl5639",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 75000,
+          "from": "datasheet",
+          "rel": 0.3333,
+          "where": "p3 table, GL5639: 10 lux, 50-100 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5639 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=75.0k pgamma=0.9 prdark=8Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=75.0k pgamma=0.9 prdark=8Meg lux=100",
+      "id": "gamma-gl5639",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.9,
+          "from": "datasheet",
+          "where": "p3 table, GL5639: gamma 100/10 = 0.9, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5639 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=75.0k pgamma=0.9 prdark=8Meg lux=0",
+      "id": "dark-gl5639",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 8000000,
+          "from": "datasheet",
+          "where": "p3 table, GL5639: dark resistance 8 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5639 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=150.0k pgamma=0.95 prdark=15Meg lux=10",
+      "id": "r10-gl5649",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 150000,
+          "from": "datasheet",
+          "rel": 0.3333,
+          "where": "p3 table, GL5649: 10 lux, 100-200 kOhm (middle; tolerance = the range)"
+        }
+      ],
+      "quantity": "GL5649 light resistance at 10 lux",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=150.0k pgamma=0.95 prdark=15Meg lux=10\nV2 c 0 1\nX2 c 0 GL55XX pr10=150.0k pgamma=0.95 prdark=15Meg lux=100",
+      "id": "gamma-gl5649",
+      "measure": {
+        "kind": "at",
+        "vector": "log10(i(v2)/i(v1))"
+      },
+      "points": [
+        {
+          "abs": 0.1,
+          "expect": 0.95,
+          "from": "datasheet",
+          "where": "p3 table, GL5649: gamma 100/10 = 0.95, +-0.1 (p3 test conditions)"
+        }
+      ],
+      "quantity": "GL5649 gamma = lg(R10/R100)",
+      "unit": ""
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=150.0k pgamma=0.95 prdark=15Meg lux=0",
+      "id": "dark-gl5649",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "bound": "min",
+          "expect": 15000000,
+          "from": "datasheet",
+          "where": "p3 table, GL5649: dark resistance 15 MOhm (10 s after 10 lux off)"
+        }
+      ],
+      "quantity": "GL5649 dark resistance",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=15k pgamma=0.6 prdark=1Meg lux=1",
+      "id": "fig-gl5528-1lux",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 55900,
+          "from": "datasheet",
+          "rel": 0.15,
+          "where": "p5 Fig. 2, middle of the band at 1 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+        }
+      ],
+      "quantity": "GL5528 R at 1 lux vs Fig. 2",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=15k pgamma=0.6 prdark=1Meg lux=10",
+      "id": "fig-gl5528-10lux",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 14600,
+          "from": "datasheet",
+          "rel": 0.15,
+          "where": "p5 Fig. 2, middle of the band at 10 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+        }
+      ],
+      "quantity": "GL5528 R at 10 lux vs Fig. 2",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=15k pgamma=0.6 prdark=1Meg lux=100",
+      "id": "fig-gl5528-100lux",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 3760,
+          "from": "datasheet",
+          "rel": 0.15,
+          "where": "p5 Fig. 2, middle of the band at 100 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+        }
+      ],
+      "quantity": "GL5528 R at 100 lux vs Fig. 2",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=40k pgamma=0.7 prdark=3Meg lux=1",
+      "id": "fig-gl5537-2-1lux",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 134800,
+          "from": "datasheet",
+          "rel": 0.15,
+          "where": "p5 Fig. 4, middle of the band at 1 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+        }
+      ],
+      "quantity": "GL5537-2 R at 1 lux vs Fig. 4",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=40k pgamma=0.7 prdark=3Meg lux=10",
+      "id": "fig-gl5537-2-10lux",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 28800,
+          "from": "datasheet",
+          "rel": 0.15,
+          "where": "p5 Fig. 4, middle of the band at 10 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+        }
+      ],
+      "quantity": "GL5537-2 R at 10 lux vs Fig. 4",
+      "unit": "Ohm"
+    },
+    {
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=40k pgamma=0.7 prdark=3Meg lux=100",
+      "id": "fig-gl5537-2-100lux",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "points": [
+        {
+          "expect": 6060,
+          "from": "datasheet",
+          "rel": 0.15,
+          "where": "p5 Fig. 4, middle of the band at 100 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+        }
+      ],
+      "quantity": "GL5537-2 R at 100 lux vs Fig. 4",
+      "unit": "Ohm"
+    }
+  ],
+  "corners": [
+    "typ"
+  ],
+  "datasheet": {
+    "pages": "3, 5",
+    "source": "Senba GL5 series LDR datasheet (Chinese, 6 pages), LCSC C125627 (C125627.pdf), http://www.nysenba.com"
+  },
+  "default": false,
+  "entry": "fitted",
+  "file": "fitted.lib",
+  "form": "subckt",
+  "id": "model:shared-gl55-gl56:fitted",
+  "kind": "sim-model",
+  "language": "spice",
+  "level": "electrical",
+  "limits": "Static: no 30 ms rise/fall lag, no light history (the p3 conditioning at 400-600 lux for 2 h), no spectral response (the 540 / 560 nm peak; lux assumes the 2856 K test lamp), no temperature dependence (p4 temperature curve: about -15 % at -30 degC to +10 % at +30 degC, not modelled), no unit-to-unit spread (R10 is the range middle), no noise, no max voltage / power limit (150 V, 90-100 mW). Below 1 lux and above 100 lux it extrapolates the power law.",
+  "method": "Power law R = R10 (E/10 lux)^-gamma from the datasheet's own definition of gamma (p3 test conditions: gamma = lg(R10/R100)), clamped at the dark resistance. One model for all 13 rows: R10 is the middle of each row's range (the table gives a range, not a typical value), gamma and the dark resistance are the row's. Each row's numbers are passed as parameters (pr10, pgamma, prdark); defaults are GL5528. Checked per row against the p3 table, and GL5528 / GL5537-2 against the middle of their p5 illuminance-resistance bands (Fig. 2, Fig. 4), read by pixel trace on log-log axes.",
+  "name": "GL55XX",
+  "numbers": [
+    {
+      "from": "FITTED",
+      "name": "R10 (GL5528)",
+      "unit": "ohm",
+      "value": "15k (middle of 10-20k)",
+      "where": "p3 table, range middle chosen by the agent"
+    },
+    {
+      "from": "datasheet",
+      "name": "gamma (GL5528)",
+      "value": "0.6",
+      "where": "p3 table"
+    },
+    {
+      "from": "datasheet",
+      "name": "Rdark (GL5528)",
+      "unit": "ohm",
+      "value": "1Meg",
+      "where": "p3 table (a minimum)"
+    },
+    {
+      "from": "datasheet",
+      "name": "13 rows' R10 range, gamma, Rdark",
+      "value": "see the family cell's data rows",
+      "where": "p3 table"
+    },
+    {
+      "from": "FITTED",
+      "name": "dark clamp at exactly Rdark",
+      "value": "min(...)",
+      "where": "the real dark resistance is above the table's minimum and rises for minutes after the light goes off"
+    }
+  ],
+  "part": {
+    "aliases": [
+      "GL55-GL56",
+      "GL5516",
+      "GL5537-1",
+      "GL5537-2",
+      "GL5539",
+      "GL5549",
+      "GL5606",
+      "GL5616",
+      "GL5626",
+      "GL5637-1",
+      "GL5637-2",
+      "GL5639",
+      "GL5649"
+    ],
+    "manufacturer": "Senba Sensing Technology",
+    "mpn": "GL5528"
+  },
+  "pins": {
+    "1": "a",
+    "2": "b"
+  },
+  "ports": [
+    "a",
+    "b"
+  ],
+  "provenance": {
+    "by": "claude-code 2.1.325, model not reported",
+    "date": "2026-12-11T21:38:45.635Z",
+    "model": "claude-code 2.1.325, model not reported",
+    "on_behalf_of": "Ben",
+    "origin": "ai",
+    "provider": "claude-code 2.1.325 (model not reported)",
+    "verification": {
+      "level": "unverified"
+    }
+  },
+  "simModelSchemaVersion": 2,
+  "sims": [
+    "ngspice"
+  ],
+  "source": {
+    "datasheet": "Senba GL5 series LDR datasheet (Chinese, 6 pages), LCSC C125627 (C125627.pdf), http://www.nysenba.com",
+    "kind": "fitted"
+  },
+  "title": "Simulation model: GL5528",
+  "validation": {
+    "at": "2026-12-11T21:38:45.627Z",
+    "by": "claude-code 2.1.325, model not reported via claude-code 2.1.325 (model not reported)",
+    "checks": [
+      {
+        "id": "r10-gl5516",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 2499.75,
+            "error": 0,
+            "expect": 7500,
+            "from": "datasheet",
+            "got": 7500,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5516: 10 lux, 5-10 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5516 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5516",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": -1.1102230246251565e-16,
+            "expect": 0.5,
+            "from": "datasheet",
+            "got": 0.4999999999999999,
+            "pass": true,
+            "relError": -2.220446049250313e-16,
+            "where": "p3 table, GL5516: gamma 100/10 = 0.5, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5516 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5516",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 500000,
+            "from": "datasheet",
+            "got": 500000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5516: dark resistance 0.5 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5516 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5528",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 4999.5,
+            "error": 0,
+            "expect": 15000,
+            "from": "datasheet",
+            "got": 15000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5528: 10 lux, 10-20 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5528 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5528",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": 0,
+            "expect": 0.6,
+            "from": "datasheet",
+            "got": 0.6,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5528: gamma 100/10 = 0.6, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5528 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5528",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 1000000,
+            "from": "datasheet",
+            "got": 1000000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5528: dark resistance 1 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5528 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5537-1",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 5000,
+            "error": 0,
+            "expect": 25000,
+            "from": "datasheet",
+            "got": 25000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5537-1: 10 lux, 20-30 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5537-1 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5537-1",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": 1.1102230246251565e-16,
+            "expect": 0.6,
+            "from": "datasheet",
+            "got": 0.6000000000000001,
+            "pass": true,
+            "relError": 1.8503717077085943e-16,
+            "where": "p3 table, GL5537-1: gamma 100/10 = 0.6, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5537-1 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5537-1",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 2000000,
+            "from": "datasheet",
+            "got": 2000000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5537-1: dark resistance 2 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5537-1 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5537-2",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 10000,
+            "error": 0,
+            "expect": 40000,
+            "from": "datasheet",
+            "got": 40000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5537-2: 10 lux, 30-50 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5537-2 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5537-2",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": 0,
+            "expect": 0.7,
+            "from": "datasheet",
+            "got": 0.7,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5537-2: gamma 100/10 = 0.7, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5537-2 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5537-2",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 3000000,
+            "from": "datasheet",
+            "got": 3000000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5537-2: dark resistance 3 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5537-2 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5539",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 24997.5,
+            "error": 0,
+            "expect": 75000,
+            "from": "datasheet",
+            "got": 75000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5539: 10 lux, 50-100 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5539 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5539",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": 0,
+            "expect": 0.8,
+            "from": "datasheet",
+            "got": 0.8,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5539: gamma 100/10 = 0.8, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5539 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5539",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 5000000,
+            "from": "datasheet",
+            "got": 5000000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5539: dark resistance 5 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5539 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5549",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 49995,
+            "error": 0,
+            "expect": 150000,
+            "from": "datasheet",
+            "got": 150000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5549: 10 lux, 100-200 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5549 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5549",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": -1.1102230246251565e-16,
+            "expect": 0.9,
+            "from": "datasheet",
+            "got": 0.8999999999999999,
+            "pass": true,
+            "relError": -1.2335811384723962e-16,
+            "where": "p3 table, GL5549: gamma 100/10 = 0.9, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5549 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5549",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 10000000,
+            "from": "datasheet",
+            "got": 10000000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5549: dark resistance 10 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5549 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5606",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 1499.85,
+            "error": 0,
+            "expect": 5500,
+            "from": "datasheet",
+            "got": 5500,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5606: 10 lux, 4-7 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5606 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5606",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": 0,
+            "expect": 0.5,
+            "from": "datasheet",
+            "got": 0.5,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5606: gamma 100/10 = 0.5, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5606 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5606",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 500000,
+            "from": "datasheet",
+            "got": 500000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5606: dark resistance 0.5 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5606 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5616",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 2499.75,
+            "error": 0,
+            "expect": 7500,
+            "from": "datasheet",
+            "got": 7500,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5616: 10 lux, 5-10 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5616 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5616",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": 0,
+            "expect": 0.6,
+            "from": "datasheet",
+            "got": 0.6,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5616: gamma 100/10 = 0.6, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5616 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5616",
+        "pass": false,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": -1.1641532182693481e-10,
+            "expect": 800000,
+            "from": "datasheet",
+            "got": 799999.9999999999,
+            "pass": false,
+            "relError": -1.4551915228366853e-16,
+            "where": "p3 table, GL5616: dark resistance 0.8 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5616 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5626",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 4999.5,
+            "error": 0,
+            "expect": 15000,
+            "from": "datasheet",
+            "got": 15000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5626: 10 lux, 10-20 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5626 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5626",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": 0,
+            "expect": 0.6,
+            "from": "datasheet",
+            "got": 0.6,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5626: gamma 100/10 = 0.6, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5626 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5626",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 2000000,
+            "from": "datasheet",
+            "got": 2000000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5626: dark resistance 2 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5626 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5637-1",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 5000,
+            "error": 0,
+            "expect": 25000,
+            "from": "datasheet",
+            "got": 25000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5637-1: 10 lux, 20-30 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5637-1 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5637-1",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": 0,
+            "expect": 0.7,
+            "from": "datasheet",
+            "got": 0.7,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5637-1: gamma 100/10 = 0.7, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5637-1 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5637-1",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 3000000,
+            "from": "datasheet",
+            "got": 3000000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5637-1: dark resistance 3 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5637-1 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5637-2",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 10000,
+            "error": 0,
+            "expect": 40000,
+            "from": "datasheet",
+            "got": 40000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5637-2: 10 lux, 30-50 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5637-2 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5637-2",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": 1.1102230246251565e-16,
+            "expect": 0.8,
+            "from": "datasheet",
+            "got": 0.8000000000000002,
+            "pass": true,
+            "relError": 1.3877787807814457e-16,
+            "where": "p3 table, GL5637-2: gamma 100/10 = 0.8, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5637-2 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5637-2",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 4000000,
+            "from": "datasheet",
+            "got": 4000000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5637-2: dark resistance 4 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5637-2 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5639",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 24997.5,
+            "error": 0,
+            "expect": 75000,
+            "from": "datasheet",
+            "got": 75000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5639: 10 lux, 50-100 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5639 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5639",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": -1.1102230246251565e-16,
+            "expect": 0.9,
+            "from": "datasheet",
+            "got": 0.8999999999999999,
+            "pass": true,
+            "relError": -1.2335811384723962e-16,
+            "where": "p3 table, GL5639: gamma 100/10 = 0.9, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5639 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5639",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 8000000,
+            "from": "datasheet",
+            "got": 8000000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5639: dark resistance 8 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5639 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "r10-gl5649",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 49995,
+            "error": 0,
+            "expect": 150000,
+            "from": "datasheet",
+            "got": 150000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5649: 10 lux, 100-200 kOhm (middle; tolerance = the range)"
+          }
+        ],
+        "quantity": "GL5649 light resistance at 10 lux",
+        "unit": "Ohm"
+      },
+      {
+        "id": "gamma-gl5649",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0.1,
+            "error": 1.1102230246251565e-16,
+            "expect": 0.95,
+            "from": "datasheet",
+            "got": 0.9500000000000001,
+            "pass": true,
+            "relError": 1.1686558153949016e-16,
+            "where": "p3 table, GL5649: gamma 100/10 = 0.95, +-0.1 (p3 test conditions)"
+          }
+        ],
+        "quantity": "GL5649 gamma = lg(R10/R100)"
+      },
+      {
+        "id": "dark-gl5649",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 0,
+            "bound": "min",
+            "error": 0,
+            "expect": 15000000,
+            "from": "datasheet",
+            "got": 15000000,
+            "pass": true,
+            "relError": 0,
+            "where": "p3 table, GL5649: dark resistance 15 MOhm (10 s after 10 lux off)"
+          }
+        ],
+        "quantity": "GL5649 dark resistance",
+        "unit": "Ohm"
+      },
+      {
+        "id": "fig-gl5528-1lux",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 8385,
+            "error": 3816.075583024569,
+            "expect": 55900,
+            "from": "datasheet",
+            "got": 59716.07558302457,
+            "pass": true,
+            "relError": 0.0682661106086685,
+            "where": "p5 Fig. 2, middle of the band at 1 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+          }
+        ],
+        "quantity": "GL5528 R at 1 lux vs Fig. 2",
+        "unit": "Ohm"
+      },
+      {
+        "id": "fig-gl5528-10lux",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 2190,
+            "error": 400,
+            "expect": 14600,
+            "from": "datasheet",
+            "got": 15000,
+            "pass": true,
+            "relError": 0.0273972602739726,
+            "where": "p5 Fig. 2, middle of the band at 10 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+          }
+        ],
+        "quantity": "GL5528 R at 10 lux vs Fig. 2",
+        "unit": "Ohm"
+      },
+      {
+        "id": "fig-gl5528-100lux",
+        "pass": true,
+        "points": [
+          {
+            "allowed": 564,
+            "error": 7.829647264370124,
+            "expect": 3760,
+            "from": "datasheet",
+            "got": 3767.82964726437,
+            "pass": true,
+            "relError": 0.002082352995843118,
+            "where": "p5 Fig. 2, middle of the band at 100 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+          }
+        ],
+        "quantity": "GL5528 R at 100 lux vs Fig. 2",
+        "unit": "Ohm"
+      },
+      {
+        "id": "fig-gl5537-2-1lux",
+        "pass": false,
+        "points": [
+          {
+            "allowed": 20220,
+            "error": 65674.89345090889,
+            "expect": 134800,
+            "from": "datasheet",
+            "got": 200474.8934509089,
+            "pass": false,
+            "relError": 0.48720247367143094,
+            "where": "p5 Fig. 4, middle of the band at 1 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+          }
+        ],
+        "quantity": "GL5537-2 R at 1 lux vs Fig. 4",
+        "unit": "Ohm"
+      },
+      {
+        "id": "fig-gl5537-2-10lux",
+        "pass": false,
+        "points": [
+          {
+            "allowed": 4320,
+            "error": 11200,
+            "expect": 28800,
+            "from": "datasheet",
+            "got": 40000,
+            "pass": false,
+            "relError": 0.3888888888888889,
+            "where": "p5 Fig. 4, middle of the band at 10 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+          }
+        ],
+        "quantity": "GL5537-2 R at 10 lux vs Fig. 4",
+        "unit": "Ohm"
+      },
+      {
+        "id": "fig-gl5537-2-100lux",
+        "pass": false,
+        "points": [
+          {
+            "allowed": 909,
+            "error": 1921.04925987552,
+            "expect": 6060,
+            "from": "datasheet",
+            "got": 7981.04925987552,
+            "pass": false,
+            "relError": 0.31700482836229704,
+            "where": "p5 Fig. 4, middle of the band at 100 lux (geometric), read by pixel trace; +-15 % reading tolerance"
+          }
+        ],
+        "quantity": "GL5537-2 R at 100 lux vs Fig. 4",
+        "unit": "Ohm"
+      }
+    ],
+    "log": "r10-gl5516: ok\ngamma-gl5516: ok\ndark-gl5516: ok\nr10-gl5528: ok\ngamma-gl5528: ok\ndark-gl5528: ok\nr10-gl5537-1: ok\ngamma-gl5537-1: ok\ndark-gl5537-1: ok\nr10-gl5537-2: ok\ngamma-gl5537-2: ok\ndark-gl5537-2: ok\nr10-gl5539: ok\ngamma-gl5539: ok\ndark-gl5539: ok\nr10-gl5549: ok\ngamma-gl5549: ok\ndark-gl5549: ok\nr10-gl5606: ok\ngamma-gl5606: ok\ndark-gl5606: ok\nr10-gl5616: ok\ngamma-gl5616: ok\ndark-gl5616: ok\nr10-gl5626: ok\ngamma-gl5626: ok\ndark-gl5626: ok\nr10-gl5637-1: ok\ngamma-gl5637-1: ok\ndark-gl5637-1: ok\nr10-gl5637-2: ok\ngamma-gl5637-2: ok\ndark-gl5637-2: ok\nr10-gl5639: ok\ngamma-gl5639: ok\ndark-gl5639: ok\nr10-gl5649: ok\ngamma-gl5649: ok\ndark-gl5649: ok\nfig-gl5528-1lux: ok\nfig-gl5528-10lux: ok\nfig-gl5528-100lux: ok\nfig-gl5537-2-1lux: ok\nfig-gl5537-2-10lux: ok\nfig-gl5537-2-100lux: ok",
+    "modelHash": "beb4799c241c2eb1",
+    "pass": false,
+    "simulator": "ngspice-43 (shared library)"
+  }
+}

@@ -5,7 +5,7 @@
  *
  *   node fixtures/examples/toy-car/build.ts
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +14,7 @@ import { newKbFiles } from "../../../packages/kb/src/index.ts";
 import { niulangAddon } from "../../../packages/kb-niulang/src/session-addon.ts";
 import { serverEngine } from "../../../packages/niulang-engine/src/index.ts";
 import { serve } from "../../../packages/server/src/index.ts";
+import { copyProject } from "../copy-project.ts";
 
 const ID = "toy-car", YARD = `${ID}-yard`, from = "chosen for this example, not a real car's", out = join(import.meta.dirname, "project");
 const tmp = ["kb", "cfg", "cache"].map((n) => mkdtempSync(join(tmpdir(), `qixi-example-${n}-`)));
@@ -78,9 +79,8 @@ await call("motion.drive", { item: ID });
 if (!((await went(1, 0, 4)).at[2] > 70)) throw new Error("it doesn't get up the ramp");
 await call("motion.park", {});
 const dir = join(tmp[0]!, "projects", ID);
-if (!existsSync(join(dir, ID))) throw new Error(`the cell isn't at projects/${ID}/${ID} (${readdirSync(join(tmp[0]!, "projects")).join(", ")})`);
-rmSync(out, { recursive: true, force: true });
-cpSync(dir, out, { recursive: true });
+if (!existsSync(join(dir, `${ID}.cell`))) throw new Error(`the cell isn't at projects/${ID}/${ID}.cell (${readdirSync(join(tmp[0]!, "projects")).join(", ")})`);
+copyProject(dir, out);
 for (const f of readdirSync(out, { recursive: true, withFileTypes: true })) if (f.isFile() && readFileSync(join(f.parentPath, f.name), "latin1").includes(homedir())) throw new Error(`${f.name} names this computer's home folder: don't commit it`);
 s.close();
 serverEngine().close();

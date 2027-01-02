@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { KB_GUIDE, newKbFiles, sortFindings, summarize } from "@zhinu/kb";
-import { datasheetRecordFindings, cellIdFindings, leftoverWhiteboardFindings, testbenchFindings, writeTestbenchesReadmes, modelNotReportedFindings, drawingsLeftBehindFindings, orphanMeshFindings, removeOrphanMeshes, fixLinks, formatAbout, formatCheck, formatSearch, formatShow, gitSetup, initKb, jsonlFindings, listConflicts, migrateCellFiles, migrateChatLayout, migrateKbV6, migrateKbV7, migrateKbV8, migrateKbV9, migrateKbV10, migrateKbV11, migrateKbV12, migrateKbV13, migrateKbV14, migrateKbV15, migrateKbV16, migrateKbV17, migrateKbV18, migrateKbV19, migrateKbV20, migrateKbV21, knowledgeKindFindings, viewKnowledgeFindings, migrateRootLayout, migrateToProjects, resolveConflictInFile, writeMetrics, writeNode } from "@zhinu/kb-host";
+import { datasheetRecordFindings, cellIdFindings, viewFolderFindings, leftoverWhiteboardFindings, testbenchFindings, writeTestbenchesReadmes, modelNotReportedFindings, drawingsLeftBehindFindings, orphanMeshFindings, removeOrphanMeshes, fixLinks, formatAbout, formatCheck, formatSearch, formatShow, gitSetup, initKb, jsonlFindings, listConflicts, migrateCellFiles, migrateChatLayout, migrateKbV6, migrateKbV7, migrateKbV8, migrateKbV9, migrateKbV10, migrateKbV11, migrateKbV12, migrateKbV13, migrateKbV14, migrateKbV15, migrateKbV16, migrateKbV17, migrateKbV18, migrateKbV19, migrateKbV20, migrateKbV21, migrateKbV22, knowledgeKindFindings, viewKnowledgeFindings, migrateRootLayout, migrateToProjects, resolveConflictInFile, writeMetrics, writeNode } from "@zhinu/kb-host";
 import { fileURLToPath } from "node:url";
 import { mergeDriverMain } from "./kb-merge-driver.ts";
 import { openZhinuKb } from "@zhinu/kb-zhinu";
@@ -178,7 +178,9 @@ export async function runKb(args: string[], flags: KbFlags): Promise<number> {
     const v20 = migrateKbV20(resolve(dir), { dryRun: !!flags["dry-run"], by });
     // Then batch 38 b10's (Qixi Q0045; kbSchemaVersion 21: one libraries/testbenches/ folder), after b7's v20.
     const v21 = migrateKbV21(resolve(dir), { dryRun: !!flags["dry-run"], by });
-    if (flags.json) console.log(JSON.stringify({ projects: r, rootLayout: l, cellFiles: c, chatLayout: ch, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21 }, null, 2));
+    // Then Qixi Q0577, Q0578 (kbSchemaVersion 22: a cell's folder name ends in .cell), after v21.
+    const v22 = migrateKbV22(resolve(dir), { dryRun: !!flags["dry-run"], by });
+    if (flags.json) console.log(JSON.stringify({ projects: r, rootLayout: l, cellFiles: c, chatLayout: ch, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22 }, null, 2));
     else if (r.already) console.log(`${dir} is already in projects (kbSchemaVersion ${r.to}); nothing to do.`);
     else {
       console.log(`${flags["dry-run"] ? "Would move" : "Moved"} ${r.moved.length} item(s) into ${r.projects.length} project(s), kbSchemaVersion ${r.from} → ${r.to}:`);
@@ -327,6 +329,14 @@ export async function runKb(args: string[], flags: KbFlags): Promise<number> {
         if (v20.left.length) console.log(`Left where they are: ${v20.left.join(", ")}.`);
         if (v20.record) console.log(`The record is ${v20.record}.`);
       }
+      if (v22.already) console.log(`${dir} has cell folders that end in .cell (kbSchemaVersion ${v22.to}); nothing to do.`);
+      else {
+        console.log(`Cell folders end in .cell, kbSchemaVersion ${v22.from} → ${v22.to}: ${flags["dry-run"] ? "would rename" : "renamed"} ${v22.moved.length}, ${flags["dry-run"] ? "would write" : "wrote"} ${new Set(v22.rewritten).size} file(s):`);
+        for (const m of v22.moved) console.log(`  ${m.from} → ${m.to}`);
+        for (const n of v22.notes) console.log(`  ${n}`);
+        if (v22.left.length) console.log(`Left where they are: ${v22.left.join(", ")}.`);
+        if (v22.record) console.log(`The record is ${v22.record}.`);
+      }
     }
     return 0;
   }
@@ -356,7 +366,7 @@ export async function runKb(args: string[], flags: KbFlags): Promise<number> {
       const models: { severity: "warning"; code: string; path: string; message: string }[] = [...modelNotReportedFindings(resolve(dir)), ...drawingsLeftBehindFindings(resolve(dir))]; // and drawings kb v15 left (batch 35 r1)
       // 3D views' meshes whose STEP is gone (batch 41 m1, Niulang 0238): listed; --fix removes them (derived, safe to delete).
       if (flags.fix) for (const r of removeOrphanMeshes(resolve(dir))) console.log(`removed ${r} (its STEP is gone)`);
-      models.push(...orphanMeshFindings(resolve(dir)));
+      models.push(...orphanMeshFindings(resolve(dir)), ...viewFolderFindings(resolve(dir))); // and folders under views/ that are no view (Q0598)
       // Whiteboards the v17 migration found no cell for (Qixi Q0031): still in chat/whiteboards/, the person's to place.
       const boards = leftoverWhiteboardFindings(resolve(dir));
       // Knowledge still under a view, a derived/ directly under a cell (Qixi Q0037, kbSchemaVersion 19).

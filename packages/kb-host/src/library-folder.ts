@@ -9,7 +9,7 @@
  */
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, unlinkSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
-import { familyFromRecords, FAMILY_CSV, familyVariantNames, frontMatterText, isAbsolutePath, KB_LOCAL_LIBRARIES, type LocalLibraryPaths, MODEL_FILE_RE, ORDERING_CSV, parseDatasheetRecords, parseFrontMatter, spliceFamilyRecords, trimReadmeFm } from "@zhinu/kb";
+import { cellFolderOf, cellNameOf, hasCellExt, familyFromRecords, FAMILY_CSV, familyVariantNames, frontMatterText, isAbsolutePath, KB_LOCAL_LIBRARIES, type LocalLibraryPaths, MODEL_FILE_RE, ORDERING_CSV, parseDatasheetRecords, parseFrontMatter, spliceFamilyRecords, trimReadmeFm } from "@zhinu/kb";
 
 /** Folders a library keeps beside its cells (never a cell): matches core's LIBRARY_RESERVED. */
 const RESERVED = new Set(["models", "functions", "cells", "views", "knowledge", "history", "releases", "derived"]);
@@ -30,6 +30,23 @@ const list = (p: string) => {
     return [];
   }
 };
+
+/**
+ * A library's file map names each cell's folder without `.cell` (Qixi Q0578): that is the cell's name, it is the same for a
+ * library from before kbSchemaVersion 22, and core's library format never sees the ending. These two say where a cell is
+ * on the disk: its folder with the ending; one without it when that is what is there; with it for a new cell.
+ */
+export function libraryCellDir(dir: string, name: string): string {
+  const now = join(dir, cellFolderOf(name));
+  return !isDir(now) && isDir(join(dir, name)) ? join(dir, name) : now;
+}
+/** A file of the map (`<cell>/views/…`, `README.md`) → its place on the disk. */
+export function libraryFilePath(dir: string, rel: string): string {
+  const at = rel.indexOf("/"), top = at < 0 ? "" : rel.slice(0, at);
+  return !top || RESERVED.has(top.toLowerCase()) ? join(dir, rel) : join(libraryCellDir(dir, top), rel.slice(at + 1));
+}
+/** A library cell's folder in the knowledge base (`libraries/<library>/<name>.cell`), from the folder's name without the ending. */
+export const libraryCellRel = (kb: string, library: string, name: string): string => `libraries/${library}/${basename(libraryCellDir(join(kb, "libraries", library), name))}`;
 
 /** A library folder: v5 (README.md with `format: zhinu-library`) or older (library.json). */
 export function isLibraryFolder(dir: string): boolean {
@@ -60,15 +77,15 @@ const readText = (p: string) => {
  * (or remove, for a datasheet.jsonl left with no records and no sources).
  */
 function libraryWriteText(dir: string, rel: string, text: string | undefined): string | undefined {
-  if (isDsFile(rel)) return spliceFamilyRecords(readText(join(dir, rel)), text);
+  if (isDsFile(rel)) return spliceFamilyRecords(readText(libraryFilePath(dir, rel)), text);
   const m = /^([^/]+)\/README\.md$/.exec(rel);
   if (m && text !== undefined) {
-    const ds = readText(join(dir, m[1]!, DS_FILE));
+    const cell = libraryCellDir(dir, m[1]!), ds = readText(join(cell, DS_FILE));
     if (ds === undefined) return text;
     try {
       const p = parseDatasheetRecords(ds);
       if (!p.header) return text;
-      const fam = familyFromRecords(p.records, { [FAMILY_CSV]: readText(join(dir, m[1]!, "views/datasheet", FAMILY_CSV)), [ORDERING_CSV]: readText(join(dir, m[1]!, "views/datasheet", ORDERING_CSV)) });
+      const fam = familyFromRecords(p.records, { [FAMILY_CSV]: readText(join(cell, "views/datasheet", FAMILY_CSV)), [ORDERING_CSV]: readText(join(cell, "views/datasheet", ORDERING_CSV)) });
       const { fm, body } = parseFrontMatter(text);
       const trimmed = trimReadmeFm(fm, p.header, familyVariantNames(fam));
       return JSON.stringify(trimmed) === JSON.stringify(fm) ? text : frontMatterText(trimmed, body);
@@ -93,30 +110,35 @@ function isLibraryPart(readme: string | undefined): boolean {
   }
 }
 
-/** The library format's files of a folder (relative paths → text). */
+/** The library format's files of a folder (relative paths, a cell's folder without `.cell` → text). */
 export function readLibraryFolderFiles(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
-  const add = (rel: string) => {
-    if (isFile(join(dir, rel))) out[rel] = readFileSync(join(dir, rel), "utf8");
+  const add = (rel: string, at = join(dir, rel)) => {
+    if (isFile(at)) out[rel] = readFileSync(at, "utf8");
   };
   add("README.md");
   add("library.json");
   for (const f of list(join(dir, "cells"))) if (f.endsWith(".json")) add(`cells/${f}`);
-  for (const d of list(dir)) {
-    if (d.startsWith(".") || RESERVED.has(d.toLowerCase()) || !isDir(join(dir, d))) continue;
-    if (!isFile(join(dir, d, "README.md"))) continue;
-    add(`${d}/README.md`);
+  const all = new Set(list(dir));
+  for (const folder of all) {
+    const d = cellNameOf(folder), base = join(dir, folder);
+    if (folder.startsWith(".") || RESERVED.has(folder.toLowerCase()) || !isDir(base)) continue;
+    // Both `X` and `X.cell`: the one with the ending is the cell (kb check says that two have its id).
+    if (!hasCellExt(folder) && all.has(cellFolderOf(folder))) continue;
+    if (!isFile(join(base, "README.md"))) continue;
+    const addIn = (rel: string) => add(`${d}/${rel}`, join(base, rel));
+    addIn("README.md");
     // Only a library part's files (batch 35 r1, batch 34 review B #3): a bench or a designed cell beside the parts
     // (`testbench_for`, cell.create in a library, D0514) has no partKind, and its schematic, simulations and knowledge
     // aren't the library format's. Not read (the library cache doesn't parse them), so a save never touches them.
     if (!isLibraryPart(out[`${d}/README.md`])) continue;
-    add(`${d}/table.jsonl`);
+    addIn("table.jsonl");
     // Exactly the files the library format reads (library-layout.ts's libraryCellFiles and libraryCellFromFiles): other
     // files in the cell's views and knowledge (the datasheet view, Niulang's 3D and assembly, a drawing, knowledge.jsonl)
     // are the other tools', so writeLibraryCells can't remove them.
-    for (const v of LIBRARY_VIEW_FILES) add(`${d}/${v}`);
+    for (const v of LIBRARY_VIEW_FILES) addIn(v);
     // The model view (library format v7, Qixi Q0020): each entry's entry.json and its model file.
-    for (const e of list(join(dir, d, "views", "models"))) for (const f of list(join(dir, d, "views", "models", e))) if (f === "entry.json" || MODEL_FILE_RE.test(f)) add(`${d}/views/models/${e}/${f}`);
+    for (const e of list(join(base, "views", "models"))) for (const f of list(join(base, "views", "models", e))) if (f === "entry.json" || MODEL_FILE_RE.test(f)) addIn(`views/models/${e}/${f}`);
   }
   return out;
 }
@@ -124,7 +146,7 @@ export function readLibraryFolderFiles(dir: string): Record<string, string> {
 /** Newest change among a library folder's format files (for a reader's cache). */
 export function libraryFolderStamp(dir: string): number {
   let t = 0;
-  for (const rel of Object.keys(readLibraryFolderFiles(dir))) t = Math.max(t, statSync(join(dir, rel)).mtimeMs);
+  for (const rel of Object.keys(readLibraryFolderFiles(dir))) t = Math.max(t, statSync(libraryFilePath(dir, rel)).mtimeMs);
   for (const d of [dir, join(dir, "cells")]) if (isDir(d)) t = Math.max(t, statSync(d).mtimeMs);
   return t;
 }
@@ -143,7 +165,7 @@ export function writeLibraryFolderFiles(dir: string, files: Record<string, strin
   const order = Object.entries(files).sort(([a], [b]) => Number(isDsFile(b)) - Number(isDsFile(a)) || Number(/\.csv$/.test(b)) - Number(/\.csv$/.test(a)));
   for (const [rel, given] of order) {
     if (only && !only.includes(rel)) continue;
-    const p = join(dir, rel);
+    const p = libraryFilePath(dir, rel);
     const text = libraryWriteText(dir, rel, given);
     if (text === undefined) {
       if (isDsFile(rel) && isFile(p)) {
@@ -161,9 +183,9 @@ export function writeLibraryFolderFiles(dir: string, files: Record<string, strin
 
 /** Remove one cell's folder files (v5) and the folder when nothing else is left in it; a v4 `cells/<f>.json` too. */
 export function removeLibraryCellFiles(dir: string, folder: string, legacyFile?: string): void {
-  const base = join(dir, folder);
+  const base = libraryCellDir(dir, folder);
   const known = Object.keys(readLibraryFolderFiles(dir)).filter((r) => r.startsWith(`${folder}/`));
-  for (const r of known) unlinkSync(join(dir, r));
+  for (const r of known) unlinkSync(libraryFilePath(dir, r));
   const prune = (p: string) => {
     if (!isDir(p)) return;
     for (const n of list(p)) prune(join(p, n));
@@ -183,6 +205,7 @@ export function writeLibraryCells(dir: string, files: Record<string, string>, fo
   const written = writeLibraryFolderFiles(dir, files, only);
   const removed: string[] = [];
   for (const f of folders) {
+    const cell = libraryCellDir(dir, f);
     for (const rel of before) {
       if (!rel.startsWith(`${f}/`) || rel === `${f}/README.md` || rel in files) continue;
       // Model entries other than `kicad` (Qixi Q0020) are the model tools' (sim.model.*): a cell save never removes them.
@@ -191,19 +214,19 @@ export function writeLibraryCells(dir: string, files: Record<string, string>, fo
       if (isDsFile(rel)) {
         const t = libraryWriteText(dir, rel, undefined);
         if (t !== undefined) {
-          if (t !== readText(join(dir, rel))) writeAtomic(join(dir, rel), t);
+          if (t !== readText(libraryFilePath(dir, rel))) writeAtomic(libraryFilePath(dir, rel), t);
           continue;
         }
       }
-      unlinkSync(join(dir, rel));
+      unlinkSync(libraryFilePath(dir, rel));
       removed.push(rel);
     }
     const prune = (p: string) => {
       if (!isDir(p)) return;
       for (const n of list(p)) prune(join(p, n));
-      if (p !== join(dir, f) && !list(p).length) rmdirSync(p);
+      if (p !== cell && !list(p).length) rmdirSync(p);
     };
-    prune(join(dir, f));
+    prune(cell);
   }
   return { written, removed };
 }

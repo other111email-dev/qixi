@@ -37,6 +37,8 @@ import {
   PROJECT_FILE, PROJECTS_DIR, readCellReadme, readProjectReadme, UNITS_DIR, VIEWS_DIR, viewsAgreeWithKind,
   KB_AGENTS_PART, OLD_AGENTS, OLD_PROJECTS_READMES, PROJECTS_README_V6, rewriteOwnershipV6, withZhinuPart,
 } from "@zhinu/kb";
+import { cellFolders } from "./cell-walk.ts";
+export { cellFolders };
 import { librariesStep, technologiesStep } from "./libraries-technologies-v6.ts";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -308,30 +310,53 @@ export function runKbStep(kb: string, step: V6Step, now: string, by: string, dry
 // Text rewrites for paths that moved.
 
 const NAME_CHAR = /[\w.\-]/;
-/**
- * Replace whole-segment mentions of `from` paths by `to` (longest first). Same string when nothing matched. A key in
- * `exact` matches only itself, not as a prefix of a longer path (a folder whose files went to different places).
- */
-export function rewritePaths(text: string, moves: ReadonlyMap<string, string>, exact: ReadonlySet<string> = new Set()): string {
-  let out = text;
-  for (const from of [...moves.keys()].sort((a, b) => b.length - a.length || a.localeCompare(b))) {
-    const to = moves.get(from)!;
-    let i = out.indexOf(from);
-    if (i < 0) continue;
-    let res = "";
-    let last = 0;
-    while (i >= 0) {
-      const before = i > 0 ? out[i - 1]! : "";
-      const after = out[i + from.length] ?? "";
-      if ((!before || (!NAME_CHAR.test(before) && before !== "/")) && (!after || !NAME_CHAR.test(after)) && !(after === "/" && exact.has(from))) {
-        res += out.slice(last, i) + to;
-        last = i + from.length;
-      }
-      i = out.indexOf(from, i + from.length);
-    }
-    out = res + out.slice(last);
+/** As in a Markdown link; a name that isn't valid text stays as it is. */
+export const encoded = (p: string): string => {
+  try {
+    return encodeURI(p);
+  } catch {
+    return p;
   }
-  return out;
+};
+/**
+ * Replace whole-segment mentions of `from` paths by `to`, the longest that fits at each place, in one pass: what was put
+ * in is never matched again. Same string when nothing matched. A key in `exact` matches only itself, not as a prefix of a
+ * longer path (a folder whose files went to different places). `stay`: paths that don't move but may begin like one that
+ * does (`amp 2` or `电机座` beside `amp` and `电机`): a mention of one is left whole.
+ */
+export function rewritePaths(text: string, moves: ReadonlyMap<string, string>, exact: ReadonlySet<string> = new Set(), stay: Iterable<string> = []): string {
+  // A Markdown link has a path with its spaces and letters encoded.
+  const both = (p: string, q: string): [string, string][] => (encoded(p) === p ? [[p, q]] : [[encoded(p), encoded(q)], [p, q]]);
+  const to = new Map([...[...stay].flatMap((p) => both(p, p)), ...[...moves].flatMap(([p, q]) => both(p, q))]);
+  // By how they begin, so that a place in the text is compared with few of them.
+  const byStart = new Map<string, string[]>();
+  for (const from of [...to.keys()].filter(Boolean).sort((a, b) => b.length - a.length || (a < b ? -1 : 1))) {
+    const start = /^[^/]*\/?/.exec(from)![0];
+    (byStart.get(start) ?? byStart.set(start, []).get(start)!).push(from);
+  }
+  const hits = (from: string, i: number): boolean => {
+    if (!text.startsWith(from, i)) return false;
+    const end = i + from.length, next = text[end] ?? "";
+    // A full stop that ends a sentence is no part of the name.
+    const after = next === "." && !NAME_CHAR.test(text[end + 1] ?? "") ? "" : next;
+    return (!after || !NAME_CHAR.test(after)) && !(after === "/" && exact.has(from));
+  };
+  const found: { at: number; from: string }[] = [];
+  for (const [start, keys] of byStart)
+    for (let i = text.indexOf(start); i >= 0; i = text.indexOf(start, i + 1)) {
+      const before = i > 0 ? text[i - 1]! : "";
+      if (before && (NAME_CHAR.test(before) || before === "/")) continue;
+      const from = keys.find((k) => hits(k, i));
+      if (from) found.push({ at: i, from });
+    }
+  if (!found.length) return text;
+  let out = "", last = 0;
+  for (const { at, from } of found.sort((a, b) => a.at - b.at || b.from.length - a.from.length)) {
+    if (at < last) continue;
+    out += text.slice(last, at) + to.get(from)!;
+    last = at + from.length;
+  }
+  return out + text.slice(last);
 }
 
 /** Text files a path rewrite looks into (never the design's sheets: they don't name folders). */
@@ -352,21 +377,6 @@ function rewriteAll(ctx: StepContext, roots: string[], moves: Map<string, string
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The cells.
-
-/** Cell folders (relative): `projects/<p>/<cell>` and `libraries/<lib>/<cell>` holding a cell file, `hardware/` or `mechanical/`. */
-export function cellFolders(kb: string): string[] {
-  const out: string[] = [];
-  for (const top of [PROJECTS_DIR, "libraries"])
-    for (const g of entries(join(kb, top))) {
-      if (g.startsWith(".") || !isDir(join(kb, top, g))) continue;
-      for (const c of entries(join(kb, top, g))) {
-        const d = `${top}/${g}/${c}`;
-        if (c.startsWith(".") || c.startsWith("_") || !isDir(join(kb, d))) continue;
-        if ([LEGACY_CELL_JSON, LEGACY_ITEM_JSON, LEGACY_HARDWARE_DIR, LEGACY_MECHANICAL_DIR, VIEWS_DIR].some((n) => lexists(join(kb, d, n))) || (isFile(join(kb, d, "README.md")) && !!safeCellReadme(quiet, d, readText(join(kb, d, "README.md")) ?? ""))) out.push(d);
-      }
-    }
-  return out;
-}
 
 /** e8's main-cell rule, Ben's explicit choice for his ecc83-pp (two tops; "main: ecc83-in-enclosure"). */
 const EXPLICIT_MAIN: Record<string, string> = { "project-ecc83-pp": "ecc83-in-enclosure" };

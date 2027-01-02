@@ -106,7 +106,7 @@ async function writer(meta: Record<string, unknown> | undefined): Promise<Writer
 server.registerTool("kb_write", {
   description: "Add or update one node, checked before it is written: where its kind lives (_kb/ownership.md), stale quotes, contradictions, broken links, duplicate ids. In warn mode it is written and problems come back with how to fix them; in block mode it is refused until fixed. Markdown files hold one node (fields become front matter, body is the text); JSON collection files and .jsonl logs hold many (log lines are append-only). Provenance is recorded for you. Prefer `about` to links, link instead of copying, and use `claims` for values.",
   inputSchema: {
-    path: z.string().describe("File relative to the knowledge base, e.g. production/units/0042/record.md, projects/pb/pb/knowledge/facts.json, production/units/0042/log.jsonl"),
+    path: z.string().describe("File relative to the knowledge base, e.g. production/units/0042/record.md, projects/pb/pb.cell/knowledge/facts.json, production/units/0042/log.jsonl"),
     node: z.record(z.string(), z.unknown()).describe("The node's fields: id (required, stable), kind (required), title, about, is, links [{rel, to, hint}], claims {property: value}, quotes [{from}], aliases, and any of your own."),
     body: z.string().optional().describe("Markdown files only: the text below the front matter (kept as it is when omitted)."),
   },

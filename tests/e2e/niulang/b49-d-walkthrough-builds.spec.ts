@@ -157,7 +157,7 @@ test("Niulang: with less motion a step's parts are shown off their place, then i
 
 test("Niulang: a way in that couldn't be checked says so, and Look again checks it", async ({ page }) => {
   // As the engine leaves it when it stops during a check.
-  const at = join(readFileSync(join(tmpdir(), `niulang-e2e-root-${PORT}`), "utf8").trim(), "projects", ASM, ASM, "knowledge/answers.jsonl");
+  const at = join(readFileSync(join(tmpdir(), `niulang-e2e-root-${PORT}`), "utf8").trim(), "projects", ASM, `${ASM}.cell`, "knowledge/answers.jsonl");
   writeFileSync(at, readFileSync(at, "utf8").split("\n").map((l) => {
     if (!l.includes("assembly-walkthrough")) return l;
     const n = JSON.parse(l) as { steps: { way?: { key: string; unchecked?: string } }[] };

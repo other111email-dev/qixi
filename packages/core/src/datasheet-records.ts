@@ -7,8 +7,6 @@
  *   stay as they are. Records the reading has no place for (variants, ordering, claims with conditions or variants, a
  *   family's column claims, issues, second sources) are kept as they are when a reading is saved.
  * - `migrateReadingV3`: a `datasheet.json` (D0135, datasheetSchemaVersion 3) → records (kbSchemaVersion 18).
- * - `claimsToSchema5`: an older datasheet.jsonl, brought to schemaVersion 5 when it is read (Q0579) and written so at its
- *   next save, as Zhinü's other versioned files are: no step for the whole knowledge base.
  * - The record tools: add / edit a claim, add a figure from traced points (CSV), raise an issue, add a source, list
  *   claims by quantity / variant / condition; `datasheetFindings` (unknown words, unreadable lines) and
  *   `pinFindings` (the symbol against the pin claims: a mismatch is a finding, never an overwrite; Ben, 2026-12-14:
@@ -18,10 +16,10 @@
  */
 import {
   agentBy, csvColumn, csvHeader, csvText, datasheetRecordsText, DATASHEET_RECORDS_SCHEMA_VERSION, type DsHeader, type DsParsed, type DsProblem, type DsRecord, type DsRecordBy, type DsSource,
-  type DsMatched, type DsPrinted, isDataFile, ISSUE_TYPES, PRINTED_FIELDS, TIMING_COLUMNS, parseCsv, parseDatasheetRecords, recordProblem, type INVENTORY_TAKEN, type INVENTORY_WHAT, type POINTS_READ, type DsFrom,
+  isDataFile, ISSUE_TYPES, parseCsv, parseDatasheetRecords, recordProblem,
 } from "@zhinu/kb";
 import { type DatasheetDoc, DatasheetDoc as DatasheetDocSchema, DATASHEET_KIND, DATASHEET_SCHEMA_VERSION, datasheetSlug, type DsBy, type DsCharRow, type DsDispute, type DsDrawing, type DsEdit, type DsFigure, type DsPinRow, type DsRef, migrateDatasheet } from "./datasheet.ts";
-import { conditionsAt, conditionUnit, conditionValue, isStandardUnit, knownQuantity, QUANTITIES_VERSION, quantityEntry, quantityFor, todaysName, unitFor } from "./quantities.ts";
+import { knownQuantity, quantityFor } from "./quantities.ts";
 import type { DatasheetViewResult } from "./datasheet-protocol.ts";
 
 type Obj = Record<string, unknown>;
@@ -37,70 +35,12 @@ export interface DatasheetView extends DsParsed {
 /** datasheet.jsonl's text and its data files → a view (a file with no header gets an empty one, said in problems). */
 export function parseDatasheetView(text: string, files: Record<string, string> = {}, mpn = ""): DatasheetView {
   const p = parseDatasheetRecords(text);
-  const header = p.header ?? { kind: "datasheet" as const, schemaVersion: DATASHEET_RECORDS_SCHEMA_VERSION, part: { mpn }, sources: [] };
-  return claimsToSchema5({ ...p, header, files });
+  return { ...p, header: p.header ?? { kind: "datasheet", schemaVersion: DATASHEET_RECORDS_SCHEMA_VERSION, part: { mpn }, sources: [] }, files };
 }
 /** A view → datasheet.jsonl's text. */
 export const datasheetViewText = (v: Pick<DatasheetView, "header" | "records" | "kept">) => datasheetRecordsText(v.header, v.records, v.kept);
 /** The data files a view's records name (view-relative). */
 export const viewDataFiles = (records: DsRecord[]) => [...new Set(records.flatMap((r) => [r.data, r.table, typeof r.column === "string" ? r.column.split("#")[0] : undefined]).filter(isDataFile))];
-
-// ---------------------------------------------------------------------------------------------------------------------
-// As printed, beside Qixi's names (Q0579)
-
-const printedOf = (r: DsRecord | undefined): DsPrinted => (isObj(r?.printed) ? (r.printed as DsPrinted) : {});
-const matchedFrom = (r: DsRecord | undefined): NonNullable<DsMatched["from"]> => (isObj(r?.matched) && isObj(r.matched.from) ? (r.matched.from as NonNullable<DsMatched["from"]>) : {});
-/** What a claim's symbol, name and unit read as: the page's words where they are known, else what the record has. */
-const wordsOf = (r: DsRecord) => {
-  const p = printedOf(r);
-  return { symbol: p.symbol ?? str(r.symbol), parameter: p.name ?? str(r.parameter ?? r.label ?? r.quantity), unit: p.unit ?? matchedFrom(r).unit ?? str(r.unit) };
-};
-const str = (v: unknown) => (v === undefined || v === null ? "" : String(v));
-const withList = (by: DsRecordBy): DsMatched => ({ ...by, list: QUANTITIES_VERSION });
-/** Plain code's match: by the shared list, nobody has compared it with the page. */
-const codeMatch = (how: string, at?: string): DsMatched => withList({ kind: "extracted", id: "shared list of quantities", ...(at ? { at } : {}), how });
-/** `at` with today's names and our units (the numbers as they stand). */
-const standardAt = (at: Record<string, unknown>): Record<string, string> => Object.fromEntries(Object.entries(at).map(([k, v]) => [todaysName(k), conditionValue(str(v))]));
-
-/**
- * Records at schema 4 or older → schema 5. Plain code, and it never pretends: what was in `symbol`, `parameter` and `unit`
- * becomes `printed` only where plain code had copied it out of the PDF's own table (the "pdf-text" reader's rows, not
- * edited since). Everywhere else those fields stay, known only as what Qixi had. Our older names and unit spellings become
- * today's, with the old ones in `matched.from`; a sentence that says its conditions plainly gets them in `at` too; a unit we don't know stays as it is (and is flagged). No number changes.
- */
-export function claimsToSchema5(v: DatasheetView, now = new Date().toISOString()): DatasheetView {
-  if (v.header.schemaVersion >= 5) return v;
-  const records = v.records.map((o): DsRecord => {
-    if (o.kind !== "claim" || o.quantity === "pin") return o;
-    const r: DsRecord = { ...o };
-    const from: NonNullable<DsMatched["from"]> = {};
-    if (typeof o.quantity === "string" && todaysName(o.quantity) !== o.quantity) [r.quantity, from.quantity] = [todaysName(o.quantity), o.quantity];
-    const unit = typeof o.unit === "string" ? unitFor(o.unit) : undefined;
-    if (unit !== undefined && unit !== o.unit) r.unit = unit;
-    const at = isObj(o.at) ? standardAt(o.at) : undefined;
-    if (at && JSON.stringify(at) !== JSON.stringify(o.at) && Object.keys(at).length === Object.keys(o.at as Obj).length) [r.at, from.at] = [at, o.at as Record<string, string>];
-    if (!o.at && typeof o.conditions === "string") {
-      const c = conditionsAt(o.conditions);
-      if (!c.rest.length && Object.keys(c.at).length) r.at = c.at;
-    }
-    const fromPage = o.by?.kind === "extracted" && o.by.id.startsWith("pdf-text") && !o.family && typeof o.column !== "string";
-    if (fromPage) {
-      const printed: DsPrinted = { ...(o.symbol ? { symbol: str(o.symbol) } : {}), ...(o.parameter ? { name: str(o.parameter) } : {}), ...(o.unit ? { unit: str(o.unit) } : {}) };
-      if (Object.keys(printed).length) r.printed = printed;
-      delete r.symbol;
-      if (r.quantity && printed.name) delete r.parameter;
-    } else if (r.unit !== o.unit) from.unit = str(o.unit);
-    if (Object.keys(from).length || (fromPage && r.quantity)) r.matched = { ...codeMatch(fromPage ? "the page's own words looked up in the shared list" : "an older name or spelling of Qixi's own brought to today's; not compared with the datasheet", now), ...(Object.keys(from).length ? { from } : {}) };
-    return r;
-  });
-  return { ...v, header: { ...v.header, schemaVersion: DATASHEET_RECORDS_SCHEMA_VERSION }, records };
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// The part's class: the header's word may be any (a library says "bjt"); the reading's picks a model template.
-
-const TEMPLATE_CLASS: Record<string, DatasheetDoc["partClass"]> = { ldo: "ldo", linear_regulator: "ldo", opamp: "opamp", diode: "diode" };
-const templateClass = (c: unknown): DatasheetDoc["partClass"] => (typeof c === "string" ? TEMPLATE_CLASS[c] : undefined) ?? "other";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Provenance and places
@@ -143,8 +83,8 @@ export function readingFromView(v: DatasheetView, viewDir: string): DatasheetDoc
     const ref = fromToRef(r.from);
     const cond = typeof r.conditions === "string" ? r.conditions : conditionsText(r.at);
     return {
-      id: r.id, ...wordsOf(r), conditions: cond,
-      min: String(r.min ?? ""), typ: String(r.typ ?? r.value ?? ""), max: String(r.max ?? ""),
+      id: r.id, parameter: String(r.parameter ?? r.label ?? r.quantity ?? ""), symbol: String(r.symbol ?? ""), conditions: cond,
+      min: String(r.min ?? ""), typ: String(r.typ ?? r.value ?? ""), max: String(r.max ?? ""), unit: String(r.unit ?? ""),
       ...(ref ? { ref } : {}), by: byFromRecord(r.by), ...(isObj(r.checked) ? { checked: r.checked as { by: string; at: string } } : {}),
     };
   });
@@ -193,7 +133,7 @@ export function readingFromView(v: DatasheetView, viewDir: string): DatasheetDoc
       ...(cur?.rev ? { revision: cur.rev } : {}), ...(cur?.date ? { date: cur.date } : {}), ...(cur?.literature ? { literature: cur.literature } : {}),
       ...(kept ? { kept } : {}), ...(cur?.sha256 ? { sha256: cur.sha256 } : {}),
     },
-    partClass: templateClass(partClass),
+    partClass: typeof partClass === "string" ? partClass : "other",
     packages: Array.isArray(packages) ? packages : [],
     pins, characteristics, figures, drawings, revisions, disputes,
     extraction: isObj(extraction) ? extraction : { method: "", at: "", tables: [], notes: [] },
@@ -254,7 +194,7 @@ export function viewFromReading(doc: DatasheetDoc, prev: DatasheetView | undefin
   for (const o of prevSources) if (!used.has(o.id)) sources.push(o);
 
   const { id, title, part, partClass, packages, extraction, provenance, kind: _k, datasheetSchemaVersion: _v, source: _s, pins, characteristics, figures, drawings, revisions: _r, disputes, edits, ...rest } = doc as DatasheetDoc & Obj;
-  const header: DsHeader = { ...(prev?.header ?? {}), ...rest, kind: "datasheet", schemaVersion: DATASHEET_RECORDS_SCHEMA_VERSION, id, title, part, partClass: prev && templateClass(prev.header.partClass) === partClass ? prev.header.partClass ?? partClass : partClass, packages, extraction, ...(provenance ? { provenance } : {}), sources } as DsHeader;
+  const header: DsHeader = { ...(prev?.header ?? {}), ...rest, kind: "datasheet", schemaVersion: DATASHEET_RECORDS_SCHEMA_VERSION, id, title, part, partClass, packages, extraction, ...(provenance ? { provenance } : {}), sources } as DsHeader;
 
   const records: DsRecord[] = [];
   const files: Record<string, string> = { ...(prev?.files ?? {}) };
@@ -270,26 +210,19 @@ export function viewFromReading(doc: DatasheetDoc, prev: DatasheetView | undefin
   }
   for (const r of characteristics) {
     const o = p("claim", r.id);
-    const n: DsRecord = { kind: "claim", id: r.id, by: byToRecord(r.by, o?.by) };
-    for (const k of ["min", "typ", "max"] as const) if (r[k]) n[k] = r[k];
+    const n: DsRecord = {
+      kind: "claim", id: r.id, parameter: r.parameter, by: byToRecord(r.by, o?.by),
+      ...(o?.quantity ? {} : quantityFor(r.parameter) ?? quantityFor(r.symbol) ? { quantity: quantityFor(r.parameter) ?? quantityFor(r.symbol) } : {}),
+    };
+    for (const k of ["symbol", "min", "typ", "max", "unit"] as const) if (r[k]) n[k] = r[k];
     // Conditions as printed, unless they are the text of the record's structured `at` (then `at` is kept alone).
     if (r.conditions && r.conditions !== conditionsText(o?.at)) n.conditions = r.conditions;
     const from = refToFrom(r.ref, curId, o?.from as Obj);
     if (from) n.from = from;
     if (r.checked) n.checked = r.checked;
     const m = merge(n);
-    for (const k of ["min", "typ", "max", "conditions", "checked"]) if (!(k in n) && k in m && (k !== "conditions" || r.conditions !== conditionsText(o?.at))) delete m[k];
-    // The reading shows a record's one `value` as its typ: unchanged, it stays the value and no typ is added; changed, it is a typ.
-    if (o?.value !== undefined && o.typ === undefined) delete m[r.typ === str(o.value) ? "typ" : "value"];
-    else if (o?.value !== undefined && !r.typ) delete m.value;
-    // A new or changed sentence: `at` is what it says plainly, or nothing (what was taken from the old one doesn't hold).
-    const sentence = typeof n.conditions === "string" ? n.conditions : undefined;
-    if (sentence !== undefined && sentence !== o?.conditions) {
-      const c = conditionsAt(sentence);
-      if (!c.rest.length && Object.keys(c.at).length) m.at = c.at;
-      else delete m.at;
-    }
-    takeWords(m, r, o);
+    for (const k of ["symbol", "min", "typ", "max", "unit", "conditions", "checked"]) if (!(k in n) && k in m && (k !== "conditions" || r.conditions !== conditionsText(o?.at))) delete m[k];
+    if (o?.value !== undefined && !r.typ) delete m.value;
     records.push(m);
   }
   for (const f of figures) {
@@ -329,7 +262,7 @@ export function viewFromReading(doc: DatasheetDoc, prev: DatasheetView | undefin
   const doneKeys = new Set(records.map((r) => `${r.kind}:${r.id}`));
   const keep = (prev?.records ?? []).filter((r) => {
     if (doneKeys.has(`${r.kind}:${r.id}`)) return false;
-    if (r.kind === "variants" || r.kind === "ordering" || r.kind === "table" || r.kind === "inventory") return true;
+    if (r.kind === "variants" || r.kind === "ordering") return true;
     if (r.kind === "claim") return typeof r.column === "string";
     if (r.kind === "issue") return r.type !== "disputes";
     return false; // pins, characteristics, figures, drawings, disputes and edits the reading dropped are gone
@@ -338,35 +271,6 @@ export function viewFromReading(doc: DatasheetDoc, prev: DatasheetView | undefin
   const all = [...keep, ...records];
   for (const f of Object.keys(files)) if (!viewDataFiles(all).includes(f) && (prev?.records ?? []).some((r) => r.kind === "figure" && r.data === f)) delete files[f];
   return { header, records: [...keep, ...records], kept: prev?.kept ?? [], problems: [], files };
-}
-
-/**
- * A reading's row has the page's words (its fields are "as printed"): what is new or changed in it goes into `printed`,
- * and the name and unit are looked up again. A row whose words are the record's leaves the record's as they are.
- */
-function takeWords(m: DsRecord, row: DsCharRow, o: DsRecord | undefined) {
-  const had = o ? wordsOf(o) : { symbol: "", parameter: "", unit: "" };
-  const changed = { symbol: row.symbol !== had.symbol, name: row.parameter !== had.parameter, unit: row.unit !== had.unit };
-  if (!changed.symbol && !changed.name && !changed.unit) return;
-  const printed: DsPrinted = { ...printedOf(o) };
-  for (const k of PRINTED_FIELDS) {
-    if (!changed[k]) continue;
-    const now = k === "name" ? row.parameter : row[k];
-    if (now) printed[k] = now;
-    else delete printed[k];
-    delete m[k === "name" ? "parameter" : k];
-  }
-  if (Object.keys(printed).length) m.printed = printed;
-  else delete m.printed;
-  if (changed.unit && row.unit) m.unit = unitFor(row.unit) ?? row.unit;
-  const q = quantityFor(row.parameter) ?? quantityFor(row.symbol);
-  if (!m.quantity && q) m.quantity = q;
-  // Nothing in the list: the page's name is the claim's name too, so it still has one.
-  if (!m.quantity) m.parameter = row.parameter;
-  else if (printed.name) delete m.parameter;
-  // Plain code matched them only if the list knows the page's own words; else nobody has.
-  if (m.quantity && m.quantity === (quantityFor(printed.name) ?? quantityFor(printed.symbol))) m.matched = codeMatch("the page's own words looked up in the shared list", row.by.at);
-  else delete m.matched;
 }
 
 /** A stored reading at datasheetSchemaVersion 1–3 (`datasheet.json`) → a view (kbSchemaVersion 18, Q0036). */
@@ -397,25 +301,18 @@ const nextId = (records: DsRecord[], kind: string, prefix: string) => {
 export interface ClaimInput {
   id?: string;
   quantity: string;
-  /** The symbol, name and unit as they stand on the page, letter for letter ("RθJA", "℃/W"); leave out what you can't see (Q0579). */
-  printed?: DsPrinted;
-  /** A short name in your own words, for people ("Output swing from the positive rail"). */
-  label?: string;
-  /** A name or symbol not known to be the page's (else `printed`). */
+  /** As printed, when it differs from the quantity's name. */
   parameter?: string;
   symbol?: string;
   value?: string;
   min?: string;
   typ?: string;
   max?: string;
-  /** In Qixi's spelling ("K/W", "uA", "Cel"), with the printed prefix; left out, it is taken from `printed.unit`. */
   unit?: string;
   /** A family table's column instead of a value: "data/family.csv#r10". */
   column?: string;
   /** Conditions: { illuminance: "10 lx", temperature: "25 Cel" }. */
   at?: Record<string, string>;
-  /** The page's sentence of conditions, as printed; without `at`, what it says plainly goes there too. */
-  conditions?: string;
   /** For which variants (their names, or a group's id). */
   variants?: string[];
   from?: { source?: string; page?: number; box?: { x: number; y: number; w: number; h: number }; table?: string; figure?: string };
@@ -425,34 +322,11 @@ export interface ClaimInput {
   evidence?: { kind: "requirement" | "simulation" | "measured"; ref?: string; note?: string; units?: number; spread?: string }[];
   pin?: { name: string; numbers?: Record<string, string>; type?: string; description?: string };
   note?: string;
-  /** The records this one qualifies (a footnote's rows). */
-  about?: string[];
 }
 
-const STR_FIELDS = ["label", "conditions", "parameter", "symbol", "value", "min", "typ", "max", "unit", "column", "note"] as const;
+const STR_FIELDS = ["parameter", "symbol", "value", "min", "typ", "max", "unit", "column", "note"] as const;
 /** The fields a claim edit may change (ClaimInput's, not its id): never `by`, `checked`, `kind`, `id` or `family` (D0016, Q0040). */
-const EDITABLE_CLAIM_FIELDS = new Set<string>([...STR_FIELDS, "quantity", "printed", "at", "variants", "from", "estimated", "evidence", "pin", "about"]);
-
-/** A claim's name, unit and conditions in Qixi's spelling (an older name of ours too); a unit missing beside a printed one is taken from it. */
-function standardWords(r: DsRecord) {
-  if (typeof r.quantity === "string") r.quantity = todaysName(r.quantity);
-  const few = typeof r.quantity === "string" ? quantityEntry(r.quantity)?.values : undefined;
-  if (few && typeof r.value === "string" && !few.includes(r.value)) throw new Error(`${String(r.quantity)} is one of: ${few.join(", ")}. What the page says beyond that goes in the note`);
-  const printed = printedOf(r);
-  if (r.unit === undefined && printed.unit) r.unit = printed.unit;
-  if (typeof r.unit === "string") r.unit = unitFor(r.unit) ?? r.unit;
-  if (printed.unit && typeof r.unit === "string" && unitFor(printed.unit) !== undefined && unitFor(printed.unit) !== r.unit) throw new Error(`The page's unit ${printed.unit} is ${unitFor(printed.unit)} in Qixi's spelling, not ${r.unit}: the numbers stay in the printed unit`);
-  if (isObj(r.at)) r.at = standardAt(r.at);
-  else if (typeof r.conditions === "string") {
-    const c = conditionsAt(r.conditions);
-    if (!c.rest.length && Object.keys(c.at).length) r.at = c.at;
-  }
-}
-const cleanPrinted = (p: unknown): DsPrinted | undefined => {
-  if (!isObj(p)) return undefined;
-  const out = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== "" && v !== null && v !== undefined));
-  return Object.keys(out).length ? (out as DsPrinted) : undefined;
-};
+const EDITABLE_CLAIM_FIELDS = new Set<string>([...STR_FIELDS, "quantity", "at", "variants", "from", "estimated", "evidence", "pin"]);
 
 /** An add with an existing id replaces that record; an agent never replaces a person's record or a checked one (edit it). */
 function refuseReplace(v: DatasheetView, kind: string, id: string, who: RecordActor) {
@@ -481,14 +355,7 @@ export function addClaim(v: DatasheetView, c: ClaimInput, who: RecordActor, at =
   if (c.from || source) r.from = { ...(source ? { source } : {}), ...(c.from ?? {}) };
   if (c.estimated) r.estimated = true;
   if (c.evidence?.length) r.evidence = c.evidence;
-  if (c.about?.length) r.about = c.about;
   if (c.pin) r.pin = { numbers: {}, type: "", description: "", ...c.pin };
-  const printed = cleanPrinted(c.printed);
-  if (printed) {
-    r.printed = printed;
-    r.matched = withList(recordBy(who, at, how));
-  }
-  standardWords(r);
   const bad = recordProblem(r);
   if (bad) throw new Error(bad);
   return { view: { ...v, records: [...v.records.filter((x) => !(x.kind === "claim" && x.id === id)), r] }, claim: r };
@@ -507,37 +374,16 @@ export function editClaim(v: DatasheetView, id: string, set: Partial<ClaimInput>
     if (val === "" || val === null) delete r[k];
     else r[k] = val as unknown;
   }
-  if ("printed" in set) {
-    // Field by field: what the edit doesn't name stays as it was printed.
-    const printed = cleanPrinted({ ...printedOf(o), ...(isObj(set.printed) ? set.printed : {}) });
-    if (printed && set.printed) r.printed = printed;
-    else delete r.printed;
-  }
-  if ("conditions" in set && !("at" in set)) delete r.at;
-  standardWords(r);
-  if (["quantity", "unit", "printed"].some((k) => JSON.stringify(r[k]) !== JSON.stringify(o[k]))) {
-    if (isObj(r.printed)) r.matched = withList(recordBy(who, at));
-    else delete r.matched;
-  }
   const bad = recordProblem(r);
   if (bad) throw new Error(bad);
   return { view: { ...v, records: v.records.map((x) => (x === o ? r : x)) }, claim: r };
 }
 
-/** An axis of a figure; `printed` as it stands on the page ("IC, COLLECTOR CURRENT (mA)"). */
-export interface FigureAxis {
-  quantity: string;
-  unit?: string;
-  log?: boolean;
-  printed?: DsPrinted;
-}
 export interface FigureInput {
   id?: string;
   title: string;
-  x: FigureAxis;
-  y: FigureAxis;
-  /** How the points were read: by code from the PDF's drawn lines, by code from a picture's pixels, or by eye. */
-  read?: (typeof POINTS_READ)[number];
+  x: { quantity: string; unit?: string; log?: boolean };
+  y: { quantity: string; unit?: string; log?: boolean };
   /** The traced points, as CSV text (header `x [unit],y [unit]`) or as pairs. */
   csv?: string;
   points?: [number, number][];
@@ -548,8 +394,6 @@ export interface FigureInput {
   error?: { x?: number; y?: number; method: string };
   /** How it was read: "traced by eye off page 5" (no error), "traced in the PDF tab, code-calibrated". */
   how?: string;
-  /** What a reader has to know about the curve, in our words: how rough it is when read by eye, what the page leaves unsaid. */
-  note?: string;
 }
 
 /** Add a figure (a curve) with its traced points in data/<id>.csv. Traced points are sources, not derived. */
@@ -572,115 +416,14 @@ export function addFigure(v: DatasheetView, f: FigureInput, who: RecordActor, at
   const xh = csvHeader(f.x.quantity, f.x.unit), yh0 = csvHeader(f.y.quantity, f.y.unit);
   const text = csvText({ columns: [xh, yh0 === xh ? csvHeader(`${f.y.quantity} (y)`, f.y.unit) : yh0], rows });
   const source = f.from?.source ?? currentSource(v.header)?.id;
-  const axis = (a: FigureAxis) => ({ quantity: a.quantity, name: a.quantity, unit: a.unit ?? "", log: !!a.log, ...(cleanPrinted(a.printed) ? { printed: cleanPrinted(a.printed) } : {}) });
   const r: DsRecord = {
-    kind: "figure", id, title: f.title, x: axis(f.x), y: axis(f.y), ...(f.read ? { read: f.read } : {}),
-    data: file, ...(f.at && Object.keys(f.at).length ? { at: f.at } : {}), ...(f.variants?.length ? { variants: f.variants } : {}), ...(f.error ? { error: f.error } : {}), ...(f.note?.trim() ? { note: f.note.trim() } : {}),
+    kind: "figure", id, title: f.title, x: { quantity: f.x.quantity, name: f.x.quantity, unit: f.x.unit ?? "", log: !!f.x.log }, y: { quantity: f.y.quantity, name: f.y.quantity, unit: f.y.unit ?? "", log: !!f.y.log },
+    data: file, ...(f.at && Object.keys(f.at).length ? { at: f.at } : {}), ...(f.variants?.length ? { variants: f.variants } : {}), ...(f.error ? { error: f.error } : {}),
     from: { ...(source ? { source } : {}), ...(f.from ?? {}) }, by: recordBy(who, at, f.how),
   };
   const bad = recordProblem(r);
   if (bad) throw new Error(bad);
   return { view: { ...v, records: [...v.records.filter((x) => !(x.kind === "figure" && x.id === id)), r], files: { ...v.files, [file]: text } }, figure: r, file };
-}
-
-/** A table of the page that isn't rows of one quantity: a function table, commands, a register's bits (Q0583). */
-export interface TableInput {
-  id?: string;
-  /** What it is, in our words. */
-  title: string;
-  /** Its cells, a header line first: short words of ours, or the page's own names and codes. */
-  csv: string;
-  /** "timing": a timing diagram, with TIMING_COLUMNS. */
-  layout?: "timing";
-  /** What a column is, where its header doesn't say it. */
-  columns?: Record<string, string>;
-  at?: Record<string, string>;
-  from?: { source?: string; page?: number; table?: string };
-  note?: string;
-  how?: string;
-}
-export function addTable(v: DatasheetView, t: TableInput, who: RecordActor, at = new Date().toISOString()): { view: DatasheetView; table: DsRecord; file: string } {
-  const id = t.id ?? nextId(v.records, "table", "t"), file = `data/${datasheetSlug(id)}.csv`;
-  refuseReplace(v, "table", id, who);
-  const other = v.records.find((r) => !(r.kind === "table" && r.id === id) && viewDataFiles([r]).includes(file));
-  if (other) throw new Error(`${file} is ${other.kind} ${other.id}'s data: give the table another id`);
-  const csv = parseCsv(t.csv), names = csv.columns.map((c) => c.name);
-  if (!csv.rows.length) throw new Error("A table has a header line and rows (csv)");
-  const uneven = csv.rows.findIndex((r) => r.length !== names.length);
-  if (uneven >= 0) throw new Error(`Row ${uneven + 1} has ${csv.rows[uneven]!.length} cells, the header ${names.length}`);
-  if (t.layout === "timing" && names.join() !== TIMING_COLUMNS.join()) throw new Error(`A timing table has the columns ${TIMING_COLUMNS.join(", ")}`);
-  const strange = Object.keys(t.columns ?? {}).filter((c) => !names.includes(c));
-  if (strange.length) throw new Error(`No column ${strange.join(", ")} (${names.join(", ")})`);
-  const source = t.from?.source ?? currentSource(v.header)?.id;
-  const r: DsRecord = { kind: "table", id, title: t.title.trim(), data: file, ...(t.layout ? { layout: t.layout } : {}), ...(t.columns && Object.keys(t.columns).length ? { columns: t.columns } : {}), ...(t.at && Object.keys(t.at).length ? { at: standardAt(t.at) } : {}), ...(t.note ? { note: t.note } : {}), from: { ...(source ? { source } : {}), ...(t.from ?? {}) }, by: recordBy(who, at, t.how) };
-  const bad = recordProblem(r);
-  if (bad) throw new Error(bad);
-  return { view: { ...v, records: [...v.records.filter((x) => !(x.kind === "table" && x.id === id)), r], files: { ...v.files, [file]: csvText(csv) } }, table: r, file };
-}
-
-/** One line of the inventory: something on a page, and whether it was taken (Q0583). */
-export interface InventoryInput {
-  id?: string;
-  what: (typeof INVENTORY_WHAT)[number];
-  /** Its name on the page ("Fig. 3", "Table 7", "Features"). */
-  name: string;
-  page: number;
-  /** The other pages it is on. */
-  pages?: number[];
-  source?: string;
-  taken: (typeof INVENTORY_TAKEN)[number];
-  /** The records that hold it. */
-  records?: string[];
-  /** Why not, or not all of it. */
-  why?: string;
-  /** What stands over rows of it: `at` in Qixi's names, or words each row's `conditions` has; without `records`, over all. [] when nothing does. */
-  heads?: { says: string; at?: Record<string, string>; unless?: boolean; records?: string[] }[];
-  /** How many filled number cells (and pins) and rows the page has for this part, and why, if not as many are recorded. */
-  count?: { numbers?: number; rows?: number; why?: string };
-}
-/** Add or replace lines; what is missing then is `inventoryGaps`. */
-export function setInventory(v: DatasheetView, lines: InventoryInput[], who: RecordActor, at = new Date().toISOString()): { view: DatasheetView; lines: DsRecord[] } {
-  const ids = new Set(v.records.filter((r) => r.kind !== "inventory").map((r) => r.id)), out: DsRecord[] = [];
-  for (const l of lines) {
-    const source = l.source ?? currentSource(v.header)?.id, s = v.header.sources.find((x) => x.id === source);
-    if (!s) throw new Error(`${l.name}: no source ${source ?? ""} (sources: ${v.header.sources.map((x) => x.id).join(", ") || "none"})`);
-    for (const p of [l.page, ...(l.pages ?? [])]) if (!Number.isInteger(p) || p < 1 || (s.pages && p > s.pages)) throw new Error(`${l.name}: ${s.id} has no page ${p} (${s.pages ?? "?"} pages)`);
-    const unknown = (l.records ?? []).filter((x) => !ids.has(x));
-    if (unknown.length) throw new Error(`${l.name}: no record ${unknown.join(", ")} in this datasheet view`);
-    const id = l.id ?? `${s.id === currentSource(v.header)?.id ? "" : `${s.id}-`}p${l.page}-${datasheetSlug(l.name).toLowerCase()}`;
-    if (out.some((x) => x.id === id)) throw new Error(`${l.name} on page ${l.page} is there twice: give one an id`);
-    refuseReplace(v, "inventory", id, who);
-    const r: DsRecord = { kind: "inventory", id, from: { source: s.id, page: l.page }, what: l.what, name: l.name, taken: l.taken, by: recordBy(who, at) };
-    if (l.pages?.length) r.pages = l.pages;
-    if (l.records?.length) r.records = l.records;
-    if (l.why) r.why = l.why;
-    if (l.heads) r.heads = l.heads.map((h) => ({ ...h, ...(h.at ? { at: standardAt(h.at) } : {}) }));
-    if (l.count) r.count = l.count;
-    const bad = recordProblem(r);
-    if (bad) throw new Error(bad);
-    out.push(r);
-  }
-  const now = new Set(out.map((r) => r.id));
-  return { view: { ...v, records: [...v.records.filter((r) => !(r.kind === "inventory" && now.has(r.id))), ...out] }, lines: out };
-}
-/** What the inventory leaves open: pages without a line, records no line names, lines that name a record that is gone. Empty for a view without one. */
-export function inventoryGaps(v: Pick<DatasheetView, "records"> & { header?: DsHeader }): string[] {
-  const lines = v.records.filter((r) => r.kind === "inventory");
-  if (!lines.length) return [];
-  const out: string[] = [], named = new Set(lines.flatMap((l) => (Array.isArray(l.records) ? (l.records as string[]) : [])));
-  for (const s of v.header?.sources ?? []) {
-    if (s.replaced) continue;
-    const seen = new Set(lines.filter((l) => (l.from as DsFrom).source === s.id).flatMap((l) => [(l.from as DsFrom).page!, ...((l.pages as number[] | undefined) ?? [])]));
-    if (!s.pages) out.push(`${s.id}: how many pages it has isn't known`);
-    const open = Array.from({ length: s.pages ?? 0 }, (_, i) => i + 1).filter((p) => !seen.has(p));
-    if (open.length) out.push(`${s.id}: no line for page ${open.join(", ")}`);
-  }
-  const ids = new Set(v.records.filter((r) => r.kind !== "inventory").map((r) => r.id)), gone = [...named].filter((x) => !ids.has(x));
-  if (gone.length) out.push(`named but not there: ${gone.join(", ")}`);
-  // Numbers and figures with a page that no line names: where they came from isn't accounted for.
-  const loose = v.records.filter((r) => ["claim", "figure", "table", "drawing"].includes(r.kind) && (r.from as DsFrom | undefined)?.page && !named.has(r.id)).map((r) => r.id);
-  if (loose.length) out.push(`in no line: ${loose.join(", ")}`);
-  return out;
 }
 
 export interface IssueInput {
@@ -761,9 +504,9 @@ export function addSource(v: DatasheetView, s: Omit<DsSource, "id"> & { id?: str
 export function listClaims(v: DatasheetView, f: { quantity?: string; variant?: string; condition?: string } = {}): DsRecord[] {
   const groupsOf = (name: string) => v.records.filter((r) => r.kind === "variants").flatMap((r) => (Array.isArray(r.groups) ? (r.groups as { id: string; variants: string[] }[]) : [])).filter((g) => g.variants.includes(name)).map((g) => g.id);
   return v.records.filter((r) => r.kind === "claim").filter((r) => {
-    if (f.quantity && r.quantity !== todaysName(f.quantity) && r.quantity !== f.quantity && r.parameter !== f.quantity && printedOf(r).name !== f.quantity && printedOf(r).symbol !== f.quantity) return false;
+    if (f.quantity && r.quantity !== f.quantity && r.parameter !== f.quantity) return false;
     if (f.variant && Array.isArray(r.variants) && r.variants.length && !(r.variants as string[]).some((x) => x === f.variant || groupsOf(f.variant!).includes(x))) return false;
-    if (f.condition && !(isObj(r.at) && (f.condition in r.at || todaysName(f.condition) in r.at))) return false;
+    if (f.condition && !(isObj(r.at) && f.condition in r.at)) return false;
     return true;
   });
 }
@@ -783,16 +526,11 @@ export function datasheetFindings(v: Pick<DatasheetView, "records" | "problems" 
   for (const p of v.problems as DsProblem[]) out.push({ level: "error", message: `line ${p.line}: ${p.message} (kept as it is)` });
   for (const r of v.records) {
     if (r.kind === "claim" && typeof r.quantity === "string" && !knownQuantity(r.quantity, ownWords)) out.push({ level: "info", record: r.id, message: `quantity "${r.quantity}" isn't in the shared list (allowed; add it to the knowledge base's words if it is meant)` });
-    if (r.kind === "claim" && typeof r.unit === "string" && r.unit && !isStandardUnit(r.unit)) out.push({ level: "info", record: r.id, message: `unit "${r.unit}" ${unitFor(r.unit) ? `is written ${unitFor(r.unit)} in the shared list` : "isn't in the shared list (allowed, flagged)"}` });
-    for (const [k, x] of Object.entries(isObj(r.at) ? r.at : {})) if (typeof x === "string" && conditionUnit(x) && conditionValue(x) !== x) out.push({ level: "info", record: r.id, message: `condition ${k}: "${x}" is written "${conditionValue(x)}" in the shared list's units` });
     for (const k of isObj(r.at) ? Object.keys(r.at) : []) if (!knownQuantity(k, ownWords)) out.push({ level: "info", record: r.id, message: `condition "${k}" isn't in the shared list (allowed, flagged)` });
     for (const ax of ["x", "y"] as const) if (r.kind === "figure" && isObj(r[ax]) && typeof (r[ax] as Obj).quantity === "string" && !knownQuantity(String((r[ax] as Obj).quantity), ownWords)) out.push({ level: "info", record: r.id, message: `${ax} quantity "${String((r[ax] as Obj).quantity)}" isn't in the shared list (allowed, flagged)` });
-    const values = r.kind === "claim" && typeof r.quantity === "string" ? quantityEntry(r.quantity)?.values : undefined;
-    if (values && typeof r.value === "string" && !values.includes(r.value)) out.push({ level: "warning", record: r.id, message: `${String(r.quantity)} is one of: ${values.join(", ")}` });
     for (const f of viewDataFiles([r])) if (v.files[f] === undefined) out.push({ level: "warning", record: r.id, message: `${f} is named but isn't in the view` });
     if (r.by?.kind === "agent" && (r.by.model === "model not reported" || r.by.id === "model not reported")) out.push({ level: "info", record: r.id, message: "made by an agent that gave no model id (accepted; its provenance is weaker)" });
   }
-  for (const g of inventoryGaps(v)) out.push({ level: "info", message: `inventory: ${g}` });
   return out;
 }
 
@@ -845,21 +583,15 @@ export function datasheetViewSummary(v: DatasheetViewResult, only?: DsRecord[]):
     return f.page ? ` p${f.page}${f.box ? " (box)" : ""}` : "";
   };
   const by = (r: DsRecord) => (r.by ? ` [${r.by.kind}: ${r.by.id}]` : "");
-  const asPrinted = (r: DsRecord) => {
-    const p = printedOf(r), m = isObj(r.matched) ? (r.matched as unknown as DsMatched) : undefined;
-    return Object.keys(p).length ? ` printed ${PRINTED_FIELDS.filter((k) => p[k]).map((k) => `${k} "${p[k]}"`).join(", ")}${m ? ` (matched by ${m.id}${m.at ? ` ${m.at.slice(0, 10)}` : ""})` : ""}` : "";
-  };
   const recs = only ?? v.records;
   for (const r of recs) {
     if (r.kind === "claim") {
       const pin = r.pin as { name?: string; numbers?: Record<string, string> } | undefined;
       const val = r.column ? `column ${String(r.column)}` : [r.min ? `min ${String(r.min)}` : "", r.typ ? `typ ${String(r.typ)}` : "", r.max ? `max ${String(r.max)}` : "", r.value ? String(r.value) : ""].filter(Boolean).join(" ");
-      L.push(`claim ${r.id}: ${String(r.quantity ?? r.parameter)}${pin ? ` ${pin.name} ${JSON.stringify(pin.numbers ?? {})}` : ""} ${val}${r.unit ? ` ${String(r.unit)}` : ""}${r.at ? ` at ${JSON.stringify(r.at)}` : r.conditions ? ` (${String(r.conditions)})` : ""}${r.variants ? ` for ${JSON.stringify(r.variants)}` : ""}${where(r)}${asPrinted(r)}${by(r)}`);
+      L.push(`claim ${r.id}: ${String(r.quantity ?? r.parameter)}${pin ? ` ${pin.name} ${JSON.stringify(pin.numbers ?? {})}` : ""} ${val}${r.unit ? ` ${String(r.unit)}` : ""}${r.at ? ` at ${JSON.stringify(r.at)}` : r.conditions ? ` (${String(r.conditions)})` : ""}${r.variants ? ` for ${JSON.stringify(r.variants)}` : ""}${where(r)}${by(r)}`);
     } else if (r.kind === "variants") L.push(`variants ${r.id}: ${String(r.table)} keys ${JSON.stringify(r.keys ?? [])}${Array.isArray(r.groups) && r.groups.length ? `, groups ${(r.groups as { id: string; variants: string[] }[]).map((g) => `${g.id}=${g.variants.join("|")}`).join("; ")}` : ""}`);
     else if (r.kind === "ordering") L.push(`ordering: inputs ${Object.keys((r.inputs ?? {}) as object).join(", ") || "none"}${r.code ? `, part number ${JSON.stringify((r.code as { template?: string }).template)}` : ""}${Array.isArray(r.rules) ? `, ${r.rules.length} rule(s) not yet claims` : ""}`);
     else if (r.kind === "figure") L.push(`figure ${r.id} "${String(r.title)}": ${JSON.stringify(r.x)} vs ${JSON.stringify(r.y)}${r.data ? ` in ${String(r.data)}` : ""}${r.error ? ` error ${JSON.stringify(r.error)}` : ""}${where(r)}${by(r)}`);
-    else if (r.kind === "table") L.push(`table ${r.id} "${String(r.title)}" in ${String(r.data)}${where(r)}${by(r)}`);
-    else if (r.kind === "inventory") L.push(`inventory${where(r)}${Array.isArray(r.pages) ? `, ${(r.pages as number[]).join(", ")}` : ""} ${String(r.what)} "${String(r.name)}": ${r.taken === "yes" ? "taken" : r.taken === "part" ? "taken in part" : "not taken"}${Array.isArray(r.records) ? ` by ${(r.records as string[]).join(", ")}` : ""}${r.why ? ` (${String(r.why)})` : ""}`);
     else if (r.kind === "issue") L.push(`ISSUE ${r.id} ${String(r.type)} [${String(r.status ?? "open")}] about ${JSON.stringify(r.about)}: ${String(r.text ?? r.claim ?? "")}${r.follows ? `; a model follows ${String(r.follows)}` : ""}`);
   }
   if (!only) for (const f of v.findings) L.push(`finding (${f.level})${f.record ? ` ${f.record}` : ""}: ${f.message}`);

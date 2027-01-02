@@ -7,7 +7,7 @@ import {
   agentBy, csvColumn, csvText, datasheetRecordsText, emptyHeader, FAMILY_CSV, familyFromRecords, familyToRecords, MODEL_NOT_REPORTED, parseCsv, parseDatasheetRecords, spliceFamilyRecords, trimReadmeFm,
 } from "./datasheet-records.ts";
 
-const header = { kind: "datasheet", schemaVersion: 5, part: { mpn: "GL5528" }, sources: [{ id: "s1", name: "C125627.pdf", kept: "libraries/parts/GL55-GL56/views/datasheet/source/C125627.pdf" }] };
+const header = { kind: "datasheet", schemaVersion: 4, part: { mpn: "GL5528" }, sources: [{ id: "s1", name: "C125627.pdf", kept: "libraries/parts/GL55-GL56/views/datasheet/source/C125627.pdf" }] };
 const lines = (...xs: unknown[]) => `${xs.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join("\n")}\n`;
 
 describe("datasheet.jsonl grammar", () => {
@@ -123,16 +123,5 @@ describe("a library save's splice", () => {
     expect(trimReadmeFm(fm, header as never, ["GL5516", "GL5528"])).toEqual({ id: "parts-gl55-gl56", keywords: ["LDR"] });
     // A datasheet elsewhere (a URL) stays.
     expect(trimReadmeFm({ datasheet: "https://example.com/x.pdf" }, header as never, [])).toEqual({ datasheet: "https://example.com/x.pdf" });
-  });
-});
-
-describe("as printed and who matched it (schema 5, Q0579)", () => {
-  const line = (x: object) => parseDatasheetRecords(lines(header, { kind: "claim", id: "q1", quantity: "gate_charge", typ: "6", ...x })).problems.map((p) => p.message).join();
-  it("printed holds the page's symbol, name and unit, nothing else and nothing empty", () => {
-    expect(line({ printed: { symbol: "Qg", name: "Total Gate Charge", unit: "nC" }, matched: { kind: "agent", id: "claude-opus-5-6", at: "2027-01-01", list: "1" } })).toBe("");
-    expect(line({ printed: { symbol: "" } })).toMatch(/leave out what isn't known/);
-    expect(line({ printed: { page: "3" } })).toMatch(/printed has symbol, name and unit/);
-    expect(line({ printed: "Qg" })).toMatch(/printed is/);
-    expect(line({ matched: { by: "x" } })).toMatch(/matched is who matched it/);
   });
 });

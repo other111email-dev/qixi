@@ -1,0 +1,360 @@
+{
+  "symbol": {
+    "pinNames": {
+      "hidden": true,
+      "offset": 0.508
+    },
+    "pinNumbersHidden": false,
+    "fields": {
+      "Datasheet": "https://datasheet.lcsc.com/datasheet/pdf/6e027cbb78e54e6f93d2bb9049a549fd.pdf?productCode=C7950",
+      "Description": "Dual op amp, 3 to 32 V, single supply, SOIC-8 (onsemi LM358DR2G)",
+      "Footprint": "",
+      "Reference": "U",
+      "Value": "LM358DR2G"
+    },
+    "graphics": [
+      {
+        "bodyStyle": 1,
+        "fill": "background",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -3.81,
+            "y": 5.08
+          },
+          {
+            "x": 5.08,
+            "y": 0
+          },
+          {
+            "x": -3.81,
+            "y": -5.08
+          },
+          {
+            "x": -3.81,
+            "y": 5.08
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -3.048,
+            "y": 2.54
+          },
+          {
+            "x": -1.778,
+            "y": 2.54
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -2.413,
+            "y": 3.175
+          },
+          {
+            "x": -2.413,
+            "y": 1.905
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -3.048,
+            "y": -2.54
+          },
+          {
+            "x": -1.778,
+            "y": -2.54
+          }
+        ],
+        "unit": 1,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "background",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -3.81,
+            "y": 5.08
+          },
+          {
+            "x": 5.08,
+            "y": 0
+          },
+          {
+            "x": -3.81,
+            "y": -5.08
+          },
+          {
+            "x": -3.81,
+            "y": 5.08
+          }
+        ],
+        "unit": 2,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -3.048,
+            "y": 2.54
+          },
+          {
+            "x": -1.778,
+            "y": 2.54
+          }
+        ],
+        "unit": 2,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -2.413,
+            "y": 3.175
+          },
+          {
+            "x": -2.413,
+            "y": 1.905
+          }
+        ],
+        "unit": 2,
+        "width": 0.254
+      },
+      {
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "polyline",
+        "pts": [
+          {
+            "x": -3.048,
+            "y": -2.54
+          },
+          {
+            "x": -1.778,
+            "y": -2.54
+          }
+        ],
+        "unit": 2,
+        "width": 0.254
+      },
+      {
+        "a": {
+          "x": -2.54,
+          "y": 5.08
+        },
+        "b": {
+          "x": 2.54,
+          "y": -5.08
+        },
+        "bodyStyle": 1,
+        "fill": "background",
+        "kind": "rect",
+        "unit": 3,
+        "width": 0.254
+      },
+      {
+        "at": {
+          "x": 0,
+          "y": 3.556
+        },
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "text",
+        "style": {
+          "angle": 0,
+          "bold": false,
+          "h": "center",
+          "hidden": false,
+          "italic": false,
+          "size": 1.27,
+          "v": "center"
+        },
+        "text": "V+",
+        "unit": 3,
+        "width": 0
+      },
+      {
+        "at": {
+          "x": 0,
+          "y": -3.556
+        },
+        "bodyStyle": 1,
+        "fill": "none",
+        "kind": "text",
+        "style": {
+          "angle": 0,
+          "bold": false,
+          "h": "center",
+          "hidden": false,
+          "italic": false,
+          "size": 1.27,
+          "v": "center"
+        },
+        "text": "V-",
+        "unit": 3,
+        "width": 0
+      }
+    ],
+    "libId": "shared:LM358DR2G",
+    "pins": [
+      {
+        "angle": 0,
+        "at": {
+          "x": -7.62,
+          "y": 2.54
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 3.81,
+        "name": "IN1+",
+        "nameSize": 1.27,
+        "number": "3",
+        "numberSize": 1.27,
+        "type": "input",
+        "unit": 1
+      },
+      {
+        "angle": 0,
+        "at": {
+          "x": -7.62,
+          "y": -2.54
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 3.81,
+        "name": "IN1-",
+        "nameSize": 1.27,
+        "number": "2",
+        "numberSize": 1.27,
+        "type": "input",
+        "unit": 1
+      },
+      {
+        "angle": 180,
+        "at": {
+          "x": 7.62,
+          "y": 0
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "OUT1",
+        "nameSize": 1.27,
+        "number": "1",
+        "numberSize": 1.27,
+        "type": "output",
+        "unit": 1
+      },
+      {
+        "angle": 0,
+        "at": {
+          "x": -7.62,
+          "y": 2.54
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 3.81,
+        "name": "IN2+",
+        "nameSize": 1.27,
+        "number": "5",
+        "numberSize": 1.27,
+        "type": "input",
+        "unit": 2
+      },
+      {
+        "angle": 0,
+        "at": {
+          "x": -7.62,
+          "y": -2.54
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 3.81,
+        "name": "IN2-",
+        "nameSize": 1.27,
+        "number": "6",
+        "numberSize": 1.27,
+        "type": "input",
+        "unit": 2
+      },
+      {
+        "angle": 180,
+        "at": {
+          "x": 7.62,
+          "y": 0
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "OUT2",
+        "nameSize": 1.27,
+        "number": "7",
+        "numberSize": 1.27,
+        "type": "output",
+        "unit": 2
+      },
+      {
+        "angle": 270,
+        "at": {
+          "x": 0,
+          "y": 7.62
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "V+",
+        "nameSize": 1.27,
+        "number": "8",
+        "numberSize": 1.27,
+        "type": "power_in",
+        "unit": 3
+      },
+      {
+        "angle": 90,
+        "at": {
+          "x": 0,
+          "y": -7.62
+        },
+        "bodyStyle": 1,
+        "hidden": false,
+        "length": 2.54,
+        "name": "V-",
+        "nameSize": 1.27,
+        "number": "4",
+        "numberSize": 1.27,
+        "type": "power_in",
+        "unit": 3
+      }
+    ],
+    "power": "none",
+    "unitCount": 3
+  }
+}

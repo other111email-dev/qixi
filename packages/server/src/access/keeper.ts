@@ -68,7 +68,7 @@ export const KEEPER: Record<string, Guard> = {
     if (p["url"] !== undefined) refuse(NET);
   },
   "datasheet.family.propose": fine, "datasheet.edit": fine, "datasheet.symbol.propose": fine, "datasheet.symbol.make": fine, "datasheet.symbol.decide": fine, "datasheet.footprint.propose": fine, "datasheet.footprint.crossCheck": fine, "datasheet.footprint.decide": fine,
-  "datasheet.claim.add": fine, "datasheet.claim.edit": fine, "datasheet.figure.add": fine, "datasheet.table.add": fine, "datasheet.inventory.set": fine, "datasheet.issue.raise": fine, "datasheet.groups.set": fine, "datasheet.source.add": fine,
+  "datasheet.claim.add": fine, "datasheet.claim.edit": fine, "datasheet.figure.add": fine, "datasheet.issue.raise": fine, "datasheet.groups.set": fine, "datasheet.source.add": fine,
   "layout.technology.save": fine, "layout.technology.propose": fine, "layout.technology.decide": fine, "layout.technology.review": fine, "layout.technology.update": fine,
   "layout.technology.importKicad": (p) => {
     for (const k of ["dru", "pro"]) if ((p[k] as P | undefined)?.["path"] !== undefined) refuse(DISK);

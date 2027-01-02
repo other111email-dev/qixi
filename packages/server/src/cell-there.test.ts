@@ -68,7 +68,7 @@ it("a new cell under a taken name: nothing is made, it says whose it is, and bot
   const { designId } = await mei.call("cell.create", { name, project: "one" }), before = await dirs();
   for (const typed of [name, name.toUpperCase(), ` ${designId} `]) {
     const no = await refusal(bo.call("cell.create", { name: typed, project: "one" }));
-    expect(no.there).toEqual({ cell: designId, title: name, dir: `projects/one/${designId}`, home: "one", why: "name", schematic: true, by: "Mei" });
+    expect(no.there).toEqual({ cell: designId, title: name, dir: `projects/one/${designId}.cell`, home: "one", why: "name", schematic: true, by: "Mei" });
     expect(no.message).toBe(`There is already a cell "${name}" in project "one" (Mei made it): ${designId}. Everybody works on the same one. Open it, or give another name if you mean something else`);
   }
   expect((await refusal(mei.call("cell.create", { name, project: "one" }))).message).toContain("(you made it)");
@@ -110,8 +110,8 @@ it("Enter twice while the form's projects are still on their way: the same proje
 });
 
 it("an agent is told the same, and to ask", async () => {
-  const { designId } = await mei.call("cell.create", { name });
-  const said = await runTool("create_cell", { name, project: designId }, agent(bo)).then((r) => r.text);
+  const project = `told-${n}`, { designId } = await mei.call("cell.create", { name, project });
+  const said = await runTool("create_cell", { name, project }, agent(bo)).then((r) => r.text);
   expect(said).toContain(designId);
   expect(said).toContain("Mei made it");
   expect((await dirs()).filter((d) => d.includes(designId))).toHaveLength(1);
@@ -132,7 +132,7 @@ it("the same file imported by both: one cell, both in it", async () => {
 
 it("another file under the name is refused, and a copy is made only for whoever asks, by a name of its own", async () => {
   const text = netlist("10k"), first = await mei.call("cell.importNetlist", { name, text }), before = await dirs();
-  const schematic = join(KB, first.designId && before.find((d) => d.endsWith(`/${first.designId}`))!, "views/schematic/schematic.jsonl"), was = readFileSync(schematic, "utf8");
+  const schematic = join(KB, first.designId && before.find((d) => d.endsWith(`/${first.designId}.cell`))!, "views/schematic/schematic.jsonl"), was = readFileSync(schematic, "utf8");
   expect((await refusal(bo.call("cell.importNetlist", { name, text: netlist("22k") }))).there).toMatchObject({ cell: first.designId, why: "name", by: "Mei" });
   expect((await refusal(bo.call("cell.importNetlist", { name, text, another: true }))).there.why).toBe("name");
   expect(await dirs()).toEqual(before);
@@ -164,10 +164,10 @@ it("at the same moment: one makes it, the other is told", async () => {
 
 it("two of a name that are there already stay two, untouched", async () => {
   const { designId } = await mei.call("cell.create", { name, project: "old" });
-  cpSync(join(KB, "projects/old", designId), join(KB, "projects/old", `${designId}-2`), { recursive: true });
-  const readme = join(KB, "projects/old", `${designId}-2`, "README.md");
+  cpSync(join(KB, "projects/old", `${designId}.cell`), join(KB, "projects/old", `${designId}-2.cell`), { recursive: true });
+  const readme = join(KB, "projects/old", `${designId}-2.cell`, "README.md");
   writeFileSync(readme, readFileSync(readme, "utf8").replace(`id: ${designId}`, `id: ${designId}-2`));
-  const files = () => [designId, `${designId}-2`].map((d) => readdirSync(join(KB, "projects/old", d), { recursive: true, encoding: "utf8" }).filter((f) => /README|schematic\.jsonl$/.test(f)).map((f) => readFileSync(join(KB, "projects/old", d, f), "utf8")));
+  const files = () => [designId, `${designId}-2`].map((d) => readdirSync(join(KB, "projects/old", `${d}.cell`), { recursive: true, encoding: "utf8" }).filter((f) => /README|schematic\.jsonl$/.test(f)).map((f) => readFileSync(join(KB, "projects/old", `${d}.cell`, f), "utf8")));
   const was = files();
   expect((await refusal(bo.call("cell.create", { name, project: "old" }))).there.cell).toBe(designId);
   for (const id of [designId, `${designId}-2`]) expect((await bo.call("cell.open", { id })).designId).toBe(id);
@@ -178,9 +178,9 @@ it("a KiCad file two people have open becomes one cell at its first edit", async
   await mei.call("cell.open", { id: "fixture/rc_filter" });
   await bo.call("cell.open", { id: "fixture/rc_filter" });
   await together("fixture/rc_filter");
-  await expect.poll(() => existsSync(join(KB, "projects/rc_filter/rc_filter/README.md")), { timeout: 8000 }).toBe(true);
+  await expect.poll(() => existsSync(join(KB, "projects/rc_filter.cell/README.md")), { timeout: 8000 }).toBe(true);
   await expect.poll(async () => [(await mei.call("state.get", {}))!.designId, (await bo.call("state.get", {}))!.designId]).toEqual(["rc_filter", "rc_filter"]);
-  expect((await dirs()).filter((d) => d.includes("rc_filter"))).toEqual(["projects/rc_filter/rc_filter"]);
+  expect((await dirs()).filter((d) => d.includes("rc_filter"))).toEqual(["projects/rc_filter.cell"]);
   // Opened again by the file's name, it is that cell.
   expect((await bo.call("cell.open", { id: "fixture/rc_filter" })).designId).toBe("rc_filter");
 });
@@ -193,7 +193,7 @@ it("a KiCad file whose name another cell has: a cell of its own, and that is sai
   await label(mei, "KEPT_APART");
   await expect.poll(() => notes, { timeout: 8000 }).toHaveLength(1);
   expect(notes[0]).toMatch(/already a cell "blink" \(blink, made by Bo\).*two cells now/);
-  expect(readFileSync(join(KB, "projects/bo/blink/views/schematic/schematic.jsonl"), "utf8")).not.toContain("KEPT_APART");
+  expect(readFileSync(join(KB, "projects/bo/blink.cell/views/schematic/schematic.jsonl"), "utf8")).not.toContain("KEPT_APART");
 });
 
 it("names that differ by a sign are two; by case, accents, spaces and dashes one", async () => {
@@ -210,8 +210,8 @@ it("names that differ by a sign are two; by case, accents, spaces and dashes one
 it("whose it is: the person an agent worked for; never the project's owner when somebody else is written down", async () => {
   await mei.call("cell.create", { name, project: "shared" });
   const cell = async (id: string, provenance: string) => {
-    mkdirSync(join(KB, "projects/shared", id), { recursive: true });
-    writeFileSync(join(KB, "projects/shared", id, "README.md"), `---\nid: ${id}\nkind: cell\nschemaVersion: 3\ntitle: ${id}\n${provenance}---\n`);
+    mkdirSync(join(KB, "projects/shared", `${id}.cell`), { recursive: true });
+    writeFileSync(join(KB, "projects/shared", `${id}.cell`, "README.md"), `---\nid: ${id}\nkind: cell\nschemaVersion: 3\ntitle: ${id}\n${provenance}---\n`);
     return (await bo.call("cell.named", { name: id, project: "shared" })).there!;
   };
   expect(await cell("by-agent", "provenance:\n  origin: ai\n  by: some-model\n  on_behalf_of: Bo\n")).toMatchObject({ mine: true });

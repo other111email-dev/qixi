@@ -60,12 +60,13 @@ it("an example that is there is the one everybody opens; a new window opens nobo
 
   // A new cell's project isn't Mei's by default.
   const projects = await ann.call("projects.list", {});
-  expect(projects.find((p) => p.folder === "blink")).toMatchObject({ by: "Mei", others: true });
+  expect(projects.find((p) => p.folder === "blink.cell")).toMatchObject({ by: "Mei", others: true });
   expect(projectForNew("my/blink", projects)).toBeUndefined();
-  expect(projectForNew("my/blink", await mei.call("projects.list", {}))).toBe("blink");
+  // It stands by itself under projects/, so it holds no other cell, for Mei neither (Qixi Q0577).
+  expect(projectForNew("my/blink", await mei.call("projects.list", {}))).toBeUndefined();
 
   // The example is that one for her too, by hand and by her agent: no second copy, and Mei's keeps every byte.
-  const readme = join(KB, "projects/blink/blink/README.md"), before = readFileSync(readme, "utf8");
+  const readme = join(KB, "projects/blink.cell/README.md"), before = readFileSync(readme, "utf8");
   expect(before).toMatch(/^exampleBy: "?Mei"?$/m);
   expect([(await row(mei)).cell, (await row(ann)).cell]).toEqual(["blink", "blink"]);
   for (const c of [mei, ann, hers]) expect(await c.call("examples.add", { id: "blink" })).toEqual({ designId: "blink", made: false });
@@ -100,19 +101,19 @@ it("copies from before stay; everybody opens the same one, whoever made which an
   const mei = await connect(headers("Mei"), human("Mei")), ann = await connect(headers("Ann"), human("Ann"));
   expect((await mei.call("examples.add", { id: "display" })).designId).toBe("display");
   const copy = (n: number, by: string, folder: string) => {
-    const to = join(KB, "projects", folder, folder);
-    cpSync(join(KB, "projects/display/display"), to, { recursive: true });
+    const to = join(KB, "projects", folder, `${folder}.cell`);
+    cpSync(join(KB, "projects/display.cell"), to, { recursive: true });
     writeFileSync(join(to, "README.md"), readFileSync(join(to, "README.md"), "utf8").replace(/^id: .*$/m, `id: display-${n}`).replace(/^exampleBy: .*$/m, `exampleBy: ${by}`));
   };
   copy(10, "Ann", "a-first-in-the-folder"); // as Q0074 made them, one a person
   copy(2, "Ann", "b-second");
   const cell = async (c: SessionClient) => (await c.call("examples.add", { id: "display" })).designId;
   expect([await cell(mei), await cell(ann)]).toEqual(["display", "display"]);
-  rmSync(join(KB, "projects/display"), { recursive: true });
+  rmSync(join(KB, "projects/display.cell"), { recursive: true });
   expect([await cell(mei), await cell(ann)]).toEqual(["display-2", "display-2"]);
-  expect(existsSync(join(KB, "projects/a-first-in-the-folder/a-first-in-the-folder/README.md"))).toBe(true);
+  expect(existsSync(join(KB, "projects/a-first-in-the-folder/a-first-in-the-folder.cell/README.md"))).toBe(true);
   // The newer version of the example goes before the name (Q0077).
-  const old = join(KB, "projects/b-second/b-second/README.md");
+  const old = join(KB, "projects/b-second/b-second.cell/README.md");
   writeFileSync(old, readFileSync(old, "utf8").replace(/^exampleVersion: .*\n/m, ""));
   expect([await cell(mei), await cell(ann)]).toEqual(["display-10", "display-10"]);
 });
@@ -121,6 +122,7 @@ it("a cell a person's agent made is that person's", { timeout: 60_000 }, async (
   const h = headers("Olga"), olga = await connect(h, human("Olga")), hers = await connect(h, agent("olga-agent"), olga.hello.connection);
   const { designId } = await hers.call("cell.create", { name: "Olga's filter" });
   const mine = await olga.call("projects.list", {});
-  expect(projectForNew(designId, mine)).toBeDefined();
-  expect(mine.find((p) => p.folder === projectForNew(designId, mine))).toMatchObject({ by: "Olga" });
+  const its = mine.find((p) => p.cells?.includes(designId));
+  expect(its).toMatchObject({ by: "Olga", lone: true });
+  expect(its?.others).toBeUndefined();
 });
