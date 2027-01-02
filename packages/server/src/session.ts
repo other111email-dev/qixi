@@ -372,7 +372,7 @@ for (const m of ["sim.model.write", "sim.model.validate", "sim.model.review", "s
 for (const m of ["layout.technology.save", "layout.technology.importKicad", "layout.technology.propose", "layout.technology.decide", "layout.technology.refresh", "layout.technology.review", "layout.technology.update"]) METHOD_CAPABILITIES[m] = "edit_design";
 // Datasheet readings are shared knowledge, symbols go into the design's project library (D0135): engineers and their agents.
 for (const m of ["models3d.fetchKicad", "models3d.add", "models3d.generate", "models3d.check", "models3d.choose", "models3d.verify"]) METHOD_CAPABILITIES[m] = "edit_design";
-for (const m of ["datasheet.read", "datasheet.edit", "datasheet.family.propose", "datasheet.symbol.propose", "datasheet.symbol.make", "datasheet.symbol.decide", "datasheet.footprint.propose", "datasheet.footprint.crossCheck", "datasheet.footprint.decide", "partsPolicy.set", "datasheet.claim.add", "datasheet.claim.edit", "datasheet.figure.add", "datasheet.issue.raise", "datasheet.groups.set", "datasheet.source.add"]) METHOD_CAPABILITIES[m] = "edit_design";
+for (const m of ["datasheet.read", "datasheet.edit", "datasheet.family.propose", "datasheet.symbol.propose", "datasheet.symbol.make", "datasheet.symbol.decide", "datasheet.footprint.propose", "datasheet.footprint.crossCheck", "datasheet.footprint.decide", "partsPolicy.set", "datasheet.claim.add", "datasheet.claim.edit", "datasheet.figure.add", "datasheet.table.add", "datasheet.misfit.add", "datasheet.reading.second", "datasheet.inventory.set", "datasheet.issue.raise", "datasheet.groups.set", "datasheet.source.add"]) METHOD_CAPABILITIES[m] = "edit_design";
 // Runs write run folders and may add stand-ins (a design edit; the commands check that too); removing and cleaning runs deletes files (D0124).
 for (const m of ["sim.runs.remove", "sim.runs.clean"]) METHOD_CAPABILITIES[m] = "edit_design";
 METHOD_CAPABILITIES["sim.run"] = "annotate";
@@ -5465,7 +5465,7 @@ export class Session {
         if (outside.length) throw new Error(`${to} isn't about ${outside.join(", ")}: record a new node instead of amending it`);
       }
       if (lvl === "schematic") {
-        const r = this.dispatchFrom(client.actor, { type: "knowledge.node.add", args: { kind, about, text, ...(title ? { title } : {}), fields: fields ?? {}, links: links ?? [] } }, `recording ${kind === "observation" || kind === "attempt" ? "an" : "a"} ${kind}`);
+        const r = this.dispatchFrom(client.actor, { type: "knowledge.node.add", args: { kind, about, text, ...(title ? { title } : {}), fields: fields ?? {}, links: links ?? [] } }, `recording ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}`);
         const id = r.created[0]!;
         // The file of the record's kind (Qixi Q0042).
         const rel = ws && dir ? relative(ws, placeOf(dir, `knowledge/${knowledgeFileOf(kind)}`)).split(sep).join("/") : `knowledge/${knowledgeFileOf(kind)}`;

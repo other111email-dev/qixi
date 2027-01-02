@@ -24,3 +24,14 @@ export function boardTenting(db: Layout): Tented {
 /** In words: "covered with solder mask", "bare copper on both sides", "covered on top only". */
 export const tentingWords = (t: Tented): string =>
   t.length === 2 ? "covered with solder mask on both sides" : t.length ? `covered with solder mask on the ${t[0]} only` : "not covered with solder mask";
+
+/** The vias of a cover_vias edit (D0597): those of `nets`, or all, that aren't covered that way yet; locked ones apart. By their places in the list. */
+export function viasToCover(vias: LayoutVia[], tented: Tented, nets?: string[]): { change: number[]; locked: number[] } {
+  const want = new Set(tented), change: number[] = [], locked: number[] = [];
+  vias.forEach((v, i) => {
+    if (nets && !(v.net && nets.includes(v.net))) return;
+    if (v.tented.length === want.size && v.tented.every((t) => want.has(t))) return;
+    (v.details?.locked ? locked : change).push(i);
+  });
+  return { change, locked };
+}

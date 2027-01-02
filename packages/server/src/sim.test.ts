@@ -163,7 +163,7 @@ describe.skipIf(!ngspice.available)(`simulation with ${ngspice.version ?? "ngspi
     // Every written form (D0502).
     for (const target of ["V(OUT)", "/OUT", "v(/out)"]) expect(await ok("sim_value", { target })).toMatch(/^V\(OUT\) \(\/OUT\): 2(\.000)? V/);
     expect(await ok("sim_value", { target: "U1.2" })).toMatch(/U1\.2 \(unnamed net \(U1A pin -\)\): 1(\.000)? V/);
-    expect(await ok("sweep", { ref: "R2", from: 10000, to: 30000, count: 3, show_plot: false })).toMatch(/V\(OUT\): min 2 V, max 4 V/);
+    expect(await ok("sweep", { ref: "R2", from: 10000, to: 30000, count: 3 })).toMatch(/V\(OUT\): min 2 V, max 4 V[\s\S]*Nothing was opened on the person's screen/); // D0598: in the background
     expect(await ok("export_spice", {})).toMatch(/XU1A \/IN Net-_U1A--_ \/OUT \+12V GND zhinu_opamp_XU1A/);
     c.close();
   });

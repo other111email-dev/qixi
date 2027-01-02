@@ -28,7 +28,7 @@ export function inkDesign(): Project {
     sym("U2", "MCU:U", 60, 110), sym("R10", "Device:R", 45, 100), sym("R11", "Device:R", 45, 120), sym("R12", "Device:R", 75, 100), sym("C10", "Device:R", 75, 120), sym("C11", "Device:R", 60, 128),
   ];
   const p: Project = {
-    schemaVersion: 31, name: "ink", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "ink", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "r.kicad_sch": { file: "r.kicad_sch", uuid: "root", libSymbols: LIBS, symbols, wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   };
   // U1 pin 5 (TX) wired to J2 pin 1, labelled TXD.

@@ -494,7 +494,7 @@ const SHOWN = 12;
 
 /** The findings in words, with the free places and the one call that uses them all. */
 export function describeReading(r: ReadReport): string {
-  const vias = r.bareVias && `${2 * r.bareVias.bare > r.bareVias.of ? "Most vias are bare" : "Some vias are bare"}: ${r.bareVias.bare} of ${r.bareVias.of} have no solder mask over them${2 * r.bareVias.bare > r.bareVias.of ? ", and a new one is made as they are (tented: \"both\" covers it)" : ""}. It may be meant, to probe or solder there: ask the person, and change none by yourself.`;
+  const vias = r.bareVias && `${2 * r.bareVias.bare > r.bareVias.of ? "Most vias are bare" : "Some vias are bare"}: ${r.bareVias.bare} of ${r.bareVias.of} have no solder mask over them${2 * r.bareVias.bare > r.bareVias.of ? ", and a new one is made as they are (tented: \"both\" covers it)" : ""}. It may be meant, to probe or solder there: ask the person, and change none by yourself. On their yes, place_parts covers them (cover_vias).`;
   if (!r.findings.length) return [`Reading the board: ${r.names} names, every one by its own part.`, ...(vias ? [vias] : [])].join("\n");
   const warn = r.findings.filter((f) => f.severity === "warn").length, hints = r.findings.length - warn;
   const lines = [`Reading the board: ${r.names} names, ${[warn ? `${warn} that mislead${warn === 1 ? "s" : ""} or can't be read` : "", hints ? `${hints} hint${hints === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ")}.`];

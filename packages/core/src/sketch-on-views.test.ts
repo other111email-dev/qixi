@@ -20,7 +20,7 @@ const sheet = (file: string, uuid: string, sheets: Project["sheets"][string]["sh
 
 function project(): Project {
   return {
-    schemaVersion: 31, name: "t", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "t", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "root.kicad_sch": sheet("root.kicad_sch", "root"), "power.kicad_sch": sheet("power.kicad_sch", "pwr") },
   };
 }

@@ -21,7 +21,7 @@ export const COVERS_BOTH: Readonly<Record<string, { walks: Side; when?: (a: Args
 
 /** Zhinü's own tools: work on the circuit, the layout, a simulation or the bench. Niulang's all start with `niulang_`, apart from the lookups below. */
 export const ZHINU_TOOLS: ReadonlySet<string> = new Set([
-  "place_part", "place_parts", "place_array", "place_library_part", "move_part", "delete_part", "set_field", "bind_part", "use_part",
+  "place_part", "place_parts", "place_array", "place_library_part", "move_part", "delete_part", "set_field", "show_texts", "bind_part", "use_part",
   "draw_wire", "draw_bus", "add_net_wires", "add_label", "add_power", "connect", "connect_chain", "connect_bus", "no_connect",
   "check_cell", "check_readability", "get_net", "get_part", "trace_signal_path",
   "simulate", "sweep", "sim_setup_run", "sim_run_deck", "live_run", "live_input", "live_waveforms", "program_write", "program_build",

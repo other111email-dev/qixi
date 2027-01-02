@@ -106,8 +106,8 @@ describe("names on the silkscreen (D0596)", () => {
   });
 
   it("a misleading name that is a drawn text: says its id and how to move it, not that there is no place", () => {
-    const db = board([part("R1", "R_0603", 10, 10, [text("R1", 10, 8.6)]), part("TP1", "TestPoint_D1.0", 10, 13.5, [])]);
-    topCell(db).shapes.push({ ...text("TP1", 10, 11.3), id: "s9" });
+    const db = board([part("R1", "R_0603", 10, 10, [text("R1", 10, 8.2)]), part("TP1", "TestPoint_D1.0", 10, 13.5, [])]);
+    topCell(db).shapes.push({ ...text("TP1", 10, 11.2), id: "s9" });
     const r = reviewReading(db);
     expect(r.findings).toMatchObject([{ id: "wrong_part:TP1", drawnId: "s9" }]);
     expect(describeReading(r)).toMatch(/It is a text drawn on the board \(s9\), not the part's own name: place_parts moves it \(edit_drawn\)/);

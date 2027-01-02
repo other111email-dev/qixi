@@ -57,6 +57,13 @@ describe("layout proposals drawn as they will be (D0309, D0310)", () => {
     expect(ch).toMatchObject([{ kind: "other", mark: "~", text: 'text "TP62" → text "TP26" on F.SilkS changed', points: [P(12, 5)] }]);
   });
 
+  it("vias an agent would cover are one line, framed where they are (D0597)", () => {
+    const db = board(), via = { at: P(20, 12), net: "A", diameter: mm(0.6), drill: mm(0.3), from: "F.Cu", to: "B.Cu", tented: [] };
+    topCell(db).vias = [via, { ...via, at: P(25, 12), net: "B" }];
+    const ch = layoutChanges(db, [proposal({ ops: [{ op: "cover_vias", tented: ["top", "bottom"], nets: ["A"] }], opsStatus: "pending" })]);
+    expect(ch).toMatchObject([{ kind: "via", mark: "~", text: "1 via of A covered with solder mask on both sides", points: [P(20, 12)] }]);
+  });
+
   it("teardrops and stitching vias are listed and framed as what they are (D0551)", () => {
     const db = board(), at = P(20, 12);
     const via = { at, net: "A", diameter: mm(0.6), drill: mm(0.3), from: "F.Cu", to: "B.Cu", tented: [], stitch: "A stitching 1" };

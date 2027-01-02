@@ -1,0 +1,430 @@
+{
+  "simModelSchemaVersion": 2,
+  "kind": "sim-model",
+  "id": "model:shared-ldr-ex1:fitted",
+  "entry": "fitted",
+  "cell": "shared-ldr-ex1",
+  "title": "Simulation model: LDR-EX1B",
+  "name": "LDREX1",
+  "file": "fitted.lib",
+  "form": "subckt",
+  "language": "spice",
+  "level": "electrical",
+  "default": false,
+  "aliases": [
+    "LDR-EX1B",
+    "LDR-EX1",
+    "LDR-EX1A",
+    "LDR-EX1C"
+  ],
+  "corners": [
+    "typ"
+  ],
+  "sims": [
+    "ngspice"
+  ],
+  "ports": [
+    "a",
+    "b"
+  ],
+  "pins": {
+    "1": "a",
+    "2": "b"
+  },
+  "part": {
+    "mpn": "LDR-EX1B",
+    "manufacturer": "Example Optics (made up)",
+    "aliases": [
+      "LDR-EX1",
+      "LDR-EX1A",
+      "LDR-EX1C"
+    ]
+  },
+  "datasheet": {
+    "pages": "1, 2",
+    "source": "Made-up datasheet of LDR-EX1, 3 pages, https://example.com/ldr-ex1.pdf"
+  },
+  "source": {
+    "kind": "fitted",
+    "datasheet": "Made-up datasheet of LDR-EX1, 3 pages, https://example.com/ldr-ex1.pdf"
+  },
+  "method": "Power law R = R10 (E/10 lux)^-gamma, limited to the dark resistance. Made up with the part.",
+  "limits": "A sample for tests: no response time, temperature, noise or limits.",
+  "numbers": [
+    {
+      "name": "R10 (LDR-EX1B)",
+      "value": "12k",
+      "unit": "ohm",
+      "from": "FITTED",
+      "where": "p1 ratings, the middle of the range"
+    },
+    {
+      "name": "gamma (LDR-EX1B)",
+      "value": "0.65",
+      "from": "datasheet",
+      "where": "p1 ratings"
+    },
+    {
+      "name": "Rdark (LDR-EX1B)",
+      "value": "0.9Meg",
+      "unit": "ohm",
+      "from": "datasheet",
+      "where": "p1 ratings"
+    }
+  ],
+  "checks": [
+    {
+      "id": "r10-ldr-ex1a",
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=6k pgamma=0.55 prdark=0.3Meg lux=10",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "quantity": "LDR-EX1A resistance at 10 lux",
+      "unit": "Ohm",
+      "points": [
+        {
+          "from": "datasheet",
+          "expect": 6000,
+          "rel": 0.3333,
+          "where": "p1 ratings: the middle of the range, its ends as the tolerance"
+        }
+      ]
+    },
+    {
+      "id": "dark-ldr-ex1a",
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=6k pgamma=0.55 prdark=0.3Meg lux=0",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "quantity": "LDR-EX1A dark resistance",
+      "unit": "Ohm",
+      "points": [
+        {
+          "from": "datasheet",
+          "expect": 300000,
+          "rel": 0.001,
+          "where": "p1 ratings"
+        }
+      ]
+    },
+    {
+      "id": "r10-ldr-ex1b",
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=12k pgamma=0.65 prdark=0.9Meg lux=10",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "quantity": "LDR-EX1B resistance at 10 lux",
+      "unit": "Ohm",
+      "points": [
+        {
+          "from": "datasheet",
+          "expect": 12000,
+          "rel": 0.3333,
+          "where": "p1 ratings: the middle of the range, its ends as the tolerance"
+        }
+      ]
+    },
+    {
+      "id": "dark-ldr-ex1b",
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=12k pgamma=0.65 prdark=0.9Meg lux=0",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "quantity": "LDR-EX1B dark resistance",
+      "unit": "Ohm",
+      "points": [
+        {
+          "from": "datasheet",
+          "expect": 900000,
+          "rel": 0.001,
+          "where": "p1 ratings"
+        }
+      ]
+    },
+    {
+      "id": "r10-ldr-ex1c",
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=36k pgamma=0.75 prdark=4Meg lux=10",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "quantity": "LDR-EX1C resistance at 10 lux",
+      "unit": "Ohm",
+      "points": [
+        {
+          "from": "datasheet",
+          "expect": 36000,
+          "rel": 0.1667,
+          "where": "p1 ratings: the middle of the range, its ends as the tolerance"
+        }
+      ]
+    },
+    {
+      "id": "dark-ldr-ex1c",
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=36k pgamma=0.75 prdark=4Meg lux=0",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "quantity": "LDR-EX1C dark resistance",
+      "unit": "Ohm",
+      "points": [
+        {
+          "from": "datasheet",
+          "expect": 4000000,
+          "rel": 0.001,
+          "where": "p1 ratings"
+        }
+      ]
+    },
+    {
+      "id": "curve-1lux",
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=12k pgamma=0.65 prdark=0.9Meg lux=1",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "quantity": "LDR-EX1B resistance at 1 lux, against the curve",
+      "unit": "Ohm",
+      "points": [
+        {
+          "from": "datasheet",
+          "expect": 31500,
+          "rel": 0.1,
+          "where": "p2 Fig. 1 at 1 lux"
+        }
+      ]
+    },
+    {
+      "id": "curve-10lux",
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=12k pgamma=0.65 prdark=0.9Meg lux=10",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "quantity": "LDR-EX1B resistance at 10 lux, against the curve",
+      "unit": "Ohm",
+      "points": [
+        {
+          "from": "datasheet",
+          "expect": 11900,
+          "rel": 0.1,
+          "where": "p2 Fig. 1 at 10 lux"
+        }
+      ]
+    },
+    {
+      "id": "curve-100lux",
+      "analysis": "op",
+      "bench": "V1 a 0 1\nXDUT a 0 {model} pr10=12k pgamma=0.65 prdark=0.9Meg lux=100",
+      "measure": {
+        "kind": "at",
+        "vector": "-1/i(v1)"
+      },
+      "quantity": "LDR-EX1B resistance at 100 lux, against the curve",
+      "unit": "Ohm",
+      "points": [
+        {
+          "from": "datasheet",
+          "expect": 3600,
+          "rel": 0.1,
+          "where": "p2 Fig. 1 at 100 lux"
+        }
+      ]
+    }
+  ],
+  "provenance": {
+    "by": "claude-opus-5-6",
+    "date": "2027-01-01T12:00:00.000Z",
+    "model": "claude-opus-5-6",
+    "origin": "ai",
+    "provider": "anthropic",
+    "verification": {
+      "level": "unverified"
+    }
+  },
+  "validation": {
+    "at": "2027-01-01T12:00:00.000Z",
+    "by": "claude-opus-5-6",
+    "simulator": "ngspice-47",
+    "pass": false,
+    "log": "r10-ldr-ex1a: ok\ndark-ldr-ex1a: ok\nr10-ldr-ex1b: ok\ndark-ldr-ex1b: ok\nr10-ldr-ex1c: ok\ndark-ldr-ex1c: ok\ncurve-1lux: ok\ncurve-10lux: ok\ncurve-100lux: ok",
+    "modelHash": "39f7783851e8d15a",
+    "checks": [
+      {
+        "id": "r10-ldr-ex1a",
+        "quantity": "LDR-EX1A resistance at 10 lux",
+        "unit": "Ohm",
+        "pass": true,
+        "points": [
+          {
+            "expect": 6000,
+            "from": "datasheet",
+            "where": "p1 ratings: the middle of the range, its ends as the tolerance",
+            "got": 6000,
+            "error": 0,
+            "relError": 0,
+            "allowed": 1999.8,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "id": "dark-ldr-ex1a",
+        "quantity": "LDR-EX1A dark resistance",
+        "unit": "Ohm",
+        "pass": true,
+        "points": [
+          {
+            "expect": 300000,
+            "from": "datasheet",
+            "where": "p1 ratings",
+            "got": 300000,
+            "error": 0,
+            "relError": 0,
+            "allowed": 300,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "id": "r10-ldr-ex1b",
+        "quantity": "LDR-EX1B resistance at 10 lux",
+        "unit": "Ohm",
+        "pass": true,
+        "points": [
+          {
+            "expect": 12000,
+            "from": "datasheet",
+            "where": "p1 ratings: the middle of the range, its ends as the tolerance",
+            "got": 12000,
+            "error": 0,
+            "relError": 0,
+            "allowed": 3999.6,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "id": "dark-ldr-ex1b",
+        "quantity": "LDR-EX1B dark resistance",
+        "unit": "Ohm",
+        "pass": true,
+        "points": [
+          {
+            "expect": 900000,
+            "from": "datasheet",
+            "where": "p1 ratings",
+            "got": 900000.0000000001,
+            "error": 1.1641532182693481e-10,
+            "relError": 1.2935035758548312e-16,
+            "allowed": 900,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "id": "r10-ldr-ex1c",
+        "quantity": "LDR-EX1C resistance at 10 lux",
+        "unit": "Ohm",
+        "pass": true,
+        "points": [
+          {
+            "expect": 36000,
+            "from": "datasheet",
+            "where": "p1 ratings: the middle of the range, its ends as the tolerance",
+            "got": 36000,
+            "error": 0,
+            "relError": 0,
+            "allowed": 6001.2,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "id": "dark-ldr-ex1c",
+        "quantity": "LDR-EX1C dark resistance",
+        "unit": "Ohm",
+        "pass": true,
+        "points": [
+          {
+            "expect": 4000000,
+            "from": "datasheet",
+            "where": "p1 ratings",
+            "got": 4000000,
+            "error": 0,
+            "relError": 0,
+            "allowed": 4000,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "id": "curve-1lux",
+        "quantity": "LDR-EX1B resistance at 1 lux, against the curve",
+        "unit": "Ohm",
+        "pass": false,
+        "points": [
+          {
+            "expect": 31500,
+            "from": "datasheet",
+            "where": "p2 Fig. 1 at 1 lux",
+            "got": 53602.03105811557,
+            "error": 22102.03105811557,
+            "relError": 0.7016517796227165,
+            "allowed": 3150,
+            "pass": false
+          }
+        ]
+      },
+      {
+        "id": "curve-10lux",
+        "quantity": "LDR-EX1B resistance at 10 lux, against the curve",
+        "unit": "Ohm",
+        "pass": true,
+        "points": [
+          {
+            "expect": 11900,
+            "from": "datasheet",
+            "where": "p2 Fig. 1 at 10 lux",
+            "got": 12000,
+            "error": 100,
+            "relError": 0.008403361344537815,
+            "allowed": 1190,
+            "pass": true
+          }
+        ]
+      },
+      {
+        "id": "curve-100lux",
+        "quantity": "LDR-EX1B resistance at 100 lux, against the curve",
+        "unit": "Ohm",
+        "pass": false,
+        "points": [
+          {
+            "expect": 3600,
+            "from": "datasheet",
+            "where": "p2 Fig. 1 at 100 lux",
+            "got": 2686.465366282007,
+            "error": -913.5346337179931,
+            "relError": -0.2537596204772203,
+            "allowed": 360,
+            "pass": false
+          }
+        ]
+      }
+    ]
+  }
+}

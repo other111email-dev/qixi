@@ -34,7 +34,7 @@ export const ALWAYS: readonly string[] = [
   // Showing something.
   "highlight", "make_steps", "show_probe",
   // Drawing a circuit, whole or part by part, and checking it.
-  "draw_circuit", "create_cell", "search_parts", "place_part", "connect", "add_label", "add_power", "set_field", "move_part", "check_cell",
+  "draw_circuit", "document_cell", "create_cell", "search_parts", "place_part", "connect", "add_label", "add_power", "set_field", "move_part", "check_cell",
   // A plain part in 3D (Q0210): one call, not a search first.
   "make_box",
 ];

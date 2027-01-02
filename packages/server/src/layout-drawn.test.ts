@@ -141,6 +141,27 @@ describe("what is drawn on the board itself (D0597)", () => {
     expect([105, 107, 109].map((x) => near(back, x, 123, 0.01, 0.01).length)).toEqual([0, 1, 0]);
   });
 
+  it("vias that are there are covered, by net or all, and uncovered; one step back; no pour goes out of date", { timeout: 60_000 }, async () => {
+    const tents = async () => (await top()).vias!.map((v) => [...v.tented].sort().join("+"));
+    const was = (await top()).vias!;
+    const pours = (await bot.call("layout.get", {})).pours;
+    expect(await say("place_parts", { actions: [{ action: "cover_vias", nets: ["GND"] }] })).toMatch(/3 vias of GND now covered with solder mask on both sides/);
+    expect(await tents()).toEqual(was.map(() => "bottom+top"));
+    // Nothing else of them changed, nor their order.
+    expect((await top()).vias!.map(({ tented: _t, ...v }) => v)).toEqual(was.map(({ tented: _t, ...v }) => v));
+    expect((await bot.call("layout.get", {})).pours).toEqual(pours);
+    const front = await gerber("F.Mask");
+    expect([105, 107, 109].map((x) => near(front, x, 123, 0.01, 0.01).length)).toEqual([0, 0, 0]);
+    expect((await kicad()).vias.every((v) => v.tented.length === 2)).toBe(true);
+    expect(await say("place_parts", { actions: [{ action: "cover_vias", all: true }] })).toMatch(/Every via is covered with solder mask on both sides already/);
+    await say("place_parts", { actions: [{ action: "cover_vias", all: true, tented: "none" }] });
+    expect(new Set(await tents())).toEqual(new Set([""]));
+    await say("layout_undo", {});
+    expect(await tents()).toEqual(was.map(() => "bottom+top"));
+    await expect(say("place_parts", { actions: [{ action: "cover_vias" }] })).rejects.toThrow(/give nets, or all: true/);
+    await expect(say("place_parts", { actions: [{ action: "cover_vias", nets: ["NOPE"] }] })).rejects.toThrow(/No via on NOPE/);
+  });
+
   it("with the person asked first (Manual), a deletion is a proposal: the text stays till it is kept", { timeout: 60_000 }, async () => {
     await open("asked");
     process.env.ZHINU_AGENT_EDITS = "propose";

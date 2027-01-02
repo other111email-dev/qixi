@@ -20,7 +20,7 @@ export const ROOM_TOOL_USE = table(
    get_layout_parts unrouted_nets get_drc_findings get_drc_rules route_rules list_pours
    niulang_cells niulang_why niulang_show niulang_faces niulang_body niulang_measure niulang_mass niulang_params niulang_mates niulang_mate_suggest niulang_mate_hit niulang_clash niulang_library_find niulang_library_uses niulang_routes
    niulang_sketch_list niulang_sketch_get niulang_sketch_solve niulang_fit niulang_across`,
-  `create_cell draw_circuit add_net_wires set_field place_part place_array connect_chain connect add_label edit_label connect_bus draw_bus bus_breakout add_sheet add_page add_sheet_pin add_power mark_powered no_connect
+  `create_cell draw_circuit add_net_wires set_field show_texts place_part place_array connect_chain connect add_label edit_label connect_bus draw_bus bus_breakout add_sheet add_page add_sheet_pin add_power mark_powered no_connect
    move_part delete_part delete_objects draw_wire place_library_part undo_my_last add_comment suggest_knowledge add_knowledge make_box
    simulate sweep sim_value sim_file_write sim_models pick_stand_in export_spice
    layout_start place_parts draw_layout_shape layout_undo update_layout_nets place_by_schematic route_track add_route_via autoroute unroute add_pour set_pour remove_pour refill_pours run_drc
@@ -62,7 +62,7 @@ export const ROOM_TARGETS: ReadonlyMap<string, "new" | "open" | "files" | readon
 
 /** The commands `dispatch` may carry there: drawing, words about it, and a simulation's own text. */
 export const ROOM_COMMANDS: ReadonlySet<string> = new Set(words(
-  `symbol.autoplaceFields symbol.mirror symbol.move symbol.moveField symbol.rotate symbol.setExpanded symbol.setField symbol.transform symbol.updateLibrary wire.add label.add label.move label.transform bus.add busEntry.add bus.unfold junction.add junction.remove
+  `symbol.autoplaceFields symbol.mirror symbol.move symbol.moveField symbol.rotate symbol.setExpanded symbol.setField symbol.showTexts symbol.transform symbol.updateLibrary wire.add label.add label.move label.transform bus.add busEntry.add bus.unfold junction.add junction.remove
    net.setPowered noconnect.toggle object.delete objects.move objects.rotate objects.drag sheet.add sheetPin.add page.add page.paper libraries.place
    comment.add knowledge.add knowledge.node.add knowledge.suggest sim.file.write sim.standins.apply sim.run.record`,
 ));

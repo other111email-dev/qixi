@@ -11,9 +11,13 @@ const all = (sum?: string): Record<string, string> => ({ "README.md": readme, ..
 const entries = (files: Record<string, string>): LibraryEntry[] => Object.entries(files).map(([path, text]) => ({ path, type: "file", size: Buffer.byteLength(text), read: () => Buffer.from(text) }));
 
 describe("the shared motor and driver", () => {
-  it("lack only the checksum of a file that nobody kept", () => {
-    expect(checkLibrary(entries(all())).problems.map((p) => p.message)).toEqual(motorParts().map(() => "source s1 has no sha256 of the file that was read"));
-    expect(checkLibrary(entries(all("0".repeat(64)))).problems).toEqual([]);
+  // Datasheet schema 5 (Q0583) asks a new part for more than schema 4 did: how many pages its source has, and what it says of
+  // RoHS. Both parts were read as web pages and nobody noted either; they aren't shared yet, and can't be until someone does.
+  it("lack the checksum of a file that nobody kept, the number of its pages and a word on RoHS", () => {
+    const pages = "source s1 doesn't say how many pages it has", rohs = 'says nothing about RoHS: a claim rohs with what the page states, or "not stated"';
+    const says = (sum?: string) => checkLibrary(entries(all(sum))).problems.map((p) => p.message);
+    expect(says()).toEqual(motorParts().flatMap(() => ["source s1 has no sha256 of the file that was read", pages, rohs]));
+    expect(says("0".repeat(64))).toEqual(motorParts().flatMap(() => [pages, rohs]));
   });
 
   it("the motor brings its numbers and their source when placed, and blank ones stay blank", () => {
@@ -45,7 +49,7 @@ describe("the shared motor and driver", () => {
     const ben: Actor = { kind: "human", id: "Ben" }, SHEET = "root.kicad_sch";
     let n = 0;
     const blank: Project = {
-      schemaVersion: 31, name: "t", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+      schemaVersion: 32, name: "t", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
       sheets: { [SHEET]: { file: SHEET, uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
     };
     const e = new Engine(blank, { now: () => "2026-12-28T00:00:00Z", newId: () => `id-${++n}` });

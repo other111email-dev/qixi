@@ -39,6 +39,7 @@ import { reviewReading } from "./board-reading.ts";
 import { instanceXform, kiround, rotateExact } from "./geometry.ts";
 import { blockCannotFlip, blockOf, expandBlocks } from "./blocks.ts";
 import { flippedFootprint, flipPlaced } from "./flip.ts";
+import { tentingWords, viasToCover } from "./via-mask.ts";
 import { type Cell, type CellPad, type Geom, Instance, type Layout, LayoutShape, LayoutVia, LayoutZone, NmPoint, topCell } from "./model.ts";
 
 /**
@@ -84,6 +85,11 @@ export const PlaceOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("move_shape"), ids: z.array(z.string()).min(1), by: NmPoint, cell: z.string().optional() }),
   z.object({ op: z.literal("add_via"), via: LayoutVia, cell: z.string().optional() }),
   z.object({ op: z.literal("remove_via"), index: z.number().int().min(0), cell: z.string().optional() }),
+  /**
+   * PCB: solder mask over vias that are there, on the sides in `tented` (D0597): those of `nets`, or all. They are found when
+   * it is applied, so a proposal kept later brings back none that went meanwhile. Locked ones stay (unless `force`).
+   */
+  z.object({ op: z.literal("cover_vias"), tented: z.array(z.enum(["top", "bottom"])), nets: z.array(z.string()).min(1).optional(), cell: z.string().optional() }),
   /** Any primitive command (commands.ts), for what the ops above don't cover. */
   /** Zones (D0287): a pour is a polygon with fill rules on a layer; `set_zone` changes settings (fields given replace, `null` clears one). */
   z.object({ op: z.literal("add_zone"), zone: LayoutZone, cell: z.string().optional() }),
@@ -688,6 +694,20 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
         run({ op: "remove_via", cell: cname, index: op.index });
         text.push(`Removed via ${op.index}.`);
         break;
+      case "cover_vias": {
+        const vias = cell.vias ?? [];
+        const unknown = op.nets?.filter((n) => !vias.some((v) => v.net === n));
+        if (unknown?.length) throw new Error(`No via on ${unknown.join(", ")}`);
+        const found = viasToCover(vias, op.tented, op.nets);
+        const change = opts.force ? [...found.change, ...found.locked].sort((a, b) => a - b) : found.change, left = opts.force ? 0 : found.locked.length;
+        if (change.length) {
+          run({ op: "remove_vias", cell: cname, indices: change });
+          run({ op: "add_vias", cell: cname, vias: change.map((i) => ({ ...vias[i]!, tented: op.tented })), at: change });
+        }
+        const of = op.nets ? ` of ${op.nets.join(", ")}` : "";
+        text.push(`${change.length ? `${change.length} via${change.length === 1 ? "" : "s"}${of} now ${tentingWords(op.tented)}` : left ? `No via${of} changed` : `Every via${of} is ${tentingWords(op.tented)} already`}${left ? `; ${left} locked, left as ${left === 1 ? "it is" : "they are"}` : ""}.`);
+        break;
+      }
       case "add_zone": {
         run({ op: "add_zone", cell: cname, zone: op.zone });
         const n = cell.zones?.length ?? 0;

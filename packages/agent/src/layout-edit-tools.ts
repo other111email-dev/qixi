@@ -69,6 +69,7 @@ const Action = z.discriminatedUnion("action", [
     points: z.array(z.object({ x: z.number(), y: z.number() })).optional(), width: z.number().min(0).optional(), radius: z.number().positive().optional(),
   }).describe("change something drawn on the board itself (a printed text, a box, a line; its id from get_layout_parts drawn): what it says, where (x, y: a text's anchor, a circle's centre, else its middle), turn, size, layer. What you leave out stays; a text put on the other side is mirrored for it"),
   z.object({ action: z.literal("delete_drawn"), ids: z.array(z.string()).min(1) }).describe("take drawn texts or shapes off the board, by id"),
+  z.object({ action: z.literal("cover_vias"), nets: z.array(z.string()).min(1).optional(), all: z.literal(true).optional(), tented: z.enum(["both", "top", "bottom", "none"]).default("both") }).describe("PCB: solder mask over vias that are there (none: take it off), of these nets or all: true. Ask the person first: bare ones may be meant. Locked vias stay"),
 ]);
 
 type DrawnAction = Extract<z.infer<typeof Action>, { action: "edit_drawn" | "delete_drawn" }>;
@@ -102,6 +103,9 @@ export function actionToOp(a: Exclude<z.infer<typeof Action>, DrawnAction>): Pla
         ...(a.rotation !== undefined ? { rotation: a.rotation } : {}),
         ...(a.size !== undefined ? { size: nm(a.size) } : {}),
       };
+    case "cover_vias":
+      if (!a.nets === !a.all) throw new Error("cover_vias: give nets, or all: true");
+      return { op: "cover_vias", tented: a.tented === "both" ? ["top", "bottom"] : a.tented === "none" ? [] : [a.tented], ...(a.nets ? { nets: a.nets } : {}) };
     case "place_texts":
       return { op: "place_labels", names: a.parts, ...(a.only_unclear ? { only: "unclear" as const } : a.only_misplaced ? { only: "misplaced" as const } : {}) };
   }
@@ -145,7 +149,7 @@ export const LAYOUT_EDIT_TOOLS: ToolDef[] = [
   ),
   tool(
     "place_parts",
-    `Move, rotate, flip (PCB: other side), mirror (IC), lock, align or distribute parts on the cell's own layout, and move or place their reference / value texts (each part's texts travel with it; move_text moves one alone, place_texts puts them readable by their parts). Also changes or deletes what is drawn on the board itself (edit_drawn, delete_drawn): one undo step for the whole list. ${BOARD_TIDY} mm, y down; rotation degrees counter-clockwise. Your edits are proposals (ghosts the person keeps or drops) unless they let you edit directly; say why.`,
+    `Move, rotate, flip (PCB: other side), mirror (IC), lock, align or distribute parts on the cell's own layout, and move or place their reference / value texts (each part's texts travel with it; move_text moves one alone, place_texts puts them readable by their parts). Also changes or deletes what is drawn on the board itself (edit_drawn, delete_drawn), and covers vias with solder mask (cover_vias): one undo step for the whole list. ${BOARD_TIDY} mm, y down; rotation degrees counter-clockwise. Your edits are proposals (ghosts the person keeps or drops) unless they let you edit directly; say why.`,
     { actions: z.array(Action).min(1), why: z.string() },
     async ({ actions, why }, ctx) => {
       if (!actions.some(isDrawn)) return (await ctx.call("layout.edit", { ops: actions.map((a) => actionToOp(a as Exclude<typeof a, DrawnAction>)), why })).text;

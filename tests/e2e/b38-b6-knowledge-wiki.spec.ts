@@ -50,6 +50,7 @@ test("📖 Knowledge in the Workspace opens the wiki: home, parts, R1's page mar
   test.skip(/Error|not found|isn't/.test(String(placed)) && !/Placed R1/.test(String(placed)), `KiCad's Device:R isn't here: ${String(placed).slice(0, 120)}`);
   const r1 = Object.values((await c.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).find((s) => s.annotations[0]?.reference === "R1")!;
   await bot.call("dispatch", { commands: [{ type: "knowledge.add", args: { target: { type: "symbol", id: r1.uuid }, kind: "role", text: "Test resistor: TEST DATA for the wiki spec." } }] as never, why: "b6 spec" });
+  await bot.call("dispatch", { commands: [{ type: "knowledge.add", args: { target: { type: "symbol", id: r1.uuid }, kind: "equation", text: "Corner with a test capacitor.", equation: { latex: "f_1=\\frac{1}{2\\pi R_1 C_1}" } } }] as never, why: "b6 spec" });
   // A person's figure is a probe's source (Q0042); the wiki reads the reading from it.
   await c.call("dispatch", { commands: [{ type: "knowledge.add", args: { target: { type: "symbol", id: r1.uuid }, kind: "expected", text: "R1 measured with power off (TEST DATA).", expected: { quantity: "resistance", unit: "Ω", nominal: 10000, method: "measured" } } }] as never, why: "b6 spec" });
   await run("record_overview", { purpose: "A one-resistor test cell for the Knowledge wiki spec (TEST DATA).", how: "R1 is the only part." }, bot);
@@ -87,6 +88,14 @@ test("📖 Knowledge in the Workspace opens the wiki: home, parts, R1's page mar
   await expect(wiki.locator(".wiki-tiles .wiki-item")).toHaveCount(1);
   await expect.poll(async () => (await c!.call("prefs.get", {})).wikiIndexes).toBe("tiles");
   if (SHOTS) await wiki.screenshot({ path: `${SHOTS}/parts-tiles-light.png` });
+  // An equation is drawn in the index too, as a tile and as a row (it stood there as TeX).
+  await wiki.getByRole("button", { name: /^Equations/ }).click();
+  await expect(wiki.locator(".wiki-tiles .wiki-item .katex")).toBeVisible();
+  await wiki.getByRole("button", { name: "List" }).click();
+  await expect(wiki.locator(".wiki-list .wiki-item .katex")).toBeVisible();
+  if (SHOTS) await wiki.screenshot({ path: `${SHOTS}/equations-light.png` });
+  await wiki.getByRole("button", { name: "Tiles" }).click();
+  await wiki.getByRole("button", { name: /^Parts/ }).click();
 
   // R1's page: a click marks R1 on the schematic; the view stays exactly (Q0044).
   const before = await viewOf(page);

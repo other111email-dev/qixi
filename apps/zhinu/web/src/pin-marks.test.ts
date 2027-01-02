@@ -20,7 +20,7 @@ function design(): Project {
   const r = lib("Device:R", [pin("1", "~", "passive", 0, 3.81, 270, 1.27), pin("2", "~", "passive", 0, -3.81, 90, 1.27)]);
   const gnd = lib("power:GND", [pin("1", "GND", "power_in", 0, 0, 270, 0)], "global");
   return {
-    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       "r.kicad_sch": {
         file: "r.kicad_sch", uuid: "root", libSymbols: { [nport.libId]: nport, [r.libId]: r, [gnd.libId]: gnd },

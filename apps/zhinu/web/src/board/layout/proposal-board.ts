@@ -9,7 +9,7 @@
  * Also the card's list of what the proposals change (D0310): one line per part, track, via, pour or
  * removal, each with the points to frame when clicked. Plain code, no React.
  */
-import { applyPlaceOps, rebaseOps, type Layout, type LayoutShape, type LayoutVia, type LayoutZone, type NmPoint, type PlaceOp, topCell } from "@zhinu/board";
+import { applyPlaceOps, rebaseOps, type Layout, type LayoutShape, type LayoutVia, type LayoutZone, type NmPoint, type PlaceOp, tentingWords, topCell, viasToCover } from "@zhinu/board";
 import type { LayoutProposal } from "@zhinu/core";
 
 /** The ops a proposal would do if kept now: its pending parts' moves (and flips), and its pending ops. Same as `layout.decide`. */
@@ -122,6 +122,9 @@ export function layoutChanges(db: Layout, proposals: LayoutProposal[]): LayoutCh
         const word = (g: LayoutShape["geom"] | undefined) => (g?.type === "text" ? `text "${g.text}"` : (g?.type ?? "a shape"));
         const from = word(was?.geom), to = word(geom);
         add({ kind: "other", mark: "~", text: `${from === to ? from : `${from} → ${to}`} on ${layer ?? "?"} changed`, points: geom ? geomPoints(geom) : [], ...(was && geom && layer ? { shape: { ...was, layer, geom } } : {}) });
+      } else if (o.op === "cover_vias") {
+        const change = viasToCover(top.vias ?? [], o.tented, o.nets).change;
+        add({ kind: "via", mark: "~", text: `${change.length} via${change.length === 1 ? "" : "s"}${o.nets ? ` of ${o.nets.join(", ")}` : ""} ${tentingWords(o.tented)}`, points: change.map((i) => top.vias![i]!.at) });
       } else if (o.op === "move_to") add({ kind: "part", mark: "~", part: o.name, text: `${o.name} → (${mm(o.at.x)}, ${mm(o.at.y)})${o.rotation !== undefined ? ` ${o.rotation}°` : ""}`, points: [o.at] });
       else if ("names" in o) add({ kind: "part", mark: "~", text: `${o.op} ${o.names.join(", ")}`, points: top.instances.filter((i) => o.names.includes(i.name)).map((i) => i.at) });
       else add({ kind: "other", mark: "~", text: o.op === "command" ? o.command.op.replace(/_/g, " ") : o.op.replace(/_/g, " "), points: [] });

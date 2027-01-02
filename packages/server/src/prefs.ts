@@ -183,6 +183,14 @@ export class PrefsStore {
       if (!["ask", "go"].includes(patch.agentLibraries)) throw new Error('agentLibraries is "ask" or "go"');
       clean.agentLibraries = patch.agentLibraries;
     }
+    if (patch.secondReader !== undefined) {
+      if (typeof patch.secondReader !== "string" || (patch.secondReader && !/^[a-z0-9][\w.:/@-]{0,99}$/i.test(patch.secondReader))) throw new Error('secondReader is a model id ("claude-sonnet-5-6"), or "" for none');
+      clean.secondReader = patch.secondReader;
+    }
+    if (patch.documentTurn !== undefined) {
+      if (typeof patch.documentTurn !== "boolean") throw new Error("documentTurn is true or false");
+      clean.documentTurn = patch.documentTurn;
+    }
     if (patch.claudeCodeMode !== undefined) {
       if (!["manual", "acceptEdits", "auto", "plan"].includes(patch.claudeCodeMode)) throw new Error('claudeCodeMode is "manual", "acceptEdits", "auto" or "plan"');
       clean.claudeCodeMode = patch.claudeCodeMode;

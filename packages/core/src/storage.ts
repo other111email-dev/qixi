@@ -551,7 +551,13 @@ const migrations: Record<number, (files: FileMap) => FileMap> = {
   /** v30 → v31 (D0556): a design may carry footprints of its own (`footprint` lines in schematic.jsonl). Older designs have none. */
   30: (files) => {
     const meta = JSON.parse(files["project.json"]!) as Record<string, unknown>;
-    return { ...files, "project.json": JSON.stringify({ ...meta, schemaVersion: 31 }) };
+    return { ...files, "project.json": JSON.stringify({ ...meta, schemaVersion: 32 }) };
+  },
+
+  /** v31 → v32 (D0556): those footprints may have plated holes and slots, and holes for pegs. Older ones have none. */
+  31: (files) => {
+    const meta = JSON.parse(files["project.json"]!) as Record<string, unknown>;
+    return { ...files, "project.json": JSON.stringify({ ...meta, schemaVersion: 32 }) };
   },
 };
 

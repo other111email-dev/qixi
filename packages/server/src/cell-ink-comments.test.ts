@@ -20,7 +20,7 @@ const put = (kb: string, rel: string, text: string) => {
 const read = (kb: string, rel: string) => readFileSync(join(kb, rel), "utf8");
 
 const blank = (): Project => ({
-  schemaVersion: 31, name: "amp", rootFile: "amp.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+  schemaVersion: 32, name: "amp", rootFile: "amp.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
   sheets: { "amp.kicad_sch": { file: "amp.kicad_sch", uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
 });
 const ben = { kind: "human", id: "Ben" } as const;
@@ -48,7 +48,7 @@ function writeOld(view: string, p: Project) {
   const files = saveProject({ ...p, comments: {}, overlays: {} });
   files["overlays.json"] = stableJson(p.overlays);
   files["comments.json"] = stableJson(p.comments);
-  files["schematic.jsonl"] = files["schematic.jsonl"]!.replace('"schemaVersion":31', '"schemaVersion":27');
+  files["schematic.jsonl"] = files["schematic.jsonl"]!.replace('"schemaVersion":32', '"schemaVersion":27');
   for (const [k, v] of Object.entries(files)) {
     mkdirSync(dirname(placeOf(view, k)), { recursive: true });
     writeFileSync(placeOf(view, k), v);
