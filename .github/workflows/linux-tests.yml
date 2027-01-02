@@ -91,10 +91,38 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: measure whole, e2e: qixi/playwright.config.ts, shard: 1/1 }
-          - { name: measure pointers, e2e: qixi/playwright.config.ts, shard: 1/1, spec: b60-pointers.spec.ts }
-          - { name: measure 1 of 2, e2e: qixi/playwright.config.ts, shard: 1/2 }
-          - { name: measure 2 of 2, e2e: qixi/playwright.config.ts, shard: 2/2 }
+          # The longest first: about 20 machines run at once, the rest wait for a free one.
+          # The pours of KiCad's demo boards are most of the comparison with KiCad (20 of 23 minutes), so four machines share them.
+          - { name: kicad pours 1, unit: "tests/kicad-oracle", only: "pour.test.ts", pours: 1/4 }
+          - { name: kicad pours 2, unit: "tests/kicad-oracle", only: "pour.test.ts", pours: 2/4 }
+          - { name: kicad pours 3, unit: "tests/kicad-oracle", only: "pour.test.ts", pours: 3/4 }
+          - { name: kicad pours 4, unit: "tests/kicad-oracle", only: "pour.test.ts", pours: 4/4 }
+          - { name: kb-niulang 1, unit: "packages/kb-niulang", shard: 1/2 }
+          - { name: kb-niulang 2, unit: "packages/kb-niulang", shard: 2/2 }
+          - { name: niulang browser 1, e2e: niulang/playwright.config.ts, shard: 1/3 }
+          - { name: niulang browser 2, e2e: niulang/playwright.config.ts, shard: 2/3 }
+          - { name: niulang browser 3, e2e: niulang/playwright.config.ts, shard: 3/3 }
+          - { name: kicad oracle, unit: "tests/kicad-oracle", exclude: "pour.test.ts" }
+          - { name: types, run: "pnpm -r --no-bail --workspace-concurrency=2 typecheck" }
+          - { name: core and small packages, unit: "packages/core packages/board packages/kicad-io packages/kb packages/kb-zhinu packages/cli packages/lab packages/render packages/step packages/ui packages/view3d packages/workbench tests/portability" }
+          - { name: niulang, unit: "packages/niulang-core packages/niulang-engine apps/niulang" }
+          - { name: web and hosts, unit: "apps/zhinu/web apps/qixi apps/setup packages/kb-host packages/rooms-core packages/mcp packages/agent" }
+          - { name: server 1, unit: "packages/server", shard: 1/3, uno: true }
+          - { name: server 2, unit: "packages/server", shard: 2/3, uno: true }
+          - { name: server 3, unit: "packages/server", shard: 3/3, uno: true }
+          - { name: browser 1, e2e: playwright.config.ts, shard: 1/6 }
+          - { name: browser 2, e2e: playwright.config.ts, shard: 2/6 }
+          - { name: browser 3, e2e: playwright.config.ts, shard: 3/6 }
+          - { name: browser 4, e2e: playwright.config.ts, shard: 4/6 }
+          - { name: browser 5, e2e: playwright.config.ts, shard: 5/6 }
+          - { name: browser 6, e2e: playwright.config.ts, shard: 6/6 }
+          # Every add-on off: only the specs where that can matter (tests/e2e/core-specs.ts).
+          - { name: browser core only, e2e: playwright.config.ts, shard: 1/1, features: core }
+          # Two machines: each of its tests leaves browser windows open, and all of them together took more than the 16 GB there are.
+          - { name: qixi browser 1, e2e: qixi/playwright.config.ts, shard: 1/2 }
+          - { name: qixi browser 2, e2e: qixi/playwright.config.ts, shard: 2/2 }
+          # The specs that need the built pages (PAGES_BUILT: Qixi as a server, with sign-in) skip themselves above.
+          - { name: qixi browser with built pages, e2e: qixi/playwright.config.ts, shard: 1/1, pages: true }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -181,11 +209,8 @@ jobs:
         run: |
           cd tests/e2e
           only=()
-          [ -z "${{ matrix.spec }}" ] || only=("${{ matrix.spec }}")
-          ( while sleep 5; do free -m | awk 'NR==2{printf "MEM used %d of %d, available %d; ", $3, $2, $7}'; ps -eo rss,comm --sort=-rss --no-headers | head -6 | awk '{printf "%s %d, ", $2, $1/1024}'; echo; done ) &
-          watch=$!
           if [ "$PAGES" = true ]; then mapfile -t only < <(grep -l PAGES_BUILT qixi/*.spec.ts | xargs -n1 basename); [ ${#only[@]} -gt 0 ]; fi
-          pnpm exec playwright test -c "$CONFIG" "${only[@]}" --grep-invert @perf --workers=1 --reporter=list --shard="$SHARD" 2>&1 | tee "$RUNNER_TEMP/one.log"
+          pnpm exec playwright test -c "$CONFIG" "${only[@]}" --grep-invert @perf --workers=1 --shard="$SHARD" 2>&1 | tee "$RUNNER_TEMP/one.log"
         shell: bash
       - name: Browser summary
         if: ${{ always() && matrix.e2e }}

@@ -1,6 +1,6 @@
 /**
  * The rules before anything opens (Q0590), in a real browser over a server behind a proxy: sign in, scroll, agree, sign in again; with the keyboard, on a phone
- * with large text, in a window where all of it fits, and for a page that was open when it came. Ports: QIXI_E2E_PORT + 64 and + 65.
+ * with large text, with the night behind it (Q0599), and for a page that was open when it came. Ports: QIXI_E2E_PORT + 64 and + 65.
  * Needs the built pages: pnpm --filter @qixi/server-app build:pages
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -36,34 +36,23 @@ const signIn = async (p: Page, name: string, to = q!.invite(name, "editor")) => 
   await p.goto(to);
   await p.getByRole("button", { name: `Sign in as ${name}` }).click();
 };
-const box = (p: Page) => p.getByRole("region", { name: "The rules" }), agree = (p: Page) => p.getByRole("button", { name: "Agree" }), status = (p: Page) => p.getByRole("status");
+const welcome = (p: Page) => p.getByRole("heading", { name: "Welcome to Qixi" }), agree = (p: Page) => p.getByRole("button", { name: "Agree" });
 const inside = (p: Page) => expect(p.locator(".conn-live").first()).toBeAttached({ timeout: 90_000 });
 
 test("sign in, scroll to the end, agree; the next sign-in isn't asked", async () => {
   test.setTimeout(240_000);
   const { p, wrong } = await fresh();
   await signIn(p, "Mei");
-  await expect(p.getByText("You're signed in as Mei.")).toBeVisible();
-  await expect(box(p)).toBeFocused();
-  await expect(status(p)).toHaveText("Scroll to the end of the rules to agree.");
+  await expect(p.getByText("Good to have you here, Mei.")).toBeVisible();
+  // The night is drawn before anybody is let in, and stays out of the way of a screen reader.
+  await expect.poll(() => p.evaluate(() => { const c = document.getElementById("sky") as HTMLCanvasElement; return c.width === 480 && c.getContext("2d")!.getImageData(240, 220, 1, 1).data[3]; })).toBe(255);
   await shot(p, "wide");
-  // Too soon: it says what is missing, and nothing is agreed to.
-  await expect(agree(p)).toHaveAttribute("aria-disabled", "true");
-  await agree(p).click({ force: true });
-  await expect(status(p)).toHaveText("Not yet: scroll to the end of the rules first.");
-  await expect(box(p)).toBeFocused();
-  await p.reload();
-  await expect(agree(p)).toHaveAttribute("aria-disabled", "true");
-  await box(p).hover();
-  await p.mouse.wheel(0, 200);
-  await p.waitForTimeout(200);
-  await expect(agree(p)).toHaveAttribute("aria-disabled", "true");
+  // Whoever gets to the button came past every rule.
+  await expect(agree(p)).not.toBeInViewport();
+  await p.mouse.move(680, 500);
   await p.mouse.wheel(0, 20_000);
-  await expect(status(p)).toHaveText("You've reached the end of the rules. You can agree now.");
-  // A reason opened at the end makes it longer; what was read stays read.
-  await box(p).locator("summary").last().click();
-  await expect(agree(p)).toHaveAttribute("aria-disabled", "false");
-  await shot(p, "read");
+  await expect(agree(p)).toBeInViewport();
+  await shot(p, "end");
   await agree(p).click();
   await inside(p);
   expect(wrong).toEqual([]);
@@ -77,12 +66,12 @@ test("with the keyboard alone, at the address one came for", async () => {
   test.setTimeout(240_000);
   const { p } = await fresh();
   await signIn(p, "Kim");
-  await expect(box(p)).toBeFocused(); // or the sign-in's own way to "/" overtakes the next line
+  await expect(welcome(p)).toBeVisible(); // or the sign-in's own way to "/" overtakes the next line
   const to = `${q!.base}/?design=${encodeURIComponent("fixture/rc_filter")}`;
   await p.goto(to);
-  await expect(box(p)).toBeFocused();
-  for (let i = 0; i < 12 && (await agree(p).getAttribute("aria-disabled")) === "true"; i++) await p.keyboard.press("PageDown").then(() => p.waitForTimeout(150));
-  await expect(status(p)).toContainText("You can agree now");
+  await expect(welcome(p)).toBeVisible();
+  for (let i = 0; i < 12; i++) await p.keyboard.press("PageDown").then(() => p.waitForTimeout(100));
+  await expect(agree(p)).toBeInViewport();
   for (let i = 0; i < 12 && !(await agree(p).evaluate((b) => b === document.activeElement)); i++) await p.keyboard.press("Tab");
   await expect(agree(p)).toBeFocused();
   expect(p.url()).toBe(to);
@@ -96,30 +85,37 @@ test("a phone, also with large text: nothing runs out at the side, and every but
   test.setTimeout(120_000);
   const { p } = await fresh({ width: 360, height: 740 }, { hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   await signIn(p, "Lan");
-  await expect(box(p)).toBeVisible();
+  await expect(welcome(p)).toBeVisible();
   await shot(p, "phone");
   // As Android's text size does it: every text twice as large.
   await p.evaluate(() => { for (const [e, px] of [...document.querySelectorAll<HTMLElement>("body, body *")].map((x) => [x, parseFloat(getComputedStyle(x).fontSize)] as const)) e.style.fontSize = `${px * 2}px`; });
   expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  expect((await box(p).boundingBox())!.height).toBeGreaterThan(130);
   await shot(p, "phone-large");
-  await box(p).evaluate((b) => b.scrollTo(0, b.scrollHeight));
-  await expect(agree(p)).toHaveAttribute("aria-disabled", "false");
-  for (const b of [agree(p), p.getByRole("button", { name: "Sign out" }), p.getByRole("link", { name: "Delete your account" })]) {
+  for (const b of [agree(p), p.getByRole("button", { name: "Not now, sign me out" }), p.getByRole("link", { name: "delete your account" })]) {
     await b.scrollIntoViewIfNeeded();
     await expect(b).toBeInViewport();
   }
   // Out again, without having agreed.
-  await p.getByRole("button", { name: "Sign out" }).tap();
+  await p.getByRole("button", { name: "Not now, sign me out" }).tap();
   await expect(p.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible();
   await p.context().close();
 });
 
-test("where all of it fits, it can be agreed to at once", async () => {
-  const { p } = await fresh({ width: 1360, height: 860 });
-  await p.addInitScript(() => addEventListener("DOMContentLoaded", () => { document.getElementById("rules")?.style.setProperty("height", "auto"); }));
-  await signIn(p, "Bao");
-  await expect(status(p)).toContainText("You can agree now");
+test("who asked for less motion gets a still picture, and without the drawing the page works", async () => {
+  const still = (await fresh(undefined, { reducedMotion: "reduce" })).p;
+  await signIn(still, "Bao");
+  const seen = () => still.evaluate(() => (document.getElementById("sky") as HTMLCanvasElement).toDataURL());
+  await expect(welcome(still)).toBeVisible();
+  await still.waitForTimeout(1000);
+  const first = await seen();
+  await still.waitForTimeout(1000);
+  expect(await seen()).toBe(first);
+  await still.context().close();
+  const { p } = await fresh();
+  await p.route("**/night/**", (r) => r.abort());
+  await signIn(p, "Bao", q!.invite("Bao", "editor"));
+  await agree(p).click();
+  await inside(p);
   await p.context().close();
 });
 
@@ -127,7 +123,6 @@ test("the rules change while a page is open: it loads itself again onto them, an
   test.setTimeout(240_000);
   const { p } = await fresh();
   await signIn(p, "Joe");
-  await box(p).evaluate((b) => b.scrollTo(0, b.scrollHeight));
   await agree(p).click();
   await inside(p);
   const input = p.locator(".chat-input:visible textarea").first();
@@ -141,8 +136,7 @@ test("the rules change while a page is open: it loads itself again onto them, an
     writeFileSync(file, JSON.stringify(all));
   });
   expect(older).toBeGreaterThan(0);
-  await expect(p.getByRole("heading", { name: "The rules have changed" })).toBeVisible({ timeout: 90_000 });
-  await box(p).evaluate((b) => b.scrollTo(0, b.scrollHeight));
+  await expect(p.getByRole("heading", { name: "A few rules have changed" })).toBeVisible({ timeout: 90_000 });
   await agree(p).click();
   await inside(p);
   await expect(input).toHaveValue("Half a thought about R1", { timeout: 30_000 });

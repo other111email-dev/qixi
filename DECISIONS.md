@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 179 records.
+Cited in code as Q0001. 180 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -287,10 +287,11 @@ Cited in code as Q0001. 179 records.
 - **Q0584** People on one cell see each other's pointers in every drawing and 3D window, on the same spot of the thing itself — proposed
 - **Q0590** What is deleted in a private knowledge base on a server is erased after 30 days; the privacy page and the rules are short, from 13 on, agreed to once at the first sign-in, and Setup and GitHub say "at your own risk" — proposed
 - **Q0591** Drawings, what was pointed at, and pictures reach one's own agent with the words — proposed
+- **Q0599** The sign-in page and the rules at the first sign-in have the night of qixi.app behind them, and the rules are one page without a lock — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 495 records.
+Cited in code as D0001 (or Zhinü D0001). 496 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -787,6 +788,7 @@ Cited in code as D0001 (or Zhinü D0001). 495 records.
 - **D0585** Swapping a placed part keeps its value, takes every unit and leaves wires straight — proposed
 - **D0586** Highlight net: a button that lights a whole net and joins its pieces with curved lines — proposed
 - **D0587** A run opens by its names, and only the signals shown are sent — proposed
+- **D0598** An agent simulates in the background; it opens a plot on the person's screen once there is a result to look at, or when asked — proposed
 
 ### Niulang (mechanical CAD)
 

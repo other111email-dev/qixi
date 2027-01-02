@@ -88,5 +88,5 @@ it("somebody who hasn't agreed can have their account deleted all the same", asy
   const r = await ask("/api/kbs", { body: { do: "deleteAccount", name: "Lan", sure: leaves.key } });
   expect(r.status).toBe(200);
   expect(JSON.parse(r.body)).toMatchObject({ until: expect.any(String) });
-  expect((await ask("/", { headers: HTML })).body).not.toContain("First, the rules");
+  expect((await ask("/", { headers: HTML })).body).not.toContain("Welcome to Qixi");
 });
