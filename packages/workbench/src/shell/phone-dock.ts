@@ -107,8 +107,9 @@ function putBack(b: PhoneBack): void {
   if (b.front) api.getPanel(b.front)?.api.setActive();
 }
 
-/** Follows the dock, and lays its windows out for the page: called once, when the dock is there (setUpWindows). */
-export function installPhoneDock(a: DockviewApi): { dispose(): void } {
+/** Follows the dock, and lays its windows out for the page: called once, when the dock is there (setUpWindows).
+ * `ease`: gives every window its own width again where the dock has squeezed or folded it, before they are written down. */
+export function installPhoneDock(a: DockviewApi, ease: () => void = () => undefined): { dispose(): void } {
   api = a;
   phoneSide.windows = windowsNow;
   phoneSide.front = () => phoneDock.shown()?.id;
@@ -175,8 +176,13 @@ export function installPhoneDock(a: DockviewApi): { dispose(): void } {
     phone = now;
     made = undefined; // the computer's layout has its own groups
     if (now) {
+      // A browser window made narrower bit by bit has squeezed the windows to their least, or folded one into another, before it
+      // is a phone's: those widths are not the person's, and would be all there is to go back to.
+      const { width: w, height: h } = a;
+      ease();
       was = a.toJSON() as unknown as LayoutJson;
       settle();
+      if (a.width !== w || a.height !== h) a.layout(w, h, true);
       return;
     }
     const files = phoneSide.get().files, back = was && a.groups.every((g) => g.api.location.type === "grid") ? backToWide(was, a.toJSON() as unknown as LayoutJson, SIDES) : undefined;

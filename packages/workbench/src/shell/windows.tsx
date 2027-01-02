@@ -29,6 +29,7 @@ import { phoneLayout } from "./narrow.ts";
 import { installPhoneDock } from "./phone-dock.ts";
 import { type Axis, canUnfold, fitTree, type Folded, type GridJson, nextFold, placeOf, sideOf, standingFolds } from "./window-fit.ts";
 
+interface Size { width: number; height: number }
 export type WindowGroup = IDockviewHeaderActionsProps["group"];
 
 /** A popped-out window back into the main window's layout (D0168): close its window; dockview redocks it where it was. */
@@ -220,13 +221,17 @@ export function windowMinHeight(s: Pick<WindowSetup, "minHeight">, panelId: stri
  * a phone stacks every view as tabs anyway (D0050). Each window's element carries its minimums as `data-min-width` and
  * `data-min-height` (the e2e reads them), and a folded view's tab carries `data-folded` on the window holding it.
  */
-export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidth" | "minHeight">): { dispose(): void } {
+export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidth" | "minHeight">): { dispose(): void; ease(): void } {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
   /** The dock's size when the last fit ran. */
   let seen = { width: -1, height: -1 };
   /** The folds the app made, oldest first; only these unfold. */
   let folded: Folded[] = [];
+  /** The dock's size when last no window was folded or held at its least. */
+  let roomy: Size | undefined;
+  /** The windows' sizes before the first of the folds that stand now, measured at `at`. */
+  let before: { at: Size; windows: { panels: string[]; width: number; height: number }[] } | undefined;
   const mins = (ids: string[]): Record<Axis, number> => ({
     width: Math.max(0, ...ids.map((id) => windowMinWidth(s, id))),
     height: Math.max(0, ...ids.map((id) => windowMinHeight(s, id))),
@@ -235,13 +240,54 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
   // dockview's spaced themes take the gap out of each window's own size, so the size it holds is the minimum plus the gap
   // (else a window at its limit shows a few px under its minimum).
   const held = (min: number) => (min ? min + DOCK_GAP : 0);
+  const leastOf = (g: WindowGroup) => (narrowWindow() ? { width: 0, height: 0 } : groupMins(g));
+  const constrained = (g: WindowGroup, m = leastOf(g)) => g.element.dataset["minWidth"] === String(m.width) && g.element.dataset["minHeight"] === String(m.height);
   const constrain = (g: WindowGroup) => {
-    const m = narrowWindow() ? { width: 0, height: 0 } : groupMins(g);
-    if (g.element.dataset["minWidth"] !== String(m.width) || g.element.dataset["minHeight"] !== String(m.height)) {
+    const m = leastOf(g);
+    if (!constrained(g, m)) {
       g.element.dataset["minWidth"] = String(m.width);
       g.element.dataset["minHeight"] = String(m.height);
       g.api.setConstraints({ minimumWidth: held(m.width), minimumHeight: held(m.height) });
     }
+  };
+  const gridGroups = () => api.groups.filter((g) => g.api.location.type === "grid") as WindowGroup[];
+  /**
+   * Does something with the dock at the size where every window had room, and gives it its size back, all before the next
+   * frame. dockview keeps each window's share of the room while the dock only gets smaller, but writes the squeezed widths
+   * down as the shares as soon as a size or a minimum is set; and its JSON has the squeezed widths too. At this size they
+   * are the person's own again.
+   */
+  const withRoom = (f: () => void): void => {
+    const { width, height } = api, size = roomy;
+    if (!size || (size.width <= width && size.height <= height)) return f();
+    api.layout(Math.max(size.width, width), Math.max(size.height, height), true);
+    try { f(); } finally { api.layout(width, height, true); }
+  };
+  const remember = () =>
+    withRoom(() => void (before = {
+      at: { width: api.width, height: api.height },
+      windows: gridGroups().map((g) => ({ panels: g.panels.map((p) => p.id), width: g.api.width, height: g.api.height })),
+    }));
+  /** The last fold is undone: the windows that are as they were get the sizes they had (an unfold itself halves its neighbour). */
+  const sizesBack = () => {
+    const b = before, now = gridGroups().flatMap((g) => g.panels.map((p) => p.id)), was = b?.windows.flatMap((w) => w.panels) ?? [];
+    before = undefined;
+    // With a window opened or closed meanwhile the room is another: the app's own rule for that stands.
+    if (!b || was.length !== now.length || !now.every((id) => was.includes(id))) return;
+    const { width, height } = api;
+    api.layout(b.at.width, b.at.height, true);
+    // Each setSize moves the neighbours a little, and counts a share of the gaps: again until all stand.
+    for (let i = 0, off = true; off && i < 4; i++) {
+      off = false;
+      for (const g of gridGroups()) {
+        const w = b.windows.find((x) => x.panels.length === g.panels.length && g.panels.every((p) => x.panels.includes(p.id)));
+        if (!w) continue;
+        const dw = w.width - g.api.width, dh = w.height - g.api.height;
+        if (Math.abs(dw) > 1) off = true, g.api.setSize({ width: w.width + (i ? dw : 0) });
+        if (Math.abs(dh) > 1 && w.height < b.at.height - DOCK_GAP) off = true, g.api.setSize({ height: w.height + (i ? dh : 0) });
+      }
+    }
+    api.layout(width, height, true);
   };
   const inGrid = (id: string) => {
     const g = api.getGroup(id) as WindowGroup | undefined;
@@ -278,6 +324,7 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
     const places = [...(own ? [own] : []), { beside: f.into, side: sideOf(axis, true, f.after) }];
     const front = into.activePanel;
     const ids = from.panels.map((p) => p.id);
+    if (!folded.length) remember();
     // Into the neighbour as tabs, behind the one in front there.
     for (const p of [...from.panels]) p.api.moveTo({ group: into, position: "center", skipSetActive: true });
     front?.api.setActive();
@@ -311,6 +358,7 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
       folded.splice(i, 1);
       constrain(back);
       constrain(host);
+      if (!folded.length) sizesBack();
       return true;
     }
     return false;
@@ -322,7 +370,8 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
     seen = { width: api.width, height: api.height };
     try {
       prune();
-      for (const g of api.groups.filter((g) => g.api.location.type === "grid")) constrain(g);
+      if (!folded.length) before = undefined;
+      if (gridGroups().some((g) => !constrained(g))) withRoom(() => gridGroups().forEach(constrain));
       if (narrowWindow() || api.hasMaximizedGroup() || api.width <= 0 || api.height <= 0) return;
       // At most one move per window and pass: each fold leaves one window fewer, each unfold one more.
       const n = api.groups.length + folded.length + 1;
@@ -333,6 +382,7 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
       }
       // Unfold only when this pass folded nothing (no fold and unfold of the same window in one go).
       if (!folds) for (let i = 0; i < n && unfold(); i++);
+      if (!folded.length && gridGroups().every((g) => { const m = groupMins(g); return g.api.width > held(m.width) && g.api.height > held(m.height); })) roomy = { width: api.width, height: api.height };
     } finally {
       mark();
       busy = false;
@@ -369,6 +419,22 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
   window.addEventListener("resize", later);
   later();
   return {
+    /** The dock as it is with room for every window: nothing folded, no width squeezed. It stays at that size: for the caller to read, then lay out. */
+    ease: () => {
+      if (busy || api.hasMaximizedGroup()) return;
+      busy = true;
+      try {
+        prune();
+        const size = roomy ?? (folded.length ? { width: 1280, height: 800 } : undefined);
+        if (size) api.layout(Math.max(size.width, api.width), Math.max(size.height, api.height), true);
+        for (let i = folded.length; i > 0 && unfold(); i--);
+        folded = [];
+        before = undefined;
+      } finally {
+        mark();
+        busy = false;
+      }
+    },
     dispose: () => {
       subs.forEach((x) => x.dispose());
       sized.forEach((x) => x.dispose());
@@ -413,6 +479,6 @@ export function setUpWindows(api: DockviewApi, s: WindowSetup): { dispose(): voi
   // Minimum widths and folding to a tab (batch 36 M, Q0034).
   const fit = installWindowFit(api, s);
   // A phone's one window (Q0126).
-  const phone = installPhoneDock(api);
+  const phone = installPhoneDock(api, fit.ease);
   return { dispose: () => { phone.dispose(); front.dispose(); pop.dispose(); unpop.dispose(); palettes.dispose(); fit.dispose(); } };
 }

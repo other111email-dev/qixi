@@ -628,6 +628,71 @@ test("1280x800 with a mouse: the bar, the titles and the windows as they were; a
   await p.context().close();
 });
 
+/** The windows' titles and widths in px, left to right. */
+const wide = (p: Page) => p.locator(".dv-groupview").evaluateAll((l) => l.map((g) => ({ title: [...g.querySelectorAll(".dv-tab")].map((t) => t.textContent!.trim()).join(" + "), x: g.getBoundingClientRect().x, w: Math.round(g.getBoundingClientRect().width) })).sort((a, b) => a.x - b.x).map(({ title, w }) => ({ title, w })));
+/** As before, each within 8 px, and still so when everything has come to rest. */
+async function widthsAre(p: Page, was: { title: string; w: number }[]) {
+  const near = async () => { const now = await wide(p); return now.length === was.length && now.every((w, i) => w.title === was[i]!.title && Math.abs(w.w - was[i]!.w) <= 8) ? "as they were" : JSON.stringify({ was, now }); };
+  await expect.poll(near).toBe("as they were");
+  await p.waitForTimeout(1000);
+  expect(await near()).toBe("as they were");
+}
+async function laptop(browser: Browser): Promise<Page> {
+  const p = await open(browser, "zhinu", [1280, 800], { touch: false });
+  await expect(p.locator(".chat")).toBeVisible();
+  await p.waitForTimeout(1500);
+  return p;
+}
+const narrower = async (p: Page, widths: readonly number[]) => {
+  for (const width of widths) {
+    await p.setViewportSize({ width, height: 800 });
+    await p.waitForTimeout(500); // squeezed and folded at each width
+  }
+};
+
+test("a browser window made narrow bit by bit and wide again: each window has the width the person gave it", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const p = await laptop(browser);
+  // Files made 90 px wider by hand.
+  const first = (await wide(p))[0]!.w, sash = await p.locator(".dv-sash").evaluateAll((l) => l.map((e) => e.getBoundingClientRect()).filter((r) => r.height > 300).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })).sort((a, b) => a.x - b.x)[0]!);
+  await p.mouse.move(sash.x, sash.y);
+  await p.mouse.down();
+  await p.mouse.move(sash.x + 90, sash.y, { steps: 6 });
+  await p.mouse.up();
+  await expect.poll(async () => (await wide(p))[0]!.w).toBeGreaterThan(first + 70);
+  const was = await wide(p);
+  expect(was).toHaveLength(3);
+  // As far as the phone's layout, and back at once or bit by bit.
+  await narrower(p, [900, 720, 600, 1280]);
+  await widthsAre(p, was);
+  await narrower(p, [900, 720, 600, 720, 900, 1280]);
+  await widthsAre(p, was);
+  // Not as far: one window is folded into another at 720 and comes out again.
+  await narrower(p, [900, 720]);
+  expect(await wide(p)).toHaveLength(2);
+  await narrower(p, [1280]);
+  await widthsAre(p, was);
+  await p.context().close();
+});
+
+test("the page is wide again before the dock is: a window folded in between gets its width back", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const p = await laptop(browser), was = await wide(p);
+  await narrower(p, [600, 1280]);
+  // On a busy computer the dock hears of the small size once more after the page is wide; done here by hand.
+  const dock = (w?: number) => p.evaluate(async (w) => {
+    const url = performance.getEntriesByType("resource").map((r) => r.name).find((n) => /\/phone-dock\.ts/.test(n))!;
+    const { phoneDock } = await import(/* @vite-ignore */ url);
+    if (w) phoneDock.api().layout(w, 732, true);
+    else phoneDock.fit();
+  }, w);
+  await dock(600);
+  await expect.poll(async () => (await wide(p)).length).toBe(2);
+  await dock();
+  await widthsAre(p, was);
+  await p.context().close();
+});
+
 test("windows changed on a phone, and on a tablet with the computer's layout, leave the computer's arrangement alone", async ({ browser }) => {
   test.setTimeout(180_000);
   // The windows, by name alone: who reads the chat is said beside its name ("only you") as soon as somebody else has come to this server, as in a test before.
