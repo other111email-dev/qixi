@@ -13,7 +13,7 @@ import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 
 const RPC = `ws://localhost:${process.env.QIXI_E2E_PORT ?? "5208"}/rpc`;
 const FIX = join(import.meta.dirname, "../../../fixtures/shared-library/parts"), SHOTS = process.env.QIXI_SHOTS ?? "shots/b59-shared-versions";
-const ben: Actor = { kind: "human", id: "Ben" }, GL = "LDR-EX1";
+const ben: Actor = { kind: "human", id: "Ben" }, GL = "GL55-GL56";
 let c: SessionClient, archive = "", kb = "", repo = "";
 
 const change = (file: string, from: string | RegExp, to: string) => {

@@ -11,6 +11,7 @@ import { DRAFTING_RULES_SHORT } from "@zhinu/agent";
 export const FIRST_ANSWER = `Qixi, said once for this session:
 - list_cells first: what there is, and which cell is open.
 - Before drawing a schematic, read schematic_drawing_guide. When you have finished, run check_readability and check_cell and fix what they find.
+- Laying out a board: each part's name right beside it, parts of one kind in straight rows. When you have finished, run review_layout and run_drc and fix what they find.
 - If they type "Start the Qixi tour" or are new here, call qixi_tour and follow it. To show them a button, use highlight with control.
 - The person sees your work in Qixi in their browser. create_cell and open_cell say whether it is in their window yet: tell the person the cell's name and where to find it.`;
 

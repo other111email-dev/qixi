@@ -113,36 +113,6 @@ describe("reading a datasheet (D0135)", () => {
     a.close();
     b.close();
   });
-
-  it("the page's words stay beside the shared name and unit, with who matched them, on disk too (Q0579)", async () => {
-    const c = await connect(agent), stored = () => readFileSync(join(WS, "common/datasheets/ZL3301/datasheet.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
-    expect(stored()[0]!.schemaVersion).toBe(5);
-    // Plain code's rows are the page's own words, and plain code matched them.
-    const iq = stored().find((r) => (r.printed as { symbol?: string } | undefined)?.symbol === "IQ")!;
-    expect(iq).toMatchObject({ quantity: "quiescent_current", unit: "uA", printed: { symbol: "IQ" } });
-    expect(iq.symbol).toBeUndefined();
-    const { claim } = await c.call("datasheet.claim.add", { mpn: "ZL3301", claim: { quantity: "thermal_resistance_junction_ambient", printed: { symbol: "RθJA", unit: "°C/W" }, typ: "180", conditions: "TA = 25 °C, no airflow", from: { page: 2 } }, how: "read off page 2" });
-    expect(stored().find((r) => r.id === claim.id)).toMatchObject({ unit: "K/W", typ: "180", printed: { symbol: "RθJA", unit: "°C/W" }, matched: { kind: "agent", model: "claude-opus-5-5", how: "read off page 2", list: "1" } });
-    await expect(c.call("datasheet.claim.add", { mpn: "ZL3301", claim: { quantity: "quiescent_current", printed: { unit: "µA" }, unit: "mA", typ: "1" } })).rejects.toThrow(/numbers stay in the printed unit/);
-    const b = await connect(ben);
-    await b.call("datasheet.claim.edit", { mpn: "ZL3301", id: claim.id, set: { quantity: "thermal_resistance_junction_case" } });
-    expect(stored().find((r) => r.id === claim.id)).toMatchObject({ quantity: "thermal_resistance_junction_case", printed: { symbol: "RθJA", unit: "°C/W" }, matched: { kind: "human", id: "Ben" } });
-    b.close();
-    c.close();
-  });
-
-  it("facts in words, tables and the inventory of what was taken are kept, and it says which pages nothing is said about (Q0583)", async () => {
-    const c = await connect(agent), mpn = "ZL3301", stored = () => readFileSync(join(WS, "common/datasheets/ZL3301/datasheet.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
-    await expect(c.call("datasheet.claim.add", { mpn, claim: { quantity: "rohs", value: "surely", from: { page: 1 } } })).rejects.toThrow(/compliant/);
-    const { claim } = await c.call("datasheet.claim.add", { mpn, claim: { quantity: "rohs", value: "not stated" } });
-    const { table, file } = await c.call("datasheet.table.add", { mpn, table: { title: "Reel", csv: "what,value\nparts,3000\n", from: { page: 2 } } });
-    expect(readFileSync(join(WS, "common/datasheets/ZL3301", file), "utf8")).toContain("parts,3000");
-    await expect(c.call("datasheet.inventory.set", { mpn, lines: [{ what: "table", name: "Table 9", page: 2, taken: "part", records: [table.id] }] })).rejects.toThrow(/why/);
-    const { open } = await c.call("datasheet.inventory.set", { mpn, lines: [{ what: "table", name: "Table 9", page: 2, taken: "yes", records: [table.id, claim.id] }] });
-    expect(open.join("\n")).toMatch(/page/);
-    expect(stored().find((r) => r.kind === "inventory")).toMatchObject({ what: "table", name: "Table 9", taken: "yes", records: [table.id, claim.id], by: { kind: "agent" } });
-    c.close();
-  });
 });
 
 describe("make_symbol: a box symbol from a pin list (item 23)", () => {

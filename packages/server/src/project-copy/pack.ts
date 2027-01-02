@@ -64,12 +64,13 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
   const roots = [top];
   const seen: Walked[] = [await walk(kb, top)];
   const links = noLinks();
-  await collectLinks(kb, seen[0]!.files, links);
 
   // Library parts, and the parts those use, until nothing new is named.
   const parts = new Map<string, CellEntry>(), others = new Map<string, CellEntry>(), technologies = new Set<string>();
   /** Files that go along under another path than they have here. */
   const from = new Map<string, string>();
+  const dirs = new Set(index.map((c) => c.dir));
+  await collectLinks(kb, seen[0]!.files, links, dirs);
   const libraryCells = new Map(index.filter((c) => c.top === "libraries").map((c) => [sameName(c.dir), c]));
   for (let again = true; again; ) {
     again = false;

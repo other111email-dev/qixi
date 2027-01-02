@@ -1,4 +1,0 @@
-when.part,vmax [V DC],pmax [mW],r10 [kOhm],rdark [MOhm],gamma,rise [ms],fall [ms]
-LDR-EX1A,110,210,4-8,0.3,0.55,41,23
-LDR-EX1B,110,210,8-16,0.9,0.65,41,23
-LDR-EX1C,220,260,30-42,4,0.75,37,29

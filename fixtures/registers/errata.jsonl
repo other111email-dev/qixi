@@ -1,5 +1,0 @@
-{"kind":"knowledge","schemaVersion":1}
-{"kind":"erratum","id":"e1","about":["reg:TIM.CFG.EN"],"holdsFor":{"revisions":["A","B"]},"text":"The bit reads 0 for one clock after it was set.","workaround":{"helps":"yes","text":"Wait one clock."},"source":[{"document":"Made-up errata sheet","rev":"3","page":4,"section":"2.1"}],"when":"EN is read at once"}
-{"kind":"erratum","id":"e2","about":["reg:TIM"],"holdsFor":{"revisions":["A","B"]},"text":"Something is wrong.","workaround":{"helps":"none"},"source":[{"document":"Made-up errata sheet","rev":"3","page":4,"section":"2.1"}]}
-{"kind":"erratum","id":"e3","about":["pin:PA4","reg:FLASH"],"holdsFor":"all","text":"Something is wrong.","workaround":{"helps":"none"},"source":[{"document":"Made-up errata sheet","rev":"3","page":4,"section":"2.1"}]}
-{"kind":"erratum","id":"e4","about":["part"],"holdsFor":"unknown","text":"It draws more than it should.","workaround":{"helps":"in part","text":"Cool it."},"source":[{"measured":"3.1 mA","unit":"board 2","setup":"3.3 V, 25 °C"}],"by":{"kind":"human","id":"Ben","at":"2027-01-01T00:00:00.000Z"}}

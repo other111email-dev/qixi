@@ -4,7 +4,7 @@
  * (unknown words flagged, not refused; the symbol against the pin claims). Made-up parts (D0135's rule).
  */
 import { describe, expect, it } from "vitest";
-import { addClaim, addFigure, addTable, datasheetFindings, editClaim, groupsByColumn, inventoryGaps, listClaims, migrateReadingV3, parseDatasheetView, pinFindings, raiseIssue, readingFromView, setGroups, setInventory, viewFromReading, datasheetViewText, type DatasheetView } from "./datasheet-records.ts";
+import { addClaim, addFigure, datasheetFindings, editClaim, groupsByColumn, listClaims, migrateReadingV3, parseDatasheetView, pinFindings, raiseIssue, readingFromView, setGroups, viewFromReading, datasheetViewText, type DatasheetView } from "./datasheet-records.ts";
 import { editDatasheet, type DatasheetDoc } from "./datasheet.ts";
 
 const DIR = "libraries/parts/ZX1/views/datasheet";
@@ -28,7 +28,7 @@ const v3 = {
 describe("a v3 reading as records", () => {
   const v = migrateReadingV3(v3, DIR);
   it("keeps everything the reading had (pins, characteristics, figures in a CSV, revisions as sources, disputes as issues, edits)", () => {
-    expect(v.header).toMatchObject({ kind: "datasheet", schemaVersion: 5, part: { mpn: "ZX1" }, partClass: "ldo", aliases: ["ZX1"] });
+    expect(v.header).toMatchObject({ kind: "datasheet", schemaVersion: 4, part: { mpn: "ZX1" }, partClass: "ldo", aliases: ["ZX1"] });
     expect(v.header.sources.map((s) => [s.id, s.rev, !!s.replaced])).toEqual([["s1", "B", false], ["s2", "A", true]]);
     expect(v.files["data/f1.csv"]).toBe("IOUT [mA],VDO [mV]\n10,8\n100,75\n");
     expect(v.records.find((r) => r.id === "c1")).toMatchObject({ kind: "claim", quantity: "dropout_voltage", from: { source: "s1", page: 3 }, by: { how: v3.extraction.method } });
@@ -52,7 +52,7 @@ describe("a v3 reading as records", () => {
 
 const fam = (): DatasheetView => parseDatasheetView(
   [
-    JSON.stringify({ kind: "datasheet", schemaVersion: 5, part: { mpn: "ZL1" }, sources: [{ id: "s1", name: "zl.pdf" }] }),
+    JSON.stringify({ kind: "datasheet", schemaVersion: 4, part: { mpn: "ZL1" }, sources: [{ id: "s1", name: "zl.pdf" }] }),
     JSON.stringify({ kind: "variants", id: "family", table: "data/family.csv", keys: ["part"], groups: [] }),
     JSON.stringify({ kind: "claim", id: "family.r10", parameter: "r10", column: "data/family.csv#r10", family: true }),
     JSON.stringify({ kind: "claim", id: "p1", quantity: "pin", pin: { name: "A", numbers: { DIP: "1" } } }),
@@ -150,132 +150,5 @@ describe("a figure never takes another record's data file (batch 37 fixA)", () =
     expect(w.file).toBe("data/fig_4.csv");
     expect(() => addFigure(w.view, { id: "fig_4", title: "b", x: { quantity: "a" }, y: { quantity: "b" }, points: [[1, 3]] }, ben)).toThrow(/fig 4's data/);
     expect(w.view.files["data/fig_4.csv"]).toContain("1,2");
-  });
-});
-
-describe("as printed, beside Qixi's names (Q0579)", () => {
-  const v4 = (records: unknown[]) => [JSON.stringify({ kind: "datasheet", schemaVersion: 4, part: { mpn: "ZT1" }, partClass: "bjt", sources: [{ id: "s1", name: "zt.pdf", hash: "h", pages: 2 }] }), ...records.map((r) => JSON.stringify({ from: { source: "s1", page: 1 }, ...(r as object) }))].join("\n");
-  const agent = { kind: "agent", id: "claude-opus-5-6", model: "claude-opus-5-6", at: "2026-12-31" };
-  const view = () => parseDatasheetView(v4([
-    { kind: "claim", id: "q1", quantity: "thermal_resistance_junction_to_ambient", symbol: "RthJA", max: "357", unit: "degC/W", at: { temperature: "25 degC" }, by: agent },
-    { kind: "claim", id: "c2", quantity: "quiescent_current", parameter: "Quiescent current", symbol: "IQ", typ: "3", unit: "μA", conditions: "VIN = 5 V, TA = 25 °C", by },
-    { kind: "claim", id: "c3", parameter: "Wobble", symbol: "WB", typ: "3", unit: "furlong", conditions: "no load", by },
-    { kind: "claim", id: "family.vmax", family: true, parameter: "vmax", unit: "V", column: "data/family.csv#vmax", by },
-  ]), {});
-  const rec = (v: DatasheetView, id: string) => v.records.find((r) => r.id === id)!;
-
-  it("an older file is brought to schema 5 without pretending", () => {
-    const v = view();
-    expect(v.header.schemaVersion).toBe(5);
-    // An agent's row: our older name and spelling become today's, the old ones are kept, nothing is called printed.
-    const q1 = rec(v, "q1");
-    expect(q1).toMatchObject({ quantity: "thermal_resistance_junction_ambient", unit: "K/W", max: "357", symbol: "RthJA", at: { temperature: "25 Cel" }, by: agent });
-    expect(q1.printed).toBeUndefined();
-    expect(q1.matched).toMatchObject({ kind: "extracted", list: "1", from: { quantity: "thermal_resistance_junction_to_ambient", unit: "degC/W", at: { temperature: "25 degC" } } });
-    // A row plain code copied out of the PDF's table: those are the page's words.
-    expect(rec(v, "c2")).toMatchObject({ quantity: "quiescent_current", unit: "uA", printed: { symbol: "IQ", name: "Quiescent current", unit: "μA" }, at: { input_voltage: "5 V", ambient_temperature: "25 Cel" }, conditions: "VIN = 5 V, TA = 25 °C" });
-    expect(rec(v, "c2").symbol).toBeUndefined();
-    // Words the list doesn't have stay, and are flagged; a sentence that isn't plain stays a sentence.
-    expect(rec(v, "c3")).toMatchObject({ parameter: "Wobble", unit: "furlong", printed: { name: "Wobble", unit: "furlong" }, conditions: "no load" });
-    expect(rec(v, "c3").at).toBeUndefined();
-    expect(datasheetFindings(v).map((f) => f.message).join("; ")).toMatch(/unit "furlong" isn't in the shared list/);
-    // A family column's name is the library's own, never the page's.
-    expect(rec(v, "family.vmax").printed).toBeUndefined();
-    // Once written, it is read as it is.
-    expect(parseDatasheetView(datasheetViewText(v), {}).records).toEqual(v.records);
-  });
-
-  it("a reading shows the page's words, and a save that changes nothing changes nothing", () => {
-    const v = view(), doc = readingFromView(v, DIR);
-    expect(doc.characteristics.find((c) => c.id === "c2")).toMatchObject({ parameter: "Quiescent current", symbol: "IQ", unit: "μA" });
-    expect(doc.characteristics.find((c) => c.id === "q1")).toMatchObject({ symbol: "RthJA", unit: "degC/W" });
-    expect(viewFromReading(doc, v, DIR).records.filter((r) => r.kind === "claim")).toEqual(expect.arrayContaining(v.records));
-    // The class is the library's own word; the reading only says which model template fits.
-    expect(doc.partClass).toBe("other");
-    expect(viewFromReading(doc, v, DIR).header.partClass).toBe("bjt");
-  });
-
-  it("an edit to a row goes into what is printed, and the unit follows it", () => {
-    const v = view();
-    const doc = editDatasheet(readingFromView(v, DIR), [{ op: "setChar", id: "q1", set: { symbol: "RθJA", unit: "℃/W" } }, { op: "setChar", id: "c2", set: { conditions: "no load" } }], { kind: "human", id: "Ben" }, "2027-01-01");
-    const s = viewFromReading(doc, v, DIR);
-    expect(rec(s, "q1")).toMatchObject({ printed: { symbol: "RθJA", unit: "℃/W" }, unit: "K/W", quantity: "thermal_resistance_junction_ambient", max: "357" });
-    // The list knows RθJA as that name, so plain code matched them; words it doesn't know leave it unmatched.
-    expect(rec(s, "q1").matched).toMatchObject({ kind: "extracted", at: "2027-01-01" });
-    const odd = viewFromReading(editDatasheet(readingFromView(v, DIR), [{ op: "setChar", id: "q1", set: { symbol: "Rx" } }], { kind: "human", id: "Ben" }, "2027-01-01"), v, DIR);
-    expect(rec(odd, "q1")).toMatchObject({ printed: { symbol: "Rx" }, quantity: "thermal_resistance_junction_ambient" });
-    expect(rec(odd, "q1").matched).toBeUndefined();
-    expect(rec(s, "c2")).toMatchObject({ conditions: "no load" });
-    expect(rec(s, "c2").at).toBeUndefined();
-  });
-
-  it("the claim tool records the page's words, ours, and who matched them", () => {
-    const who = { kind: "agent" as const, id: "claude-opus-5-6" };
-    const { view: v, claim } = addClaim(view(), { quantity: "thermal_resistance_junction_to_case", printed: { symbol: "RθJC", unit: "°C/W", name: "" }, max: "83", conditions: "TC = 25 °C", from: { page: 1 } }, who, "2027-01-01", "read off page 1");
-    expect(claim).toMatchObject({ quantity: "thermal_resistance_junction_case", unit: "K/W", printed: { symbol: "RθJC", unit: "°C/W" }, at: { case_temperature: "25 Cel" }, matched: { kind: "agent", id: "claude-opus-5-6", at: "2027-01-01", how: "read off page 1", list: "1" } });
-    expect(claim.printed).not.toHaveProperty("name");
-    // Another name for it: the page's words stay, and who matched them is who changed it.
-    const e = editClaim(v, claim.id, { quantity: "thermal_resistance_junction_lead" }, { kind: "human", id: "Ben" }, "2027-01-02").claim;
-    expect(e).toMatchObject({ printed: { symbol: "RθJC", unit: "°C/W" }, matched: { kind: "human", id: "Ben" } });
-    expect(() => addClaim(v, { quantity: "gate_charge", printed: { unit: "nC" }, unit: "uC", typ: "3" }, who)).toThrow(/numbers stay in the printed unit/);
-    expect(() => addClaim(v, { quantity: "gate_charge", printed: { page: 3 } as never, typ: "3" }, who)).toThrow(/printed has symbol, name and unit/);
-    expect(listClaims(v, { quantity: "thermal_resistance_junction_to_case" }).map((r) => r.id)).toEqual([claim.id]);
-  });
-
-  it("a row with only a label or printed words is a row, and a value stays one value", () => {
-    const v = parseDatasheetView([JSON.stringify({ kind: "datasheet", schemaVersion: 5, part: { mpn: "ZT2" }, partClass: "crystal", sources: [{ id: "s1", name: "z.pdf", hash: "h", pages: 2 }] }),
-      JSON.stringify({ kind: "claim", id: "a", label: "Polarity mark", value: "green, at the cathode", from: { source: "s1", page: 1 }, by }),
-      JSON.stringify({ kind: "claim", id: "b", quantity: "nominal_frequency", value: "32.768", unit: "kHz", printed: { symbol: "f_nom", unit: "kHz" }, matched: agent, from: { source: "s1", page: 1 }, by }),
-      JSON.stringify({ kind: "claim", id: "c", min: "1", from: { source: "s1", page: 1 }, by })].join("\n"), {});
-    expect(v.records.map((r) => r.id)).toEqual(["a", "b"]);
-    expect(datasheetFindings(v).map((f) => f.message).join()).toMatch(/c: a claim names its quantity/);
-    const doc = readingFromView(v, DIR);
-    expect(viewFromReading(doc, v, DIR).records).toEqual(v.records);
-    const other = viewFromReading(editDatasheet(doc, [{ op: "setChar", id: "b", set: { typ: "32.8" } }], { kind: "human", id: "Ben" }, "2027-01-01"), v, DIR);
-    expect(rec(other, "b")).toMatchObject({ typ: "32.8" });
-    expect(rec(other, "b").value).toBeUndefined();
-  });
-
-  it("tables and the inventory (Q0583): each page accounted for, kept by an unchanged save, and a gap is said", () => {
-    const who = { kind: "agent" as const, id: "claude-opus-5-6", model: "claude-opus-5-6" };
-    const v0 = parseDatasheetView([JSON.stringify({ kind: "datasheet", schemaVersion: 5, part: { mpn: "ZL595" }, partClass: "logic", sources: [{ id: "s1", name: "z.pdf", hash: "h", pages: 3 }] }),
-      JSON.stringify({ kind: "claim", id: "vcc", quantity: "supply_voltage", min: "2", max: "6", unit: "V", from: { source: "s1", page: 1 }, by })].join("\n"), {});
-    expect(inventoryGaps(v0)).toEqual([]); // none yet: nothing said
-    const t = addTable(v0, { id: "function", title: "What the inputs do", csv: "OE,MR,Q\nH,X,off\nL,L,low", columns: { Q: "the outputs" }, from: { page: 2, table: "Table 3" } }, who);
-    expect(t.view.files["data/function.csv"]).toBe("OE,MR,Q\nH,X,off\nL,L,low\n");
-    expect(() => addTable(t.view, { title: "x", csv: "a,b\n1" }, who)).toThrow(/Row 1 has 1 cells/);
-    expect(() => setInventory(t.view, [{ what: "table", name: "Table 3", page: 2, taken: "yes" }], who)).toThrow(/names the records/);
-    expect(() => setInventory(t.view, [{ what: "figure", name: "Fig. 1", page: 2, taken: "no" }], who)).toThrow(/says why/);
-    expect(() => setInventory(t.view, [{ what: "page", name: "Legal", page: 4, taken: "no", why: "legal text" }], who)).toThrow(/no page 4/);
-    const one = setInventory(t.view, [{ what: "table", name: "Table 3", page: 2, taken: "yes", records: ["function"] }], who).view;
-    expect(inventoryGaps(one)).toEqual(["s1: no line for page 1, 3", "in no line: vcc"]);
-    const all = setInventory(one, [{ what: "section", name: "Features", page: 1, taken: "yes", records: ["vcc"] }, { what: "page", name: "Legal", page: 3, taken: "no", why: "legal text, nothing about the part" }], who).view;
-    expect(inventoryGaps(all)).toEqual([]);
-    const again = parseDatasheetView(datasheetViewText(all), all.files);
-    expect(again.problems).toEqual([]);
-    const saved = viewFromReading(readingFromView(again, DIR), again, DIR);
-    expect(saved.records.map((r) => r.id).sort()).toEqual(again.records.map((r) => r.id).sort());
-  });
-
-  it("what stands over a table's rows, how many numbers it has, a footnote's rows and a timing table are kept (Q0583)", () => {
-    const who = { kind: "agent" as const, id: "claude-opus-5-6", model: "claude-opus-5-6" };
-    const v0 = parseDatasheetView([JSON.stringify({ kind: "datasheet", schemaVersion: 5, part: { mpn: "ZL595" }, partClass: "logic", sources: [{ id: "s1", name: "z.pdf", hash: "h", pages: 1 }] }),
-      JSON.stringify({ kind: "claim", id: "tpd", quantity: "propagation_delay", max: "20", unit: "ns", from: { source: "s1", page: 1 }, by })].join("\n"), {});
-    const note = addClaim(v0, { id: "foot1", quantity: "test_load", label: "Measured with", value: "a 50 pF load", about: ["tpd"], from: { page: 1 } } as never, who);
-    expect(rec(note.view, "foot1").about).toEqual(["tpd"]);
-    expect(rec(editClaim(note.view, "foot1", { about: ["tpd", "x"] }, who).view, "foot1").about).toEqual(["tpd", "x"]);
-    expect(() => addClaim(v0, { quantity: "x", value: "1", about: "tpd" as never, from: { page: 1 } }, who)).toThrow(/about is a list/);
-    const header = "time,from,from edge,from level,to,to edge,to level,records";
-    expect(() => addTable(v0, { title: "Times", csv: "a,b\n1,2", layout: "timing" }, who)).toThrow(/A timing table has the columns/);
-    const t = addTable(note.view, { id: "timing", title: "Times", csv: `${header}\ntPLH,A,rise,50 %,Y,rise,50 %,tpd`, layout: "timing", from: { page: 1 } }, who).view;
-    expect(rec(t, "timing").layout).toBe("timing");
-    const line = { what: "table" as const, name: "Table 1", page: 1, taken: "yes" as const, records: ["tpd"] };
-    expect(() => setInventory(t, [{ ...line, heads: [{ at: {} }] as never }], who)).toThrow(/heads is a list/);
-    expect(() => setInventory(t, [{ ...line, count: { numbers: 1.5 } }], who)).toThrow(/count is/);
-    const done = setInventory(t, [{ ...line, heads: [{ says: "TA = 25 °C", at: { ambient_temperature: "25 °C" } }], count: { numbers: 1 } }], who);
-    expect(done.lines[0]).toMatchObject({ heads: [{ says: "TA = 25 °C", at: { ambient_temperature: "25 Cel" } }], count: { numbers: 1 } });
-    const again = parseDatasheetView(datasheetViewText(done.view), done.view.files);
-    expect(again.problems).toEqual([]);
-    expect(viewFromReading(readingFromView(again, DIR), again, DIR).records).toEqual(expect.arrayContaining(again.records));
   });
 });

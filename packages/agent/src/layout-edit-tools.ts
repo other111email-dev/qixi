@@ -4,9 +4,10 @@
  * agent side"). Each goes through the session's `layout.*` methods (D0004); an agent's edits are
  * proposals the person keeps or drops (D0041) unless they let it edit directly.
  */
-import { boxGeom, describePlacementDb, type Geom, type Layout, type PlaceOp, ratsnestSummary } from "@zhinu/board";
+import { boardTenting, boxGeom, describePlacementDb, type Geom, type Layout, normalize180, type PlaceOp, ratsnestSummary, readsMirrored, type Tented, tentingWords } from "@zhinu/board";
 import type { CellLayoutPart, LayoutProposal } from "@zhinu/core";
 import { z } from "zod";
+import { describeDrawn, Drawn } from "./drawn-shapes.ts";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
 const tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, run: (args: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<string>): ToolDef => ({
@@ -60,10 +61,20 @@ const Action = z.discriminatedUnion("action", [
     action: z.literal("move_text"), part: z.string(), text: z.enum(["reference", "value"]).default("reference"),
     x: z.number().optional(), y: z.number().optional(), dx: z.number().optional(), dy: z.number().optional(), rotation: z.number().optional().describe("degrees, absolute"), size: z.number().positive().optional().describe("text height, mm"),
   }).describe("PCB: move, turn or resize one part's reference or value text on its own (it then keeps its place relative to the part; moving the part carries it)"),
-  z.object({ action: z.literal("place_texts"), parts, only_misplaced: z.boolean().optional() }).describe("PCB: put the parts' reference above (else below / beside) the part and the value below, readable, clear of pads and other texts"),
+  z.object({ action: z.literal("place_texts"), parts, only_misplaced: z.boolean().optional(), only_unclear: z.boolean().optional().describe("only the references review_layout calls hard to read, each to the free place it gives") }).describe("PCB: put the parts' reference above (else below / beside) the part and the value below, readable, clear of pads and other texts"),
+  z.object({
+    action: z.literal("edit_drawn"), id: z.string(), text: z.string().optional(),
+    x: z.number().optional(), y: z.number().optional(), dx: z.number().optional(), dy: z.number().optional(),
+    rotation: z.number().optional().describe("a text: degrees, absolute"), size: z.number().positive().optional().describe("a text's height, mm"), layer: z.string().optional(),
+    points: z.array(z.object({ x: z.number(), y: z.number() })).optional(), width: z.number().min(0).optional(), radius: z.number().positive().optional(),
+  }).describe("change something drawn on the board itself (a printed text, a box, a line; its id from get_layout_parts drawn): what it says, where (x, y: a text's anchor, a circle's centre, else its middle), turn, size, layer. What you leave out stays; a text put on the other side is mirrored for it"),
+  z.object({ action: z.literal("delete_drawn"), ids: z.array(z.string()).min(1) }).describe("take drawn texts or shapes off the board, by id"),
 ]);
 
-export function actionToOp(a: z.infer<typeof Action>): PlaceOp {
+type DrawnAction = Extract<z.infer<typeof Action>, { action: "edit_drawn" | "delete_drawn" }>;
+const isDrawn = (a: z.infer<typeof Action>): a is DrawnAction => a.action === "edit_drawn" || a.action === "delete_drawn";
+
+export function actionToOp(a: Exclude<z.infer<typeof Action>, DrawnAction>): PlaceOp {
   switch (a.action) {
     case "move_to":
       return { op: "move_to", name: a.part, at: P(a), ...(a.rotation !== undefined ? { rotation: a.rotation } : {}) };
@@ -92,11 +103,18 @@ export function actionToOp(a: z.infer<typeof Action>): PlaceOp {
         ...(a.size !== undefined ? { size: nm(a.size) } : {}),
       };
     case "place_texts":
-      return { op: "place_labels", names: a.parts, ...(a.only_misplaced ? { only: "misplaced" as const } : {}) };
+      return { op: "place_labels", names: a.parts, ...(a.only_unclear ? { only: "unclear" as const } : a.only_misplaced ? { only: "misplaced" as const } : {}) };
   }
 }
 
+/** How a board stays readable (D0596), said where parts are placed. */
+export const BOARD_TIDY = "Lay out so a person can read the board: each reference right beside its own part, closer than to any other, not under a part; parts of one kind in straight rows, evenly spaced (align, distribute). Run review_layout when you finish and fix what it says under \"Reading the board\" before you say you are done.";
+
 const Pt = z.object({ x: z.number(), y: z.number() });
+
+/** The sides solder mask covers a via on, as an agent says it (D0597). */
+export const TENTED = z.enum(["both", "top", "bottom", "none"]).optional().describe("Which sides solder mask covers the via on. Leave out for the board's own way (what most of its vias have; else both sides, KiCad's default); none only where bare copper is wanted, e.g. to probe or solder");
+export const tentedSides = (t: z.infer<typeof TENTED>, db: Layout): Tented => (t === undefined ? boardTenting(db) : t === "both" ? ["top", "bottom"] : t === "none" ? [] : [t]);
 
 export const LAYOUT_EDIT_TOOLS: ToolDef[] = [
   tool(
@@ -116,23 +134,41 @@ export const LAYOUT_EDIT_TOOLS: ToolDef[] = [
   ),
   tool(
     "get_layout_parts",
-    "The cell's own layout: technology, outline, every placed part (position mm, rotation, side, locked, size), ratsnest length, and pending proposals. Use before placing, and after, to check.",
-    { parts: z.array(z.string()).optional().describe("Only these parts") },
-    async ({ parts: names }, ctx) => {
+    "The cell's own layout: technology, outline, every placed part (position mm, rotation, side, locked, size), ratsnest length, and pending proposals. Use before placing, and after, to check. drawn: instead, what is drawn on the board itself (printed texts, boxes, lines, the outline), each with the id place_parts changes or deletes it by.",
+    { parts: z.array(z.string()).optional().describe("Only these parts"), drawn: z.string().optional().describe('"all", a layer\'s id (F.SilkS), a net, or words of a text') },
+    async ({ parts: names, drawn }, ctx) => {
       const o = await own(ctx);
+      if (o && drawn !== undefined) return describeDrawn(o.layout, drawn);
       const cells = o?.cells?.length ? `\nParts that are cells (place_cell_layout): ${o.cells.map((c) => `${c.part} is ${c.cell}, ${c.state === "cannot" ? "its layout can't be placed" : c.state === "not placed" ? "its layout is not placed" : c.state === "current" ? "its layout placed, up to date" : c.state === "old" ? "its layout placed, OUT OF DATE" : "its layout placed, can't be compared"}${c.why ? `: ${c.why}` : ""}`).join("; ")}.` : "";
       return o ? describeOwnBoard(o.layout, o.proposals, names, o.pours) + cells : "The cell has no layout of its own yet (layout_start).";
     },
   ),
   tool(
     "place_parts",
-    "Move, rotate, flip (PCB: other side), mirror (IC), lock, align or distribute parts on the cell's own layout, and move or place their reference / value texts (each part's texts travel with it; move_text moves one alone, place_texts puts them readable by their parts): one undo step for the whole list. mm, y down; rotation degrees counter-clockwise. Your edits are proposals (ghosts the person keeps or drops) unless they let you edit directly; say why.",
+    `Move, rotate, flip (PCB: other side), mirror (IC), lock, align or distribute parts on the cell's own layout, and move or place their reference / value texts (each part's texts travel with it; move_text moves one alone, place_texts puts them readable by their parts). Also changes or deletes what is drawn on the board itself (edit_drawn, delete_drawn): one undo step for the whole list. ${BOARD_TIDY} mm, y down; rotation degrees counter-clockwise. Your edits are proposals (ghosts the person keeps or drops) unless they let you edit directly; say why.`,
     { actions: z.array(Action).min(1), why: z.string() },
-    async ({ actions, why }, ctx) => (await ctx.call("layout.edit", { ops: actions.map(actionToOp), why })).text,
+    async ({ actions, why }, ctx) => {
+      if (!actions.some(isDrawn)) return (await ctx.call("layout.edit", { ops: actions.map((a) => actionToOp(a as Exclude<typeof a, DrawnAction>)), why })).text;
+      const o = await own(ctx);
+      if (!o) throw new Error("The cell has no layout of its own yet (layout_start)");
+      const drawn = new Drawn(o.layout), said: string[] = [];
+      const ops = actions.flatMap((a): PlaceOp[] => {
+        if (!isDrawn(a)) return [actionToOp(a)];
+        if (a.action === "edit_drawn") {
+          const r = drawn.edit(a);
+          said.push(r.text);
+          return [r.op];
+        }
+        const r = drawn.remove(a.ids);
+        said.push(r.text);
+        return r.ops;
+      });
+      return `${(await ctx.call("layout.edit", { ops, why })).text}\n${said.join("\n")}`;
+    },
   ),
   tool(
     "draw_layout_shape",
-    "Draw a general shape on a layer of the cell's own layout (PCB and IC alike): box (two corners), polygon (points), path (points + width: a track or a wire), circle (centre + radius), text (at + text + size), or a via (PCB: at, diameter, drill, from/to layers, net). mm. A proposal unless the person allows direct edits.",
+    "Draw a general shape on a layer of the cell's own layout (PCB and IC alike): box (two corners), polygon (points), path (points + width: a track or a wire), circle (centre + radius), text (points: [its anchor] + text + size + rotation; on a layer of the bottom side it is mirrored by itself, to read right from there), or a via (PCB: at, diameter, drill, from/to layers, net, tented). mm. To change or delete one later: place_parts edit_drawn / delete_drawn. A proposal unless the person allows direct edits.",
     {
       kind: z.enum(["box", "polygon", "path", "circle", "text", "via"]),
       layer: z.string().optional().describe("Layer id, e.g. F.Cu, Metal1 (not for vias)"),
@@ -146,14 +182,27 @@ export const LAYOUT_EDIT_TOOLS: ToolDef[] = [
       drill: z.number().optional(),
       from: z.string().optional(),
       to: z.string().optional(),
+      rotation: z.number().optional().describe("text: degrees, counter-clockwise seen from the top side"),
+      tented: TENTED,
       why: z.string(),
     },
     async (a, ctx) => {
+      if (a.rotation !== undefined && a.kind !== "text") throw new Error("rotation is for a text: give a shape its turned points");
+      if (a.tented !== undefined && a.kind !== "via") throw new Error("tented is for a via");
+      // The board is asked for only where it decides something: a via's cover, the side a text's layer is on.
+      const db = async () => {
+        const o = await own(ctx);
+        if (!o) throw new Error("The cell has no layout of its own yet (layout_start)");
+        return o.layout;
+      };
+      let note = "";
       const pts = (a.points ?? []).map(P);
       let op: PlaceOp;
       if (a.kind === "via") {
         if (!pts[0]) throw new Error("A via needs points: [its centre]");
-        op = { op: "add_via", via: { at: pts[0], net: a.net ?? null, diameter: nm(a.diameter ?? 0.6), drill: nm(a.drill ?? 0.3), from: a.from ?? "F.Cu", to: a.to ?? "B.Cu", tented: [] } };
+        const tented = tentedSides(a.tented, await db());
+        note = `\nThe via is ${tentingWords(tented)}.`;
+        op = { op: "add_via", via: { at: pts[0], net: a.net ?? null, diameter: nm(a.diameter ?? 0.6), drill: nm(a.drill ?? 0.3), from: a.from ?? "F.Cu", to: a.to ?? "B.Cu", tented } };
       } else {
         if (!a.layer) throw new Error("Which layer? (layer: e.g. F.Cu or Metal1)");
         let geom: Geom;
@@ -163,10 +212,10 @@ export const LAYOUT_EDIT_TOOLS: ToolDef[] = [
         } else if (a.kind === "polygon") geom = { type: "polygon", points: pts, width: 0, filled: true };
         else if (a.kind === "path") geom = { type: "path", points: pts, width: nm(a.width ?? 0.25), ends: "round" };
         else if (a.kind === "circle") geom = { type: "circle", center: pts[0] ?? { x: 0, y: 0 }, radius: nm(a.radius ?? 1), width: nm(a.width ?? 0), filled: !a.width };
-        else geom = { type: "text", at: pts[0] ?? { x: 0, y: 0 }, text: a.text ?? "", size: nm(a.size ?? 1), rotation: 0, mirrored: false };
+        else geom = { type: "text", at: pts[0] ?? { x: 0, y: 0 }, text: a.text ?? "", size: nm(a.size ?? 1), rotation: normalize180(a.rotation ?? 0), mirrored: readsMirrored((await db()).technology, a.layer) };
         op = { op: "add_shape", shape: { layer: a.layer, purpose: a.kind === "path" && a.net ? "track" : "drawing", ...(a.net ? { net: a.net } : {}), geom } };
       }
-      return (await ctx.call("layout.edit", { ops: [op], why: a.why })).text;
+      return (await ctx.call("layout.edit", { ops: [op], why: a.why })).text + note;
     },
   ),
   tool(

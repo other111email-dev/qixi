@@ -26,7 +26,7 @@ vi.setConfig({ testTimeout: 120_000 });
 const FIX = fileURLToPath(new URL("../../../fixtures/shared-library/", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "qixi-shared-"));
 const repo = join(tmp, "repo"), tarball = join(tmp, "library.tar.gz");
-const GL = "LDR-EX1", COPY = "LDR-EX2"; // made up (qixi-library's tools/make-sample.mjs)
+const GL = "GL55-GL56", COPY = "GL55-B";
 const git = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { encoding: "utf8" }).trim();
 const at = (...p: string[]) => join(repo, "parts", ...p);
 
@@ -108,8 +108,8 @@ describe("a person gets the shared parts", () => {
     const r = await look();
     expect(r.status).toBe("look");
     const [part] = r.state.offer!.parts;
-    expect(part).toMatchObject({ name: GL, change: "new", notes: [expect.stringMatching(/2 checks fail/)] });
-    expect(part!.description).toMatch(/^Made-up [^?]*mW$/); // its first line, as written
+    expect(part).toMatchObject({ name: GL, change: "new", notes: [expect.stringMatching(/4 checks fail/)] });
+    expect(part!.description).toMatch(/^Senba [^?]*mW$/); // its first line, as written
     expect(existsSync(here())).toBe(false);
     expect(existsSync(join(kb, SHARED_RECORD))).toBe(false);
 
@@ -128,7 +128,7 @@ describe("a person gets the shared parts", () => {
 
   it("updates: shows what changed, replaces what wasn't edited, removes files the library dropped", async () => {
     const extra = "views/datasheet/data/extra.csv";
-    cpSync(at(GL, "views/datasheet/data/curve.csv"), at(GL, extra));
+    cpSync(at(GL, "views/datasheet/data/fig4-lower.csv"), at(GL, extra));
     publish();
     await take();
     expect(existsSync(here(GL, extra))).toBe(true);
@@ -335,7 +335,7 @@ describe("an agent only asks", () => {
 describe("what is refused, before anything runs or is written", () => {
   it("a bad part is left out and named; the good ones can be taken", async () => {
     secondPart();
-    edit(at(GL, "views/models/fitted/fitted.lib"), ".ends LDREX1", "*#shell echo hello\n.ends LDREX1");
+    edit(at(GL, "views/models/fitted/fitted.lib"), ".ends GL55XX", "*#shell echo hello\n.ends GL55XX");
     publish();
     const r = await look();
     expect(changes(r.state)).toEqual({ [GL]: "refused", [COPY]: "new" });
@@ -347,7 +347,7 @@ describe("what is refused, before anything runs or is written", () => {
   it("a bad update leaves the part that is here alone", async () => {
     await take();
     const was = readFileSync(here(GL, "views/models/fitted/fitted.lib"));
-    edit(at(GL, "views/models/fitted/fitted.lib"), ".ends LDREX1", ".include /etc/passwd\n.ends LDREX1");
+    edit(at(GL, "views/models/fitted/fitted.lib"), ".ends GL55XX", ".include /etc/passwd\n.ends GL55XX");
     publish();
     expect(changes((await look()).state)).toEqual({ [GL]: "refused" });
     await s.call("libraries.getShared", { take: git("rev-parse", "HEAD") });
@@ -404,28 +404,15 @@ describe("the download, read as data", () => {
     const { BAD_SAMPLES } = (await import(join(FIX, "bad-samples.mjs"))) as { BAD_SAMPLES: [string, string, (l: LibraryEntry[]) => LibraryEntry[]][] };
     expect(BAD_SAMPLES.length).toBeGreaterThan(50);
     const through: string[] = [];
-    // What is released is taken with a note when only its words are at fault: a newer list may have them (Q0579, Q0583).
-    // The library's own check refuses these before a release. Here a table's heads and counts and a limit's spelling are noted.
-    const wording = new Set(["word", "unit", "class", "category"]), notes = ["a page nothing is said about", "a source without its number of pages", "an older datasheet format"];
-    const noted = new Set([
-      "a table that doesn't say what stands over its rows", "a column's condition that its rows don't have", "a row with another condition than its column", "words above a group that its rows don't have",
-      "a drawing without a count", "a dimension fewer than on the page", "a limit in words", "a limit as the page writes a product", "a formula without its unit",
-    ]);
-    const before = digest(good).parts[GL]!.notes.length, unsaid: string[] = [];
-    for (const [name, rule, change] of BAD_SAMPLES) {
+    for (const [name, , change] of BAD_SAMPLES) {
       try {
         const r = digest(change(good));
-        if (!r.refused.length && noted.has(name)) {
-          noted.delete(name);
-          if (r.parts[GL]!.notes.length <= before) unsaid.push(name);
-        } else if (!r.refused.length && !wording.has(rule) && !notes.includes(name)) through.push(name);
+        if (!r.refused.length) through.push(name);
       } catch {
         // refused whole
       }
     }
     expect(through).toEqual([]);
-    expect(unsaid).toEqual([]);
-    expect([...noted]).toEqual([]); // each of them was met
   });
 
   it("paths out of the folder, duplicates, damage and size are refused whole", () => {

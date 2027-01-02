@@ -19,13 +19,8 @@ export const LIMITS: Readonly<Record<string, number>>;
 /**
  * Checks files as data; runs nothing. Copied KiCad drawings are looked for only in the library's pull requests: Qixi
  * doesn't carry the list of fingerprints that needs. The caller lists links and executables itself (never follows a link).
- *
- * `released`: the parts are out already (Qixi reading the public library), so the format before this one is read too, and
- * a word a newer list has is a note instead of a refusal.
  */
-export function checkLibrary(entries: LibraryEntry[], opts?: { released?: boolean }): CheckedLibrary;
-/** Qixi's own lists (packages/core: quantities.ts, categories.ts), written in by scripts/shared-library-words.mjs. */
-export const WORDS: Readonly<{ version: string; quantities: ReadonlySet<string>; conditions: ReadonlySet<string>; units: ReadonlySet<string>; values: Readonly<Record<string, readonly string[]>>; categories: ReadonlySet<string> }>;
+export function checkLibrary(entries: LibraryEntry[]): CheckedLibrary;
 /** A README's front matter and the text after it; throws for YAML beyond one-line values, lists and maps. */
 export function frontMatter(text: string): { fm: Record<string, unknown>; body: string };
 /** What is unsafe or not allowed in SPICE text, a check's bench or (`model`) a part's model; undefined: nothing found. */

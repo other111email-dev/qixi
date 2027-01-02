@@ -35,6 +35,7 @@ import { applyLayoutCommand, type LayoutCommand, type LayoutProvenance } from ".
 import { followCommands, followingTracks, followSummary } from "./drag.ts";
 import { resolveRules, type RuleSet } from "./rules.ts";
 import { syncTeardrops } from "./teardrops.ts";
+import { reviewReading } from "./board-reading.ts";
 import { instanceXform, kiround, rotateExact } from "./geometry.ts";
 import { blockCannotFlip, blockOf, expandBlocks } from "./blocks.ts";
 import { flippedFootprint, flipPlaced } from "./flip.ts";
@@ -73,9 +74,10 @@ export const PlaceOp = z.discriminatedUnion("op", [
    * PCB: put the parts' reference (and value) texts where they read, KiCad-style (D0326): the reference above
    * the part's courtyard, else below, left or right, the first spot clear of pads and other texts; the value
    * below on its own layer. `only: "misplaced"` touches only texts that are far from their part, over pads or
-   * over other texts (what a placement leaves wrong); default all of the named parts' texts.
+   * over other texts (what a placement leaves wrong); default all of the named parts' texts. `only: "unclear"`
+   * (D0596) puts the references a person would misread (board-reading.ts) at the free places the check offers.
    */
-  z.object({ op: z.literal("place_labels"), names: z.array(z.string()).min(1), only: z.enum(["all", "misplaced"]).optional(), cell: z.string().optional() }),
+  z.object({ op: z.literal("place_labels"), names: z.array(z.string()).min(1), only: z.enum(["all", "misplaced", "unclear"]).optional(), cell: z.string().optional() }),
   /** A general shape on a layer (Box, Polygon, Path, Circle, Text): PCB and IC alike. */
   z.object({ op: z.literal("add_shape"), shape: LayoutShape, cell: z.string().optional() }),
   z.object({ op: z.literal("remove_shape"), id: z.string(), cell: z.string().optional() }),
@@ -455,6 +457,9 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
         const added = db.technology.layers.filter((l) => l.role === "conductor" && !before.layers.some((x) => x.id === l.id)).map((l) => l.id);
         const removed = before.layers.filter((l) => l.role === "conductor" && !db.technology.layers.some((x) => x.id === l.id)).map((l) => l.id);
         text.push(`Technology ${before.name} → ${db.technology.name} (${cu(before)} → ${cu(db.technology)} copper layers${added.length ? `; added ${added.join(", ")}, empty` : ""}${removed.length ? `; removed ${removed.join(", ")}` : ""}).`);
+      } else if (c.op === "set_shape") {
+        const s = cellOf(c.cell).shapes.find((x) => x.id === c.id)!;
+        text.push(`Changed ${drawnWord(s)} on ${s.layer} (${c.id}).`);
       } else if (!quiet) text.push(`Did ${op.command.op}.`);
       continue;
     }
@@ -582,10 +587,12 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
         text.push(`Added a ${shapeWord(op.shape.geom)} on ${op.shape.layer} (${shapeIds[shapeIds.length - 1]})${b ? ` at ${at({ x: kiround(b.x0), y: kiround(b.y0) })}–${at({ x: kiround(b.x1), y: kiround(b.y1) })}` : ""}.`);
         break;
       }
-      case "remove_shape":
+      case "remove_shape": {
+        const s = cell.shapes.find((x) => x.id === op.id);
         run({ op: "remove_shape", cell: cname, id: op.id });
-        text.push(`Removed shape ${op.id}.`);
+        text.push(`Removed shape ${op.id}${s ? `: ${drawnWord(s)} on ${s.layer}` : ""}.`);
         break;
+      }
       case "move_label": {
         const i = inst(cell, op.name, false);
         const index = op.index ?? (op.which ? labelRoles(i)[op.which === "reference" ? "ref" : "value"] : undefined);
@@ -605,6 +612,17 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
       }
       case "place_labels": {
         if (db.technology.kind !== "pcb") throw new Error("Placing reference texts is PCB only");
+        if (op.only === "unclear") {
+          for (const n of op.names) inst(cell, n, false);
+          const spots = new Map(reviewReading(db).findings.flatMap((f) => (f.fix && op.names.includes(f.fix.part) ? [[f.fix.part, f.fix] as const] : [])));
+          for (const [name, { index, to }] of spots) {
+            const i = inst(cellOf(cname), name, false), labels = i.pcb!.labels.map((s, k) => (k === index && s.geom.type === "text" ? { ...s, geom: { ...s.geom, at: { x: to.x, y: to.y }, rotation: to.rotation } } : s));
+            run({ op: "set_instance", cell: cname, name, instance: { ...i, pcb: { ...i.pcb!, labels } } });
+          }
+          const left = reviewReading(db).findings.filter((f) => f.fix || f.severity === "warn").filter((f) => op.names.includes(f.parts[0]!));
+          text.push(`${spots.size ? `Names moved to where they read: ${[...spots].map(([n, { to }]) => `${n} ${at(to)}${to.rotation ? `, ${to.rotation}\u00b0` : ""}`).join("; ")}.` : "No name to move, or no free place for it."}${left.length ? ` Still unclear: ${left.map((f) => f.text).join("; ")}.` : ""}`);
+          break;
+        }
         const want = op.only === "misplaced" ? misplacedLabels(db, op.names) : undefined;
         const moved: string[] = [];
         // Each part in turn, so later texts clear the ones just placed.
@@ -734,6 +752,9 @@ export function moveGeom(g: Geom, t: (p: NmPoint) => NmPoint): Geom {
       return { ...g, at: t(g.at) };
   }
 }
+
+/** A drawn shape named for a person: `the text "TP26"`, `the box` (D0597). */
+const drawnWord = (s: LayoutShape) => (s.geom.type === "text" ? `the text "${s.geom.text}"` : `the ${s.purpose === "track" ? "track" : shapeWord(s.geom)}`);
 
 export const shapeWord = (g: Geom): string =>
   g.type === "polygon" ? (g.points.length === 4 && isBox(g.points) ? "box" : "polygon") : g.type === "path" ? "path" : g.type;

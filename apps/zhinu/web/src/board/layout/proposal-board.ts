@@ -117,6 +117,11 @@ export function layoutChanges(db: Layout, proposals: LayoutProposal[]): LayoutCh
       } else if (o.op === "remove_shape" || (o.op === "command" && o.command.op === "remove_shape_at")) {
         const s = o.op === "remove_shape" ? top.shapes.find((x) => x.id === o.id) : top.shapes[(o.command as { index: number }).index];
         add({ kind: "removed", mark: "−", text: s ? `${s.purpose === "track" ? "track" : s.geom.type} ${s.purpose === "track" ? trackText(s) : `on ${s.layer}`} removed` : "a shape removed", points: s ? geomPoints(s.geom) : [], ...(s ? { shape: s } : {}) });
+      } else if (o.op === "command" && o.command.op === "set_shape") {
+        const c = o.command, was = top.shapes.find((x) => x.id === c.id), geom = c.geom ?? was?.geom, layer = c.layer ?? was?.layer;
+        const word = (g: LayoutShape["geom"] | undefined) => (g?.type === "text" ? `text "${g.text}"` : (g?.type ?? "a shape"));
+        const from = word(was?.geom), to = word(geom);
+        add({ kind: "other", mark: "~", text: `${from === to ? from : `${from} → ${to}`} on ${layer ?? "?"} changed`, points: geom ? geomPoints(geom) : [], ...(was && geom && layer ? { shape: { ...was, layer, geom } } : {}) });
       } else if (o.op === "move_to") add({ kind: "part", mark: "~", part: o.name, text: `${o.name} → (${mm(o.at.x)}, ${mm(o.at.y)})${o.rotation !== undefined ? ` ${o.rotation}°` : ""}`, points: [o.at] });
       else if ("names" in o) add({ kind: "part", mark: "~", text: `${o.op} ${o.names.join(", ")}`, points: top.instances.filter((i) => o.names.includes(i.name)).map((i) => i.at) });
       else add({ kind: "other", mark: "~", text: o.op === "command" ? o.command.op.replace(/_/g, " ") : o.op.replace(/_/g, " "), points: [] });

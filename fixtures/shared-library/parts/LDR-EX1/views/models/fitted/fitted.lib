@@ -1,4 +1,0 @@
-* Made-up light-dependent resistors for the tests (defaults: LDR-EX1B); lux = illuminance in lux
-.subckt LDREX1 a b params: pr10=12k pgamma=0.65 prdark=0.9Meg lux=10
-R1 a b {min(pr10*pow(max(lux,1e-9)/10,-pgamma),prdark)}
-.ends LDREX1

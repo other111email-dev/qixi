@@ -16,7 +16,7 @@ const FIX = join(import.meta.dirname, "../../../fixtures/shared-library/parts");
 const SHOTS = process.env.QIXI_SHOTS ?? "shots/batch-43-l2";
 const ben: Actor = { kind: "human", id: "Ben" };
 const bot: Actor = { kind: "agent", id: "bot", model: "test-model", provider: "test", onBehalfOf: "Ben" };
-const GL = "LDR-EX1";
+const GL = "GL55-GL56";
 let c: SessionClient, archive = "", kb = "", repo = "";
 
 function publish() {
@@ -68,7 +68,7 @@ test("Zhinü: say what and from where, fail plainly, show the list, take it, lea
   publish();
   await panel.getByRole("button", { name: "Download" }).click();
   await expect(panel.getByRole("group", { name: "New" })).toContainText(GL);
-  await expect(panel).toContainText("2 checks fail");
+  await expect(panel).toContainText("4 checks fail");
   await expect(lib.locator('[data-library="shared"]')).toHaveCount(0);
   await both(page, "2-list");
 

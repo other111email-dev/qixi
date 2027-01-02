@@ -52,26 +52,6 @@ beforeAll(async () => {
 });
 afterAll(() => close());
 
-describe("categories are tags (Q0580)", () => {
-  it("a cell with several is listed and searched under each, keeps its kind and the rest, and reads back from its README", async () => {
-    const a = await connect(agent), before = (await a.call("libraries.cell", { library: "parts", cell: "MU-HDR-2" })).cell;
-    await expect(a.call("libraries.editCell", { library: "parts", cell: "MU-HDR-2", categories: ["op-amps"] })).rejects.toThrow(/No category op-amps/);
-    expect(await runTool("edit_library_cell", { library: "parts", cell: "MU-HDR-2", categories: ["opamp", "sensor"] }, toolCtx(a))).toMatchObject({ text: expect.stringMatching(/categories opamp, sensor/) });
-    const { categories, revision, revisions: _r, provenance: _p, ...rest } = (await a.call("libraries.cell", { library: "parts", cell: "MU-HDR-2" })).cell;
-    const { revision: was, revisions: _r0, provenance: _p0, ...old } = before;
-    expect([categories, revision, rest]).toEqual([["opamp", "sensor"], was + 1, old]);
-    expect(readFileSync(join(WS, "libraries/parts/MU-HDR-2/README.md"), "utf8")).toMatch(/categories:/);
-    const names = async (q: { category?: string; text?: string; kind?: "connector" | "opamp" }) => (await a.call("libraries.cells", { library: "parts", ...q })).cells.map((c) => c.name);
-    expect((await a.call("libraries.cells", { library: "parts", category: "ic" })).cells[0]).toMatchObject({ kind: "connector", categories: ["connector", "opamp", "ic", "sensor"] });
-    for (const category of ["connector", "opamp", "ic", "sensor"]) expect(await names({ category })).toContain("MU-HDR-2");
-    expect(await names({ text: "op amp" })).toEqual(["MU-HDR-2"]);
-    expect(await names({ kind: "opamp" })).toEqual([]);
-    await a.call("libraries.editCell", { library: "parts", cell: "MU-HDR-2", categories: [] });
-    expect((await a.call("libraries.cells", { library: "parts", text: "MU-HDR-2" })).cells[0]!.categories).toEqual(["connector"]);
-    a.close();
-  });
-});
-
 describe("a library cell changed in place (libraries.editCell, edit_library_cell)", () => {
   it("check: says what would change and saves nothing", async () => {
     const a = await connect(agent);

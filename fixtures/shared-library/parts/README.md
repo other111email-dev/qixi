@@ -1,6 +1,6 @@
 ---
 format: zhinu-library
-schemaVersion: 10
+schemaVersion: 9
 id: library-shared
 kind: library
 name: shared
@@ -9,4 +9,4 @@ title: Shared parts
 
 # Shared parts
 
-A sample for the tests, with one made-up part.
+Parts shared by people who use Qixi, CC0 1.0. Read a part's "Known gaps" before you rely on it.

@@ -259,6 +259,18 @@ describe("who may", () => {
     expect((await download(ed, "workstation")).made.name).toMatch(/^workstation-.*\.qixi$/);
   }, 60_000);
 
+  it("a project called scratch, history or derived takes its library parts along like any", async () => {
+    for (const name of ["scratch", "history", "derived"]) {
+      const dir = `projects/${name}/${name}-user`;
+      put(A, `${dir}/README.md`, `---\nid: ${name}-user\nkind: cell\nschemaVersion: 3\ntitle: User\n---\n`);
+      put(A, `${dir}/views/schematic/schematic.jsonl`, `${JSON.stringify({ kind: "part", ref: "R1", cell: "zhinu-test/ZT0603-330R" })}\n`);
+      const { made, file } = await download(ben, name);
+      rmSync(at(A, `projects/${name}`), { recursive: true, force: true });
+      expect(made, name).toMatchObject({ cells: 1, libraryParts: 1 });
+      expect(readZip(file).map((e) => e.name), name).toContain("kb/libraries/zhinu-test/ZT0603-330R/README.md");
+    }
+  }, 60_000);
+
   it("a newer file takes the place of the oldest one waiting, and that one says so, to its person only", async () => {
     const olga = await onServer("Olga", "owner"), other = await onServer("Olaf", "owner");
     const [first, second, third] = [await olga.call("project.copy.start", { bytes: 4 }), await olga.call("project.copy.start", { bytes: 4 }), await olga.call("project.copy.start", { bytes: 4 })].map((r) => r.id);

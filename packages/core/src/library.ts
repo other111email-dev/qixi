@@ -57,7 +57,6 @@ import { hasPartQuery, partQueryScore, partQueryWords, searchKindOfCell } from "
 import { ratingOf, sameWritten } from "./bought-as.ts";
 import { checkDomain, parameterProblem } from "./cell-domain.ts";
 import { cellMpn } from "./cell-family.ts";
-import { categoryWords } from "./categories.ts";
 import { type DesignLibraries, type LibraryPolicy, type PartBinding, type StackEntry, defaultLibraries, normalizeStack } from "./library-stack.ts";
 import { makerFootprint } from "./maker-footprint.ts";
 import type { PartFootprint } from "./part-footprint.ts";
@@ -103,10 +102,8 @@ export * from "./library-stack.ts";
  * a cell's datasheet is its `views/datasheet/` view (the reading and the PDF, written by the datasheet tools, not by the
  * library format; `datasheetFile.path` points into it). All additive; v8 → v9 only bumps the README (an older Zhinü would
  * drop the new fields on save, hence the bump); the knowledge base's v11 migration moves the datasheets.
- *
- * 10 (Qixi Q0580): a cell may list `categories` (categories.ts). Additive; v9 → v10 only bumps the README, as before.
  */
-export const LIBRARY_SCHEMA_VERSION = 10;
+export const LIBRARY_SCHEMA_VERSION = 9;
 /** A cell that is off the board (v9, Q0023). */
 export const isOffBoard = (c: { board?: string | undefined } | undefined) => c?.board === "off";
 /** The last library format with `library.json` + `cells/<name>.json` (still read). */
@@ -369,8 +366,6 @@ export const LibraryCell = z.object({
   source: CellSource.optional(),
   description: z.string().default(""),
   keywords: z.array(z.string()).default([]),
-  /** Where it is found when browsing (v10, Q0580): names of categories.ts beside `kind`, which alone part lookup compares. */
-  categories: z.array(z.string()).optional(),
   /** The symbol view (D0060). Its libId is `<KiCad lib>:<cell>` as exported. */
   symbol: LibSymbol,
   /**
@@ -700,8 +695,6 @@ const libraryMigrations: Record<number, (files: LibraryFiles) => LibraryFiles> =
   7: (files) => bumpLibraryReadme({ ...files }, 8),
   /** v8 → v9 (Q0023): off-board, plugsInto and testbench_for are additive: the README's version only. Idempotent. */
   8: (files) => bumpLibraryReadme({ ...files }, 9),
-  /** v9 → v10 (Q0580): categories are additive: the README's version only. Idempotent. */
-  9: (files) => bumpLibraryReadme({ ...files }, 10),
 };
 
 /** A library folder's format version from its files (v5: README.md; older: library.json). */
@@ -902,7 +895,7 @@ function matchesCell(c: LibraryCell, q: PartQuery): { ok: boolean; package?: str
     const words = partQueryWords(q.text);
     const value = c.parameters["value"];
     const score = partQueryScore(words, {
-      kind: searchKindOfCell(c.kind), name: c.name, text: `${c.description} ${c.keywords.join(" ")} ${categoryWords(c)} ${c.sourcing?.mpn ?? ""}`,
+      kind: searchKindOfCell(c.kind), name: c.name, text: `${c.description} ${c.keywords.join(" ")} ${c.sourcing?.mpn ?? ""}`,
       ...(value?.fixed && value.default ? { values: [value.default] } : {}), package: Object.keys(cellPackages(c)).join(" "),
     });
     if (hasPartQuery(words) && !score) return { ok: false };
