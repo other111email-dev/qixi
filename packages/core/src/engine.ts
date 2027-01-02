@@ -10,11 +10,13 @@
  * - Undo/redo are transactions too, so the log shows who undid what.
  * - Portable (D0019): time and ids come from the host.
  */
+import { CHECK_MARKS } from "./check-marks.ts";
 import { anchored, readKnowledge } from "./knowledge-jsonl.ts";
 import { writeKnowledgeFile } from "@zhinu/kb";
 import { FMEA_KIND, fmeaId, hasJudgement } from "./fmea.ts";
 import { fmeaCommands, foldFaultNote } from "./fmea-commands.ts";
 import { autoplaceFields } from "./autoplace.ts";
+import { powerNamesToMove } from "./text-clear.ts";
 import { applyPatches, current, type Draft, enablePatches, type Patch, produceWithPatches } from "immer";
 import { z } from "zod";
 import { computeNetlist, type NetlistResult, sheetInstances } from "./connectivity.ts";
@@ -253,6 +255,23 @@ function replaceFields(draft: Draft<Project>, s: Draft<Project>["sheets"][string
   if (!s.fieldsAutoplaced) return;
   const lib = Object.values(draft.sheets).find((d) => d.symbols.includes(s))?.libSymbols[s.libId];
   if (lib) s.fieldStyles = autoplaceFields(lib as LibSymbol, s as never);
+}
+
+/** Edits after which a power symbol's net name may have to step aside (D0584): drawing and moving, never an import. */
+const MAKES_ROOM: ReadonlySet<string> = new Set([
+  "symbol.place", "libraries.place", "symbol.move", "symbol.transform", "symbol.rotate", "symbol.mirror", "symbol.autoplaceFields",
+  "objects.move", "objects.drag", "objects.rotate", "wire.add", "bus.add", "busEntry.add", "bus.unfold", "label.add", "label.move", "label.transform", "sheet.add",
+]);
+/** Part of the same step, so one undo takes both back; the symbol isn't marked as changed by this person (only its text stepped aside). */
+function clearPowerNames(before: Project, draft: Draft<Project>, list: readonly CommandCall[]): void {
+  const room = list.filter((c) => MAKES_ROOM.has(c.type));
+  if (!room.length) return;
+  const again = new Set(room.flatMap((c) => (c.type === "symbol.autoplaceFields" ? [(c.args as { uuid: string }).uuid] : [])));
+  const now = current(draft.sheets) as Project["sheets"];
+  for (const [file, doc] of Object.entries(now)) {
+    if (doc === before.sheets[file]) continue;
+    for (const m of powerNamesToMove(before.sheets[file], doc, again)) draft.sheets[file]!.symbols[m.index]!.fieldStyles = m.fieldStyles;
+  }
 }
 
 /**
@@ -604,6 +623,8 @@ const PlaceArgs = z.object({
    * out, netlist_exporter_xml.cpp makeSymbols `forBoard`). Additive.
    */
   onBoard: z.boolean().optional(),
+  /** Texts put by hand on the part this is a copy of (D0584): each one's offset from the part, and how it is justified. */
+  texts: z.record(z.string(), z.object({ by: Point, h: z.enum(["left", "center", "right"]), v: z.enum(["top", "center", "bottom"]), angle: z.number() })).optional(),
   /** The maker's footprint, kept with the design (D0556). */
   footprint: PartFootprint.optional(),
   /** A copy of a part whose order numbers were given for another value: still to be checked (D0557). */
@@ -660,6 +681,13 @@ const symbolPlace = {
     // Fields go beside the part as KiCad places them (D0048).
     const placed = sheet.symbols.at(-1)!;
     placed.fieldStyles = autoplaceFields(lib, placed);
+    for (const [name, t] of Object.entries(a.texts ?? {})) {
+      const f = Object.hasOwn(placed.fieldStyles, name) ? placed.fieldStyles[name] : undefined;
+      if (!f) continue;
+      f.at = { x: Math.round((a.at.x + t.by.x) * 1e4) / 1e4, y: Math.round((a.at.y + t.by.y) * 1e4) / 1e4 };
+      Object.assign(f.style, { h: t.h, v: t.v, angle: t.angle });
+      placed.fieldsAutoplaced = false;
+    }
     if (a.footprint) keepPartFootprint((d.libraries ??= defaultLibraries()), a.footprint);
     if (a.orderFor) ((d.libraries ??= defaultLibraries()).orderFor ??= {})[uuid] = a.orderFor;
     ctx.created(uuid);
@@ -870,6 +898,27 @@ export const commands = {
       ctx.touched(a.uuid);
     },
   } satisfies CommandDef<{ uuid: string }>,
+
+  /**
+   * Move one text of a part (its reference, value or another shown field; a power symbol's net name) to `at`, its anchor
+   * on the sheet; the part stays. Its texts are then no longer placed automatically, all of them, as in KiCad 9.0.8
+   * (sch_move_tool.cpp SCH_MOVE_TOOL::moveItem: a field moved without its parent sets AUTOPLACE_NONE on the parent);
+   * symbol.autoplaceFields is the way back (D0584). `partAt`: where the sender saw the part; when somebody has moved
+   * it since, the text goes as far (as `from` of objects.move, D0524).
+   */
+  "symbol.moveField": {
+    args: z.object({ uuid: Uuid, name: z.string().min(1), at: Point, partAt: Point.optional() }),
+    apply(d, a, ctx) {
+      const s = symbolAt(d, a.uuid);
+      const f = Object.hasOwn(s.fieldStyles, a.name) ? s.fieldStyles[a.name] : undefined;
+      if (!f) throw new CommandError(`${s.fields["Reference"] ?? a.uuid} has no text ${a.name}`);
+      if (f.style.hidden) throw new CommandError(`${s.fields["Reference"] ?? a.uuid}'s ${a.name} isn't shown`);
+      const r4 = (v: number) => Math.round(v * 1e4) / 1e4, since = a.partAt ?? s.at;
+      f.at = { x: r4(a.at.x + s.at.x - since.x), y: r4(a.at.y + s.at.y - since.y) };
+      s.fieldsAutoplaced = false;
+      ctx.touched(a.uuid);
+    },
+  } satisfies CommandDef<{ uuid: string; name: string; at: Point; partAt?: Point | undefined }>,
 
   /**
    * Show a part's connector pins as their contacts on this sheet, or one square each again (D0508: Show contacts /
@@ -1788,13 +1837,26 @@ export const commands = {
       /** An agent also takes its person's own overlays, because they asked (D0491): their words in `quote`. */
       person: z.boolean().default(false),
       quote: z.string().optional(),
+      /** Only these, each a mark of one of Qixi's own checks whose problem is gone (`resolvedMarks`). */
+      resolved: z.array(Uuid).optional(),
     }),
     annotation: true,
     apply(d, a, ctx) {
+      if (a.resolved) {
+        for (const id of a.resolved) {
+          const o = d.overlays[id];
+          if (!o || !CHECK_MARKS.has(o.group ?? "") || d.provenance[id]?.createdBy.kind !== "agent") continue;
+          delete d.overlays[id];
+          ctx.touched(id);
+        }
+        return;
+      }
+      // A check's marks are the check's, whichever agent ran it: a new run replaces them all.
+      const marksOfCheck = a.group !== undefined && CHECK_MARKS.has(a.group);
       if (a.person && ctx.actor.kind !== "human" && (!ctx.actor.onBehalfOf || !a.quote?.trim())) throw new CommandError("An agent clears its person's own overlays only when they asked, with their words (quote)");
       for (const o of Object.values(d.overlays)) {
         // A person's `mine`: what they made; an agent: its own and its chat's (D0491), and its person's when asked.
-        const own = ctx.actor.kind === "human" ? isOwn(d, o.uuid, ctx.actor) : mayChange(d, o.uuid, ctx) || (a.person && personAsked(d, o.uuid, ctx, a.quote));
+        const own = ctx.actor.kind === "human" ? isOwn(d, o.uuid, ctx.actor) : (marksOfCheck && d.provenance[o.uuid]?.createdBy.kind === "agent") || mayChange(d, o.uuid, ctx) || (a.person && personAsked(d, o.uuid, ctx, a.quote));
         if ((a.mine || ctx.actor.kind !== "human") && !own) continue;
         if (a.group !== undefined && o.group !== a.group) continue;
         if (a.kind !== undefined && o.kind !== a.kind) continue;
@@ -1806,7 +1868,7 @@ export const commands = {
         ctx.touched(o.uuid);
       }
     },
-  } satisfies CommandDef<{ group?: string | undefined; mine: boolean; kind?: OverlayKind | undefined; orphaned: boolean; place?: string | undefined; page?: string | undefined; agentInk: boolean; person: boolean; quote?: string | undefined }>,
+  } satisfies CommandDef<{ group?: string | undefined; mine: boolean; kind?: OverlayKind | undefined; orphaned: boolean; place?: string | undefined; page?: string | undefined; agentInk: boolean; person: boolean; quote?: string | undefined; resolved?: string[] | undefined }>,
 
   /** Attach a knowledge fact to a part, pin or net (D0028). Its basis is snapshotted so later changes mark it out of date. */
   "knowledge.add": {
@@ -2612,6 +2674,7 @@ export class Engine {
         ...(opts.sameChat ? { sameChat: opts.sameChat } : {}),
       };
       for (const { def, args } of parsed) def.apply(draft, args, ctx);
+      clearPowerNames(this._state, draft, list);
 
       for (const uuid of created) {
         draft.provenance[uuid] = {

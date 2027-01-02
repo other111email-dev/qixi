@@ -62,7 +62,7 @@ export const ROOM_TARGETS: ReadonlyMap<string, "new" | "open" | "files" | readon
 
 /** The commands `dispatch` may carry there: drawing, words about it, and a simulation's own text. */
 export const ROOM_COMMANDS: ReadonlySet<string> = new Set(words(
-  `symbol.autoplaceFields symbol.mirror symbol.move symbol.rotate symbol.setExpanded symbol.setField symbol.transform symbol.updateLibrary wire.add label.add label.move label.transform bus.add busEntry.add bus.unfold junction.add junction.remove
+  `symbol.autoplaceFields symbol.mirror symbol.move symbol.moveField symbol.rotate symbol.setExpanded symbol.setField symbol.transform symbol.updateLibrary wire.add label.add label.move label.transform bus.add busEntry.add bus.unfold junction.add junction.remove
    net.setPowered noconnect.toggle object.delete objects.move objects.rotate objects.drag sheet.add sheetPin.add page.add page.paper libraries.place
    comment.add knowledge.add knowledge.node.add knowledge.suggest sim.file.write sim.standins.apply sim.run.record`,
 ));

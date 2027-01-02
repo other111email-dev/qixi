@@ -6,6 +6,9 @@ import { BoxGrid, isBusName, pinPoints, type Point, type SheetDoc } from "@zhinu
 export const GRID = 1.27;
 const round4 = (v: number) => Math.round(v * 1e4) / 1e4; // KiCad files use 1e-4 mm
 export const snap = (p: Point): Point => ({ x: round4(Math.round(p.x / GRID) * GRID), y: round4(Math.round(p.y / GRID) * GRID) });
+/** A part's text goes on half the grid, so texts line up with each other and can stand close to the part (D0584). */
+export const TEXT_GRID = GRID / 2;
+export const snapText = (p: Point): Point => ({ x: round4(Math.round(p.x / TEXT_GRID) * TEXT_GRID), y: round4(Math.round(p.y / TEXT_GRID) * TEXT_GRID) });
 
 /**
  * Snap to a nearby connection point (pin, wire end, junction, label) if one is

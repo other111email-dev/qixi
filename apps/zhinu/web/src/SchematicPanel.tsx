@@ -1474,8 +1474,8 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
 
   // On a phone the card of what's selected covers the lower third of the sheet: away while a tool is in hand (D0050).
   const hand = editor.mode.kind;
-  const picking = hand === "select" || hand === "move";
-  const cardAway = narrowWindow() && editor.mode.kind !== "select" && editor.mode.kind !== "move";
+  const picking = hand === "select" || hand === "move" || hand === "field";
+  const cardAway = narrowWindow() && !picking;
   // On a phone, in the menu behind the bar's second button (D0555).
   const shownCell = src.designs.find((d) => d.id === cell), cellNamed = shownCell ? cellName(shownCell).name : cell || undefined;
   const toolWord = hand === "wire" ? "Wire" : hand === "label" ? "Label" : hand === "place" ? "Add part" : "Select";
@@ -1516,7 +1516,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
       <main className="main" onPointerDownCapture={notePointerDown} onDoubleClickCapture={noteDoubleClick}>
         {!phone && editor.canEdit && (z.prefs.toolbar ?? touchScreen) && (
           <div className="edit-tools floating" role="toolbar" aria-label="Edit">
-            <button className={editor.mode.kind === "select" || editor.mode.kind === "move" ? "on" : ""} onClick={editor.actions.cancel} title="Select (Esc)">Select</button>
+            <button className={picking ? "on" : ""} onClick={editor.actions.cancel} title="Select (Esc)">Select</button>
             <button className={editor.mode.kind === "wire" ? "on" : ""} onClick={editor.actions.wire} title="Draw wire (W)">Wire</button>
             <button className={editor.mode.kind === "label" ? "on" : ""} onClick={() => setAskLabel({ req: { kind: "label", labelKind: "local" }, text: "" })} title="Label (L; global: Ctrl+L)">Label</button>
             <button className={editor.mode.kind === "place" ? "on" : ""} onClick={() => setChooser(true)} title="Add part (A)">Add part</button>
@@ -1813,7 +1813,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
         {scene?.exploded && editor.mode.kind === "select" && selectedSheets.some((p) => scene.exploded!.some((e) => e.path === p)) && <div className="hint">Exploded sub-sheets are view-only here: double-click inside one to open it and edit; right-click a box to change how deep it is exploded.</div>}
         {editor.mode.kind === "wire" && <div className="hint">Wire: click to start and to bend; it ends on a pin, wire or label, or double-click. {keysOf("cancel")} drops it.</div>}
         {editor.mode.kind === "place" && <div className="hint">Placing {editor.mode.lib.libId}: click to place · {keysOf("rotate")} / {keysOf("mirrorH")} / {keysOf("mirrorV")} to turn · {keysOf("cancel")} to cancel</div>}
-        {editor.mode.kind === "move" && !editor.mode.held && <div className="hint">{editor.mode.keepWires ? "Dragging (wires follow)" : "Moving (wires stay)"}: click to drop · {keysOf("cancel")} to cancel</div>}
+        {editor.mode.kind === "move" && !editor.mode.held && <div className="hint">{editor.mode.track ? "Moving the label along its wire" : editor.mode.keepWires ? "Dragging (wires follow)" : "Moving (wires stay)"}: click to drop · {keysOf("cancel")} to cancel</div>}
         {editor.mode.kind === "paste" && <div className="hint">Pasting: click to place · {keysOf("cancel")} to cancel</div>}
         {editor.mode.kind === "noconnect" && <div className="hint">No-connect: click a pin to put a flag on (or take it off) · {keysOf("cancel")} when done</div>}
         {editor.mode.kind === "sheet" && <div className="hint">Sub-sheet: click one corner, then the opposite one · {keysOf("cancel")} to cancel</div>}

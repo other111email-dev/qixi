@@ -267,6 +267,20 @@ describe.skipIf(!ngspice.available)("sim files and run folders with ngspice", ()
     a.close();
   });
 
+  it("an agent runs a design whose part has one of Qixi's own generic models, and no other file by that way", async () => {
+    const a = await connect(agent);
+    await open(a, "sim_clock");
+    const uuid = sym((await a.call("state.get", {}))!.project, "Y1").uuid;
+    const lib = (value: string) => a.call("dispatch", { commands: [{ type: "symbol.setField", args: { uuid, name: "Sim.Library", value } }] as never, why: "test" });
+    for (const other of ["${ZHINU_GENERIC}/../zhinu_crystal.lib", "${ZHINU_GENERIC}/not_ours.lib", "/etc/hostname"]) {
+      await lib(other);
+      await expect(a.call("sim.run", { text: ".op" }), other).rejects.toThrow(/outside the knowledge base/);
+    }
+    await lib("${ZHINU_GENERIC}/zhinu_crystal.lib");
+    expect((await a.call("sim.run", { text: ".op" })).log).not.toMatch(/outside the knowledge base/);
+    a.close();
+  });
+
   it("when the DC solve fails, the operating point says so and has no numbers", async () => {
     const c = await connect(ben);
     await open(c, "sim_clock");

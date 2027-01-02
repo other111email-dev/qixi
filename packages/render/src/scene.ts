@@ -53,6 +53,8 @@ export interface SceneRef {
   pin?: string;
   /** A power symbol (GND, +5V, …): zoomed out it keeps its own shape and is never drawn as a box (lod.ts, batch 14 item 21). */
   power?: true;
+  /** One of the part's texts (Reference, Value, …): it can be picked up on its own (D0584). */
+  field?: string;
 }
 
 interface Base {
@@ -246,7 +248,7 @@ function fieldPrim(name: string, text: string, fs: SymbolInstance["fieldStyles"]
   const centre = { x: fs.at.x + (a.x + b.x) / 2, y: fs.at.y + (a.y + b.y) / 2 };
   const angle: 0 | 90 = vertical !== (t.y1 !== 0) ? 90 : 0;
   const role: Role = name === "Reference" ? "reference" : name === "Value" ? "value" : "field";
-  return { t: "text", at: centre, text, size: st.size, angle, h: "center", v: "center", bold: st.bold, italic: st.italic, role, ref: { kind: "symbol", id: sym.uuid } };
+  return { t: "text", at: centre, text, size: st.size, angle, h: "center", v: "center", bold: st.bold, italic: st.italic, role, ref: { kind: "symbol", id: sym.uuid, field: name } };
 }
 
 function symbolPrims(doc: SheetDoc, sym: SymbolInstance, path: string): Prim[] {

@@ -92,7 +92,7 @@ export const METHOD_ACCESS = {
   // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
   "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.react": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",
   // A program of one's own, called in one's own chat (Q0490): a person's list and taking back, and the program's answer. The handlers check which.
-  "rooms.own.programs": "viewer", "rooms.own.back": "viewer", "rooms.own.answer": "viewer",
+  "rooms.own.programs": "viewer", "rooms.own.back": "viewer", "rooms.own.picture": "viewer", "rooms.own.answer": "viewer",
   // AIs in a room (Q0220): for whoever may write in it, a person only, their own AIs only. The handlers check all three.
   "rooms.ai.pause": "viewer", "rooms.ai.stop": "viewer",
   "rooms.start": "editor", "rooms.set": "editor", "rooms.delete": "editor",

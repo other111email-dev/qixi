@@ -173,6 +173,8 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const [pkg, setPkg] = useState("");
   /** The other inputs (D0376): values given for the cell's parameters, over their defaults. `package` is `pkg`. */
   const [vals, setVals] = useState<Record<string, string>>({});
+  /** The inputs chosen here by hand: a swap sends only these, the rest is what the part on the sheet has (D0585). */
+  const [typed, setTyped] = useState<ReadonlySet<string>>(new Set());
   const [text, setText] = useState("");
   const [found, setFound] = useState<CellSummary[]>();
   /**
@@ -294,6 +296,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
       if (!live) return;
       setCell(r.cell);
       const own = shownRef.current;
+      setTyped(new Set());
       // A placed part's own inputs when its link opened this cell; otherwise the defaults.
       setVals(own?.binding?.library === library && own.binding.cell === r.cell.name ? { ...own.binding.parameters } : {});
       setPkg((own?.binding?.library === library && own.binding.cell === r.cell.name && own.binding.package && cellPackages(r.cell)[own.binding.package] ? own.binding.package : undefined) ?? cellDefaultPackage(r.cell) ?? Object.keys(cellPackages(r.cell))[0] ?? "");
@@ -351,7 +354,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   // Masks (D0389): what can be used now, over the domain; greyed, still pickable. Not for a generic cell with no package
   // (a rail, a source): nothing to buy, its Style chips instead (D0511); a generic R or C keeps them (the values your list has).
   const masks = useMasks(client, library, cell?.kind === "nport" || (!!cell && library === GENERIC_LIBRARY && !Object.keys(cellPackages(shaped ?? cell)).length) ? undefined : cell, point?.inputs ?? inputs);
-  const setInput = (name: string, v: string) => (name === PACKAGE_PARAM ? setPkg(v) : setVals((x) => ({ ...x, [name]: v })), setDry(undefined));
+  const setInput = (name: string, v: string) => (setTyped((x) => new Set([...x, name])), name === PACKAGE_PARAM ? setPkg(v) : setVals((x) => ({ ...x, [name]: v })), setDry(undefined));
 
   // The Add to library form opened (＋ Add a part…, Save as a cell…, a distributor result): into view, Name focused.
   useEffect(() => {
@@ -423,6 +426,8 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const npShown = cell?.kind === "nport" && np ? nportPreview(np) : undefined;
   /** A generic cell's symbol for these inputs, in the picked style (D0511). */
   const shownSymbol = shaped && generic ? styledSymbol(shaped, gstyle.style ?? "ansi") : undefined;
+  /** The inputs typed here; the ones left alone are the cell's own. */
+  const given = () => Object.fromEntries(Object.entries(vals).filter(([k, v]) => k !== PACKAGE_PARAM && cell?.parameters[k] && !cell.parameters[k]!.fixed && v.trim() !== ""));
   const place = () => {
     if (!cell) return;
     // An n-port block is placed with its configured pins (D0232), the cursor showing that drawing.
@@ -433,7 +438,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
     }
     // Placed with these inputs (D0376): the values given, checked again by libraries.place.
     if (point && !point.check.ok) return toast(`${cell.name} can't be placed with these inputs: ${point.check.problems.join("; ")}.`);
-    const parameters = Object.fromEntries(Object.entries(vals).filter(([k, v]) => k !== PACKAGE_PARAM && cell.parameters[k] && !cell.parameters[k]!.fixed && v.trim() !== ""));
+    const parameters = given();
     window.dispatchEvent(new CustomEvent("zhinu-place", { detail: { symbol: shownSymbol ?? cell.symbol, cell: { library, cell: cell.name, ...(pkg ? { package: pkg } : {}), ...(Object.keys(parameters).length ? { parameters } : {}), ...(gstyle.style ? { style: gstyle.style } : {}) } } }));
     toast(placeWords(`${cell.name}${Object.keys(parameters).length ? ` (${Object.values(parameters).join(", ")})` : ""}`));
   };
@@ -449,7 +454,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
       setTick((t) => t + 1);
     }, (e: Error) => toast(e.message));
   };
-  const bindArgs = () => ({ part: bindTo!, library, cell: cell!.name, ...(pkg ? { package: pkg } : {}), why: `bound ${bindTo} to ${library}:${cell!.name} from the library view` });
+  const bindArgs = () => ({ part: bindTo!, library, cell: cell!.name, ...(pkg && typed.has(PACKAGE_PARAM) ? { package: pkg } : {}), ...(Object.keys(given()).some((k) => typed.has(k)) ? { parameters: Object.fromEntries(Object.entries(given()).filter(([k]) => typed.has(k))) } : {}), why: `bound ${bindTo} to ${library}:${cell!.name} from the library view` });
   const checkBind = () => {
     if (!cell || !bindTo) return;
     client.call("part.bind", { ...bindArgs(), check: true }).then(setDry, (e: Error) => toast(e.message));

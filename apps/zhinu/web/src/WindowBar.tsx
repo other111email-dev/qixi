@@ -565,7 +565,8 @@ export function FindField(p: WindowBarProps) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (hits.length) setAt((a) => (a + (e.key === "ArrowDown" ? 1 : -1) + hits.length) % hits.length);
-    } else if (e.key === "Enter") {
+    } else if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey && q.trim() && hits.length > 0 && !e.nativeEvent.isComposing)) {
+      // Tab takes the row in front as Enter does; with nothing typed or nothing found it goes on to the next field.
       e.preventDefault();
       const now = idx ? hitsIn(idx, q, z.sheetName) : [];
       if (!now.length) return void (q.trim() && setError(`Nothing called "${q.trim()}" in this cell`));
