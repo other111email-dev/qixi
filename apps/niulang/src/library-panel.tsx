@@ -223,7 +223,10 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
         l.style.top = `${((1 - p.y) / 2) * h}px`;
       });
     };
+    let fitted = false;
     const fit = () => {
+      if (fitted && !el.clientWidth) return; // behind another tab: it stays as it is
+      fitted = true;
       const w = el.clientWidth || 300, h = el.clientHeight || 220;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
@@ -384,10 +387,10 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
 }
 
 /** The output pane for a view other than the 3D model. Which views there are is the cell's own folders (Qixi Q0598). */
-function OtherView({ cell, view }: { cell: LibraryCell; view: string }) {
+function OtherView({ library, cell, view }: { library: string; cell: LibraryCell; view: string }) {
   if (view === "datasheet") {
     const web = [cell.datasheetFile?.url, cell.datasheet].find((u) => u && /^https?:/i.test(u));
-    return <div className="libview-empty">{web ? <a className="link" href={web} target="_blank" rel="noreferrer">Maker's PDF ↗</a> : cell.datasheetFile?.name ?? cell.datasheet ?? "No address of the maker's PDF is noted."}</div>;
+    return <div className="libview-empty"><div><button className="link" onClick={() => openKnowledge({ cell: `lib:${library}/${cell.name}`, page: "datasheet" })}>Open the datasheet</button></div>{web ? <a className="link" href={web} target="_blank" rel="noreferrer">Maker's PDF ↗</a> : cell.datasheetFile?.name ?? cell.datasheet ?? "No address of the maker's PDF is noted."}</div>;
   }
   return <div className="muted libview-empty">{!view ? "No views yet." : ["symbol", "layout", "models"].includes(view) ? `${viewWord(view)} is shown in Zhinü's Library window.` : `${viewWord(view)} isn't drawn here.`}</div>;
 }
@@ -444,7 +447,10 @@ function StepPreview({ file }: { file: string }) {
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.target.copy(centre);
         const draw = () => renderer.render(scene, camera);
+        let fitted = false;
         const fit = () => {
+          if (fitted && !el.clientWidth) return; // behind another tab: it stays as it is
+          fitted = true;
           const w = el.clientWidth || 300, h = el.clientHeight || 220;
           renderer.setSize(w, h);
           camera.aspect = w / h;
@@ -521,7 +527,7 @@ export function LibraryPanel() {
         view="3d"
         onKnowledge={(dir) => openKnowledge({ dir })}
         searchHint="Search every library: M3, socket head, gear, spring, ISO 7089…"
-        output={(cell, out, _p, view) => (view === "3d" ? <Output out={out} /> : <figure className="libview-box" aria-label={viewWord(view)}><OtherView cell={cell} view={view} /></figure>)}
+        output={(cell, out, _p, view, library) => (view === "3d" ? <Output out={out} /> : <figure className="libview-box" aria-label={viewWord(view)}><OtherView library={library} cell={cell} view={view} /></figure>)}
         actions={(cell, point, out, inputs, masks) => {
           const ok = !!point?.check.ok && (out?.model3d?.source === "generated" || out?.model3d?.source === "stored");
           // A knowledge base cell (Niulang D0216) is placed from its library; the standard hardware's needs none.

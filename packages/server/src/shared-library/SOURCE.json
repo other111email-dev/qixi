@@ -1,9 +1,10 @@
 {
   "from": "qixi-library",
   "commit": "6218bb62120662a675e0a315d90d77ad4a61ca1d",
+  "ahead": "rules.mjs is two changes ahead of that commit, for qixi-library to take in: identity.jlc as a column, and recorded model results in an older form as a note in a released part",
   "licence": "CC0-1.0",
   "sha256": {
-    "rules.mjs": "83da0f97ad828f47e880a0cf7c8d4ffe035018929940d5b1c7d7eb704373f86f",
+    "rules.mjs": "06a15e8058297612680b6b20354518a19622f3f4287f4e66d1621381e6b7e2e1",
     "part-classes.mjs": "9c4dca73647a7a477ee1c715cf173f754265bae6d064b97aa90a8adda3296980",
     "bad-samples.mjs": "3c41b432603479e99149eca4ce18f075957b43f0feedd11e15c33be775a8d9df"
   }

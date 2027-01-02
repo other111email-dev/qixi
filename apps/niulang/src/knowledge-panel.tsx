@@ -6,9 +6,10 @@
  * Open in assembly; a schematic's pills open the cell in Zhinü.
  */
 import type { WikiAct } from "@zhinu/core";
-import { KnowledgeWindow, type KnowledgeTarget } from "@qixi/workbench";
+import { KnowledgeChapter, KnowledgeWindow, type KnowledgeTarget } from "@qixi/workbench";
 import type { IDockviewPanelProps } from "dockview-react";
-import { useContext } from "react";
+import { type ReactNode, useContext } from "react";
+import { openKnowledge } from "./knowledge-open.ts";
 import { openInZhinu } from "./other-app.ts";
 import { NiulangSettingsCtx } from "./settings.tsx";
 import { openSketch } from "./sketch-open.tsx";
@@ -19,9 +20,9 @@ import { VIEW_IDS } from "./windows.ts";
 /** Ask App.tsx for the Knowledge window on a cell folder (and page). */
 export { openKnowledge } from "./knowledge-open.ts";
 
-export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
+/** What a pill or an acting link does in Niulang. */
+function useWikiActs() {
   const s = useNiulang();
-  const settings = useContext(NiulangSettingsCtx);
   const say = (m: string) => s.setError(m);
   const call = (m: string, q: unknown) => s.client.call(m as never, q as never) as Promise<unknown>;
 
@@ -68,6 +69,20 @@ export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
     }
   };
 
+  return onAct;
+}
+
+/** A chapter as the Preview of its file, `datasheet.jsonl`, `registers.jsonl` or `errata.jsonl` (Qixi Q0597). */
+export function KnowledgePreview(p: { dir: string; page: string; fallback: ReactNode }) {
+  return <KnowledgeChapter {...p} client={useNiulang().client as never} onAct={useWikiActs()} openPage={(page) => openKnowledge({ dir: p.dir, page })} />;
+}
+
+/** The Datasheet window (Qixi Q0597): the same, over the part's datasheet view. */
+export const DatasheetPanel = (p: IDockviewPanelProps<KnowledgeTarget>) => <KnowledgePanel {...p} datasheet />;
+
+export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget> & { datasheet?: boolean }) {
+  const s = useNiulang(), onAct = useWikiActs();
+  const settings = useContext(NiulangSettingsCtx);
   return (
     <KnowledgeWindow
       client={s.client as never}
@@ -75,6 +90,8 @@ export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
       mode={settings?.prefs.wikiIndexes ?? "list"}
       setMode={(m) => settings?.setPrefs({ wikiIndexes: m })}
       onAct={onAct}
+      datasheet={p.datasheet ?? false}
+      openOther={openKnowledge}
       onTitle={(t) => p.api.setTitle(t)}
     />
   );

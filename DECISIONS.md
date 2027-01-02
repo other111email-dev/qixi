@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 183 records.
+Cited in code as Q0001. 189 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -289,12 +289,18 @@ Cited in code as Q0001. 183 records.
 - **Q0590** What is deleted in a private knowledge base on a server is erased after 30 days; the privacy page and the rules are short, from 13 on, agreed to once at the first sign-in, and Setup and GitHub say "at your own risk" — proposed
 - **Q0591** Drawings, what was pointed at, and pictures reach one's own agent with the words — proposed
 - **Q0592** Agents write down what they design, by themselves and without a word about it — proposed
+- **Q0593** A library part's own 3D shape is on every board its part is on — proposed
+- **Q0594** Registers are kept in CMSIS-SVD's structure and words, with our own records for what SVD can't say: commands, buses, values over several registers, and orders of steps — proposed
+- **Q0595** An erratum is knowledge that points at the facts it corrects, from the maker or from anybody with evidence, and shows wherever the fact is read — proposed
+- **Q0596** A part's application circuits and block diagrams are cells of their own, drawn by us, in one reserved folder and linked by the part's id — proposed
+- **Q0597** A part has two windows, Datasheet for what its maker promises and Knowledge as any cell has it; both draw the cell's files with the same blocks — proposed
 - **Q0598** The views shown of a cell are the folders it has, and one list says what they are called — proposed
 - **Q0599** The sign-in page and the rules at the first sign-in have the night of qixi.app behind them, and the rules are one page without a lock — proposed
+- **Q0600** STM32F103 programs run with their circuit, in step with ngspice, and each run says what was real and what was a stand-in — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 499 records.
+Cited in code as D0001 (or Zhinü D0001). 501 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -791,9 +797,11 @@ Cited in code as D0001 (or Zhinü D0001). 499 records.
 - **D0585** Swapping a placed part keeps its value, takes every unit and leaves wires straight — proposed
 - **D0586** Highlight net: a button that lights a whole net and joins its pieces with curved lines — proposed
 - **D0587** A run opens by its names, and only the signals shown are sent — proposed
+- **D0595** Any window may be a tab of any other: dragged into its bar, and out again — proposed
 - **D0596** review_layout also says where a person can't read the board — proposed
 - **D0597** Agents find, change and delete what is drawn on a board, turn texts, and say how a via is covered — proposed
 - **D0598** An agent simulates in the background; it opens a plot on the person's screen once there is a result to look at, or when asked — proposed
+- **D0599** Every simulation run is compared with the limits in the parts' datasheet records — proposed
 - **D0600** Any text a part carries can be shown or hidden on the schematic, mostly by asking — proposed
 
 ### Niulang (mechanical CAD)

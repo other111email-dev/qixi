@@ -4,7 +4,7 @@
  * Everything here goes through session methods and commands the UI uses too;
  * the agent is a helper, never needed (D0009).
  */
-import { simulationsOff, kbPathOf, partModelLines, plotFileWhat, describeAnalysis, FIRMWARE_MAX_S, type FirmwareRun, firmwareSpeed, formatSi, isRunStale, type Methods, type Project, runsOf, type SimModelInfo, type SimRun, type SimValidation, standIns, validationSummary, serialText, shortLine, type SimPartFirmware, type SimPartVerilog, voltageOf, chipName, chipOfTrace, designSignals, netSignal, resolveSignal, signalPath, treeLabel, unnamedNetLabel, type NetInfo } from "@zhinu/core";
+import { simulationsOff, limitLines, kbPathOf, partModelLines, plotFileWhat, describeAnalysis, FIRMWARE_MAX_S, type FirmwareRun, firmwareSpeed, formatSi, isRunStale, type Methods, type Project, runsOf, type SimModelInfo, type SimRun, type SimValidation, standIns, validationSummary, serialText, shortLine, type SimPartFirmware, type SimPartVerilog, voltageOf, chipName, chipOfTrace, designSignals, netSignal, resolveSignal, signalPath, treeLabel, unnamedNetLabel, type NetInfo } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
@@ -42,6 +42,7 @@ export function sessionSignals(nets: NetInfo[]) {
 export function runText(run: SimRun, current?: string): string {
   const L: string[] = [`Simulated: ${describeAnalysis(run.analysis, run.step)} with ${run.simulator} (run #${run.uuid.slice(0, 8) || "not recorded"}, netlist ${run.netlistHash}).`];
   if (current && isRunStale(run, current)) L.push("OUT OF DATE: the cell changed since this run.");
+  if (run.limits) L.push(...limitLines(run.limits));
   const standInsUsed = run.models.filter((m) => m.source === "stand-in");
   if (standInsUsed.length) L.push(`Stand-in models (not the real parts): ${standInsUsed.map((m) => `${m.ref} = ${m.model.replace(/^stand-in: /, "")}`).join("; ")}.`);
   if (run.leftOut.length) L.push(`Left out (no model): ${run.leftOut.map((m) => `${m.ref} (${m.why})`).join("; ")}. Pick stand-ins with pick_stand_in if they matter.`);
@@ -130,10 +131,10 @@ function failText(run: SimRun): string {
   return `The simulation ran but gave no usable result: ${run.error}${run.dir ? ` The full ngspice log is ${run.dir}/log.txt (in the cell folder); deck.cir there is exactly what ran.` : ""} Don't report numbers from this run.`;
 }
 
-async function simulate(ctx: ToolContext, args: { analysis?: z.infer<typeof Analysis> | undefined; sim?: string | undefined; step?: { ref: string; values: string[] } | undefined; show_plot: boolean; save_all?: boolean | undefined; why?: string | undefined }) {
+async function simulate(ctx: ToolContext, args: { analysis?: z.infer<typeof Analysis> | undefined; sim?: string | undefined; step?: { ref: string; values: string[] } | undefined; show_plot: boolean; save_all?: boolean | undefined; past_limits?: boolean | undefined; why?: string | undefined }) {
   const st = await ctx.call("sim.status", {});
   if (!st.available) return `Nothing can be simulated yet: ${simulationsOff(st)} Tell the person; the netlist is in circuit.cir in the cell folder, and export_spice writes a snapshot for another simulator.`;
-  const res = await ctx.call("sim.run", { ...(args.analysis ? { analysis: args.analysis } : {}), ...(args.sim ? { sim: args.sim } : {}), ...(args.step ? { step: args.step } : {}), ...(args.why ? { why: args.why } : {}), ...(args.save_all ? { saveAll: true } : {}) });
+  const res = await ctx.call("sim.run", { ...(args.analysis ? { analysis: args.analysis } : {}), ...(args.sim ? { sim: args.sim } : {}), ...(args.step ? { step: args.step } : {}), ...(args.why ? { why: args.why } : {}), ...(args.save_all ? { saveAll: true } : {}), ...(args.past_limits ? { limits: "goOn" as const } : {}) });
   const { run } = res;
   if (run.error) return [failText(run), firmwareText(res.firmware), standInText(res)].filter(Boolean).join("\n");
   const p = await ctx.project();
@@ -236,6 +237,7 @@ export const SIM_TOOLS: ToolDef[] = [
       sim: z.string().optional().describe("The sim file (sims/<name>.cir): with analysis, the file to write it into; alone, run that file as it is"),
       step: z.object({ ref: z.string(), values: z.array(z.string()).min(1).max(50) }).optional(),
       show_plot: z.boolean().default(false).describe(SHOW_PLOT),
+      past_limits: z.boolean().optional().describe("Every run is compared with the absolute maximum ratings in each part's datasheet record, and its results stop at the first limit passed. true: keep the whole run, to see what else would be hit (what comes after the first is marked)"),
       save_all: z.boolean().optional().describe("Keep every node voltage (sub-circuits too) and every device and pin current, to browse a big run afterwards (arrange_plot); bigger results (D0123)"),
       why: z.string().optional().describe("What the person wants to know, for the record"),
     },
@@ -252,13 +254,14 @@ export const SIM_TOOLS: ToolDef[] = [
     {
       lines: z.string().describe('e.g. ".tran 1u 2m\\n.meas tran vpk max v(/OUT)"'),
       show_plot: z.boolean().default(false).describe(SHOW_PLOT),
+      past_limits: z.boolean().optional().describe("Every run is compared with the absolute maximum ratings in each part's datasheet record, and its results stop at the first limit passed. true: keep the whole run, to see what else would be hit (what comes after the first is marked)"),
       why: z.string().optional(),
     },
     async (a, ctx) => {
       await design(ctx);
       const st = await ctx.call("sim.status", {});
       if (!st.available) return simulationsOff(st);
-      const res = await ctx.call("sim.run", { text: a.lines, record: false, ...(a.why ? { why: a.why } : {}) });
+      const res = await ctx.call("sim.run", { text: a.lines, record: false, ...(a.past_limits ? { limits: "goOn" } : {}), ...(a.why ? { why: a.why } : {}) });
       const { run } = res;
       const meas = res.log.split("\n").filter((l) => /^\s*\S+\s*=\s*[-+\d.e]+/i.test(l) || /^Measurements? for/i.test(l)).slice(0, 40);
       const msgs = res.log.split("\n").filter((l) => /error|warning|singular|fail/i.test(l)).slice(0, 12);
@@ -401,6 +404,7 @@ export const SIM_TOOLS: ToolDef[] = [
       count: z.number().int().min(2).max(50).default(5),
       analysis: Analysis.default({ kind: "op" }),
       show_plot: z.boolean().default(false).describe(SHOW_PLOT),
+      past_limits: z.boolean().optional().describe("Every run is compared with the absolute maximum ratings in each part's datasheet record, and its results stop at the first limit passed. true: keep the whole run, to see what else would be hit (what comes after the first is marked)"),
     },
     async (a, ctx) => {
       await design(ctx);
@@ -414,7 +418,7 @@ export const SIM_TOOLS: ToolDef[] = [
           return String(Number(v.toPrecision(4)));
         });
       }
-      return simulate(ctx, { analysis: a.analysis, step: { ref: a.ref, values }, show_plot: a.show_plot, why: `sweep ${a.ref}` });
+      return simulate(ctx, { analysis: a.analysis, step: { ref: a.ref, values }, show_plot: a.show_plot, past_limits: a.past_limits, why: `sweep ${a.ref}` });
     },
   ),
 

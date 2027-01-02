@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, normalize, relative, resolve, sep } from "node:path";
 import { execFileSync } from "node:child_process";
 import {
@@ -122,7 +122,7 @@ import {
   designKey,
   refOfSymbol,
   SIM_KEEP_RAW_DEFAULT,
-  checkFootprints, compareFootprintPads, footprintPadNumbers, partCellOf, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, ROOM_WATCH_PATH, type WholeBom, type Transaction } from "@zhinu/core";
+  checkFootprints, compareFootprintPads, footprintPadNumbers, libraryCellId, partNumbersOf, partSymbol, type Prefs, type PythonPrefs, type ShownTo, checkBomView, ROOM_WATCH_PATH, type WholeBom, type Transaction } from "@zhinu/core";
 import { compareConnectivity, toSimpleNets, exportNetlist, type Footprint, footprintInfo, importAltium, importKicadSchematic, importOrcad, importPadsLogic, NETLIST_KINDS, netlistCommands, parseFootprint, parseNetlist, parseSymbolLibrary } from "@zhinu/kicad-io";
 import { isStepFile } from "@zhinu/kicad-io/board-files";
 import { isAbsolute, join } from "node:path";
@@ -177,7 +177,7 @@ import { describeReading, reviewReading, topCell } from "@zhinu/board";
 import { LastMoves, MAX_TEXT, movedInstances, movedSymbols, personBehind, PersonColours, POINTER_MS, pointerAt, Selections, smallEnough } from "./people.ts";
 import { memorySocket, type ServerSocket } from "./memory.ts";
 import { ModelFiles } from "./model3d.ts";
-import { fetchedKicadDirs, modelRecordHandlers, recordForFile } from "./model-records.ts";
+import { fetchedKicadDirs, modelRecordHandlers, type ModelRecordsHost, recordForFile } from "./model-records.ts";
 import { openWhyOfFile, PlotSources } from "./plot-sources.ts";
 import { aboutHandlers } from "./about-session.ts";
 import { gitUserNameNow } from "./git-user.ts";
@@ -185,7 +185,7 @@ import { cellViewDir, writeCellMeta, designDir, insideDir as isInsideDir, isKb, 
 import { kbAbout, kbPointsHere } from "./kb.ts";
 import { openZhinuKb, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { libraryFilePath, viewFolderFindings, type CellEntry, cellOfFiles, cellsOfName, CellTaken, freeCellName, type NewHome, IMPORTED_HASH, cellIdOfEntry, cellIdAt, cellIdNow, cellNames, cellNamesNow, cellFrontMatter, cellOfOldLink, cellToWrite, resolveCell, isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, cellHomeOf, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
-import { adviceFor, CELL_EXT, cellDirOfPath, cellKeyOf, bareCellPath, cellNameOf, cellOfDesignDir, isKnowledgeFileName, knowledgeFileOf, readCellReadme, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, KB_LOCAL_DIR, PROJECTS_DIR, resolve as kbResolve, shortNodeId, touches, RESERVED_LIBRARY_NAMES } from "@zhinu/kb";
+import { adviceFor, CELL_EXT, cellDirOfPath, cellKeyOf, bareCellPath, cellNameOf, cellOfDesignDir, isKnowledgeFileName, knowledgeFileOf, USED_IN_KIND, usedInProblem, readCellReadme, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, KB_LOCAL_DIR, PROJECTS_DIR, resolve as kbResolve, shortNodeId, touches, RESERVED_LIBRARY_NAMES } from "@zhinu/kb";
 import { KICAD_STOCK_SYMBOL_LIBRARIES } from "./kicad-library-names.ts";
 import { orderCommands, reimportCommands } from "./order-follows.ts";
 import { findPartFootprint, partFootprintText } from "./part-footprints.ts";
@@ -229,7 +229,7 @@ import { wholeBomHandlers } from "./whole-bom-host.ts";
 import { unitsHandlers, writerOf } from "./units.ts";
 import { FaultsKept, faultsHandlers } from "./faults.ts";
 import { answersHandlers, parseTranslation, TRANSLATE_SYSTEM, translatePrompt } from "./answers.ts";
-import { wikiHandlers } from "./wiki.ts";
+import { isLink, wikiHandlers } from "./wiki.ts";
 import { faultSolver } from "./sim/ngspice.ts";
 import { TOOLS, toolJsonSchema, type ToolContext, type ToolDef } from "@zhinu/agent";
 import type { HostAddon, HostAddonHandler } from "./host-addon.ts";
@@ -274,7 +274,8 @@ import { buildScene } from "@zhinu/render";
 import { ensureTechnologies, seedsOnItsOwn, technologiesLine, technologyHandlers, workspaceTechnologies } from "./technology-host.ts";
 import { PartLibraries, partLibraryHandlers } from "./part-libraries.ts";
 import { SharedLibrary, sharedLibraryHandlers } from "./shared-library/host.ts";
-import { cellFor } from "./shared-library/versions.ts";
+import { type BoardModelsHost, boardModels, boardStep, cellModelOf, type PlacedModel } from "./board-models.ts";
+import { cellFootprint } from "./shared-library/versions.ts";
 import { partBindHandlers, releaseCells } from "./part-bind.ts";
 import { MaskHost, type MaskHostDeps, maskHandlers, MaskStore } from "./masks.ts";
 import { DATASHEET_LIB, type FootprintLookup, isPartFootprint, PART_FOOTPRINT_LIB, designItems, itemsText, GENERIC_KICAD_LIB, KICAD_LIBRARY, kicadLibrariesHowTo, mayChangeOverlay, placedPinsOf, strokeOutline } from "@zhinu/core";
@@ -314,7 +315,7 @@ const MAP_CHANGES = new Set(["hello", "chat.configure", "voice.configure", "voic
 
 /** Session methods that change designs without going through dispatch, by capability class (D0069). */
 const METHOD_CAPABILITIES: Record<string, Capability> = Object.fromEntries(
-  ["cell.create", "cell.importNetlist", "cell.importProject", "cell.importAltium", "cell.importPads", "cell.importOrcad", "cell.reimport", "cell.setLinked", "cell.setRow", "cell.removeRow", "cell.move"].map((m) => [m, capabilityOf(m)]),
+  ["cell.create", "cell.copy", "cell.importNetlist", "cell.importProject", "cell.importAltium", "cell.importPads", "cell.importOrcad", "cell.reimport", "cell.setLinked", "cell.setRow", "cell.removeRow", "cell.move"].map((m) => [m, capabilityOf(m)]),
 );
 METHOD_CAPABILITIES["chat.configure"] = "admin";
 METHOD_CAPABILITIES["knowledge.verifyWithModel"] = "review_verify";
@@ -371,7 +372,7 @@ for (const m of ["sim.model.write", "sim.model.validate", "sim.model.review", "s
 // Technology files are shared engineering knowledge (D0410): engineers and their agents; decide and review check for a person.
 for (const m of ["layout.technology.save", "layout.technology.importKicad", "layout.technology.propose", "layout.technology.decide", "layout.technology.refresh", "layout.technology.review", "layout.technology.update"]) METHOD_CAPABILITIES[m] = "edit_design";
 // Datasheet readings are shared knowledge, symbols go into the design's project library (D0135): engineers and their agents.
-for (const m of ["models3d.fetchKicad", "models3d.add", "models3d.generate", "models3d.check", "models3d.choose", "models3d.verify"]) METHOD_CAPABILITIES[m] = "edit_design";
+for (const m of ["models3d.fetchKicad", "models3d.add", "models3d.generate", "models3d.check", "models3d.choose", "models3d.verify", "models3d.place"]) METHOD_CAPABILITIES[m] = "edit_design";
 for (const m of ["datasheet.read", "datasheet.edit", "datasheet.family.propose", "datasheet.symbol.propose", "datasheet.symbol.make", "datasheet.symbol.decide", "datasheet.footprint.propose", "datasheet.footprint.crossCheck", "datasheet.footprint.decide", "partsPolicy.set", "datasheet.claim.add", "datasheet.claim.edit", "datasheet.figure.add", "datasheet.table.add", "datasheet.misfit.add", "datasheet.reading.second", "datasheet.inventory.set", "datasheet.issue.raise", "datasheet.groups.set", "datasheet.source.add"]) METHOD_CAPABILITIES[m] = "edit_design";
 // Runs write run folders and may add stand-ins (a design edit; the commands check that too); removing and cleaning runs deletes files (D0124).
 for (const m of ["sim.runs.remove", "sim.runs.clean"]) METHOD_CAPABILITIES[m] = "edit_design";
@@ -936,6 +937,27 @@ export class Session {
   }
   /** Footprint 3D model files, resolved locally and cached per path (D0304). */
   private modelFiles = new ModelFiles();
+  /** What a part shows in 3D, for the views, the exports and the model records (D0425, Q0593). */
+  private modelsHost: ModelRecordsHost & BoardModelsHost = {
+    files: this.modelFiles,
+    roots: () => {
+      const d = this.design, ws = this.workspace, own = d && ws ? designDir(ws, d.id) : undefined, project = d && !d.own ? d.dir : own;
+      return { ...(project ? { project } : {}), others: [own, ws].filter((x): x is string => !!x), fetched: fetchedKicadDirs(ws) };
+    },
+    workspace: () => this.workspace,
+    footprint: (libId) => this.footprintOf(libId),
+    partNumbers: (ref) => (this.engine ? partNumbersOf(this.engine.state, ref) : []),
+    cellModel: (ref) => cellModelOf(this.partLibraries, this.engine?.state, ref), // a shared part: the design's version (Q0573)
+    cellShape: (library, name) => {
+      const lib = this.partLibraries.get(library), cell = Object.hasOwn(lib.cells, name) ? lib.cells[name] : Object.values(lib.cells).find((c) => (c.id ?? libraryCellId(library, c.name)) === name);
+      const file = cell?.views.model3d?.stored?.file, footprint = cell && cellFootprint(library, cell);
+      return cell && { ...(file && this.workspace ? { path: relKey(this.workspace, libraryFilePath(join(this.workspace, "libraries", library), file)) } : {}), ...(footprint ? { footprint } : {}) };
+    },
+    changed: (footprint) => {
+      this.modelFiles.clear();
+      this.broadcast("models3d", { footprint, at: new Date().toISOString() });
+    },
+  };
   /** Cells whose whiteboard blocks are being built right now, and for whom. */
   private expanding = new Map<string, string>();
   /** `sketch.expand` itself; one at a time in a cell. */
@@ -994,6 +1016,8 @@ export class Session {
     },
     footprint: (id) => this.footprintTextOf(id),
     partFootprint: (id) => this.partFootprint(id),
+    models: (parts) => boardModels(this.modelsHost, parts, { own: true }),
+    step: (board, name) => boardStep(this.modelsHost, board, name),
     direct: (a) => this.agentEdits(a) === "direct",
     still,
     rules: (db) => ownLayoutRules(this.drcEnv(), db),
@@ -5012,6 +5036,24 @@ export class Session {
       const also = this.nameFree(name, { project, library });
       return { ...(await this.createDesign(name, client, undefined, undefined, project, open !== false, library ? { library } : undefined)), ...also };
     },
+    // A circuit that came with a part, as a cell of one's own (Qixi Q0596): its drawing and its simulation files, never its runs.
+    "cell.copy": async ({ cell, project }, client) => {
+      const ws = this.workspace, dirOf = (id: string) => { const c = ws && cellIndex(ws).find((x) => x.id === id); return c && ws ? join(ws, c.dir) : undefined; }, from = dirOf(cell);
+      if (!ws || !from) throw new Error(`No cell "${cell}" in the knowledge base`);
+      const sims = join(from, "views", "simulation");
+      if ([from, join(from, "views"), join(from, "views", "schematic"), sims].some(isLink)) throw new Error(`${cell} is a link, or has one in it: links aren't followed`);
+      const files = readProjectDir(join(from, "views", "schematic"), { remember: false });
+      if (!files) throw new Error(`${cell} has no schematic to copy`);
+      const meta = readCellReadme(readFileSync(join(from, "README.md"), "utf8"))?.meta, title = String(meta?.["title"] ?? cellNameOf(basename(from)));
+      const { designId } = await this.createDesign(title, client, undefined, { project: loadProject(files).project, ref: `${title} (${cell})` }, project, false);
+      const to = dirOf(designId)!;
+      writeCellMeta(to, { copiedFrom: cell });
+      for (const f of existsSync(sims) ? readdirSync(sims, { withFileTypes: true }) : []) if (f.isFile()) {
+        mkdirSync(join(to, "views", "simulation"), { recursive: true });
+        copyFileSync(join(sims, f.name), join(to, "views", "simulation", f.name));
+      }
+      return { designId };
+    },
     "cell.named": ({ name, project, library, as }, client) => {
       const r = this.cellNamed(name, { project, library, as });
       for (const t of [r.there, r.also]) if (t) this.withWhose(client, t);
@@ -5080,7 +5122,12 @@ export class Session {
       }
       this.flush();
       const base = this.workspace ? this.folderFor(d) : join(tmpdir(), "zhinu-export", d.id.replace(/[^\w.-]+/g, "_"));
-      const r = exportDesign(forRow?.project ?? e.state, exportsDirOf(base, forRow?.row ? `kicad-${forRow.row.replace(/[^\w.-]+/g, "_")}` : "kicad"), d.own ? undefined : d.dir, { hasBoard: !!this.boardWhere(), partFootprint: (id) => this.partFootprint(id), ...(this.workspace ? { designFolder: base } : {}), ...(symbolViews ? { symbolViews } : {}), ...(notes ? { notes } : {}) });
+      // The library parts' own footprints take their parts' 3D shapes along (Q0593).
+      const exported = forRow?.project ?? e.state, partModels = new Map<string, PlacedModel[]>();
+      const own = sheetInstances(exported).flatMap((i) => exported.sheets[i.file]!.symbols.map((x) => ({ refdes: x.annotations.find((a) => a.path === i.path)?.reference ?? x.fields["Reference"] ?? "", value: x.fields["Value"] ?? "", libId: (x.fields["Footprint"] ?? "").trim(), models: [] })));
+      const parts = own.filter((x) => isPartFootprint(x.libId)), shapes = parts.length ? (await boardModels(this.modelsHost, parts, { own: true })).models : [];
+      parts.forEach((x, i) => void (shapes[i] && !partModels.has(x.libId) && partModels.set(x.libId, shapes[i]!)));
+      const r = exportDesign(exported, exportsDirOf(base, forRow?.row ? `kicad-${forRow.row.replace(/[^\w.-]+/g, "_")}` : "kicad"), d.own ? undefined : d.dir, { hasBoard: !!this.boardWhere(), partFootprint: (id) => this.partFootprint(id), partModels, ...(this.workspace ? { designFolder: base } : {}), ...(symbolViews ? { symbolViews } : {}), ...(notes ? { notes } : {}) });
       this.toDesign(d.id, "files", { designId: d.id });
       // The notes written as sheet text (Qixi Q0026): an export with notes says how many and which.
       return { ...r, ...(forRow?.checks ? { checks: forRow.checks } : {}), notes: notesSummary(notesForExport(e.state, "kicad", notes).notes) };
@@ -5445,6 +5492,9 @@ export class Session {
       // Experience (Qixi Q0042): a person writes it freely; an agent only with evidence it can cite (a diagnosis, a
       // capture, a run, a person's words quoted), never generalised beyond it (no invented claims, Ben 2026-12-14).
       if (kind === "experience" && client.actor.kind !== "human" && !(typeof fields?.evidence === "string" && fields.evidence.trim()) && !(Array.isArray(fields?.evidence) && fields.evidence.length)) throw new Error("an agent records experience only with the evidence it cites (fields.evidence: a diagnosis, a capture, a run, or the person's words quoted); say no more than it shows");
+      // A published project that uses the cell (Qixi Q0597): its address, the day it was read, a schematic fixed to a commit.
+      const unused = kind === USED_IN_KIND ? usedInProblem({ ...fields, kind, id: "used-in" }) : undefined;
+      if (unused) throw new Error(unused);
       // A probe's value comes from its source, never a number of an agent's own (Qixi Q0042).
       if ((kind === "probe" || kind === "expected") && client.actor.kind !== "human") throw new Error("record a probe with add_knowledge (kind probe, with its source), so its value is read from the run, capture or datasheet");
       const ws = this.workspace;
@@ -6173,10 +6223,7 @@ export class Session {
       return { footprint, issues: compareFootprintPads(partSymbol(this.engine.state, ref), libId, { padNumbers: footprintPadNumbers(footprint.pads) }) };
     },
     "footprint.model": async ({ path, mesh, value }) => {
-      const d = this.design, ws = this.workspace;
-      const own = d && ws ? designDir(ws, d.id) : undefined;
-      const project = d && !d.own ? d.dir : own;
-      const r0 = this.modelFiles.resolve(path, { ...(project ? { project } : {}), others: [own, ws].filter((x): x is string => !!x), fetched: fetchedKicadDirs(ws) });
+      const ws = this.workspace, r0 = this.modelFiles.resolve(path, this.modelsHost.roots());
       if (!r0.found) {
         // KiCad's file isn't here: a common part is drawn from its footprint (0550).
         const drawn = r0.fetchable && drawnModel(r0.fetchable, (id) => this.footprintOf(id), value);
@@ -6195,25 +6242,7 @@ export class Session {
       return rec ? { ...r, record: { id: rec.record.id, footprint: rec.footprint, line: modelRecordLine(rec.record), level: rec.record.provenance.verification.level } } : r;
     },
     // 3D model records (D0425–D0428): packages/server/src/model-records.ts.
-    ...modelRecordHandlers({
-      workspace: () => this.workspace,
-      footprint: (libId) => this.footprintOf(libId),
-      partNumbers: (ref) => (this.engine ? partNumbersOf(this.engine.state, ref) : []),
-      cellModel: (ref) => {
-        const b = this.engine && partCellOf(this.engine.state, ref);
-        try {
-          const at = b && cellFor(this.partLibraries, this.engine?.state, b.library, b.cell); // a shared part: the design's version (Q0573)
-          const file = at?.cell?.views.model3d?.stored?.file;
-          return at && file && this.workspace ? relKey(this.workspace, libraryFilePath(join(this.workspace, at.folder), file)) : undefined;
-        } catch {
-          return undefined; // its library isn't here
-        }
-      },
-      changed: (footprint) => {
-        this.modelFiles.clear();
-        this.broadcast("models3d", { footprint, at: new Date().toISOString() });
-      },
-    }),
+    ...modelRecordHandlers(this.modelsHost),
     "footprint.check": ({ refs }) => {
       this.footprints.warm(); // a part's card asks this first: the chooser's search is then quick
       return { available: this.footprints.available, parts: checkFootprints(this.requireEngine().state, this.footprints.available ? this.footprints.lookup() : undefined, refs) };

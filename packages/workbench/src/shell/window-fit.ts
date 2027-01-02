@@ -212,6 +212,8 @@ export function canUnfold(
 /** A window the app folded, kept so it can unfold: its views, the window holding them now, where it was. */
 export interface Folded {
   panels: string[];
+  /** The one that was in front there. */
+  front?: string | undefined;
   /** The window they were, which others' places may name: it has another id once it is out again. */
   group?: string;
   /** The window the app put them into (followed when that window folds in turn). */

@@ -21,7 +21,7 @@ export interface ExportFormat {
   /** The agent tool that writes the same thing (D0004: the same session method underneath). */
   tool: string;
   /** The session method the form calls. */
-  method: "fab.jlc" | "layout.fab.write" | "cell.export" | "cell.exportPdf" | "layout.exportKicad" | "cell.exportNetlist" | "layout.route.exportDsn" | "sim.netlist";
+  method: "fab.jlc" | "layout.fab.write" | "cell.export" | "cell.exportPdf" | "layout.exportKicad" | "layout.exportStep" | "cell.exportNetlist" | "layout.route.exportDsn" | "sim.netlist";
   /** The netlist format, for `cell.exportNetlist`. */
   netlist?: "orcadpcb2" | "pads" | "cadstar" | "cdl" | "protel" | "allegro" | "edif";
   /** What it needs: the cell's schematic, or a layout (its own or a board file). */
@@ -40,6 +40,7 @@ export const EXPORT_FORMATS: readonly ExportFormat[] = [
   { id: "kicad", section: "tool", title: "KiCad project (schematic)", writes: "the whole schematic as a KiCad project, checked by kicad-cli when it's installed", where: "exports/kicad/", tool: "export_kicad", method: "cell.export", needs: "schematic" },
   { id: "pdf", section: "tool", title: "PDF (schematic)", writes: "each page of the schematic as a PDF, with the notes picked for it", where: "exports/pdf/", tool: "export_pdf", method: "cell.exportPdf", needs: "schematic" },
   { id: "kicad-pcb", section: "tool", title: "KiCad board (layout)", writes: "the cell's layout as a .kicad_pcb, with KiCad's DRC when kicad-cli is installed", where: "exports/layout/", tool: "export_layout_kicad", method: "layout.exportKicad", needs: "layout", module: "layout", pcbOnly: true },
+  { id: "step", section: "tool", title: "STEP (board in 3D)", writes: "the board and its parts' 3D shapes as one STEP assembly, for mechanical CAD", where: "exports/layout/", tool: "export_layout_kicad", method: "layout.exportStep", needs: "layout", module: "layout", pcbOnly: true },
   { id: "protel", section: "tool", title: "Altium (Protel netlist)", writes: "a netlist for Altium's PCB (recent Altium also imports the KiCad project)", where: "exports/", tool: "export_netlist", method: "cell.exportNetlist", netlist: "protel", needs: "schematic" },
   { id: "orcadpcb2", section: "tool", title: "OrCAD PCB II netlist", writes: "a netlist for OrCAD's PCB", where: "exports/", tool: "export_netlist", method: "cell.exportNetlist", netlist: "orcadpcb2", needs: "schematic" },
   { id: "allegro", section: "tool", title: "Allegro netlist", writes: "a netlist for Allegro", where: "exports/", tool: "export_netlist", method: "cell.exportNetlist", netlist: "allegro", needs: "schematic" },

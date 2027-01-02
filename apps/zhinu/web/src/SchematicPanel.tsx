@@ -6,7 +6,9 @@
 import { said, t } from "@zhinu/core/words";
 import { useCellVisit } from "./cell-renames.ts";
 import { drawUnfitted, useCellRows } from "./cell-rows.ts";
-import { isAutoNetName, shownNotes, unfittedRefs, isShown, showable } from "@zhinu/core";
+import { isAutoNetName, SHOWS_FIELD, shownNotes, showsTarget, unfittedRefs, isShown, showable } from "@zhinu/core";
+import { copyCircuit } from "./circuit-open.ts";
+import { openKnowledge } from "./knowledge-open.ts";
 import { GuideLine, useCellGuide } from "./guide.tsx";
 import { GUIDE_ID, partDoubt, REAL_ID } from "@zhinu/core";
 import { RealLine, useReal } from "./make-real.tsx";
@@ -90,6 +92,8 @@ interface Props {
   onTitle?: (title: string) => void;
   /** View only in this window (batch 28 e3, D0488), kept in its dock parameters. */
   viewOnly?: boolean;
+  /** A part's example circuit (Qixi Q0596): "Copy into my project" in the bar. */
+  example?: boolean;
   setViewOnly?(on: boolean): void;
 }
 
@@ -116,7 +120,7 @@ function NoCell() {
   return <>No cell is open. Click “No cell open” above to open one, <button type="button" className="link in-text" onClick={() => z.askNewDesign({ open: true })}>add your own</button> or <button type="button" className="link in-text" onClick={() => z.askNewDesign({ way: "example" })}>start from an example</button>. New here? <button type="button" className="link in-text" onClick={openWelcome}>Show me round</button>.</>;
 }
 
-export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewOnly = false, setViewOnly }: Props) {
+export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewOnly = false, setViewOnly, example: ofPart = false }: Props) {
   // The view in front plays walkthroughs and answers agents (views.ts).
   const primary = useFrontView() === panelId;
   const z = useZhinu();
@@ -1479,7 +1483,8 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   );
   const notesChip = cell && project && <NotesLayerChip on={notesOn} set={setNotesOn} count={shownNotes(project).length} />;
   const netChip = cell && project && netLight.chip;
-  const bar = <WindowBar {...barProps}>{viewOnlyChip}{netChip}{notesChip}</WindowBar>;
+  const copyButton = ofPart && cell && src.client && can(src.client, "edit_design") && <button type="button" className="mini" onClick={() => void copyCircuit(z, cell)}>{said("Copy into my project")}</button>;
+  const bar = <WindowBar {...barProps}>{copyButton}{viewOnlyChip}{netChip}{notesChip}</WindowBar>;
   const addToWorkspace = (id: string) => {
     const now = z.prefs.workspace?.cells ?? [];
     if (!now.includes(id)) z.setPrefs({ workspace: { cells: [...now, id] } });
@@ -1521,7 +1526,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
           picked={pickedRef}
           edit={editor.canEdit ? { tools: drawTools, picked: pickedActions, undoRedo: { canUndo: undoable.undo, canRedo: undoable.redo, undo: editor.actions.undo, redo: editor.actions.redo } } : undefined}
           cell={<CellPill {...barProps} />}
-          viewOnly={viewOnlyChip}
+          viewOnly={<>{copyButton}{viewOnlyChip}</>}
           notes={notesChip}
           highlight={netChip}
           find={<FindField {...barProps} />}
@@ -1628,6 +1633,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
               if (mods?.toggle) return setSelection((s) => (s.some((x) => x.id === id) ? s.filter((x) => x.id !== id) : [...s, { id, kind }]));
               if (mods?.add) return setSelection((s) => (s.some((x) => x.id === id) ? s : [...s, { id, kind }]));
               select({ id, kind });
+              // A block of a diagram that is only looked at leads to what it stands for in the datasheet (Qixi Q0596).
+              const shows = viewOnly && (pp || kind === "symbol") ? showsTarget(project?.sheets[scene.file]?.symbols.find((s) => s.uuid === (pp?.id ?? id))?.fields[SHOWS_FIELD]) : undefined;
+              if (shows) openKnowledge(shows);
             }}
             onOpen={(id, kind, at) => {
               // Double-click a block of a system: open its cell (D0120, D0513).

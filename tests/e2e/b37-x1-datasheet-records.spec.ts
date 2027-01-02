@@ -1,7 +1,7 @@
 /**
  * X1 (batch 37, Qixi Q0036): a library cell's datasheet view as records in the Library view. A made-up part (ZQ2404,
  * D0135's test datasheets) is read into a library cell's datasheet view, a claim (with its page) and an issue are added
- * through the record tools; the Library window's Datasheet has two links and none of that: the part's Knowledge window,
+ * through the record tools; the Library window's Datasheet has two links and none of that: the part's Datasheet window,
  * and the maker's PDF (Qixi Q0585). Core only: reading a datasheet is core (D0127), no add-on needed. Everything the test
  * makes in the (throwaway, shared) knowledge base is deleted again, and Recent and the Workspace put back, in afterEach.
  */
@@ -33,7 +33,7 @@ async function goto(page: Page, cell: string) {
   await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 30_000 });
 }
 
-test("the Library window's Datasheet is two links: the Knowledge window and the maker's PDF", async ({ page }) => {
+test("the Library window's Datasheet is two links: the Datasheet window and the maker's PDF", async ({ page }) => {
   c = await connectSession(RPC, ben, WebSocket as never);
   prefsBefore = await c.call("prefs.get", {});
   const stamp = Date.now().toString(36);
@@ -68,5 +68,7 @@ test("the Library window's Datasheet is two links: the Knowledge window and the 
   await expect(page.locator(".pdf-container").first()).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Library", exact: true }).click();
   await links.getByRole("button", { name: "Open the datasheet" }).click();
-  await expect(page.locator(".wiki").first()).toBeVisible({ timeout: 30_000 });
+  const wiki = page.locator(".wiki:visible");
+  await expect(wiki.locator(".wiki-title", { hasText: "Datasheet" })).toBeVisible({ timeout: 30_000 });
+  await expect(wiki).toContainText("no curve for output voltage");
 });

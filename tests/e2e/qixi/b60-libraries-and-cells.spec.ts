@@ -124,7 +124,9 @@ test("the View column lists the cell's folders under views/; Datasheet is two li
   await expect(pdf).toHaveAttribute("href", /^https:/);
   await both(page, "8-datasheet-links");
   await links.getByRole("button", { name: "Open the datasheet" }).click();
-  await expect(page.locator(".wiki").first()).toContainText(AMP, { timeout: 30_000 });
+  const sheet = page.locator(".wiki:visible", { has: page.locator(".wiki-title", { hasText: "Datasheet" }) });
+  await expect(sheet).toContainText(AMP, { timeout: 30_000 });
+  await both(page, "10-datasheet-window");
 });
 
 test("Files: a cell is one row; its name opens it, its arrow shows its files, and what was open stays open", async ({ page }) => {

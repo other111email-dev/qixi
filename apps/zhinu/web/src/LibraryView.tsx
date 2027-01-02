@@ -52,7 +52,7 @@ import { NPortEditor, nportParameters, nportPreview, type NPortValue, rowsOfPort
 import { useZhinu } from "./context.tsx";
 import { GenericStyleChips, useGenericStyle } from "./GenericStyleChips.tsx";
 import { KIND_NAME } from "./kind-names.ts";
-import { categoryName, JLC_PARTS, type LibraryTagField, onlyTagged, partNumbers, publicLibrary, samePart, withJlcParts } from "@zhinu/core";
+import { categoryName, JLC_PARTS, type LibraryTagField, onlyTagged, partNumbers, publicLibrary, readModelDoc, samePart, withJlcParts } from "@zhinu/core";
 import { FootprintBox, PlacedPartViews, placedPart, placedPartByRef } from "./PartViews.tsx";
 import { SymbolDrawing } from "./SymbolDrawing.tsx";
 import { useSharedVersion } from "./shared-versions.ts";
@@ -70,10 +70,18 @@ export { categoryOfPart, libraryActions } from "./library-actions.tsx";
 import { categoryOfPart } from "./library-actions.tsx";
 
 /** R, C and L need no Sim fields: the simulator takes them from the value (KiCad 9 eeschema/sim/sim_model.cpp, SIM_MODEL::InferSimModel). */
+/** A model entry's recorded results, as the simulator's own list reads them; none when they can't be read. */
+function recordedResults(e: Record<string, unknown>) {
+  try {
+    return readModelDoc(e).validation;
+  } catch {
+    return undefined;
+  }
+}
 /** One model entry in words (Qixi Q0020): level, language, where it came from, its last checks, a link. */
 function modelEntryLine(e: Record<string, unknown>): string {
   const src = (e["source"] ?? {}) as { kind?: string };
-  const v = e["validation"] as { pass?: boolean } | undefined;
+  const v = e["validation"] ? recordedResults(e) : undefined;
   const link = e["link"] as { cell?: string; entry?: string } | undefined;
   const form = e["form"] === "kicad" ? "KiCad Sim fields" : String(e["language"] ?? e["form"] ?? "");
   return [e["level"], form, src.kind ? `from ${src.kind}` : "", link ? `link to ${link.cell}:${link.entry}` : v ? (v.pass ? "last checks pass" : "last checks fail") : e["form"] === "kicad" ? "" : "not validated", e["limits"] ? `leaves out: ${String(e["limits"])}` : ""].filter(Boolean).join(" · ");
@@ -518,7 +526,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   );
   const right: ReactNode = !cell ? null : shownView === "3d" ? (
     // The footprint's 3D model is in Layout.
-    <CellModel3D out={out} client={client} {...(offBoard(cell) ? { offBoard: true } : {})} />
+    <CellModel3D out={out} client={client} library={library} cell={cell.name} {...(offBoard(cell) ? { offBoard: true } : {})} />
   ) : shownView === "layout" ? (
     gen ? <><FootprintView fp={gen.footprint} /><div className="libview-caption">{footprintCaption(out)}</div></>
     : <FootprintBox client={client} libId={footprint} {...(out?.footprint.source === "stored" ? { caption: footprintCaption(out) } : {})} none={<>No footprint: a symbol only{cell.kind === "power" ? " (power symbols aren't on the board)" : ""}.</>} />
@@ -768,8 +776,8 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   );
 }
 
-/** Qixi's reading of a part's datasheet. Its own Datasheet window is being built (claude/datasheet-chapters); until it is in, the part's Knowledge window. */
-const openPartDatasheet = (library: string, cell: string) => openKnowledge({ cell: `lib:${library}/${cell}` });
+/** Qixi's reading of a part's datasheet, in its own window (Qixi Q0597). */
+const openPartDatasheet = (library: string, cell: string) => openKnowledge({ cell: `lib:${library}/${cell}`, page: "datasheet" });
 
 /**
  * The maker's datasheet: Ben, 2027-01-01: "can you just have two links ... one linking to open manufacturer pdf datasheet

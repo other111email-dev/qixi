@@ -1146,6 +1146,11 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .dv-tabs-and-actions-container:not(.dv-single-tab) .dv-tab.dv-active-tab { background: var(--bar); color: var(--fg); font-weight: 600; box-shadow: var(--shadow); }
 .dv-tabs-and-actions-container:not(.dv-single-tab) .dv-tab:hover:not(.dv-active-tab) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 
+/* While a window is dragged (D0595, @qixi/workbench window-tabs.ts) the bar's free space reaches under the window's buttons: the whole bar takes the drop. */
+.dv-groupview[data-drop-room] > .dv-tabs-and-actions-container > .dv-void-container { flex-basis: calc(4px + var(--drop-room)); margin-right: calc(-1 * var(--drop-room)); position: relative; z-index: 2; }
+/* The window a menu's entry means, where the keyboard or the mouse is on it. */
+.dv-groupview[data-meant] { border-color: var(--accent-blue); box-shadow: 0 0 0 2px var(--accent-blue); }
+
 /* Explode sub-sheets (D0081) */
 .explode-form { width: 260px; gap: 6px; padding: 8px; }
 .explode-form .explode-note { padding: 0 4px; font-size: 11px; color: var(--muted); }
@@ -1591,6 +1596,7 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .libview-3d { position: relative; width: 100%; min-height: 260px; flex: 1 1 auto; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .libview-3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* Niulang library preview (Niulang D0141): its bar shows only with the pointer in the pane; key dimensions' words. */
+.libview-3d-place { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; font-size: 12px; }
 .libview-3d-bar { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; align-items: center; opacity: 0; transition: opacity 0.15s; pointer-events: none; }
 .libview-3d:hover .libview-3d-bar, .libview-3d:focus-within .libview-3d-bar { opacity: 1; pointer-events: auto; }
 .libview-dim { position: absolute; transform: translate(6px, -50%); font-size: 11px; color: var(--accent); background: var(--bg); border-radius: 4px; padding: 0 3px; pointer-events: none; white-space: nowrap; }
@@ -2448,19 +2454,22 @@ span.bw-fold { cursor: default; }
 .wiki-crumbs { color: var(--muted); font-size: 12px; flex: 1; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wiki-search { font: inherit; font-size: 12px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; background: var(--bg); color: var(--fg); width: 170px; }
 .wiki-body { display: flex; flex: 1; min-height: 0; }
-.wiki-nav { width: 165px; border-right: 1px solid var(--border); padding: 8px 6px; overflow: auto; flex: none; }
-.wiki-nav-row { display: flex; justify-content: space-between; width: 100%; padding: 3px 8px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.wiki-nav { width: 205px; border-right: 1px solid var(--border); padding: 8px 6px; overflow: auto; flex: none; }
+.wiki-nav-row { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 3px 8px; border: 0; border-radius: 8px; background: none; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.wiki-nav-row.in { padding-left: 20px; }
+.wiki-nav-row.unread { color: var(--muted); }
+.wiki-nav-row.other { color: var(--accent-blue); }
 .wiki-nav-row:hover { background: var(--soft); }
 .wiki-nav-row.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.wiki-count { color: var(--muted); font-size: 11.5px; }
+.wiki-count { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .wiki-sep { height: 1px; background: var(--border); margin: 6px 4px; }
-.wiki-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.wiki-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .wiki-tabs { display: flex; gap: 2px; padding: 8px 18px 0; border-bottom: 1px solid var(--border); align-items: flex-end; flex: none; }
 .wiki-tab { padding: 4px 12px; border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; background: none; font: inherit; cursor: pointer; color: var(--accent-blue); }
 .wiki-tab.on { border-color: var(--border); background: var(--bg); color: var(--fg); margin-bottom: -1px; }
 .wiki-tabs-sp { flex: 1; }
 .wiki-page { flex: 1; overflow: auto; padding: 14px 22px 28px; background: var(--bg); }
-.wiki-art { max-width: 760px; font-size: 14px; line-height: 1.6; }
+.wiki-art { max-width: 980px; font-size: 14px; line-height: 1.6; }
 .wiki-art h2, .wiki-talk h2, .wiki-hist h2 { font: 600 22px/1.3 Georgia, "Times New Roman", serif; margin: 0 0 2px; border-bottom: 1px solid var(--border); padding-bottom: 4px; flex: 1; }
 .wiki-art h3, .wiki-talk h3, .wiki-hist h3 { font: 600 17px/1.3 Georgia, "Times New Roman", serif; margin: 20px 0 6px; border-bottom: 1px solid var(--border); padding-bottom: 2px; }
 .wiki-art p { margin: 6px 0 10px; }
@@ -2477,6 +2486,63 @@ span.bw-fold { cursor: default; }
 .wiki-table { border-collapse: collapse; font-size: 13px; margin: 6px 0 12px; }
 .wiki-table th, .wiki-table td { border: 1px solid var(--border); padding: 3px 8px; text-align: left; vertical-align: top; }
 .wiki-table th { background: var(--soft); }
+.wiki-art h4 { font-size: 14px; margin: 14px 0 4px; }
+.wiki-wide { overflow-x: auto; }
+.wiki-pg { font-size: 12px; white-space: nowrap; }
+.wiki-mark { color: var(--warn); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.wiki-note { font-size: 12px; }
+.wiki-vals { width: 100%; }
+.wiki-vals td:first-child { min-width: 150px; }
+.wiki-vals .c { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; min-width: 150px; }
+.wiki-vals .n { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wiki-vals td[colspan] { white-space: normal; }
+.wiki-sym { white-space: nowrap; }
+.wiki-fault { border-left: 3px solid var(--warn); padding: 4px 10px; margin: 8px 0; }
+.wiki-fault.erratum { border-color: var(--bad); }
+.wiki-fault.issue b { font-weight: 400; }
+.wiki-fault p { margin: 3px 0; overflow-wrap: anywhere; }
+.wiki-fault-h { display: flex; gap: 4px 12px; justify-content: space-between; align-items: baseline; flex-wrap: wrap; }
+.wiki-reg { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 10px 0; background: var(--bar); clear: both; }
+.wiki-reg p { margin: 2px 0 6px; }
+.wiki-art code { font-size: 12.5px; background: var(--soft); border-radius: 4px; padding: 0 4px; }
+.wiki-bits { max-width: 760px; margin: 4px 0 8px; font-size: 12px; }
+.wiki-bits > div { display: flex; gap: 2px; margin-bottom: 2px; }
+.wiki-bits span { min-width: 0; text-align: center; padding: 2px 1px 4px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 14%, var(--bar)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wiki-bits span.no { background: none; color: var(--muted); border: 1px dashed var(--border); padding: 1px 0 3px; }
+.wiki-bits small { display: block; font-size: 10.5px; color: var(--muted); }
+.wiki-bitno { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.wiki-lit { animation: wiki-lit 2.5s ease-out; }
+@keyframes wiki-lit { from { background: color-mix(in srgb, var(--accent) 35%, transparent); } }
+.wiki-curves { --s0: #3b7be8; --s1: #c2447f; --s2: #8a6d00; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 10px; clear: both; }
+:root[data-theme="dark"] .wiki-curves { --s0: #5b8ff0; --s1: #d9609a; --s2: #c98a1e; }
+.wiki-curve { margin: 0; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--bar); display: flex; flex-direction: column; font-size: 13px; line-height: 1.4; }
+.wiki-curve-y { margin-top: auto; padding-top: 4px; }
+.wiki-circuit { margin: 0 0 12px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; background: var(--bar); font-size: 13px; line-height: 1.4; clear: both; }
+.wiki-circuit-sheet { display: block; width: 100%; padding: 6px 0; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; }
+button.wiki-circuit-sheet { cursor: pointer; }
+.wiki-circuit-sheet:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wiki-circuit-sheet img { display: block; width: 100%; max-height: 420px; object-fit: contain; }
+.wiki-circuit-sheet img.dark, :root[data-theme="dark"] .wiki-circuit-sheet img.light { display: none; }
+:root[data-theme="dark"] .wiki-circuit-sheet img.dark { display: block; }
+.wiki-circuit-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
+.wiki-curve > svg { width: 100%; height: auto; touch-action: pan-y; }
+.wiki-curve.opens > svg { cursor: pointer; border-radius: 6px; }
+.wiki-curve.opens > svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wiki-curve text { font-size: 10.5px; fill: var(--muted); }
+.wiki-curve .grid { stroke: var(--border); stroke-width: 1; }
+.wiki-curve .cross { stroke: var(--muted); stroke-width: 1; }
+.wiki-curve .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.wiki-curve .d1 { stroke-dasharray: 7 4; }
+.wiki-curve .d2 { stroke-dasharray: 2 4; }
+.wiki-curve .dot { stroke: var(--bar); stroke-width: 2; }
+.wiki-curve .line.s0 { stroke: var(--s0); }
+.wiki-curve .line.s1 { stroke: var(--s1); }
+.wiki-curve .line.s2 { stroke: var(--s2); }
+.wiki-curve .dot.s0 { fill: var(--s0); }
+.wiki-curve .dot.s1 { fill: var(--s1); }
+.wiki-curve .dot.s2 { fill: var(--s2); }
+.wiki-curve-legend svg { margin-right: 5px; }
+.wiki-curve-legend { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 12px; min-height: 18px; }
 .wiki-infobox { float: right; clear: right; width: 270px; max-width: 100%; border: 1px solid var(--border); background: var(--bg); margin: 2px 0 12px 16px; padding: 3px; font-size: 12.5px; line-height: 1.4; }
 .wiki-ib-title { font-weight: 700; font-size: 14px; text-align: center; padding: 4px 4px 6px; }
 .wiki-ib-sec { background: color-mix(in srgb, var(--accent) 22%, var(--bg)); font-weight: 700; text-align: center; padding: 2px 4px; margin: 3px 0 1px; }

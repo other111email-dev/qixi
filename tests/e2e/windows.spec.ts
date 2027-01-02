@@ -1,9 +1,9 @@
 /**
  * Every view is its own window (D0079): opening the board, the session map
- * and a second sheet tiles them, one panel per window, never as tabs; each
+ * and a second sheet tiles them, one panel per window; each
  * window's bar has worded buttons (Pop out, Maximise, Close; no Float, D0168),
  * a popped-out window docks back with its zoom (Dock, or closing its window),
- * and dropping one window on another doesn't make tabs.
+ * and one dropped on another's bar is a tab there, out again with Own window (D0595; the rest in b60-window-tabs.spec.ts).
  */
 import { existsSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
@@ -51,11 +51,13 @@ test("views open as their own tiled windows with worded buttons", async ({ page 
   await hoverClick(map.getByRole("button", { name: "Maximise" }));
   await expect(map.getByRole("button", { name: "Maximise" })).toHaveText("Maximise");
 
-  // Dropping a window on another's middle or title bar doesn't stack them as tabs.
+  // Dropped on another's title bar a window is a tab there (D0595), and Own window takes it out again.
   const target = page.locator(".dv-groupview", { has: page.locator(".schematic") }).first();
-  const box = (await target.boundingBox())!;
-  await windowOf(page, "Settings").locator(".dv-tab").dragTo(target, { targetPosition: { x: box.width / 2, y: box.height / 2 } });
-  await windowOf(page, "Settings").locator(".dv-tab").dragTo(target.locator(".dv-tabs-and-actions-container"));
+  await windowOf(page, "Settings").locator(".dv-tab").dragTo(target.locator(".dv-tab"));
+  await expect(windowOf(page, "Settings").locator(".dv-tab")).toHaveCount(2);
+  // (From the title's menu: the button is there from 480 px on, and one of five windows is narrower.)
+  await windowOf(page, "Settings").locator(".dv-tab", { hasText: "Settings" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Own window", exact: true }).click();
   for (const g of await page.locator(".dv-groupview").all()) await expect(g.locator(".dv-tab")).toHaveCount(1);
 
   // Close takes the window away.

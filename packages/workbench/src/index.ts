@@ -11,6 +11,7 @@ export * from "./ItemsTree.tsx";
 export * from "./view-rows.ts";
 // The Knowledge window: a cell's wiki, the same in both apps (Qixi Q0043, batch 38 b6).
 export * from "./knowledge/KnowledgeWindow.tsx";
+export type { CircuitActs } from "./knowledge/Circuits.tsx";
 // The ink layer (Zhinü D0073, D0074, D0107, D0128; moved here in batch 9, D0227).
 export * from "./ink/draw.ts";
 export * from "./ink/playback.ts";
@@ -94,6 +95,8 @@ export * from "./shell/AddCellForm.tsx";
 export * from "./shell/manifest.ts";
 // Window buttons, pop-outs and zoom per window (batch 11 item 8, Zhinü D0255, Niulang D0025).
 export * from "./shell/windows.tsx";
+export { type LayoutJson, withGaps } from "./shell/wide-layout.ts";
+export { dropOverlay, toOwnWindow } from "./shell/window-tabs.ts";
 export * from "./shell/window-palette.ts";
 export * from "./shell/before-close.ts";
 // Showing never moves the view (Q0044): the edge marker and the other-sheet line.

@@ -143,6 +143,7 @@ export * from "./datasheet-protocol.ts";
 export * from "./model-records.ts";
 export * from "./model-gen.ts";
 export { writeColouredStep, type GenSolid, type Rgb } from "./model-gen-step.ts";
+export { stepAssembly, type StepPart, isRigid } from "./step-assembly.ts";
 export { MARKING_CHARS, markingText } from "./model-gen-font.ts";
 export * from "./model-records-protocol.ts";
 export * from "./layout-edit-protocol.ts";
@@ -213,6 +214,9 @@ export * from "./route.ts";
 export * from "./vision-recognize.ts";
 export * from "./datasheet.ts";
 export * from "./datasheet-records.ts";
+export * from "./part-limits.ts";
+export * from "./limit-report.ts";
+export * from "./limit-watch.ts";
 export * from "./quantities.ts";
 export * from "./categories.ts";
 export * from "./symbol-gen.ts";
@@ -227,6 +231,7 @@ export * from "./footprints.ts";
 export * from "./footprint-geometry.ts";
 export * from "./footprint-image.ts";
 export * from "./model3d.ts";
+export * from "./cell-shape.ts"; // a library part's own shape on its footprint (Q0593)
 export * from "./land-pattern.ts";
 export * from "./part-footprint.ts";
 export * from "./maker-footprint.ts";
@@ -275,6 +280,7 @@ export { CHAPTERS, PART_CLASSES, TOPICS, chapterOf, chapterStates, compareClass,
 export { UNITS_DIR } from "@zhinu/kb";
 /** The views a cell can have, one list (Qixi Q0598), for everything that names a view. */
 export { VIEW_KINDS, VIEW_NAMES, isViewName, listedViewFolders, viewWord, type TreeViewKind, type ViewKind, type ViewName } from "@zhinu/kb";
+export { SHOWS_FIELD, showsTarget, type PartCircuit } from "@zhinu/kb";
 /** The cell layout (Qixi Q0008, kbSchemaVersion 6) and one generalised cell (Q0006), for packages that reach @zhinu/kb only through core. */
 export { CELL_EXT, bareCellPath, cellDirOfPath, cellFolderOf, cellKeyOf, cellNameOf, hasCellExt, cellPaths, viewOfPath, legacyCellTarget, designFilePlace, designKeyOfCellPath, designPathOfCellPath, cellOfDesignDir, cellFacts, legacyViews, readCellReadme, cellReadmeText, frontMatterText, CELL_README, CELL_README_SCHEMA_VERSION, VIEWS_DIR, DERIVED_DIR, IMPORTED_DIR, KNOWLEDGE_DIR, type CellFacts, type CellMeta, type CellPaths, type ViewPaths } from "@zhinu/kb";
 /** The 3D and assembly views' files (e18, Niulang 0226), for Niulang's packages that reach @zhinu/kb through core. */

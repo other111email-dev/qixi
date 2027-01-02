@@ -105,8 +105,20 @@ it("an edited part doesn't leave when its library moves it", async () => {
   writeFileSync(readme, `${readFileSync(readme, "utf8")}\nMy own note.\n`);
   moveToJlc();
   publish();
+  // Named as edited, not only as gone.
+  const shared = (await look()).state.libraries.find((l) => l.library === "shared")!;
+  expect(shared.offer!.parts).toMatchObject([{ name: GL, change: "yours", movedTo: "jlc-parts", why: expect.stringMatching(/^edited here: its page; the library's own is in JLC parts now$/) }]);
   await take("jlc-parts");
   expect(readFileSync(readme, "utf8")).toContain("My own note.");
+});
+
+it("a part whose file was deleted here is named as edited too when its library moves it", async () => {
+  await take("shared");
+  rmSync(join(kb, "libraries/shared", `${GL}.cell`, "views/datasheet/data/outline.csv"));
+  moveToJlc();
+  publish();
+  const shared = (await look()).state.libraries.find((l) => l.library === "shared")!;
+  expect(shared.offer!.parts).toMatchObject([{ name: GL, change: "yours", why: expect.stringMatching(/^edited here: /) }]);
 });
 
 it("a cell is under each of its categories, and has its library's tags", async () => {
@@ -131,4 +143,41 @@ it("a library lists another library's cell by link, never as a copy", async () =
   expect(await s.call("libraries.cell", { library: "mine", cell: GL })).toMatchObject({ library: "shared" });
   await s.call("libraries.link", { library: "mine", from: "shared", cell: GL, remove: true });
   expect([here("libraries/mine/links.json"), here("libraries/shared", `${GL}.cell`)]).toEqual([false, true]);
+});
+
+it("another library whose page is still in the public format is taken; one in a format nobody knows is refused, with nothing taken", async () => {
+  moveToJlc();
+  const page = join(repo, "jlc-parts/README.md");
+  edit(page, /^schemaVersion: \d+$/m, "schemaVersion: 9"); // what is public while this Qixi writes a newer one (rules.mjs PUBLIC)
+  publish();
+  expect((await take("jlc-parts")).status).toBe("taken");
+  expect(here("libraries/jlc-parts", `${GL}.cell`, "README.md")).toBe(true);
+  for (const unknown of [8, 99]) {
+    edit(page, /^schemaVersion: \d+$/m, `schemaVersion: ${unknown}`);
+    publish();
+    await expect(look()).rejects.toThrow(new RegExp(`jlc-parts/README\\.md: library format ${unknown}.*Nothing was taken`));
+  }
+});
+
+it("a published part with model results in the older form is taken; its checks are judged from what was measured", async () => {
+  const file = join(repo, "parts", GL, "views/models/fitted/entry.json");
+  const publishWith = (change: (q: Record<string, unknown>, check: number) => void) => {
+    const d = JSON.parse(readFileSync(file, "utf8"));
+    d.validation.checks.forEach((c: { points: Record<string, unknown>[] }, i: number) => c.points.forEach((q) => change(q, i)));
+    writeFileSync(file, JSON.stringify(d, null, 2));
+    publish();
+  };
+  const was = JSON.parse(readFileSync(file, "utf8")).validation.checks.map((c: { pass: boolean }) => c.pass) as boolean[];
+  expect(was[0]).toBe(true);
+  publishWith((q, i) => {
+    delete q["allowed"];
+    delete q["from"];
+    if (i === 0) delete q["got"]; // it says it passed, and not on what
+  });
+  expect((await take("shared")).status).toBe("taken");
+  const { models } = await s.call("sim.model.list", {}), m = models.find((x) => x.doc.cell === `library-shared-${GL.toLowerCase()}` || x.path.includes(`/${GL}.cell/`))!;
+  expect(m.doc.validation!.checks.map((c) => c.pass)).toEqual([false, ...was.slice(1)]);
+  expect(m.doc.validation!.checks[0]!.points[0]).toMatchObject({ got: null, pass: false });
+  expect(m.doc.validation!.checks[1]!.points[0]!.allowed).toBeGreaterThan(0);
+  expect(m.checksPass).toBe(false);
 });

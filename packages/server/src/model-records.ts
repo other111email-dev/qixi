@@ -14,7 +14,7 @@
  * - verify: people verify (D0016); anyone may dispute, with a reason.
  */
 import { createHash } from "node:crypto";
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -33,7 +33,8 @@ import {
   type Methods,
   type Model3dCheck,
   Model3dDatasheet,
-  type Model3dRecord,
+  type ChosenModel,
+  Model3dRecord,
   Model3dSource,
   modelRecordLine,
   modelRecordsFile,
@@ -48,11 +49,13 @@ import {
   loadLibrary,
   saveLibrary,
   plainRelativePath,
+  shapeFitText,
 } from "@zhinu/core";
 import { libraryCellNiulangStepFile, libraryCellStepFile } from "@zhinu/kb";
 import { isInside, isLibraryFolder, libraryCellDir, libraryFilePath, relKey, keepMachinePathsLocal, readLibraryFolderFiles, writeLibraryCells, writeLibraryFolderFiles } from "@zhinu/kb-host";
 import { FootprintLibraries } from "./footprints.ts";
 import { kicad3dModelDir } from "./model3d.ts";
+import { meshesOf, shapeOn, shapeRecord, shapeRecordFile, niulangsOwn, type PartShapeAnswer } from "./part-shapes.ts";
 import { readPartsPolicy } from "./parts-policy.ts";
 import { moveToTrash, whoOf } from "./trash.ts";
 
@@ -75,6 +78,8 @@ export interface ModelRecordsHost {
   partNumbers?(ref: string): string[];
   /** The STEP kept in the library cell a placed part is bound to: its path in the knowledge base. */
   cellModel?(ref: string): string | undefined;
+  /** A library cell by name or id: its stored STEP (from the knowledge base's folder) and the footprint it stands on. */
+  cellShape?(library: string, cell: string): { path?: string; footprint?: string } | undefined;
 }
 
 const needWs = (h: ModelRecordsHost) => {
@@ -91,7 +96,7 @@ const needWs = (h: ModelRecordsHost) => {
  * `views/3d/model3d-source.json` (the record: source, datasheet pages and dimensions, who, sha256; unverified). The
  * same bytes again change nothing; a different STEP there before goes to the Qixi trash (restorable), never overwritten.
  */
-function storeCellModel(ws: string, cellId: string, bytes: Uint8Array, file: string, rec: Pick<Model3dRecord, "source" | "fetchedAt" | "fetchedBy" | "datasheet"> & { by: Actor }): { record: Model3dRecord; reused: boolean; trashed?: string[] } {
+function storeCellModel(ws: string, cellId: string, bytes: Uint8Array, file: string, rec: Pick<Model3dRecord, "source" | "fetchedAt" | "fetchedBy" | "datasheet" | "placement"> & { by: Actor }): { record: Model3dRecord; reused: boolean; trashed?: string[] } {
   if (bytes.length > MAX_FILE) throw new Error("The model file is over 64 MB");
   if (!isStep(bytes)) throw new Error(`${file} isn't a STEP file (it doesn't start with ISO-10303-21); Zhinü's 3D views read STEP`);
   const libsDir = join(ws, "libraries");
@@ -105,12 +110,19 @@ function storeCellModel(ws: string, cellId: string, bytes: Uint8Array, file: str
     const hash = sha256(bytes), onDisk = (r: string) => relKey(ws, libraryFilePath(dir, r));
     const rel = libraryCellStepFile(libraryCellFolder(c.name));
     const record: Model3dRecord = {
-      name: `${file}.step`, source: rec.source, fetchedAt: rec.fetchedAt, fetchedBy: rec.fetchedBy, ...(rec.datasheet ? { datasheet: rec.datasheet } : {}),
+      name: `${file}.step`, source: rec.source, fetchedAt: rec.fetchedAt, fetchedBy: rec.fetchedBy, ...(rec.datasheet ? { datasheet: rec.datasheet } : {}), ...(rec.placement ? { placement: rec.placement } : {}),
       id: `${rec.source.kind}-${hash.slice(0, 10)}`, file: onDisk(rel), sha256: hash, bytes: bytes.length, format: "step", status: "candidate",
       provenance: { origin: origin(rec.by), verification: { level: "unverified", by: null, date: null } },
     };
     const at0 = libraryFilePath(dir, rel);
-    if (c.views.model3d?.stored?.file === rel && existsSync(at0) && sha256(readFileSync(at0)) === hash) return { record, reused: true };
+    if (c.views.model3d?.stored?.file === rel && existsSync(at0) && sha256(readFileSync(at0)) === hash) {
+      // The same file with a placement: the placement is the news.
+      if (!rec.placement) return { record, reused: true };
+      const placed: Model3dRecord = { ...(shapeRecord(ws, record.file) ?? record), placement: rec.placement, provenance: record.provenance };
+      delete placed.check;
+      writeFileSync(join(ws, shapeRecordFile(record.file)), canonicalJson(placed) + "\n");
+      return { record: placed, reused: true };
+    }
     mkdirSync(dirname(at0), { recursive: true });
     const tmp = join(dirname(at0), `.${basename(rel)}.tmp-${process.pid}`);
     writeFileSync(tmp, bytes);
@@ -280,6 +292,54 @@ function checkText(r: Model3dRecord, c: Model3dCheck): string {
 type MMethod = Extract<keyof Methods, `models3d.${string}`>;
 type MHandlers = { [M in MMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
 
+/**
+ * Which model each part shows (`models3d.chosenFor`; the exports and Niulang's assemblies ask the same). `wait`: how long
+ * to wait for shapes read for the first time, ms (left out: until all are read); the views are told when the rest are in.
+ */
+export async function chosenFor(host: Pick<ModelRecordsHost, "workspace" | "footprint" | "partNumbers" | "cellModel" | "changed">, parts: Methods["models3d.chosenFor"]["params"]["parts"], wait?: number): Promise<Methods["models3d.chosenFor"]["result"]> {
+  const ws = host.workspace();
+  const cache = new Map<string, FootprintModels | undefined>();
+  const recs = (fp: string) => {
+    if (!cache.has(fp)) {
+      try {
+        cache.set(fp, ws ? readRecords(ws, fp) : undefined);
+      } catch {
+        cache.set(fp, undefined);
+      }
+    }
+    return cache.get(fp);
+  };
+  const fps = new Map<string, Footprint | undefined>();
+  const fpOf = (id: string) => (fps.has(id) ? fps.get(id) : (fps.set(id, host.footprint(id)), fps.get(id)));
+  const unplaced: { ref: string; why: string }[] = [], late: Promise<PartShapeAnswer>[] = [];
+  // Shapes seen for the first time are read in the mesh thread; a big board doesn't wait for the last of them.
+  const until = new Promise<"late">((r) => void (wait !== undefined && setTimeout(() => r("late"), wait).unref?.()));
+  // Who wins (Q0593): what was picked for this very part, or by a person for its footprint; then the part's own shape,
+  // in its library; then what an agent picked for the footprint; then (null) the footprint's own model line, KiCad's.
+  const chosen = await Promise.all(parts.map(async ({ footprint, mpns, ref }): Promise<ChosenModel | null> => {
+    if (!footprint) return null;
+    const f = recs(footprint), numbers = [...(mpns ?? []), ...(ref ? (host.partNumbers?.(ref) ?? []) : [])];
+    const usable = (c: Model3dChoice | undefined) => {
+      const m = c && f!.models.find((x) => x.id === c.model && x.status === "candidate");
+      return m && { footprint: f!.footprint, model: m.id, path: m.file, line: modelRecordLine(m), hash: m.sha256.slice(0, 16), ...(m.placement ? { placement: m.placement } : {}), ...(c.mpn ? { mpn: c.mpn } : {}) };
+    };
+    const forPart = f && usable(numbers.map((n) => currentChoice(f, n)).find((c) => c?.mpn));
+    if (forPart) return forPart;
+    const all = f && currentChoice(f), forAll = usable(all);
+    if (forAll && all!.origin !== "ai") return forAll;
+    const path = ws && ref ? host.cellModel?.(ref) : undefined;
+    if (!ws || !path) return forAll ?? null;
+    const job = shapeOn(ws, path, footprint, fpOf(footprint)), own = await Promise.race([job, until]);
+    if (own === "late") return late.push(job), forAll ?? null;
+    if ("shape" in own) return { footprint, model: own.shape.model, path: own.shape.path, hash: own.shape.hash, line: own.shape.line, placement: own.shape.fit.placement, own: true };
+    if (own.why) unplaced.push({ ref: ref!, why: own.why });
+    return forAll ?? null;
+  }));
+  // The views ask again, when there is something to see: one that couldn't be read would have them ask for ever.
+  if (late.length) void Promise.all(late).then((all) => void (all.some((a) => "shape" in a) && host.changed("")));
+  return { chosen, ...(unplaced.length ? { unplaced } : {}), ...(late.length ? { reading: late.length } : {}) };
+}
+
 export function modelRecordHandlers(host: ModelRecordsHost): MHandlers {
   const now = () => host.now?.() ?? new Date().toISOString();
   const download = (u: string) => (host.download ?? defaultDownload)(u);
@@ -387,7 +447,7 @@ export function modelRecordHandlers(host: ModelRecordsHost): MHandlers {
       } else throw new Error("models3d.add needs base64 or path");
       const file = safeModelName(name.replace(/\.(step|stp)$/i, ""));
       if (cell) {
-        const r = storeCellModel(ws, cell, bytes, file, { source: src, fetchedAt: fetchedAt ?? now(), fetchedBy: who(actor), ...(datasheet ? { datasheet: Model3dDatasheet.parse(datasheet) } : {}), by: actor });
+        const r = storeCellModel(ws, cell, bytes, file, { source: src, fetchedAt: fetchedAt ?? now(), fetchedBy: who(actor), ...(datasheet ? { datasheet: Model3dDatasheet.parse(datasheet) } : {}), ...(placement ? { placement } : {}), by: actor });
         host.changed(cell);
         return r;
       }
@@ -493,39 +553,44 @@ export function modelRecordHandlers(host: ModelRecordsHost): MHandlers {
       };
     },
 
-    "models3d.chosenFor": ({ parts }) => {
-      const ws = host.workspace();
-      const cache = new Map<string, FootprintModels | undefined>();
-      const recs = (fp: string) => {
-        if (!cache.has(fp)) {
-          try {
-            cache.set(fp, ws ? readRecords(ws, fp) : undefined);
-          } catch {
-            cache.set(fp, undefined);
-          }
-        }
-        return cache.get(fp);
-      };
-      // Nothing chosen: the shape in the part's own library cell (0550), when Qixi's generators drew it for this very
-      // footprint, so that it lies as the footprint does. A maker's STEP may lie any way: it has to be recorded and checked.
-      const ofCell = (footprint: string | undefined, ref: string | undefined) => {
-        const path = footprint && ref ? host.cellModel?.(ref) : undefined;
-        if (!ws || !path || !plainRelativePath(path) || !existsSync(join(ws, path))) return null;
-        const drawn = /'(zhinu-[a-z-]+) v\d+ for ([^',]+)/.exec(beginning(join(ws, path)));
-        return drawn?.[2] === footprint ? { footprint: footprint!, model: drawn![1]!, path, line: "the part's own, from its library", placement: { offset: { x: 0, y: 0, z: 0 }, rotate: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } } } : null;
-      };
+    "models3d.chosenFor": ({ parts }) => chosenFor(host, parts, 1500),
+
+    "models3d.cell": async ({ library, cell }) => {
+      const at = host.cellShape?.(library, cell);
+      if (!at) throw new Error(`No cell ${cell} in the library ${library}`);
+      const fp = at.footprint ? host.footprint(at.footprint) : undefined;
+      const own = at.path && host.workspace() && at.footprint ? await shapeOn(host.workspace()!, at.path, at.footprint, fp) : {};
       return {
-        chosen: parts.map(({ footprint, mpns, ref }) => {
-          const f = footprint ? recs(footprint) : undefined;
-          if (!f) return ofCell(footprint, ref);
-          const numbers = [...(mpns ?? []), ...(ref ? (host.partNumbers?.(ref) ?? []) : [])];
-          const forPart = numbers.map((m) => currentChoice(f, m)).find((c) => c?.mpn);
-          const c = forPart ?? currentChoice(f);
-          const m = c ? f.models.find((x) => x.id === c.model && x.status === "candidate") : undefined;
-          if (!c || !m) return ofCell(footprint, ref);
-          return { footprint: f.footprint, model: m.id, path: m.file, line: modelRecordLine(m), ...(m.placement ? { placement: m.placement } : {}), ...(c.mpn ? { mpn: c.mpn } : {}) };
-        }),
+        ...(at.footprint ? { footprint: at.footprint } : {}), ...(fp ? { pads: fp } : {}), ...(at.path ? { path: at.path } : {}),
+        ...("shape" in own ? { hash: own.shape.hash, placement: own.shape.fit.placement, how: own.shape.fit.how, text: shapeFitText(own.shape.fit) } : { text: own.why ?? (at.path ? "it has no footprint to sit on" : "it has no 3D shape") }),
       };
+    },
+
+    "models3d.place": async ({ library, cell, placement, note }, { actor }) => {
+      const ws = needWs(host), at = host.cellShape?.(library, cell);
+      if (!at?.path) throw new Error(`${cell} in the library ${library} has no 3D shape of its own to place`);
+      if (!at.footprint) throw new Error(`${cell} has no footprint, so there is nothing to place its shape on`);
+      const fp = host.footprint(at.footprint), file = join(ws, at.path);
+      if (!fp) throw new Error(`The footprint ${at.footprint} isn't here`);
+      if (!plainRelativePath(at.path) || !isInside(file, ws) || !existsSync(file)) throw new Error(`Its 3D file ${at.path} is missing`);
+      const was = shapeRecord(ws, at.path), bytes = readFileSync(file), when = now();
+      const { placement: _, check: __, ...kept } = was ?? {
+        id: `own-${sha256(bytes).slice(0, 10)}`, name: basename(at.path), file: at.path, sha256: sha256(bytes), bytes: bytes.length, format: "step" as const,
+        source: niulangsOwn(at.path) ? { kind: "niulang-from-datasheet" as const, note: "Saved from the cell's own 3D view in Niulang" } : { kind: "manufacturer" as const, note: "Found in the cell without a record of where it came from" },
+        fetchedAt: when, fetchedBy: who(actor), status: "candidate" as const, provenance: { origin: origin(actor), verification: { level: "unverified" as const, by: null, date: null } },
+      };
+      const next = Model3dRecord.parse({
+        ...kept,
+        ...(placement ? { placement, check: checkModelGeometry(await meshesOf(ws, file), fp, at.footprint, { placement, at: when }) } : {}),
+        // Another placement is another claim: what was verified was the old one (D0016).
+        provenance: { origin: kept.provenance.origin === origin(actor) ? kept.provenance.origin : "joint", verification: { level: "unverified", by: null, date: null, note: `${placement ? "Placed on" : "Placement taken away, fitted to"} ${at.footprint} by ${who(actor)}, ${when.slice(0, 10)}${note?.trim() ? `: ${note.trim()}` : ""}` } },
+      });
+      const rec = join(ws, shapeRecordFile(at.path)), tmp = `${rec}.tmp-${process.pid}`;
+      writeFileSync(tmp, canonicalJson(next) + "\n");
+      renameSync(tmp, rec);
+      host.changed(cell);
+      const r = await handlers["models3d.cell"]({ library, cell }, { actor });
+      return { ...(r.placement ? { placement: r.placement } : {}), text: `${cell}'s shape on ${at.footprint}: ${r.text}.` };
     },
 
     "models3d.verify": ({ footprint, model: id, level, note }, { actor }) => {
@@ -543,17 +608,6 @@ export function modelRecordHandlers(host: ModelRecordsHost): MHandlers {
     },
   };
   return handlers;
-}
-
-/** The first 2 KB of a file, where a STEP file says what made it. */
-function beginning(file: string): string {
-  const fd = openSync(file, "r");
-  try {
-    const b = Buffer.alloc(2048);
-    return b.subarray(0, readSync(fd, b, 0, b.length, 0)).toString("latin1");
-  } finally {
-    closeSync(fd);
-  }
 }
 
 /** KiCad's installed footprint libraries, for the command line's checks. */

@@ -104,6 +104,7 @@ export function WorkspacePanel() {
     const it = s.items.find((i) => i.id === cell);
     if (view === "config" && it) return openBom(it.id);
     if (viewApp(view) === "zhinu") return void (it && openInZhinu((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, it, s.setError));
+    if (view === "datasheet") return it && openKnowledge({ dir: it.dir, page: "datasheet" }); // its own window (Qixi Q0597)
     if (view === "drawing") return openDrawing(cell, false);
     if (view === "whiteboard") return openWhiteboardView(cell, false);
     return openCell(cell, view === "assembly" && onlyBreadboard(it) ? "breadboard" : undefined);

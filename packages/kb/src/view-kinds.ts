@@ -13,7 +13,7 @@ export const VIEW_KINDS = [
   { folder: "layout", word: "Layout", icon: "🖼️", app: "zhinu" },
   { folder: "config", word: "BOM & configs", icon: "🧩", app: "zhinu" },
   { folder: "models", word: "Models", icon: "📈", app: "zhinu" },
-  { folder: "datasheet", word: "Datasheet", icon: "📑", app: "zhinu" },
+  { folder: "datasheet", word: "Datasheet", icon: "📑", app: "both" },
   { folder: "3d", word: "3D", icon: "🧊", app: "niulang" },
   { folder: "assembly", word: "Assembly", icon: "⚙️", app: "niulang" },
   { folder: "drawing", word: "Drawing", icon: "📐", app: "niulang" },

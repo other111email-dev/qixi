@@ -305,6 +305,11 @@ export function ItemsPanel() {
       const folders = z.src.designs.find((x) => x.id === id)?.folders ?? [];
       return void ("drawing" in o ? openDrawing : view === "assembly" ? openAssembly : openIn3D)(client, { folders }, src.design.label, toast);
     }
+    // A datasheet that was read opens in its window (Qixi Q0597); a folder with only files, in Files.
+    if ("folder" in o && view === "datasheet" && client) {
+      const target = { cell: cell ?? src.design.id, page: "datasheet" };
+      return void client.call("knowledge.wiki", target).then((r) => (r.page.missing ? revealInExplorer(o.folder) : openKnowledge(target)), () => revealInExplorer(o.folder));
+    }
     if ("folder" in o) return revealInExplorer(o.folder);
     if (cell) runIn(cell, o);
     else run(o);
@@ -430,6 +435,7 @@ export function ItemsPanel() {
     if (other) {
       const view = viewOfRowKey(path[1]);
       if (view === "config") return openTab({ tab: "table", table: "bom", cell: path[0]!.slice(5) }); // Qixi Q0115: it needs no schematic
+      if (view === "datasheet") return openKnowledge({ dir: other.dir, page: "datasheet" }); // its own window (Qixi Q0597)
       if (!other.library || (view && viewApp(view) === "niulang")) return void (view === "assembly" ? openAssembly : view === "drawing" ? openDrawing : openIn3D)(client, { dir: other.dir }, other.name, toast);
       return openLibrary({ library: other.library, cell: other.name });
     }

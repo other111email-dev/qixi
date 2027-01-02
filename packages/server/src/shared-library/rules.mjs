@@ -722,6 +722,18 @@ export function columnCells(text, name) {
   const [head, ...rows] = csvRows(text ?? ""), i = (head ?? []).findIndex((h) => h.replace(/\s*\[.*$/, "") === name);
   return i < 0 ? undefined : rows.map((r) => r[i] ?? "");
 }
+/** JLCPCB's classes of a part number, as Qixi writes them (`identity.jlc`; packages/core library.ts JlcClass). */
+export const JLC_CLASSES = ["basic", "preferred", "extended"];
+/**
+ * A check's recorded results: "whole" with all that Qixi reads, "older" when a field is only missing, "wrong" when one is
+ * there and isn't what it should be.
+ */
+function resultForm(c) {
+  if (typeof c.pass !== "boolean") return "wrong";
+  const number = (v) => v === null || typeof v === "number", fits = { got: number, error: number, relError: number, allowed: (v) => typeof v === "number", pass: (v) => typeof v === "boolean", from: (v) => ["datasheet", "FITTED"].includes(v) };
+  const each = c.points.flatMap((q) => (isObj(q) ? Object.entries(fits).map(([k, ok]) => (q[k] === undefined ? "older" : ok(q[k]) ? "whole" : "wrong")) : ["wrong"]));
+  return ["wrong", "older"].find((w) => each.includes(w)) ?? "whole";
+}
 /** One spelling for each unit, as Qixi writes it: "uA", "kOhm", "Cel", "K/W", "nV/sqrt(Hz)". */
 export function unitProblem(unit) {
   if (unit === "") return undefined;
@@ -1232,8 +1244,10 @@ export function checkLibrary(entries, opts = {}) {
       for (const t of [r.column?.split?.("#")[0], r.table, r.data]) if (typeof t === "string") csv.add(`views/datasheet/${t}`);
       if (r.kind === "variants") {
         const head = csvRows(get(`views/datasheet/${r.table}`)?.text ?? "")[0] ?? [], keys = Array.isArray(r.keys) ? r.keys : [];
-        const loose = head.map((h) => h.replace(/\s*\[.*$/, "")).filter((h) => !keys.includes(h) && !/^(when\.[\w-]+|identity\.(mpn|lcsc|manufacturer))$/.test(h) && !rows.some((o) => o.column === `${r.table}#${h}`));
+        const loose = head.map((h) => h.replace(/\s*\[.*$/, "")).filter((h) => !keys.includes(h) && !/^(when\.[\w-]+|identity\.(mpn|lcsc|manufacturer|jlc))$/.test(h) && !rows.some((o) => o.column === `${r.table}#${h}`));
         if (loose.length) bad(f.path, "record", `${name}: no claim names the column ${loose.slice(0, 5).join(", ")} of ${r.table}, so nothing says what it is or where it stands`);
+        const odd = [...new Set(columnCells(get(`views/datasheet/${r.table}`)?.text, "identity.jlc") ?? [])].filter((c) => c && !JLC_CLASSES.includes(c));
+        if (odd.length) word("record", `${name}: identity.jlc is JLCPCB's class of a row, ${JLC_CLASSES.join(", ")} or blank, not ${odd.slice(0, 3).map((c) => `"${c.slice(0, 20)}"`).join(", ")}`);
       }
       if (head.schemaVersion === DATASHEET_SCHEMA && r.kind === "claim" && r.quantity === undefined && !fits.has(r.id)) word("word", `${name}: has a label and no name from Qixi's list, so a record "doesn't fit yet" (misfit) is about it`);
       if (r.kind === "misfit") {
@@ -1356,7 +1370,12 @@ export function checkLibrary(entries, opts = {}) {
     if (v.modelHash !== modelHash(d, model.text)) bad(f.path, "results", "the recorded results are for another version of the model or its checks: run them again");
     if (v.checks.map((c) => c.id).join() !== d.checks.map((c) => c.id).join()) bad(f.path, "results", "the recorded results aren't for these checks");
     else if (v.checks.some((c, i) => !Array.isArray(c.points) || c.points.length !== d.checks[i].points.length || c.points.some((q, j) => q.expect !== d.checks[i].points[j].expect))) bad(f.path, "results", "the recorded results aren't for these checks' points");
-    else if (!v.checks.every((c) => typeof c.pass === "boolean" && c.points.every((q) => isObj(q) && ["got", "error", "relError"].every((k) => q[k] === null || typeof q[k] === "number") && typeof q.allowed === "number" && typeof q.pass === "boolean" && ["datasheet", "FITTED"].includes(q.from)))) bad(f.path, "results", "the recorded results lack what Qixi reads: each point has got, error, relError, allowed, from and pass. Run them again");
+    else {
+      const form = v.checks.map(resultForm);
+      if (form.includes("wrong") || (form.includes("older") && !opts.released)) bad(f.path, "results", "the recorded results lack what Qixi reads: each point has got, error, relError, allowed, from and pass. Run them again");
+      // Out already, in the form before: Qixi works out what is missing from the checks and what was measured, and passes nothing without it.
+      else if (form.includes("older")) notes.push({ path: p.name, message: "recorded results in an older form, without all that Qixi reads (got, error, relError, allowed, from, pass): the next version has them" });
+    }
     if (v.pass !== v.checks.every((c) => c.pass === true)) bad(f.path, "label", "says the checks pass, but some don't");
     if (d.default === true && v.pass !== true) bad(f.path, "label", "is the part's default model although its checks don't all pass");
     p.models.push({ path: f.path, file: model.path, doc: d, text: model.text });

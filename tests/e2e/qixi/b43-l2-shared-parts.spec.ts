@@ -46,7 +46,7 @@ async function both(page: Page, name: string) {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     await page.waitForTimeout(150);
-    await page.screenshot({ path: `${SHOTS}/${name}-${colorScheme}.png` });
+    await page.screenshot({ path: `${SHOTS}/${name}-${colorScheme}.png`, style: ".companion-her { visibility: hidden }" }); // she may stand on the words
   }
   await page.emulateMedia({ colorScheme: "light" });
 }
@@ -88,6 +88,8 @@ test("Zhinü: say what and from where, fail plainly, show the list, take it, lea
   await expect(panel.locator("tr", { hasText: "Qixi shared parts" })).toContainText("1 yours, kept");
   await expect(panel.getByRole("button", { name: /^Take \d/ })).toHaveCount(0);
   expect(readFileSync(join(kb, "libraries/shared", `${GL}.cell`, "README.md"), "utf8")).toContain("My note.");
+  await page.locator(".dv-groupview", { has: lib }).getByRole("button", { name: "Maximise" }).click();
+  await panel.locator("tr", { hasText: "Qixi shared parts" }).scrollIntoViewIfNeeded();
   await both(page, "3-yours");
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toHaveCount(0);

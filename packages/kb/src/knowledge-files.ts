@@ -77,6 +77,7 @@ export const KNOWLEDGE_KIND_FILE: Readonly<Record<string, KnowledgeFileName>> = 
   fact: "notes.jsonl",
   "export-notes": "notes.jsonl",
   experience: "notes.jsonl",
+  "used-in": "notes.jsonl",
   question: "notes.jsonl",
   reply: "notes.jsonl",
   observation: "notes.jsonl",

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { RawPlot } from "./sim-raw.ts";
 import {
-  checkCommands, checkDeck, checksPass, docHash, evaluateCheck, isUsable, lintModel, modelForPart, modelPinMap, openvafMessages, osdiWrapper, type SimCheck, SimModelDoc, unsafeModel, unsafeVerilogA,
+  checkCommands, checkDeck, checksPass, docHash, evaluateCheck, isUsable, lintModel, modelForPart, modelPinMap, readModelDoc, openvafMessages, osdiWrapper, type SimCheck, SimModelDoc, unsafeModel, unsafeVerilogA,
 } from "./sim-models.ts";
 import { ldoTemplate } from "./model-fit.ts";
 import { frequencyOf, siNumber, standInById, standInParams, standIns, suggestStandIns } from "./sim-standins.ts";
@@ -116,6 +116,32 @@ describe("model checks against the datasheet", () => {
     expect(evaluateCheck({ ...lim, points: [{ ...lim.points[0]!, bound: "min" as const, expect: 0.9 }] }, plot(xs, [0.6, 0.73, 0.88, 0.97])).pass).toBe(true);
     // Nothing measured: a failed check with the reason.
     expect(evaluateCheck(vfCheck, undefined, "singular matrix")).toMatchObject({ pass: false, error: "singular matrix" });
+  });
+
+  it("reads results in an older form: judged again from what was measured, never passed without it", () => {
+    const xs = [0.001, 0.01, 0.05, 0.1], r = evaluateCheck(vfCheck, plot(xs, [0.6, 0.73, 0.88, 0.97])), d = doc();
+    const whole = { ...d, validation: { at: "t", by: "x", simulator: "s", modelHash: docHash({ doc: d, text: diode }), pass: true, checks: [r] } };
+    const read = (f: (q: Record<string, unknown>, i: number) => void, more: object = {}) => {
+      const raw = JSON.parse(JSON.stringify({ ...whole, ...more }));
+      raw.validation.checks[0].points.forEach(f);
+      const got = readModelDoc(raw);
+      return { v: got.validation, pass: checksPass({ doc: got, text: diode }) };
+    };
+    // Nothing missing: as it is. The margins and sources missing: worked out, the same as they were.
+    expect(read(() => {}).v).toEqual(whole.validation);
+    expect(read((q) => { for (const k of ["allowed", "from", "error", "relError"]) delete q[k]; })).toEqual({ v: whole.validation, pass: true });
+    // No measured value: it says "passed", and it doesn't count.
+    const none = read((q, i) => { if (i === 0) delete q["got"]; });
+    expect([none.pass, none.v!.pass, none.v!.checks[0]!.pass]).toEqual([false, false, false]);
+    expect(none.v!.checks[0]!.points[0]).toMatchObject({ got: null, error: null, relError: null, pass: false });
+    // A measured value outside the tolerance, though the file says "passed"; and one the file says failed.
+    expect(read((q) => { delete q["allowed"]; q["got"] = 5; }).pass).toBe(false);
+    expect(read((q) => { delete q["allowed"]; q["pass"] = false; }).pass).toBe(false);
+    // All there, and still not true: nothing measured, or a value outside the tolerance.
+    expect(read((q, i) => { if (i === 0) q["got"] = null; }).pass).toBe(false);
+    expect(read((q) => { q["got"] = 999; }).v).toMatchObject({ pass: false, checks: [{ pass: false }] });
+    // Results of other checks: none at all.
+    expect(read((q) => { delete q["allowed"]; q["expect"] = 9; })).toEqual({ v: undefined, pass: false });
   });
 
   it("finds peaks, minima and crossings (crystal fs and ESR, GBW)", () => {

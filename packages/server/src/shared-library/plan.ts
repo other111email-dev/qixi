@@ -61,8 +61,8 @@ function writeWhole(file: string, data: Uint8Array | string): void {
 }
 
 const lstat = (p: string) => lstatSync(p, { throwIfNoEntry: false });
-/** Rebuilt by tools or left by the system: neither the library's nor an edit. */
-const PASSING = /^(derived|\.DS_Store|Thumbs\.db|desktop\.ini|\..*\.qixi-tmp-\d+)$/;
+/** Rebuilt by tools (a STEP's mesh, made when somebody looks at it, Q0593) or left by the system: neither the library's nor an edit. */
+const PASSING = /^(derived|\.DS_Store|Thumbs\.db|desktop\.ini|\..*\.qixi-tmp-\d+|.+\.(step|stp)\.mesh)$/i;
 
 /** A part's files here with their hashes; `odd`: something in it that isn't a plain file or folder. */
 function partOnDisk(dir: string): { files: Map<string, string>; odd?: string } {
@@ -159,7 +159,13 @@ export function planShared(kb: string, inc: Incoming, record: SharedRecord | und
     else add({ ...said, change: "same", ...(!base || half || all.some((p) => base[p] !== part.files[p]) ? { adopt: true } : {}) });
   }
   for (const r of inc.refused) add({ name: r.name, change: "refused", why: r.why });
-  for (const name of Object.keys(record?.parts ?? {})) if (!Object.hasOwn(inc.parts, name) && here.includes(name) && !inc.refused.some((r) => r.name === name)) add({ name, change: "gone", ...(inc.homes?.[name] ? { movedTo: inc.homes[name] } : {}) });
+  for (const name of Object.keys(record?.parts ?? {})) if (!Object.hasOwn(inc.parts, name) && here.includes(name) && !inc.refused.some((r) => r.name === name)) {
+    // One edited here is named as such, as any other: when its new library brings it, this one stays beside it (retireMoved).
+    const disk = partOnDisk(libraryCellDir(dir, name)), base = known(name)!, moved = inc.homes?.[name];
+    const edited = [...[...disk.files].filter(([p, h]) => h !== base.files[p] && h !== base.taking?.[p] && !p.startsWith("knowledge/")).map(([p]) => p), ...Object.keys(base.files).filter((p) => !disk.files.has(p) && (!base.taking || Object.hasOwn(base.taking, p)))]; // a take that stopped may have removed what its version dropped
+    if (disk.odd !== undefined || edited.length) add({ name, change: "yours", why: `${disk.odd !== undefined ? `it holds a link or something that isn't a file (${disk.odd})` : `edited here: ${inWords(edited).join(", ")}`}; ${moved ? `the library's own is in ${publicLibrary(moved)?.title ?? moved} now` : "no longer in the library"}`, ...(moved ? { movedTo: moved } : {}) });
+    else add({ name, change: "gone", ...(moved ? { movedTo: moved } : {}) });
+  }
   return { steps, writeReadme, readmeSame };
 }
 

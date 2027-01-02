@@ -790,6 +790,8 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
   /** `library` (Zhinü D0514): made inside that knowledge base library (`libraries/<library>/<folder>`) instead of a project, e.g. a part's bench beside it (Qixi Q0023). Additive. */
   /** Refused when a cell of the same project has the name (Qixi Q0101): the error's `there` says which and whose. One elsewhere: made, and `also` names it. */
   "cell.create": { params: { name: string; project?: string; library?: string; open?: boolean }; result: { designId: string; also?: CellThere; shown?: ShownTo } };
+  /** A cell of the library (a part's example circuit, Qixi Q0596) as a new cell in a project: its schematic and its simulation files. */
+  "cell.copy": { params: { cell: string; project?: string }; result: { designId: string } };
   /** The cells a name means for something new in this project or library (Qixi Q0101), so a form can ask before it goes on: `there` has the name in the same place, `also` elsewhere. Additive. */
   "cell.named": { params: { name: string; project?: string; library?: string; /** What is to be made, when it is only a part or only an assembly. */ as?: "part" | "assembly" }; result: { there?: CellThere; also?: CellThere } };
   /** The examples that come with Qixi (Q0062); `cell`: already in the knowledge base, as this cell. Additive. */

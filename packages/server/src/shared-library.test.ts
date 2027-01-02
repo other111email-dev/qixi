@@ -435,6 +435,7 @@ describe("the download, read as data", () => {
       "a drawing without a count", "a dimension fewer than on the page", "a limit in words", "a limit as the page writes a product", "a formula without its unit",
       "what doesn't fit, in no line of the inventory", "a main value of its class that is missing",
       "pins in words", "measured against something that is no pin", "a formula with a name nothing has", "a maximum for a time in words", "a maximum as a sentence",
+      "results that Qixi can't read", // one field short: judged again when read (sim-models.ts readModelDoc)
     ]);
     const before = digest(good).parts[GL]!.notes.length, unsaid: string[] = [];
     for (const [name, rule, change] of BAD_SAMPLES) {

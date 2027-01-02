@@ -3,7 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LIBRARY_LINKS_FILE, PUBLIC_LIBRARIES, publicLibrary } from "@zhinu/core";
-import { LIBRARIES_DIR, TECHNOLOGIES_DIR } from "@zhinu/kb";
+import { LIBRARIES_DIR, libraryCellFolder, TECHNOLOGIES_DIR } from "@zhinu/kb";
+import { libraryCellRel } from "@zhinu/kb-host";
 import { isPastInKb } from "./files.ts";
 
 /** The fields that hold another cell's id: a part's own cell, an assembly's instance, a config's swap, a bench's parts. */
@@ -82,3 +83,9 @@ export function listedCells(root: string): Map<string, string> {
 /** The libraries a cell may be in, first the one named: then the one that lists it, and for a public library any of them, as `cellHome` (core) finds it. */
 export const homesOf = (b: { library: string; cell: string }, lists: ReadonlyMap<string, string>): string[] =>
   [...new Set([b.library, lists.get(`${b.library}/${b.cell}`) ?? [], publicLibrary(b.library) ? PUBLIC_LIBRARIES.map((l) => l.name) : []].flat())];
+
+/** The folder of the library part a placed part names, from the knowledge base's top: where `homesOf` finds it, else where it would be. */
+export function partFolder(root: string, lists: ReadonlyMap<string, string>, library: string, cell: string): string {
+  const at = homesOf({ library, cell }, lists).filter((l) => !/[/\\]|^\.\.?$/.test(l)).map((l) => libraryCellRel(root, l, libraryCellFolder(cell)));
+  return at.find((d) => existsSync(join(root, d))) ?? at[0]!;
+}

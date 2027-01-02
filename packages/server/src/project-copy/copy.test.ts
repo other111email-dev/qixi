@@ -300,6 +300,11 @@ describe("who may", () => {
     };
     put(B, "libraries/theirs/Own.cell/README.md", "---\nid: their-Own\nkind: cell\nschemaVersion: 3\ntitle: Own\nlibrary: theirs\n---\n");
     expect([await says("theirs"), await says("mine")]).toEqual([expect.stringContaining("here it is the one from theirs"), ""]);
+    // No list here yet, but a part of its own by that name, which is found first: said as well.
+    rmSync(at(B, "libraries/bench/links.json"));
+    put(B, "libraries/bench/Own.cell/README.md", "---\nid: bench-Own\nkind: cell\nschemaVersion: 3\ntitle: Own\nlibrary: bench\n---\n");
+    expect((await hand(olga, file)).warnings.join()).toContain("Own from mine, and here it is the one from bench");
+    rmSync(at(B, "libraries/bench/Own.cell"), { recursive: true });
     put(B, "libraries/bench/links.json", kept);
     await take(olga, await hand(olga, file));
     expect([text(B, "libraries/bench/links.json"), existsSync(at(B, "libraries/mine/Own.cell/README.md"))]).toEqual([kept, true]);

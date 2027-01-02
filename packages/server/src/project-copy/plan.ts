@@ -325,12 +325,13 @@ export async function planProject(kb: string, un: Unpacked, o: { id: string; sto
     for (const f of all) if (!files.includes(f) && f !== `libraries/${lib}/README.md` && !(lstatSync(join(kb, f)).isFile() && (await readFile(join(kb, f))).equals(await readFile(join(un.kb, f))))) differ.push(f);
     const list = (l: string[]) => `${l.slice(0, 8).map(short).join(", ")}${l.length > 8 ? ` and ${l.length - 8} more` : ""}`;
     // Its list of parts from other libraries is there already, and kept: what the project means by it must be what is found under this library's name.
-    if (differ.includes(`libraries/${lib}/${LIBRARY_LINKS_FILE}`)) {
+    const list1 = `libraries/${lib}/${LIBRARY_LINKS_FILE}`, added = files.includes(list1);
+    if (all.includes(list1)) {
       const other = [...listedThere].filter(([k]) => k.startsWith(`${lib}/`)).flatMap(([k, from]) => {
-        const cell = k.slice(lib.length + 1), found = homesOf({ library: lib, cell }, listsHere).find((l) => libraryParts.has(sameName(`${l}/${libraryCellFolder(cell)}`)));
+        const cell = k.slice(lib.length + 1), found = homesOf({ library: lib, cell }, added ? listedThere : listsHere).find((l) => libraryParts.has(sameName(`${l}/${libraryCellFolder(cell)}`)));
         return found === from ? [] : [`${plainWords(cell)} from ${plainWords(from)}${found ? `, and here it is the one from ${plainWords(found)}` : ", which isn't in its list here"}`];
       });
-      if (other.length) warnings.push(`The project uses parts through the library ${plainWords(lib)}, whose list here is kept: ${other.slice(0, 8).join("; ")}${other.length > 8 ? `; and ${other.length - 8} more` : ""}. Correct that library's list, or the project finds another part or none`);
+      if (other.length) warnings.push(`The project uses parts through the library ${plainWords(lib)}, ${added ? "which comes with it, but parts here have those names already" : "whose list here is kept"}: ${other.slice(0, 8).join("; ")}${other.length > 8 ? `; and ${other.length - 8} more` : ""}. ${added ? "Rename those parts here" : "Correct that library's list"}, or the project finds another part or none`);
     }
     if (files.length) warnings.push(...(await reach(un.kb, `libraries/${lib}`, plainWords(lib), files.map((f) => f.slice(`libraries/${lib}/`.length)))));
     const note = [files.length ? `Adds: ${list(files)}` : "", differ.length ? `Different here, and kept: ${list(differ)}` : ""].filter(Boolean).join(". ");

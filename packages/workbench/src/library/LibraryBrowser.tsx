@@ -29,7 +29,7 @@ export interface LibraryBrowserProps {
   /** Opens the Knowledge window on a cell, by its folder. */
   onKnowledge?(dir: string): void;
   /** The output pane for the picked view and these inputs (one pane, filling the output box). */
-  output(cell: LibraryCell, out: CellOutput | undefined, point: CellPoint | undefined, view: string): ReactNode;
+  output(cell: LibraryCell, out: CellOutput | undefined, point: CellPoint | undefined, view: string, library: string): ReactNode;
   /** The card's buttons (Place …, Ask about this). */
   actions(cell: LibraryCell, point: CellPoint | undefined, out: CellOutput | undefined, inputs: Record<string, string>, masks: MasksState | undefined): ReactNode;
   /** The library and cell to start on. */
@@ -163,7 +163,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
       below={getting && <div className="libview-bottom libview-bottom-empty"><GetLibraries client={client} onClose={() => setGetting(false)} onShow={pickLibrary} /></div>}
       {...(cell && !getting ? { fn: {
         inputs: <CellInputs cell={cell} values={inputs} onChange={(k, v) => setVals((x) => ({ ...x, [k]: v }))} point={point} masks={masks} />,
-        output: { sub: word && <>{word} for these inputs</>, body: p.output(cell, out, point, shown ?? "") },
+        output: { sub: word && <>{word} for these inputs</>, body: p.output(cell, out, point, shown ?? "", library) },
         card: (
           <div className="libview-card" aria-label="Part info">
             <div className="libview-card-head"><h3>{cell.name}</h3><span className={`badge badge-${cell.provenance.verification.level}`}>{cell.provenance.verification.level}</span><ModelNotReported provenance={cell.provenance} /></div>

@@ -32,7 +32,7 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   "partsPolicy.set": { order: ["x"] }, "masks.set": { id: "m", on: true, scope: "kb" }, "masks.none": { scope: "kb" }, "masks.put": { mask: { schemaVersion: 1, id: "m", name: "M", kind: "policy", rules: [{ match: { cell: "R" } }] } },
   "masks.inventory.set": { mask: "drawer", match: { mpn: "X" }, count: 3 }, "masks.inventory.import": { mask: "drawer", text: "MPN,Count\nX,1", name: "a.csv" },
   "models3d.add": { footprint: "R:R", name: "a.step", base64: "QUJD" }, "models3d.check": { footprint: "R:R", model: "m" }, "models3d.choose": { footprint: "R:R", model: "m", reason: "r", mpn: "X" },
-  "models3d.generate": { footprint: "R:R", value: "1k", mpn: "X" }, "models3d.verify": { footprint: "R:R", model: "m", level: "verified", note: "n" }, "sim.model.review": { id: "m", level: "verified" },
+  "models3d.generate": { footprint: "R:R", value: "1k", mpn: "X" }, "models3d.verify": { footprint: "R:R", model: "m", level: "verified", note: "n" }, "models3d.place": { library: "l", cell: "c", placement: null }, "sim.model.review": { id: "m", level: "verified" },
   "datasheet.read": { base64: readFileSync(join(REPO, "fixtures/datasheets/ZL3301.pdf")).toString("base64"), name: "a.pdf", mpn: "X", manufacturer: "M", makerUrl: "https://example.com/a.pdf" }, "datasheet.family.propose": { mpn: "X", library: "Ours", cell: { name: "F" } },
   "datasheet.edit": { mpn: "X", ops: [{ op: "x", path: "a" }] }, "datasheet.symbol.propose": { mpn: "X", package: "SOT-23-5", name: "S" }, "datasheet.symbol.make": { name: "S", pins: [{ number: "1", name: "A" }] }, "datasheet.symbol.decide": { name: "S", keep: true },
   "datasheet.footprint.propose": { mpn: "X", drawing: "d1", name: "F" }, "datasheet.footprint.crossCheck": { name: "F", others: [{ path: "a" }] }, "datasheet.footprint.decide": { name: "F", keep: true },
@@ -70,7 +70,7 @@ const REFUSED = /server admin/, SECRET = "theirs-7f3a";
 /** Whose handler ends at its sample because this fixture has nothing of that kind: here it is seen only up to there. */
 const STOPPED: string[] = [
   "files.restore", "layout.remove", "kb.conflicts.resolve", "libraries.create", "libraries.decide", "libraries.addPart", "libraries.editCell", "models3d.add",
-  "models3d.check", "models3d.choose", "models3d.generate", "models3d.verify", "sim.model.review", "datasheet.family.propose", "datasheet.edit",
+  "models3d.check", "models3d.choose", "models3d.generate", "models3d.verify", "models3d.place", "sim.model.review", "datasheet.family.propose", "datasheet.edit",
   "datasheet.footprint.propose", "datasheet.footprint.crossCheck", "datasheet.footprint.decide", "datasheet.claim.add", "datasheet.claim.edit", "datasheet.figure.add",
   "datasheet.table.add", "datasheet.misfit.add", "datasheet.reading.second", "datasheet.inventory.set", "datasheet.issue.raise", "datasheet.groups.set", "datasheet.source.add", "layout.technology.decide", "layout.technology.update", "layout.technology.refresh",
   "units.create", "units.install", "units.remove", "units.applyRework", "bringup.run.record", "diagnosis.start", "diagnosis.observe", "diagnosis.rank", "diagnosis.next",

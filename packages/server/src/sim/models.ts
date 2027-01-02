@@ -21,7 +21,7 @@ import { delimiter, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type { z } from "zod";
 import {
-  type Actor, actorLabel, checkCommands, checkDeck, checksPass, docHash, entrySummary, evaluateCheck, fnv1a64, isEntryId, isUsable, lintModel, modelEntryDocId, type ModelEntrySummary, modelSlug, openvafMessages, schematicEntry, uniqueEntryId, unsafeModel, unsafeVerilogA, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, SIM_MODELS_DIR, type SimCheckResult, type SimModelWrite, SimModelDoc, type SimModelEntry, type SimValidation,
+  type Actor, actorLabel, checkCommands, checkDeck, checksPass, docHash, entrySummary, evaluateCheck, fnv1a64, isEntryId, isUsable, lintModel, modelEntryDocId, type ModelEntrySummary, modelSlug, openvafMessages, readModelDoc, schematicEntry, uniqueEntryId, unsafeModel, unsafeVerilogA, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, SIM_MODELS_DIR, type SimCheckResult, type SimModelWrite, SimModelDoc, type SimModelEntry, type SimValidation,
 } from "@zhinu/core";
 import { isPlainName, MODEL_ENTRY_FILE, MODELS_VIEW, prepareNode, type Writer } from "@zhinu/kb";
 import { cellByRef, cellFm, cellFolders, cellForPart, cellInfos, type ModelCellInfo, newModelCell, writeNode } from "@zhinu/kb-host";
@@ -155,7 +155,7 @@ function skipLink(path: string, skipped?: string[]) {
 function readEntry(ws: string, rel: string, sidecar: string, skipped?: string[]): SimModelEntry | undefined {
   try {
     for (const p of [rel, `${rel}/${sidecar}`]) if (isLink(join(ws, p))) return void skipLink(p, skipped);
-    const doc = SimModelDoc.parse(JSON.parse(readFileSync(join(ws, rel, sidecar), "utf8")));
+    const doc = readModelDoc(JSON.parse(readFileSync(join(ws, rel, sidecar), "utf8")));
     if (doc.file && !isPlainName(doc.file)) return undefined; // a model file is beside its sidecar, never a path out of it
     if (doc.file && isLink(join(ws, rel, doc.file))) return void skipLink(`${rel}/${doc.file}`, skipped);
     // In a cell's views/models/<entry>/, the entry is its folder's name, whatever the sidecar says (D0510 review: a
@@ -274,7 +274,7 @@ function sameCellDefaults(ws: string, e: SimModelEntry): SimModelEntry[] {
 function ownDoc(ws: string, e: SimModelEntry, doc: SimModelDoc): SimModelDoc {
   if (!e.doc.link || !e.path) return doc;
   try {
-    const own = SimModelDoc.parse(JSON.parse(readFileSync(join(ws, e.path), "utf8")));
+    const own = readModelDoc(JSON.parse(readFileSync(join(ws, e.path), "utf8")));
     return { ...own, ...(doc.default !== e.doc.default ? { default: doc.default } : {}), ...(doc.review !== e.doc.review && doc.review ? { review: doc.review } : {}) };
   } catch {
     return doc;

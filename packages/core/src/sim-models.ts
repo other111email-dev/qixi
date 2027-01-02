@@ -451,16 +451,54 @@ export function evaluateCheck(c: SimCheck, plot: RawPlot | undefined, problem?: 
   const xs = plot.vectors[0] && plot.vectors[0] !== vec ? plot.vectors[0].real : y.map((_, i) => i);
   const points = c.points.map((p): SimPointResult => {
     const x = p.x !== undefined ? num(p.x) : undefined;
-    const got = measureAt(c.measure, xs, y, x);
-    const tol = allowed(p);
-    const err = got === undefined ? null : got - p.expect;
-    const pass = err !== null && (p.bound === "max" ? err <= tol : p.bound === "min" ? err >= -tol : Math.abs(err) <= tol);
-    return {
-      ...(x !== undefined ? { x } : {}), expect: p.expect, got: got ?? null, error: err, relError: err === null || p.expect === 0 ? null : err / Math.abs(p.expect),
-      allowed: tol, ...(p.bound ? { bound: p.bound } : {}), pass, from: p.from, ...(p.where ? { where: p.where } : {}),
-    };
+    return judge(p, x, measureAt(c.measure, xs, y, x));
   });
   return { id: c.id, quantity: c.quantity, ...(c.unit ? { unit: c.unit } : {}), pass: points.every((p) => p.pass), points };
+}
+
+/** A point's result from what was measured (undefined: nothing, which never passes). */
+function judge(p: SimCheckPoint, x: number | undefined, got: number | undefined): SimPointResult {
+  const tol = allowed(p), err = got === undefined ? null : got - p.expect;
+  const pass = err !== null && (p.bound === "max" ? err <= tol : p.bound === "min" ? err >= -tol : Math.abs(err) <= tol);
+  return {
+    ...(x !== undefined ? { x } : {}), expect: p.expect, got: got ?? null, error: err, relError: err === null || p.expect === 0 ? null : err / Math.abs(p.expect),
+    allowed: tol, ...(p.bound ? { bound: p.bound } : {}), pass, from: p.from, ...(p.where ? { where: p.where } : {}),
+  };
+}
+
+/** The fields of a point's result that an older file may lack. */
+const RESULT_FIELDS = ["got", "error", "relError", "allowed", "from", "pass"] as const;
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * A model's sidecar as read from a file, its recorded results judged again: a point passes only if the file says so and
+ * the value that was measured is within the check's own tolerance, so never without a measured value. In an older form
+ * (shared parts published before 2027-01-02) points lack some fields: those are worked out here. Older results that
+ * aren't for these checks are left out, so the model counts as not validated. The file isn't changed.
+ */
+export function readModelDoc(raw: unknown): SimModelDoc {
+  const v = isRecord(raw) ? raw["validation"] : undefined, was = isRecord(v) && Array.isArray(v["checks"]) ? (v["checks"] as unknown[]) : undefined;
+  const pointsOf = (c: unknown) => (isRecord(c) && Array.isArray(c["points"]) ? (c["points"] as unknown[]) : []);
+  const older = (q: unknown) => isRecord(q) && RESULT_FIELDS.some((k) => q[k] === undefined);
+  if (!was) return SimModelDoc.parse(raw);
+  const { validation: _, ...rest } = raw as Record<string, unknown>, doc = SimModelDoc.parse(rest);
+  // Whole results of other checks stay as they are: their hash says they are for an older version.
+  const other = () => (was.some((c) => pointsOf(c).some(older)) ? doc : SimModelDoc.parse(raw));
+  const checks: unknown[] = [];
+  for (const [i, c] of was.entries()) {
+    const check = doc.checks[i], points = pointsOf(c);
+    if (!isRecord(c) || !check || was.length !== doc.checks.length || c["id"] !== check.id || points.length !== check.points.length) return other();
+    const now: unknown[] = [];
+    for (const [j, q] of points.entries()) {
+      const p = check.points[j]!;
+      if (!isRecord(q) || q["expect"] !== p.expect) return other();
+      const r = judge(p, p.x !== undefined ? num(p.x) : undefined, typeof q["got"] === "number" ? q["got"] : undefined);
+      now.push({ ...(older(q) ? r : q), pass: r.pass && q["pass"] !== false });
+    }
+    checks.push({ ...c, points: now, pass: c["pass"] === true && now.every((q) => (q as SimPointResult).pass === true) });
+  }
+  const validation = SimValidation.safeParse({ ...(v as object), checks, pass: (v as Record<string, unknown>)["pass"] === true && checks.every((c) => (c as SimCheckResult).pass) });
+  return validation.success ? { ...doc, validation: validation.data } : other();
 }
 
 const num = (v: number | string) => (typeof v === "number" ? v : siNumber(v) ?? NaN);

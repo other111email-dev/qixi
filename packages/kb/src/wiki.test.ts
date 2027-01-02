@@ -52,7 +52,7 @@ const source = (extra: Partial<WikiSource> = {}): WikiSource => ({
 /** All the text of a page's blocks, links as their words. */
 const words = (xs: WikiInline[]) => xs.map((x) => (typeof x === "string" ? x : x.text)).join("");
 const textOf = (blocks: WikiBlock[]): string =>
-  blocks.map((b) => ("h" in b ? `# ${b.h}` : "p" in b ? words(b.p) : "list" in b ? b.list.map(words).join(" / ") : "table" in b ? b.table.rows.map((r) => r.map(words).join(" | ")).join(" / ") : "math" in b ? b.math : b.items.map((i) => i.title).join(", "))).join("\n");
+  blocks.map((b) => ("h" in b ? `# ${b.h}` : "p" in b ? words(b.p) : "list" in b ? b.list.map(words).join(" / ") : "table" in b ? b.table.rows.map((r) => r.map(words).join(" | ")).join(" / ") : "math" in b ? b.math : "items" in b ? b.items.map((i) => i.title).join(", ") : "")).join("\n");
 const links = (blocks: WikiBlock[]): string[] => blocks.flatMap((b) => ("p" in b ? b.p : "list" in b ? b.list.flat() : "table" in b ? b.table.rows.flat(2) : [])).flatMap((x) => (typeof x === "string" ? [] : [x.to]));
 
 describe("the Knowledge wiki (Q0043)", () => {
@@ -137,7 +137,7 @@ describe("the Knowledge wiki (Q0043)", () => {
   it("a group's page says what each member is for, the net of a one-pin part, and the group's own notes", () => {
     const src = JSON.parse(JSON.stringify(source())) as ReturnType<typeof source>;
     const out = src.netlist!.nets[0]!;
-    src.netlist!.parts.push({ ids: ["tp-1"], ref: "TP10", value: "RH-5016", pins: [{ pin: "1", net: out.name }] } as never, { ids: ["tp-2"], ref: "TP2", value: "RH-5016", pins: [] } as never);
+    src.netlist!.parts.push({ ids: ["tp-1"], ref: "TP10", value: "LOOP-EX1", pins: [{ pin: "1", net: out.name }] } as never, { ids: ["tp-2"], ref: "TP2", value: "LOOP-EX1", pins: [] } as never);
     const add = (n: object) => (src.nodes as object[]).push(n);
     add({ id: "g-tp", kind: "group", title: "Test points", about: [{ subject: "part:tp-1", alias: "TP10" }, { subject: "part:tp-2", alias: "TP2" }] });
     add({ id: "r-tp", kind: "role", text: "The clean wave.", about: [{ subject: "part:tp-1", alias: "TP10" }] });
@@ -203,7 +203,7 @@ describe("the Knowledge wiki (Q0043)", () => {
     expect(info.summary).toMatch(/^5 records, all AI-written \(claude-opus-5-5\), 0 verified by a person, 1 disputed\.$/);
   });
 
-  it("a placed library part shows the library's experience, read live; a library part's home has From experience", () => {
+  it("a placed library part shows the library's experience, read live; a library part's home has it under Experience", () => {
     const exp = { id: "x1", kind: "experience", text: "Its leads break if bent at the body.", seen: "unit SN-12", prov: { by: "Ben", at: "2026-12-10T00:00:00.000Z" } } as KnowledgeNode;
     const ix = wikiIndex(source({ experience: { "demo:R": { dir: "libraries/demo/R", name: "R", nodes: [exp] } } }));
     const r3 = wikiPage(ix, `part:${R3}`);
@@ -212,7 +212,8 @@ describe("the Knowledge wiki (Q0043)", () => {
     expect(r3.infobox!.pills.map((p) => p.label)).toContain("Library page");
     const lib = wikiIndex({ dir: "libraries/demo/R", name: "R", kind: "library", readme: { description: "A resistor", manufacturer: "Acme", mpn: "R-1" }, nodes: [exp] });
     const home = wikiPage(lib, "home");
-    expect(textOf(home.blocks)).toContain("# From experience");
+    expect(textOf(home.blocks)).toContain("# Experience");
+    expect(textOf(home.blocks)).toContain("Its leads break if bent at the body.");
     expect(home.infobox!.rows).toContainEqual({ label: "Maker", value: ["Acme"] });
     expect(home.infobox!.rows).toContainEqual({ label: "Datasheet", value: ["not given"], missing: true });
     expect(wikiNav(lib).map((n) => n.key)).toContain("experience");

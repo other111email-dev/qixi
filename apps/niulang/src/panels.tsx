@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
 import { safetyOf, useViewCubeShown, boxText, TOGETHER, JustAdd, openAccount, ownerPicks, aiName, askBeforeClose, noteHint, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { said } from "@zhinu/core/words";
-import { cellNameOf, isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
+import { cellNameOf, chapterOfFile, isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { useAddons } from "./use-addons.ts";
 import { chatStore, niulangChatHost, niulangCommands, niulangChatInk } from "./chat.ts";
@@ -53,6 +53,7 @@ import { useSlicer } from "./slicer-open.ts";
 // The breadboard and its run on the 3D view (Niulang 0257): loads when a window first shows one.
 const SlicerForm = lazyPanel(() => import("./slicer-form.tsx"), "SlicerForm", null);
 const BreadboardLayer = lazyPanel(() => import("./wired/BreadboardLayer.tsx"), "BreadboardLayer");
+const KnowledgePreview = lazyPanel(() => import("./knowledge-panel.tsx"), "KnowledgePreview");
 
 /** The open item's kind, as the Items panel's heading. */
 const KIND_ONE: Record<ItemRow["cellKind"], string> = { assembly: "Assembly", system: "System", board: "Board", mechanical: "Part", cable: "Cable", software: "Software" };
@@ -391,7 +392,8 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
   useEffect(() => {
     const el = win3d.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => { setWidth(el.clientWidth); setLow(el.clientHeight > 0 && el.clientHeight < LOW); };
+    // Behind another tab it has no size: the rows and the pane stay as they were.
+    const measure = () => { if (!el.clientWidth || !el.clientHeight) return; setWidth(el.clientWidth); setLow(el.clientHeight < LOW); };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     measure();
@@ -943,6 +945,7 @@ export function FilePanel({ path, panelId }: { path: string; panelId: string }) 
   const jsonl = isJsonlFile(path);
   const [mode, setMode] = useState<"preview" | "source">("preview");
   const preview = useMemo(() => (jsonl && mode === "preview" && text !== undefined ? jsonlToMarkdown(path, text) : undefined), [jsonl, mode, text, path]);
+  const chapter = chapterOfFile(path); // a part's datasheet, registers and errata show as in the Knowledge window (Qixi Q0597)
   return (
     <div className="nl-file" data-testid="file" data-path={path}>
       <PanelInkTarget panel={panelId} view="file" title={path.split("/").pop() ?? path} />
@@ -955,7 +958,7 @@ export function FilePanel({ path, panelId }: { path: string; panelId: string }) 
         )}
         <span className="muted">{path}</span><span className="badge nl-right">read-only</span>
       </div>
-      {err ? <p className="msg-error">{err}</p> : preview !== undefined ? <Markdown className="nl-md" text={preview} /> : /\.md$/i.test(path) && shown !== undefined ? <Markdown className="nl-md" text={shown} /> : <pre className="nl-pre">{shown ?? "Loading…"}</pre>}
+      {err ? <p className="msg-error">{err}</p> : preview !== undefined ? (chapter ? <KnowledgePreview {...chapter} fallback={<Markdown className="nl-md" text={preview} />} /> : <Markdown className="nl-md" text={preview} />) : /\.md$/i.test(path) && shown !== undefined ? <Markdown className="nl-md" text={shown} /> : <pre className="nl-pre">{shown ?? "Loading…"}</pre>}
     </div>
   );
 }

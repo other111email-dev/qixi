@@ -160,9 +160,13 @@ function differences(was: string, is: string): string[] {
   return out;
 }
 
-const looks = (library: string, c: LibraryCell) => {
+/** The footprint a cell stands on: the maker's pads, else the one stored for its usual package. */
+export function cellFootprint(library: string, c: LibraryCell): string | undefined {
   const pkg = cellDefaultPackage(c) ?? Object.keys(cellPackages(c))[0], maker = makerFootprint(library, c, pkg);
-  const footprint = maker.asked && maker.why === undefined ? maker.libId : pkg ? cellPackages(c)[pkg]?.footprint : undefined;
+  return maker.asked && maker.why === undefined ? maker.libId : pkg ? cellPackages(c)[pkg]?.footprint : undefined;
+}
+const looks = (library: string, c: LibraryCell) => {
+  const footprint = cellFootprint(library, c);
   return { symbol: c.symbol, ...(footprint ? { footprint } : {}) };
 };
 

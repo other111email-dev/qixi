@@ -15,13 +15,14 @@ import { runKicadCli } from "./kicad-cli.ts";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  BLOCK_CELL, footprintLibId, blocksOf, type Cell, cellNets, flatCell, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, ensureLayoutIds, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
+  type Board, BLOCK_CELL, footprintLibId, blocksOf, type Cell, cellNets, flatCell, type Instance, alreadyRouted, carryLabels, applyCommands, applyPlaceOps, autoplace, newShorts, opTargets, rebaseOps, removesRoute, routedNets, unrouteOps, type AutoplaceHints, boardFromLayout, boxGeom, cellBox, DEFAULT_DECOUPLING_NM, ensureLayoutIds, GF180MCU, instanceBox, JLC_2LAYER, type Layout, PCB_BY_LAYERS, stackupSettings, type Technology,
   type LayoutCommand, type LayoutProvenance, LAYOUT_JSONL, LAYOUT_SCHEMA_VERSION, layoutFromBoard, migrateLayout, outlineBox, type PlaceOp, resolveRules, type RuleSet, ratsnest, ratsnestLength, TECHNOLOGIES, timeIdBase, topCell, validateLayout,
 } from "@zhinu/board";
 import { type Actor, actorKey, type CellLayoutPart, type LayoutEditResult, type LayoutHistoryEntry, type LayoutProposal, type LayoutProposalPart, type LayoutState, type Methods, type NetlistResult, type Project, isPartFootprint, sketchParts, boardSketches, boardSketchMm } from "@zhinu/core";
 import { druWithTechnology, importKicadLayout, layoutRuleFiles, technologyKicadRules, writeKicadPcb, writeStarterPcb, type StarterConnector } from "@zhinu/kicad-io";
 import { type BoardFile, importBoardFiles } from "@zhinu/kicad-io/board-files";
 import { exportsDirOf, layoutDirOf } from "./cell-views.ts";
+import { asBoardModels, type BoardStep, type PlacedModel, shapesForKicad } from "./board-models.ts";
 import { type PartFootprintFinder, writePartFootprints } from "./part-footprints.ts";
 import { appendLayoutHistory, defaultCellSource, readLayoutHistory, readLayoutProposals, readLayoutView, writeLayoutProposals, writeLayoutView, writePourStates } from "./layout-store.ts";
 import { blockNets, blockOps, cellLayoutParts, cellLayoutsText, cellParts, type OtherCells, sameNets, goneWhy, NO_PART } from "./layout-blocks.ts";
@@ -77,6 +78,10 @@ export interface LayoutEditHost {
   footprint(libId: string): string | undefined;
   /** A library part's own footprint (D0556), for the KiCad export. */
   partFootprint?: PartFootprintFinder;
+  /** The 3D models the parts show that KiCad hasn't by its own libraries (Q0593). */
+  models?(parts: Board["footprints"]): Promise<{ models: (PlacedModel[] | undefined)[] }>;
+  /** The board as a STEP assembly, ready to write (Q0593). */
+  step?(board: Board, name: string): Promise<BoardStep>;
   /** Whether this agent may edit directly (its person's agentEdits = "direct"); people always may. */
   direct(actor: Actor): boolean;
   /** Asked right before the board is changed: throws when whoever asked may not any more (an answer in a shared room that was stopped). */
@@ -1205,6 +1210,18 @@ export class LayoutEditor {
     return { rev: s.rev, text: `Kept ${decidedText.join(", ")} (${why}).${notes.length ? ` ${notes.join("; ")}.` : ""}` };
   }
 
+  /** The board and its parts' 3D shapes as one STEP assembly (Q0593). */
+  async exportStep(): Promise<Methods["layout.exportStep"]["result"]> {
+    const s = this.need(), folder = this.host.folder();
+    if (!folder || !this.host.step) throw new Error("No knowledge base folder to write into");
+    if (s.db.technology.kind !== "pcb") throw new Error("Only a circuit board has a 3D shape to export");
+    const name = (this.host.project()?.rootFile ?? "board.kicad_sch").replace(/\.kicad_sch$/, "").split("/").pop()!;
+    const made = await this.host.step(boardFromLayout(s.db), name), file = join(exportsDirOf(folder, "layout"), `${name}.step`);
+    made.write(file);
+    const without = made.without, say = without.length ? ` Without a shape: ${without.slice(0, 8).map((w) => `${w.ref} (${w.why})`).join("; ")}${without.length > 8 ? ` and ${without.length - 8} more` : ""}.` : "";
+    return { file, parts: made.parts, without, text: `Wrote ${file}: the board with ${made.parts} part${made.parts === 1 ? "" : "s"}, each under its designator.${say}${made.notes.length ? ` ${made.notes.join(". ")}.` : ""}` };
+  }
+
   /** The database as `.kicad_pcb`, optionally checked by `kicad-cli pcb drc`. */
   async exportKicad(drc: boolean): Promise<Methods["layout.exportKicad"]["result"]> {
     const s = this.need();
@@ -1213,11 +1230,15 @@ export class LayoutEditor {
     const out = exportsDirOf(folder, "layout");
     mkdirSync(out, { recursive: true });
     const name = `${(this.host.project()?.rootFile ?? "board.kicad_sch").replace(/\.kicad_sch$/, "").split("/").pop()}.kicad_pcb`;
-    const { text, warnings } = writeKicadPcb(s.db, { title: name });
+    // What each part shows in 3D goes with it, its file beside the project where KiCad hasn't it (Q0593).
+    const fps = boardFromLayout(s.db).footprints, shown = shapesForKicad(out, (await this.host.models?.(fps))?.models ?? []), nth = new Map<string, number>();
+    // Two parts may have one designator ("REF**"): the first of it on the board is the first in the file.
+    const byName = new Map(fps.map((f, i) => { const k = (nth.get(f.refdes) ?? 0) + 1; nth.set(f.refdes, k); return [`${f.refdes}#${k}`, shown[i]] as const; }));
+    const { text, warnings } = writeKicadPcb(s.db, { title: name, models: (ref, k) => asBoardModels(byName.get(`${ref}#${k}`)) });
     const file = join(out, name);
     writeFileSync(file, text);
     // Library parts' own footprints go beside the board, so KiCad finds them by their library (D0556).
-    writePartFootprints(out, [...new Set(s.db.cells.flatMap((c) => footprintLibId(c) ?? []).filter(isPartFootprint))], (id) => this.host.partFootprint?.(id));
+    writePartFootprints(out, [...new Set(s.db.cells.flatMap((c) => footprintLibId(c) ?? []).filter(isPartFootprint))], (id) => this.host.partFootprint?.(id), (id) => shown.find((m, i) => m && fps[i]!.libId === id));
     // KiCad fills zones itself, but what it opens has the copper as it stands here.
     const { bad, unsure, changed, placed } = pourProblems(s.db, pourStates(s.db, this.host.designId()!));
     if (bad.length || unsure.length || changed.length) warnings.push([...bad, ...unsure, ...changed, "The file has the pours as they are: fill the zones in KiCad (B there), or refill them here and export again."].join(" "));
@@ -1249,7 +1270,7 @@ export class LayoutEditor {
   }
 }
 
-type LayoutMethod = Extract<keyof Methods, `layout.${"get" | "start" | "edit" | "placeBySchematic" | "syncNets" | "placeCells" | "updateCells" | "undo" | "redo" | "autoplace" | "propose" | "decide" | "exportKicad" | "history" | "setTechnology" | "technologies"}`>;
+type LayoutMethod = Extract<keyof Methods, `layout.${"get" | "start" | "edit" | "placeBySchematic" | "syncNets" | "placeCells" | "updateCells" | "undo" | "redo" | "autoplace" | "propose" | "decide" | "exportKicad" | "history" | "setTechnology" | "technologies" | "exportStep"}`>;
 type Handlers = { [M in LayoutMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
 
 export function layoutEditHandlers(ed: LayoutEditor): Handlers {
@@ -1270,8 +1291,9 @@ export function layoutEditHandlers(ed: LayoutEditor): Handlers {
     "layout.decide": ({ proposal, names, decision, quote, replace, stack }, c) => ed.decide(c.actor, names, decision, { ...(proposal ? { proposal } : {}), ...(quote ? { quote } : {}), ...(replace ? { replace } : {}), ...(stack ? { stack } : {}) }),
     "layout.history": () => ed.history(),
     "layout.exportKicad": ({ drc }) => ed.exportKicad(!!drc),
+    "layout.exportStep": () => ed.exportStep(),
   };
 }
 
 /** Session methods that change the design (D0069). */
-export const LAYOUT_EDIT_CAPABILITIES = ["layout.start", "layout.setTechnology", "layout.edit", "layout.placeBySchematic", "layout.syncNets", "layout.placeCells", "layout.updateCells", "layout.undo", "layout.redo", "layout.autoplace", "layout.propose", "layout.decide", "layout.exportKicad"];
+export const LAYOUT_EDIT_CAPABILITIES = ["layout.start", "layout.setTechnology", "layout.edit", "layout.placeBySchematic", "layout.syncNets", "layout.placeCells", "layout.updateCells", "layout.undo", "layout.redo", "layout.autoplace", "layout.propose", "layout.decide", "layout.exportKicad", "layout.exportStep"];

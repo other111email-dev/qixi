@@ -8,12 +8,14 @@
  * lookup: Q0043 measures that lookup (`ms`), Ben's "if slow then not worth it" (target well under 50 ms per page).
  */
 import { isAgentRules } from "@zhinu/kb-host";
+import { buildScene, darkTheme, lightTheme, primsToSvg } from "@zhinu/render";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { type Actor, actorLabel, cellFolder, type Engine, loadProject, plainNetlist, type Probe, type Provenance, readPlainNetlist, settleVerification } from "@zhinu/core";
-import { bareCellPath, cellFolderOf, cellNameOf, KNOWLEDGE_FILES, KNOWLEDGE_HISTORY_DIR, type KnowledgeNode, parseFrontMatter, testbenchFor, wikiExport, wikiHistory, wikiIndex, wikiInfo, wikiNav, wikiPage, wikiSearch, wikiTalk, type WikiIndex, type WikiMade, type WikiModel, type WikiNetlist, type WikiSource } from "@zhinu/kb";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { LIBRARY_LINKS_FILE, type Actor, actorLabel, cellFolder, type Engine, loadProject, plainNetlist, type Probe, type Provenance, readPlainNetlist, settleVerification } from "@zhinu/core";
+import { bareCellPath, cellFolderOf, cellNameOf, type PartCircuit, partCircuit, DATASHEET_DATA_DIR, DATASHEET_RECORDS_FILE, ERRATA_FILE, REGISTERS_FILE, type WikiChapterFiles, type WikiOnBoard, KNOWLEDGE_FILES, KNOWLEDGE_HISTORY_DIR, type KnowledgeNode, parseFrontMatter, testbenchFor, wikiExport, wikiHistory, wikiIndex, wikiInfo, wikiNav, wikiPage, wikiSearch, wikiTalk, type WikiIndex, type WikiMade, type WikiModel, type WikiNetlist, type WikiSource } from "@zhinu/kb";
 import { isInside, libraryCellRel, readKnowledgeDir, readKnowledgeDirHistory, restoreKnowledgeVersion, writeNode } from "@zhinu/kb-host";
 import type { WikiCellRef, WikiMethods, WikiResult } from "@zhinu/core";
+import { homesOf, listedCells, partFolder } from "./project-copy/links.ts";
 import { probeLiveValue } from "./probe-live.ts";
 import { writerOf } from "./units.ts";
 import { readProjectDir } from "./workspace.ts";
@@ -35,7 +37,7 @@ export interface WikiHost {
   dispatch(actor: Actor, call: { type: string; args: Record<string, unknown> }, why: string): { created: string[] };
 }
 
-const isLink = (p: string) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+export const isLink = (p: string) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
 const stampOf = (p: string) => {
   try {
     const s = statSync(p);
@@ -110,6 +112,19 @@ export function wikiCellDir(host: WikiHost, ref: WikiCellRef): { abs: string; re
   return { abs, rel };
 }
 
+/** A part's datasheet, registers and errata, and the datasheet's points and tables (Qixi Q0597). Nothing through a link. */
+function chapterPaths(abs: string): string[] {
+  const v = join(abs, "views", "datasheet"), d = join(v, DATASHEET_DATA_DIR);
+  return [join(v, DATASHEET_RECORDS_FILE), join(v, REGISTERS_FILE), join(abs, "knowledge", ERRATA_FILE), ...(isLink(v) || isLink(d) ? [] : listDir(d).filter((f) => f.endsWith(".csv")).map((f) => join(d, f)))];
+}
+function chaptersOf(abs: string): WikiChapterFiles | undefined {
+  const [ds, rg, er, ...csv] = chapterPaths(abs), read = (p: string | undefined) => (p && !isLink(p) && !isLink(dirname(p)) ? readText(p) : undefined);
+  const datasheet = read(ds), registers = read(rg), errata = read(er);
+  if (!datasheet && !registers && !errata) return undefined;
+  const data = Object.fromEntries((datasheet ? csv : []).flatMap((p) => { const t = read(p); return t === undefined ? [] : [[`${DATASHEET_DATA_DIR}/${basename(p)}`, t]]; }));
+  return { ...(datasheet ? { datasheet, data } : {}), ...(registers ? { registers } : {}), ...(errata ? { errata } : {}) };
+}
+
 /** The files whose change makes a new index (knowledge, history, netlist / schematic, model, README, runs). */
 function stampsOf(abs: string): string {
   const k = join(abs, "knowledge");
@@ -125,6 +140,7 @@ function stampsOf(abs: string): string {
     stampOf(join(abs, "views", "assembly", "assembly.jsonl")),
     stampOf(join(abs, "README.md")),
     stampOf(join(abs, "views", "simulation", "runs")),
+    ...chapterPaths(abs).map(stampOf),
     listDir(join(abs, "views")).join(","),
   ];
   return parts.join("|");
@@ -244,7 +260,7 @@ function runsOf(abs: string): Record<string, string> {
 
 /** A placed part's library cell (`<library>:<cell>` → `libraries/<library>/<cell>`) and its experience records. */
 function experienceOf(ws: string, netlist: WikiNetlist | undefined): WikiSource["experience"] {
-  const out: Record<string, NonNullable<WikiSource["experience"]>[string]> = {};
+  const out: Record<string, NonNullable<WikiSource["experience"]>[string]> = {}, lists = listedCells(ws);
   for (const p of netlist?.parts ?? []) {
     // Its library part: the binding when it was placed from a library, else its library id (batch 38 trial).
     const key = p.library ?? p.libId;
@@ -254,7 +270,7 @@ function experienceOf(ws: string, netlist: WikiNetlist | undefined): WikiSource[
     const lib = key.slice(0, at);
     const name = key.slice(at + 1);
     if (/[/\\]|^\.\.?$/.test(lib)) continue; // a plain library name, never a path
-    const rel = libraryCellRel(ws, lib, cellFolder(name));
+    const rel = partFolder(ws, lists, lib, name); // also one that moved to another public library, or is listed by link (Q0577)
     const k = join(ws, rel, "knowledge");
     if (!existsSync(k) || isLink(join(ws, rel))) continue;
     try {
@@ -267,22 +283,42 @@ function experienceOf(ws: string, netlist: WikiNetlist | undefined): WikiSource[
   return out;
 }
 
-/** Testbenches that test a library part: `libraries/testbenches/*` and benches beside parts, by `tests:` or `testbench_for`. */
-function benchesOf(ws: string, rel: string, name: string, id?: string): { name: string; dir: string }[] {
-  const out: { name: string; dir: string }[] = [];
+/** The READMEs of every cell under `libraries/`. */
+function* libraryReadmes(ws: string): Generator<{ dir: string; folder: string; fm: Record<string, unknown> }> {
   const libs = join(ws, "libraries");
-  for (const lib of listDir(libs)) {
-    for (const c of listDir(join(libs, lib))) {
-      const readme = readText(join(libs, lib, c, "README.md"));
-      if (!readme) continue;
-      const fm = parseFrontMatter(readme).fm;
-      const tests = [...(Array.isArray(fm.tests) ? (fm.tests as unknown[]).map(String) : []), ...(testbenchFor(fm) ? [testbenchFor(fm)!] : [])];
-      // `tests:` names a part by its cell id (migration v21 writes `parts-gl55-gl56`), its folder or its name (batch 38 trial: the id was missed).
-      const own = bareCellPath(rel);
-      if (tests.map(bareCellPath).some((t) => t === name || t === own || (id !== undefined && t === id) || t.endsWith(`/${name}`) || t.endsWith(`:${name}`))) out.push({ name: cellNameOf(c), dir: `libraries/${lib}/${c}` });
-    }
+  for (const lib of listDir(libs)) for (const c of listDir(join(libs, lib))) {
+    const readme = readText(join(libs, lib, c, "README.md"));
+    if (readme) yield { dir: `libraries/${lib}/${c}`, folder: c, fm: parseFrontMatter(readme).fm };
   }
-  return out;
+}
+
+/** The cells that name this library part: testbenches (by `tests:` or `testbench_for`) and the circuits that show it (Q0596). */
+function aboutPart(ws: string, rel: string, name: string, id?: string): { benches: { name: string; dir: string }[]; circuits: PartCircuit[] } {
+  const benches: { name: string; dir: string }[] = [], circuits: PartCircuit[] = [];
+  for (const { dir, folder, fm } of libraryReadmes(ws)) {
+    const tests = [...(Array.isArray(fm.tests) ? (fm.tests as unknown[]).map(String) : []), ...(testbenchFor(fm) ? [testbenchFor(fm)!] : [])];
+    // `tests:` names a part by its cell id (migration v21 writes `parts-gl55-gl56`), its folder or its name (batch 38 trial: the id was missed).
+    const own = bareCellPath(rel);
+    if (tests.map(bareCellPath).some((t) => t === name || t === own || (id !== undefined && t === id) || t.endsWith(`/${name}`) || t.endsWith(`:${name}`))) benches.push({ name: cellNameOf(folder), dir });
+    const circuit = id === undefined ? undefined : partCircuit(fm, id, dir);
+    if (circuit) { const picture = sheetPicture(join(ws, dir)); circuits.push({ ...circuit, ...(picture ? { picture } : {}) }); }
+  }
+  return { benches, circuits };
+}
+
+/** A cell's first sheet as a small picture, without its notes; none when it can't be read or is too large for a page. */
+const PICTURE_MAX = 400_000;
+function sheetPicture(abs: string): PartCircuit["picture"] {
+  const sch = join(abs, "views", "schematic");
+  if (isLink(abs) || isLink(sch)) return undefined;
+  try {
+    const files = readProjectDir(sch, { remember: false });
+    if (!files) return undefined;
+    const prims = buildScene(loadProject(files).project, undefined, undefined, { notes: false }).prims.filter((p) => p.role !== "paper"), light = primsToSvg(prims, lightTheme), dark = primsToSvg(prims, darkTheme);
+    return prims.length && light.length < PICTURE_MAX ? { light, dark } : undefined;
+  } catch {
+    return undefined; // the page still names it, and its window says what is wrong
+  }
 }
 
 /** Read a cell's files into a WikiSource. */
@@ -302,13 +338,15 @@ export function wikiSourceOf(ws: string, abs: string, rel: string, engine: Engin
     const v = probeLiveValue(abs, (n as { probe?: Probe }).probe);
     if (v) live[n.id] = { value: typeof v.value === "number" ? String(Number(v.value.toPrecision(4))) : String(v.value), run: v.run, ...(v.outOfDate ? { outOfDate: true } : {}) };
   }
-  const name = str(readme.name) ?? str(readme.title) ?? rel.split("/").pop() ?? rel;
+  const about = isLib && !bench ? aboutPart(ws, rel, cellNameOf(rel), str(readme.id)) : undefined;
+  const read = chaptersOf(abs), chapters = read && about?.circuits.length ? { ...read, circuits: about.circuits } : read;
+  const name = str(readme.name) ?? str(readme.title) ?? cellNameOf(rel);
   return {
     dir: rel, name, kind: bench ? "testbench" : isLib ? "library" : "project", readme, nodes, history,
     ...(netlist ? { netlist } : {}), ...(model ? { model } : {}),
-    views: listDir(join(abs, "views")), runs, live,
+    views: listDir(join(abs, "views")), runs, live, ...(chapters ? { chapters } : {}),
     ...(!isLib && netlist ? { experience: experienceOf(ws, netlist) } : {}),
-    ...(isLib && !bench ? { benches: benchesOf(ws, rel, rel.split("/").pop() ?? name, str(readme.id)) } : {}),
+    ...(about ? { benches: about.benches } : {}),
   };
 }
 
@@ -337,14 +375,15 @@ function runFiles(runDir: string): string[] {
  * testbenches that name it.
  */
 function liveWatch(ws: string, abs: string, src: WikiSource): string[] {
-  const out = new Set<string>();
+  const out = new Set<string>(), lists = listedCells(ws);
+  if (src.netlist) for (const l of listDir(join(ws, "libraries"))) out.add(join(ws, "libraries", l, LIBRARY_LINKS_FILE));
   for (const p of src.netlist?.parts ?? []) {
     const key = p.library ?? p.libId;
     const at = key.indexOf(":");
     if (at <= 0 || /[/\\]|^\.\.?$/.test(key.slice(0, at))) continue;
-    // Both names its folder can have (`X.cell`, and `X` from before Qixi Q0585): one that isn't there yet can come as either.
-    const cell = bareCellPath(libraryCellRel(ws, key.slice(0, at), cellFolder(key.slice(at + 1))));
-    for (const dir of [cellFolderOf(cell), cell]) {
+    // Both names its folder can have (`X.cell`, and `X` from before Qixi Q0585), in every library it may be in: one that isn't there yet can come as either.
+    const name = key.slice(at + 1), cells = homesOf({ library: key.slice(0, at), cell: name }, lists).filter((l) => !/[/\\]|^\.\.?$/.test(l)).map((l) => bareCellPath(libraryCellRel(ws, l, cellFolder(name))));
+    for (const dir of cells.flatMap((cell) => [cellFolderOf(cell), cell])) {
       const k = join(ws, dir, "knowledge");
       out.add(k);
       for (const f of KNOWLEDGE_FILES) out.add(join(k, f));
@@ -357,6 +396,7 @@ function liveWatch(ws: string, abs: string, src: WikiSource): string[] {
     if (typeof run === "string" && run.length >= 8) for (const [uuid, f] of Object.entries(src.runs ?? {})) if (uuid.startsWith(run)) used.add(f);
   }
   for (const f of used) for (const x of runFiles(join(runs, f))) out.add(x);
+  for (const x of src.chapters?.circuits ?? []) out.add(join(ws, x.dir, "views", "schematic", "schematic.jsonl"));
   if (src.kind === "library") {
     const libs = join(ws, "libraries");
     for (const lib of listDir(libs)) {
@@ -393,18 +433,32 @@ export function wikiHandlers(host: WikiHost): Handlers {
     const { ix, readMs } = wikiIndexOf(host.workspace()!, abs, rel, isOpen(abs) ? host.engine() : undefined);
     return { abs, rel, ix, readMs };
   };
+  /** The pins of a library part that the open cell has joined to something, by name and number: its errata come first. */
+  const onBoard = (rel: string): WikiOnBoard | undefined => {
+    const abs = host.openCell(), ws = host.workspace(), at = /^libraries\/([^/]+)\/(.+)$/.exec(rel);
+    if (!abs || !ws || !at || abs === join(ws, rel)) return undefined;
+    const ix = wikiIndexOf(ws, abs, relative(ws, abs).split(sep).join("/"), host.engine()).ix, joined = new Map((ix.src.netlist?.nets ?? []).map((n) => [n.name, n.pins.length]));
+    const pins = new Set<string>(), lists = listedCells(ws);
+    for (const p of ix.src.netlist?.parts ?? []) {
+      const [library, ...rest] = (p.library ?? p.libId).split(":");
+      if (rest.length && !/[/\\]|^\.\.?$/.test(library!) && partFolder(ws, lists, library!, rest.join(":")) === rel) for (const pin of p.pins) if ((joined.get(pin.net) ?? 0) > 1) pins.add(pin.pin).add(pin.name);
+    }
+    pins.delete("");
+    return pins.size ? { cell: ix.src.name, pins: [...pins].sort() } : undefined;
+  };
   return {
     "knowledge.wiki": ({ dir, cell, page, tab, search }): WikiResult => {
       const { abs, rel, ix, readMs } = open({ ...(dir ? { dir } : {}), ...(cell ? { cell } : {}) });
+      const board = page?.startsWith("errata") ? onBoard(rel) : undefined;
       const t0 = performance.now();
-      const p = wikiPage(ix, page ?? "home");
+      const p = wikiPage(ix, page ?? "home", board), nav = wikiNav(ix, p.key, board);
       const ms = Math.round((performance.now() - t0) * 100) / 100;
       return {
-        dir: rel, name: ix.src.name, kind: ix.src.kind, open: isOpen(abs), nav: wikiNav(ix), page: p, ms, readMs,
+        dir: rel, name: ix.src.name, kind: ix.src.kind, open: isOpen(abs), nav, page: p, ms, readMs,
         ...(tab === "talk" ? { talk: wikiTalk(ix, p) } : {}),
         ...(tab === "history" ? { history: wikiHistory(ix, p).map(({ after, ...r }) => ({ ...r, ...(after ? { after } : {}) })) } : {}),
         ...(tab === "info" ? { info: wikiInfo(ix, p) } : {}),
-        ...(search ? { hits: wikiSearch(ix, search) } : {}),
+        ...(search ? { hits: wikiSearch(ix, search, 30, page) } : {}),
       };
     },
     "knowledge.talk": async ({ dir, cell, page, text, title, topic, record, resolves }, client) => {

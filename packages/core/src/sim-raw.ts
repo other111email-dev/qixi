@@ -153,3 +153,27 @@ export function writeRaw(plots: RawPlot[]): string {
   }
   return out.join("\n") + "\n";
 }
+
+/** Every host has it; core's types don't (D0019), as with TextDecoder in plot-raw.ts. */
+declare const TextEncoder: new () => { encode(text: string): Uint8Array };
+
+/** The same in ngspice's binary form, as Qixi's own runs are written (D0587): a third of the text's size. */
+export function writeRawBinary(plots: RawPlot[]): Uint8Array {
+  const parts: Uint8Array[] = [];
+  for (const p of plots) {
+    const head = [`Title: ${p.title}`, `Date: `, `Plotname: ${p.plotname}`, `Flags: ${p.complex ? "complex" : "real"}`, `No. Variables: ${p.vectors.length}`, `No. Points: ${p.points}`, "Variables:", ...p.vectors.map((v, i) => `\t${i}\t${v.name}\t${v.type}`), "Binary:", ""];
+    parts.push(new TextEncoder().encode(head.join("\n")));
+    const per = p.complex ? 2 : 1, d = new DataView(new ArrayBuffer(p.points * p.vectors.length * per * 8));
+    let at = 0;
+    for (let k = 0; k < p.points; k++) for (const v of p.vectors) {
+      d.setFloat64(at, v.real[k] ?? NaN, true);
+      if (p.complex) d.setFloat64(at + 8, v.imag?.[k] ?? 0, true);
+      at += per * 8;
+    }
+    parts.push(new Uint8Array(d.buffer));
+  }
+  const out = new Uint8Array(parts.reduce((n, x) => n + x.length, 0));
+  let at = 0;
+  for (const x of parts) (out.set(x, at), (at += x.length));
+  return out;
+}

@@ -83,9 +83,9 @@ export function digestLibraries(gz: Uint8Array): Record<string, Incoming> {
   for (const library of Object.keys(libraries).sort((a, b) => Number(b === SHARED_PARTS) - Number(a === SHARED_PARTS))) {
     const readme = libraries[library]!.find((e) => e.path === "README.md" && e.type === "file");
     if (library !== SHARED_PARTS) {
-      // Its own page, by the same rules as the shared parts'.
+      // Its own page, by the same rules as the shared parts': it is out already, so the public format before this one is read too.
       if (!readme) throw new SharedLibraryError(`The library was refused: ${library}: the library's README is missing. Nothing was taken.`);
-      const wrong = checkLibrary([asShared(readme, library)]).problems[0];
+      const wrong = checkLibrary([asShared(readme, library)], { released: true }).problems[0];
       if (wrong) throw new SharedLibraryError(`The library was refused: ${library}/${plain(wrong.path)}: ${plain(wrong.message)}. Nothing was taken.`);
       if (frontMatter(utf8(readme)).fm?.["name"] !== library) throw new SharedLibraryError(`The library was refused: ${library}/README.md: the library's name isn't ${library}. Nothing was taken.`);
     }

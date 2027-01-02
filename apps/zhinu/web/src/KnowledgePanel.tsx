@@ -6,12 +6,15 @@
  * Showing never moves the view (Q0044): Show selects and marks on the schematic, off screen an edge marker; a part or
  * net page marks it the same way. A cell that isn't the open one opens first (its schematic window), then shows.
  */
-import { type Anchor, datasheetTarget, type WikiAct } from "@zhinu/core";
-import { KnowledgeWindow, type KnowledgeTarget } from "@qixi/workbench";
+import { cellNameOf, type Anchor, datasheetTarget, type WikiAct, type WikiCurve } from "@zhinu/core";
+import { curvePlot } from "@zhinu/core/curve-plot";
+import { type CircuitActs, KnowledgeChapter, KnowledgeWindow, type KnowledgeTarget } from "@qixi/workbench";
 import type { IDockviewPanelProps } from "dockview-react";
-import { useRef } from "react";
+import { type ReactNode, useMemo, useRef } from "react";
+import { copyCircuit, openCircuit } from "./circuit-open.ts";
 import { useZhinu } from "./context.tsx";
 import { revealInExplorer } from "./explorer-reveal.ts";
+import { openKnowledge } from "./knowledge-open.ts";
 import { openLibrary } from "./library-open.ts";
 import { openAssembly, openDrawing, openIn3D, openSketchOf } from "./other-app.ts";
 import { showOnSchematic } from "./show.ts";
@@ -20,12 +23,12 @@ import { openTab } from "./workbench/tabs.ts";
 
 export { KNOWLEDGE_EVENT, openKnowledge } from "./knowledge-open.ts";
 
-export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
+/** What a pill or an acting link does in Zhinü. */
+function useWikiActs() {
   const z = useZhinu();
   const zNow = useRef(z);
   zNow.current = z;
   const client = z.src.client;
-  const target = p.params ?? {};
   const say = (text: string) => toast(text);
 
   const showRefs = async (refs: string[], ids: string[]) => {
@@ -85,8 +88,7 @@ export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
         return say(`${cell.name} has no schematic here.`);
       }
       case "library": {
-        const parts = a.dir.split("/");
-        return openLibrary({ library: parts[1], cell: parts.slice(2).join("/") });
+        return openLibrary({ library: a.dir.split("/")[1], cell: cellNameOf(a.dir) });
       }
       case "assembly": {
         // Its schematic first, as from the Workspace: what is clicked in one is marked in the other (Q0099).
@@ -110,13 +112,46 @@ export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget>) {
     }
   };
 
+  return onAct;
+}
+
+/** A figure of a datasheet in the Plot window, with its zoom, cursors and CSV. */
+const openCurve = (c: WikiCurve, part: string) => {
+  const data = curvePlot(c, part);
+  openTab({ tab: "plot", data, curve: data.title!, title: data.title! });
+};
+
+/** A part's example circuit or block diagram (Qixi Q0596) in the schematic window, to look at; an example as a cell of one's own. */
+function useCircuitActs(): CircuitActs {
+  const z = useZhinu(), now = useRef(z);
+  now.current = z;
+  return useMemo(() => ({
+    open: (c) => openCircuit(c.cell, c.drawing === "application"),
+    copy: (c) => void copyCircuit(now.current, c.cell),
+  }), []);
+}
+
+/** A page as the Preview of its file, `datasheet.jsonl`, `registers.jsonl` or `errata.jsonl` (Qixi Q0597). */
+export function KnowledgePreview(p: { dir: string; page: string; bar: ReactNode; fallback: ReactNode }) {
+  return <KnowledgeChapter {...p} client={useZhinu().src.client} onAct={useWikiActs()} onCurve={openCurve} circuits={useCircuitActs()} openPage={(page) => openKnowledge({ dir: p.dir, page })} />;
+}
+
+/** The Datasheet window (Qixi Q0597): the same, over the part's datasheet view. */
+export const DatasheetPanel = (p: IDockviewPanelProps<KnowledgeTarget>) => <KnowledgePanel {...p} datasheet />;
+
+export function KnowledgePanel(p: IDockviewPanelProps<KnowledgeTarget> & { datasheet?: boolean }) {
+  const z = useZhinu(), onAct = useWikiActs(), circuits = useCircuitActs();
   return (
     <KnowledgeWindow
-      client={client}
-      target={target}
+      client={z.src.client}
+      target={p.params ?? {}}
       mode={z.prefs.wikiIndexes ?? "list"}
       setMode={(m) => z.setPrefs({ wikiIndexes: m })}
       onAct={onAct}
+      onCurve={openCurve}
+      circuits={circuits}
+      datasheet={p.datasheet ?? false}
+      openOther={openKnowledge}
       onTitle={(t) => p.api.setTitle(t)}
     />
   );

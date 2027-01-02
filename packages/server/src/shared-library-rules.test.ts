@@ -3,12 +3,12 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CATEGORIES, LIBRARY_SCHEMA_VERSION, loadLibrary, QUANTITIES, UNIT_ATOMS } from "@zhinu/core";
+import { CATEGORIES, JlcClass, LIBRARY_SCHEMA_VERSION, loadLibrary, QUANTITIES, UNIT_ATOMS } from "@zhinu/core";
 import { CHAPTERS, DATASHEET_RECORDS_SCHEMA_VERSION, PART_CLASSES, RECORD_KINDS, TOPICS, VIEW_NAMES } from "@zhinu/kb";
 import { isLibraryFolder, readLibraryFolderFiles } from "@zhinu/kb-host";
 import { describe, expect, it } from "vitest";
 import source from "./shared-library/SOURCE.json" with { type: "json" };
-import { checkLibrary, FORMAT, FORMATS, LIBRARY_FORMAT, type LibraryEntry, PART_FILES, RECORDS, spiceProblem, VIEWS, WORDS } from "./shared-library/rules.mjs";
+import { checkLibrary, FORMAT, FORMATS, JLC_CLASSES, LIBRARY_FORMAT, type LibraryEntry, PART_FILES, RECORDS, spiceProblem, VIEWS, WORDS } from "./shared-library/rules.mjs";
 
 const fixtures = fileURLToPath(new URL("../../../fixtures/shared-library/", import.meta.url));
 const parts = join(fixtures, "parts");
@@ -72,6 +72,41 @@ describe("the shared library's rules in Qixi", () => {
     // KiCad's libraries are named only in the pull request check's list; here such a sample is refused for its id.
     if (rule === "kicad-symbol") expect(rules).not.toEqual([]);
     else expect(rules).toContain(rule);
+  });
+
+  /** The good part with one file's text changed. */
+  const changed = (path: string, f: (text: string) => string): LibraryEntry[] => {
+    expect(good.some((e) => e.path === path)).toBe(true);
+    return good.map((e) => { if (e.path !== path) return e; const b = Buffer.from(f(Buffer.from(e.read()).toString("utf8"))); return { ...e, size: b.length, read: () => b }; });
+  };
+  const ENTRY = "LDR-EX1/views/models/fitted/entry.json";
+  const results = (f: (v: { modelHash: string; checks: { id: string; points: Record<string, unknown>[] }[] }) => void) => changed(ENTRY, (t) => { const d = JSON.parse(t); f(d.validation); return JSON.stringify(d); });
+  const problems = (l: LibraryEntry[], released: boolean) => checkLibrary(l, { released }).problems.map((p) => p.rule);
+
+  it("note a released part's results in an older form, and refuse them in a part that isn't out yet", () => {
+    for (const k of ["got", "error", "relError", "allowed", "from", "pass"]) {
+      const older = results((v) => v.checks.forEach((c) => c.points.forEach((q) => delete q[k])));
+      expect(problems(older, false), k).toEqual(["results"]);
+      expect(problems(older, true), k).toEqual([]);
+      expect(checkLibrary(older, { released: true }).notes.map((n) => n.message).join(), k).toContain("older form");
+    }
+  });
+
+  it("refuse other faults in the results, released or not", () => {
+    for (const released of [false, true]) {
+      expect(problems(results((v) => { v.modelHash = "0000000000000000"; }), released)).toContain("results");
+      expect(problems(results((v) => { v.checks.pop(); }), released)).toContain("results");
+      expect(problems(results((v) => { v.checks[0]!.points[0]!["expect"] = 1; }), released)).toContain("results");
+      expect(problems(results((v) => { v.checks[0]!.points[0]!["got"] = "6000"; }), released)).toContain("results"); // there, but no number
+    }
+  });
+
+  it("know the classes Qixi writes as identity.jlc, and no others", () => {
+    expect(JLC_CLASSES).toEqual(JlcClass.options);
+    const csv = "LDR-EX1/views/datasheet/data/family.csv"; // the sample's table of variants
+    const classed = (c: string) => changed(csv, (t) => t.trimEnd().split("\n").map((l, i) => `${l},${i ? c : "identity.jlc"}`).join("\n"));
+    for (const c of [...JLC_CLASSES, ""]) expect(problems(classed(c), false), c).toEqual([]);
+    expect(problems(classed("cheap"), false)).toEqual(["record"]);
   });
 
   it("give the reason for unsafe SPICE", () => {

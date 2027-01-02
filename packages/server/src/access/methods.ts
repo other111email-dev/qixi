@@ -41,7 +41,7 @@ export const METHOD_ACCESS = {
   // A project's file (Q0063): taking one in is the owner's, since a simulation in it may run commands on this computer. So are chats, and a folder of the server's disk.
   "project.copy.make": "editor", "project.copy.read": "editor", "project.copy.start": "owner", "project.copy.add": "owner", "project.copy.look": "owner", "project.copy.take": "owner", "project.copy.drop": "editor",
   "cell.named": "viewer", // the list of cells says as much
-  "cell.create": "editor", "cell.updateParts": "editor", "cell.saveSymbol": "editor", "cell.removeSymbol": "editor", "cell.setRow": "editor", "cell.removeRow": "editor", "cell.exportNetlist": "editor", "cell.export": "editor", "cell.exportPdf": "editor",
+  "cell.create": "editor", "cell.copy": "editor", "cell.updateParts": "editor", "cell.saveSymbol": "editor", "cell.removeSymbol": "editor", "cell.setRow": "editor", "cell.removeRow": "editor", "cell.exportNetlist": "editor", "cell.export": "editor", "cell.exportPdf": "editor",
   "cell.importNetlist": "editor", // its text; a path is the owner's (GUARDS)
   "cell.importProject": "owner", "cell.importAltium": "owner", "cell.importPads": "owner", "cell.importOrcad": "owner", "cell.reimport": "owner", "cell.setLinked": "owner", "cell.move": "owner",
   "features.list": "viewer", "features.set": "owner", "features.decide": "owner",
@@ -116,7 +116,7 @@ export const METHOD_ACCESS = {
   "libraries.shared": "owner", "libraries.getShared": "owner", "libraries.declineShared": "owner", // downloads, and writes a library
   "masks.list": "viewer", "masks.evaluate": "viewer", "masks.unmasked": "viewer", "masks.check": "viewer", "masks.bindBest": "editor",
   "masks.set": "owner", "masks.none": "owner", "masks.put": "owner", "masks.inventory.set": "owner", "masks.inventory.import": "owner", "masks.refresh": "owner",
-  "models3d.list": "viewer", "models3d.get": "viewer", "models3d.chosenFor": "viewer", "models3d.fetchKicad": "owner", "models3d.add": "owner", "models3d.check": "owner", "models3d.choose": "owner", "models3d.generate": "owner", "models3d.verify": "owner",
+  "models3d.list": "viewer", "models3d.get": "viewer", "models3d.chosenFor": "viewer", "models3d.cell": "viewer", "models3d.fetchKicad": "owner", "models3d.add": "owner", "models3d.check": "owner", "models3d.choose": "owner", "models3d.place": "owner", "models3d.generate": "owner", "models3d.verify": "owner",
   "parts.search": "owner", "parts.get": "viewer", "parts.remember": "owner", "parts.providers": "owner", "parts.setKey": "owner", "parts.testKey": "owner", "parts.removeKey": "owner", "parts.jlcList.status": "viewer", "parts.jlcList.import": "owner", "parts.jlcList.clear": "owner",
   "partsPolicy.get": "viewer", "partsPolicy.set": "owner",
   "datasheet.text": "viewer", "datasheet.get": "viewer", "datasheet.list": "viewer", "datasheet.derived": "viewer", "datasheet.checks": "viewer", "datasheet.view": "viewer", "datasheet.claims": "viewer", "datasheet.symbol.list": "viewer", "datasheet.footprint.list": "viewer",
@@ -124,7 +124,7 @@ export const METHOD_ACCESS = {
 
   // The layout.
   "layout.file": "viewer", "layout.fills": "viewer", "layout.step": "viewer", "layout.get": "viewer", "layout.history": "viewer", "layout.technologies": "viewer", "layout.technology.list": "viewer", "layout.technology.get": "viewer", "layout.measure": "viewer", "layout.measure.get": "viewer", "layout.drc.get": "viewer", "layout.drc.rules": "viewer", "layout.fab.get": "viewer", "layout.pour.list": "viewer", "layout.route.rules": "viewer",
-  "layout.start": "editor", "layout.setTechnology": "editor", "layout.edit": "editor", "layout.placeBySchematic": "editor", "layout.syncNets": "editor", "layout.placeCells": "editor", "layout.updateCells": "editor", "layout.undo": "editor", "layout.redo": "editor", "layout.autoplace": "editor", "layout.propose": "editor", "layout.decide": "editor", "layout.exportKicad": "editor", "layout.placement.plan": "editor",
+  "layout.start": "editor", "layout.setTechnology": "editor", "layout.edit": "editor", "layout.placeBySchematic": "editor", "layout.syncNets": "editor", "layout.placeCells": "editor", "layout.updateCells": "editor", "layout.undo": "editor", "layout.redo": "editor", "layout.autoplace": "editor", "layout.propose": "editor", "layout.decide": "editor", "layout.exportKicad": "editor", "layout.exportStep": "editor", "layout.placement.plan": "editor",
   "layout.measure.keep": "editor", "layout.measure.remove": "editor", "layout.pour.fill": "editor", "layout.teardrops": "editor", "layout.stitch": "editor", "layout.review": "editor", "layout.drc.run": "editor", "layout.drc.waive": "editor", "layout.drc.keepWaiver": "editor", "layout.drc.unwaive": "editor",
   "layout.route.plan": "editor", "layout.route.autoroute": "editor", "layout.route.exportDsn": "editor",
   "layout.route.importSes": "editor", "layout.fab.write": "editor", // a path or folder is the owner's (GUARDS)
@@ -170,7 +170,7 @@ export const METHOD_ACCESS = {
 
 /** Work that can keep a core busy: on a server, one of these at a time for each person who isn't an owner (Limits.longWork). */
 export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
-  "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.teardrops", "layout.stitch", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
+  "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.teardrops", "layout.stitch", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad", "layout.exportStep",
   "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "parasitics.run", "knowledge.wikiExport", "kb.check",
   "project.copy.make", "addons.tool.run", "tasks.changes", "datasheet.read", "models3d.check", "models3d.generate",
 ]);
@@ -271,6 +271,8 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
     const path = String(p["path"]);
     // A shape in a library of the knowledge base, which `models3d.chosenFor` names (0550): as they may read any file there.
     if (/^libraries\/.+\.(step|stp|stpz|wrl)$/i.test(path) && plainRelativePath(path)) return readable({ root: "kb", path }, c);
+    // The same of a shared part's version a design was made with (Q0573): what the library held, kept under `_kb`.
+    if (/^_kb\/shared-versions\/[^/]+\/\d+\/.+\.(step|stp)$/i.test(path) && plainRelativePath(path) && c.kbPath("kb", path) === path) return;
     if (!/^\$\{(KICAD\d*_3DMODEL_DIR|KISYS3DMOD|KIPRJMOD)\}\//.test(path) || path.split(/[\\/]/).includes("..") || !/\.(step|stp|stpz|wrl)$/i.test(path)) refuse("That 3D model file");
   },
   // Settings → Python names a program of the server's that runs their setup's outputs, and whether it is contained.

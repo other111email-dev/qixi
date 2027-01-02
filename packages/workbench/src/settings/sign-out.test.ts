@@ -1,6 +1,9 @@
 /** Signing a device out (Qixi Q0058): what waited in the chat goes from the browser, but only once the device is signed out. */
 import { afterEach, expect, it, vi } from "vitest";
 
+// Each test loads the modules anew; on a slow machine, the first time, that alone takes over the usual 5 s, and the late one then runs into the next.
+vi.setConfig({ testTimeout: 30_000 });
+
 afterEach(() => (vi.useRealTimers(), vi.unstubAllGlobals(), vi.doUnmock("../chat/chat-kept.ts")));
 const failed = (notSent: boolean) => async () => { throw Object.assign(new Error("Connection closed"), { notSent }); };
 

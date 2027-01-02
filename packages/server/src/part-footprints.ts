@@ -8,7 +8,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isPartFootprint, type Library, makerFootprint, makerPackages, PART_FOOTPRINT_LIB, standAlike, type PartFootprint, type Project } from "@zhinu/core";
+import { type FootprintModel, isPartFootprint, type Library, makerFootprint, makerPackages, PART_FOOTPRINT_LIB, standAlike, type PartFootprint, type Project } from "@zhinu/core";
 import { parseFootprint, writeFootprint } from "@zhinu/kicad-io";
 import { footprintText } from "./export.ts";
 import { fpLibTableWith } from "./datasheet-footprint.ts";
@@ -64,14 +64,20 @@ const SAME_PLACE = 1;
 
 /**
  * The `.kicad_mod` text. KiCad's 3D model of the same package comes with it where KiCad's footprint is here and every
- * pad lies where its own does: a footprint drawn the other way round would have the model turned.
+ * pad lies where its own does: a footprint drawn the other way round would have the model turned. `own`: the part's own
+ * shape instead (Q0593).
  */
-export function partFootprintText(fp: PartFootprint | undefined): string | undefined {
+export function partFootprintText(fp: PartFootprint | undefined, own?: readonly FootprintModel[]): string | undefined {
   if (!fp) return undefined;
-  const text = writeFootprint(fp), kicad = fp.from.kicad && footprintText(fp.from.kicad), theirs = kicad ? parseFootprint(kicad) : undefined;
+  const text = writeFootprint(fp);
+  if (own?.length) return withModels(text, own);
+  const kicad = fp.from.kicad && footprintText(fp.from.kicad), theirs = kicad ? parseFootprint(kicad) : undefined;
   if (!theirs?.models?.length || !standAlike(fp.pads, theirs.pads.filter((p) => p.copper)) || !fp.pads.every((p) => theirs.pads.some((k) => k.number === p.number && Math.hypot(k.x - p.x, k.y - p.y) <= SAME_PLACE))) return text;
+  return withModels(text, theirs.models);
+}
+function withModels(text: string, own: readonly FootprintModel[]): string {
   const nums = (v: { x: number; y: number; z: number }) => `(xyz ${v.x} ${v.y} ${v.z})`;
-  const models = theirs.models.map((m) => `\t(model "${m.path}"\n\t\t(offset ${nums(m.offset)})\n\t\t(scale ${nums(m.scale)})\n\t\t(rotate ${nums(m.rotate)})\n\t)\n`).join("");
+  const models = own.map((m) => `\t(model "${m.path}"\n\t\t(offset ${nums(m.offset)})\n\t\t(scale ${nums(m.scale)})\n\t\t(rotate ${nums(m.rotate)})\n\t)\n`).join("");
   return text.replace(/\)\s*$/, () => `${models})\n`);
 }
 
@@ -79,8 +85,8 @@ export function partFootprintText(fp: PartFootprint | undefined): string | undef
 export const partFootprintsUsed = (project: Pick<Project, "sheets">): string[] =>
   [...new Set(Object.values(project.sheets).flatMap((d) => d.symbols.map((s) => (s.fields["Footprint"] ?? "").trim())).filter(isPartFootprint))].sort();
 
-/** Write them into a KiCad project folder; returns the ids nobody has. */
-export function writePartFootprints(outDir: string, ids: readonly string[], find: PartFootprintFinder): string[] {
+/** Write them into a KiCad project folder, each with its part's own 3D shape where it has one (`models`, Q0593); returns the ids nobody has. */
+export function writePartFootprints(outDir: string, ids: readonly string[], find: PartFootprintFinder, models?: (libId: string) => FootprintModel[] | undefined): string[] {
   const missing: string[] = [];
   let wrote = false;
   for (const id of ids) {
@@ -91,7 +97,7 @@ export function writePartFootprints(outDir: string, ids: readonly string[], find
     }
     const dir = join(outDir, `${PART_FOOTPRINT_LIB}.pretty`);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, `${fp.name}.kicad_mod`), partFootprintText(fp)!);
+    writeFileSync(join(dir, `${fp.name}.kicad_mod`), partFootprintText(fp, models?.(id))!);
     wrote = true;
   }
   if (wrote) {
