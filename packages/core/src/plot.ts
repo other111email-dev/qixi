@@ -92,6 +92,9 @@ const twoLevelOf = new WeakMap<readonly number[], { x: readonly number[]; yes: b
  * its kind stay samples. The limits (levels 5 % of the span wide, at most 10 % of the time between them, 1 % for a
  * single edge, so an RC's step isn't one) are chosen, not taken from a standard.
  */
+/** What `looksDigital` says of a trace that is an outline of a longer one, as the whole of it was judged (D0587). */
+export const sayDigital = (x: readonly number[], y: readonly number[], yes: boolean) => void twoLevelOf.set(y, { x, yes });
+
 export function looksDigital(x: readonly number[], y: readonly number[]): boolean {
   const kept = twoLevelOf.get(y);
   if (kept?.x === x) return kept.yes;
@@ -435,18 +438,33 @@ export function plotColumns(text: string, names: string[]): PlotData {
  */
 export function alignPlot(p: PlotData): { x: number[]; ys: (number | null)[][] } {
   if (!p.traces.some((t) => t.x)) return { x: p.x.values, ys: p.traces.map((t) => t.y.map((v) => (Number.isFinite(v) ? v : null))) };
-  const xs = new Set<number>(p.x.values);
-  for (const t of p.traces) for (const v of t.x ?? []) xs.add(v);
-  const x = [...xs].filter(Number.isFinite).sort((a, b) => a - b);
-  const index = new Map(x.map((v, i) => [v, i]));
+  // Each x once, however many traces share it: two runs of some ten thousand points are merged at every tick (D0587).
+  const own = [...new Set([p.x.values, ...p.traces.flatMap((t) => (t.x ? [t.x] : []))])];
+  const all = new Float64Array(own.reduce((n, v) => n + v.length, 0));
+  let n = 0;
+  for (const v of own) for (const at of v) if (Number.isFinite(at)) all[n++] = at;
+  const sorted = all.subarray(0, n).sort(), x: number[] = [];
+  for (const v of sorted) if (v !== x[x.length - 1]) x.push(v);
+  /** Where each of an x's values is in the merged one; -1 for none. */
+  const places = new Map(own.map((v) => {
+    let i = 0;
+    return [v, v.map((at) => {
+      if (!Number.isFinite(at)) return -1;
+      // Nearly always one on from the last; else looked up (an XY curve goes back and forth).
+      for (let k = 0; k < 8 && i < x.length; k++, i++) if (x[i] === at) return i;
+      let lo = 0, hi = x.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (x[mid]! < at) lo = mid + 1;
+        else hi = mid;
+      }
+      return (i = lo);
+    })] as const;
+  }));
   const ys = p.traces.map((t) => {
     const out: (number | null)[] = new Array<number | null>(x.length).fill(null);
-    const tx = t.x ?? p.x.values;
-    tx.forEach((xv, i) => {
-      const at = index.get(xv);
-      const v = t.y[i]!;
-      if (at !== undefined && Number.isFinite(v)) out[at] = v;
-    });
+    const at = places.get(t.x ?? p.x.values)!;
+    for (let i = 0; i < at.length; i++) if (at[i]! >= 0 && Number.isFinite(t.y[i])) out[at[i]!] = t.y[i]!;
     return out;
   });
   return { x, ys };
@@ -580,6 +598,19 @@ export function plotToCsv(p: PlotData, opts: { traces?: string[]; provenance?: s
 export function differenceTrace(p: PlotData, a: number, b: number): PlotTrace {
   const ta = p.traces[a]!, tb = p.traces[b]!;
   const xa = ta.x ?? p.x.values, xb = tb.x ?? p.x.values;
-  const yb = tb.y.map((v) => (Number.isFinite(v) ? v : null));
-  return { name: `${ta.name} − ${tb.name}`, ...(ta.unit ? { unit: ta.unit } : {}), x: xa, y: ta.y.map((v, i) => v - (pointAt(tb, xb, yb, xa[i]!) ?? NaN)) };
+  const made = (y: number[]): PlotTrace => ({ name: `${ta.name} − ${tb.name}`, ...(ta.unit ? { unit: ta.unit } : {}), x: xa, y });
+  const rises = (x: number[]) => x.every((v, i) => !i || v >= x[i - 1]!);
+  if (tb.cut || tb.warning || !rises(xa) || !rises(xb)) {
+    const yb = tb.y.map((v) => (Number.isFinite(v) ? v : null));
+    return made(ta.y.map((v, i) => v - (pointAt(tb, xb, yb, xa[i]!) ?? NaN)));
+  }
+  // Both run forward: once along b beside a, its points with no value passed over.
+  let lo = -1, hi = 0;
+  return made(ta.y.map((v, i) => {
+    const at = xa[i]!;
+    while (hi < xb.length && (xb[hi]! < at || !Number.isFinite(tb.y[hi]))) (Number.isFinite(tb.y[hi]) && (lo = hi), hi++);
+    if (hi >= xb.length) return NaN;
+    if (xb[hi] === at) return v - tb.y[hi]!;
+    return lo < 0 ? NaN : v - (tb.y[lo]! + ((at - xb[lo]!) / (xb[hi]! - xb[lo]!)) * (tb.y[hi]! - tb.y[lo]!));
+  }));
 }

@@ -8,6 +8,7 @@ import { whiteboardItem } from "./stores.ts";
 import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
 import { safetyOf, useViewCubeShown, boxText, TOGETHER, JustAdd, openAccount, ownerPicks, aiName, askBeforeClose, noteHint, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
+import { said } from "@zhinu/core/words";
 import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { useAddons } from "./use-addons.ts";
@@ -42,7 +43,6 @@ import { firstDrawn } from "./session.ts";
 import { ROW_ICON } from "./icons.tsx";
 import { ViewInk } from "./view-ink-layer.tsx";
 import { camTick, type CamTick, useCamTick, useValue } from "./view-stores.ts";
-import { PointersIn3d } from "./people-pointers.tsx";
 import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "@qixi/view3d/viewer";
 import { makeHighlights } from "./make-open.ts";
 import { onBreadboard } from "./workspace-rows.ts";
@@ -389,8 +389,7 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
   useEffect(() => {
     const el = win3d.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    // Behind another tab it has no size: the rows and the pane stay as they were.
-    const measure = () => { if (!el.clientWidth || !el.clientHeight) return; setWidth(el.clientWidth); setLow(el.clientHeight < LOW); };
+    const measure = () => { setWidth(el.clientWidth); setLow(el.clientHeight > 0 && el.clientHeight < LOW); };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     measure();
@@ -616,7 +615,7 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
     {/* The white row: the cell as a pill (batch 26 d14, M1 §3 mark 1). */}
     <CellRow searchFirst={searchFirst} find={bench || benchHere ? find : undefined} rows={folds ? (
       <div className="nl-low-rows" role="group" aria-label="Rows to show" data-testid="low-rows">
-        {ROWS.filter((r) => has[r]).map((r) => <button key={r} type="button" className={`chip${shows(r) ? " on" : ""}`} aria-pressed={shows(r)} onClick={() => flip(r)}>{r}</button>)}
+        {ROWS.filter((r) => has[r]).map((r) => <button key={r} type="button" className={`chip${shows(r) ? " on" : ""}`} aria-pressed={shows(r)} onClick={() => flip(r)}>{said(r)}</button>)}
       </div>
     ) : undefined} />
     <section className={`nl-view with-pane${ROWS.filter((r) => !shows(r)).map((r) => ` no-${r.toLowerCase()}`).join("")}`}>
@@ -657,7 +656,6 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
         {!bench && model?.kind === "assembly" && <MateLayer host={host} />}
         {!bench && model?.kind === "item" && <DrawModelLayer ink={ink} host={host} />}
         {!bench && model && <FollowCam tick={tick}>{(cam) => <><DimLabels cam={cam} /><ToleranceLabel cam={cam} /></>}</FollowCam>}
-        {!no3d && (bench ? s.selected : model?.id) && <FollowCam tick={tick}>{() => <PointersIn3d on={`${bench ? "breadboard" : "3d"}:${bench ? s.selected : model!.id}`} host={host} built={built} />}</FollowCam>}
         {!no3d && cubeShown && <ViewCubeControls viewer={viewer} hot={cubeHot} />}
         {/* A tool belongs to the 3D window in front (batch 26 N3): its card shows there only. */}
         {!bench && s.slot.front && <MeasureCard host={host} />}

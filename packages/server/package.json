@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./features": "./src/features.ts",
+    "./board-models": "./src/board-models.ts",
     "./access": "./src/access/store.ts",
     "./leave-for-good": "./src/leave-for-good.ts",
     "./own-keys": "./src/ai/own-keys.ts",
@@ -27,6 +28,7 @@
     "./gate": "./src/access/gate.ts",
     "./connect-offer": "./src/connect/offer.ts",
     "./page": "./src/access/page.ts",
+    "./chinese": "./src/access/chinese.ts",
     "./safety": "./src/safety/index.ts",
     "./sign-in-with": "./src/access/services.ts",
     "./forget": "./src/access/forget.ts",

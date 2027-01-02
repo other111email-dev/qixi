@@ -21,7 +21,7 @@ export function pointWords(req: PointRequest, delivered: number, pages: readonly
   if (said.length && pages.every((p) => !p.found || p.found.covered)) return said.join(" ");
   if (said.length) return `${said.join(" ")} You didn't press it: the person does. Your words stand beside buttons of the bar only; elsewhere it says to read the button first.`;
   const p = pages.find((x) => x.there?.length) ?? pages[0]!;
-  return `Nothing is called ${asked}, so nothing is ringed. There is: ${p.there?.length ? list(p.there) : "nothing with a name"}. Open windows: ${p.windows?.length ? list(p.windows) : "none"}.${(p.tabs ?? []).map((t) => ` ${list(t)} are tabs of one window, ${list(t.slice(0, 1))} in front.`).join("")}${p.phone ? ' It is a phone or tablet: other windows are opened from "Windows" at the bottom.' : " A window that isn't open has its button in the bar."}`;
+  return `Nothing is called ${asked}, so nothing is ringed. There is: ${p.there?.length ? list(p.there) : "nothing with a name"}. Open windows: ${p.windows?.length ? list(p.windows) : "none"}.${p.phone ? ' It is a phone or tablet: other windows are opened from "Windows" at the bottom.' : " A window that isn't open has its button in the bar."}`;
 }
 
 export async function pointAt(ctx: ToolContext, req: PointRequest): Promise<string> {

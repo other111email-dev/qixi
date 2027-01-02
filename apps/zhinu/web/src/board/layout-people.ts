@@ -9,7 +9,7 @@ import { others } from "../people.tsx";
 import { type BoardMarker, type BoardViewer, type OverlayView, PEOPLE_MARKS } from "./api.ts";
 import { highlightStrings } from "./link-viewer.ts";
 
-/** On the layout: a ring round each part, a frame round each pad the others have selected, and their pointers, in 2D and in 3D (Q0584). */
+/** On the layout: a ring round each part, a frame round each pad the others have selected, and their pointers in 2D. */
 export function useLayoutPeople(viewer: BoardViewer, client: SessionClient | undefined, people: PersonHere[], board: Board | undefined, project: () => Project | undefined, dark: boolean): void {
   useEffect(() => {
     if (!board || !people.length) return;
@@ -54,14 +54,12 @@ export function useLayoutPeople(viewer: BoardViewer, client: SessionClient | und
       if (at?.view === "layout" || was?.view === "layout") viewer.repaintOverlays();
     });
     const offDraw = viewer.addOverlay((ctx, v: OverlayView) => {
+      if (v.mode !== "2d") return;
       const css = getComputedStyle(document.documentElement);
-      // Where they are, for the browser tests: a canvas says nothing about what is on it.
-      const drawn: Record<string, [number, number]> = {};
       for (const [person, at] of pointers) {
         const p = now.current.find((x) => x.person === person && !x.you);
-        const q = at.view === "layout" && p ? v.project({ x: at.x, y: at.y }, v.side, at.z) : undefined;
+        const q = at.view === "layout" && p ? v.project({ x: at.x, y: at.y }, v.side) : undefined;
         if (!q || !p) continue;
-        drawn[person] = [Math.round(q.x), Math.round(q.y)];
         const color = css.getPropertyValue(`--person-${p.colour}`).trim(), ink = css.getPropertyValue("--person-ink").trim();
         ctx.save();
         ctx.translate(q.x, q.y);
@@ -81,7 +79,6 @@ export function useLayoutPeople(viewer: BoardViewer, client: SessionClient | und
         ctx.fillText(person, 17, 25);
         ctx.restore();
       }
-      ctx.canvas.dataset.pointers = JSON.stringify(drawn);
     });
     return () => {
       offPointer();

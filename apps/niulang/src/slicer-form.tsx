@@ -167,7 +167,6 @@ function Through({ paths }: { paths: SliceLayers }) {
     const w = first.current?.ownerDocument.defaultView ?? window;
     let id = 0, was = 0;
     const step = (now: number) => {
-      if (s.viewer.current?.seen === false) return (was = now, void (id = w.requestAnimationFrame(step))); // behind another tab it waits
       const by = was ? Math.min(0.1, (now - was) / LAYER_MS) : 0;
       was = now;
       setAt((a) => (a.f + by < 1 ? { ...a, f: a.f + by } : a.layer < last ? { layer: a.layer + 1, f: 0 } : { ...a, f: 1 }));

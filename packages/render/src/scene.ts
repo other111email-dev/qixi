@@ -133,6 +133,8 @@ export interface ExplodedBox {
   top: string;
   box: { min: Point; max: Point };
   level: number;
+  /** Its own sheet's coordinates on the shown sheet: a point (x, y) is drawn at (x·k + dx, y·k + dy) (D0586). */
+  place: { k: number; dx: number; dy: number };
 }
 
 const DEFAULT_WIDTH = 0.1524; // 6 mil, KiCad's default line width
@@ -561,7 +563,8 @@ function emitSheet(project: Project, doc: SheetDoc, path: string, explode: Explo
     const f = (q: Point): Point => ({ x: q.x * k + ox, y: q.y * k + oy });
     const placed: Placement = at ? { f: (q) => at.f(f(q)), k: k * at.k } : { f, k };
     emitSheet(project, child, childPath, explode, levels - 1, level + 1, exploded, boxes, out, top ?? s.uuid, placed, childOwn);
-    exploded.push({ path: childPath, top: top ?? s.uuid, box: here(box), level: level + 1 });
+    const zero = placed.f({ x: 0, y: 0 });
+    exploded.push({ path: childPath, top: top ?? s.uuid, box: here(box), level: level + 1, place: { k: placed.k, dx: zero.x, dy: zero.y } });
   });
   if (!afterDone) for (const p of own.after) put(p);
 }

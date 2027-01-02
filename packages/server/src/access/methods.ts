@@ -72,7 +72,7 @@ export const METHOD_ACCESS = {
   "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.bom": "viewer", "view.setLocal": "viewer", "view.point": "viewer", "view.pointed": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
   "steps.resolve": "viewer", "steps.get": "viewer", "steps.show": "editor", "steps.clear": "editor",
   "plot.windows": "viewer", "plot.names": "viewer", "plot.runFile": "viewer", "plot.why": "viewer",
-  "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer",
+  "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer", "plot.run.open": "viewer", "plot.run.columns": "viewer",
 
   // Whose AI people use (ai/host.ts): the owner's list, keys and limits; everyone's own choice and keys. People only, by the handlers.
   "ai.state": "owner", "ai.offered": "owner", "ai.key.save": "owner", "ai.key.remove": "owner", "ai.model.save": "owner", "ai.model.remove": "owner", "ai.model.limits": "owner", "ai.person": "owner", "ai.more": "owner", "ai.off": "owner",
@@ -116,7 +116,7 @@ export const METHOD_ACCESS = {
   "libraries.shared": "owner", "libraries.getShared": "owner", "libraries.declineShared": "owner", // downloads, and writes a library
   "masks.list": "viewer", "masks.evaluate": "viewer", "masks.unmasked": "viewer", "masks.check": "viewer", "masks.bindBest": "editor",
   "masks.set": "owner", "masks.none": "owner", "masks.put": "owner", "masks.inventory.set": "owner", "masks.inventory.import": "owner", "masks.refresh": "owner",
-  "models3d.list": "viewer", "models3d.get": "viewer", "models3d.chosenFor": "viewer", "models3d.fetchKicad": "owner", "models3d.add": "owner", "models3d.check": "owner", "models3d.choose": "owner", "models3d.generate": "owner", "models3d.verify": "owner",
+  "models3d.list": "viewer", "models3d.get": "viewer", "models3d.chosenFor": "viewer", "models3d.cell": "viewer", "models3d.fetchKicad": "owner", "models3d.add": "owner", "models3d.check": "owner", "models3d.choose": "owner", "models3d.place": "owner", "models3d.generate": "owner", "models3d.verify": "owner",
   "parts.search": "owner", "parts.get": "viewer", "parts.remember": "owner", "parts.providers": "owner", "parts.setKey": "owner", "parts.testKey": "owner", "parts.removeKey": "owner", "parts.jlcList.status": "viewer", "parts.jlcList.import": "owner", "parts.jlcList.clear": "owner",
   "partsPolicy.get": "viewer", "partsPolicy.set": "owner",
   "datasheet.text": "viewer", "datasheet.get": "viewer", "datasheet.list": "viewer", "datasheet.derived": "viewer", "datasheet.checks": "viewer", "datasheet.view": "viewer", "datasheet.claims": "viewer", "datasheet.symbol.list": "viewer", "datasheet.footprint.list": "viewer",
@@ -124,7 +124,7 @@ export const METHOD_ACCESS = {
 
   // The layout.
   "layout.file": "viewer", "layout.fills": "viewer", "layout.step": "viewer", "layout.get": "viewer", "layout.history": "viewer", "layout.technologies": "viewer", "layout.technology.list": "viewer", "layout.technology.get": "viewer", "layout.measure": "viewer", "layout.measure.get": "viewer", "layout.drc.get": "viewer", "layout.drc.rules": "viewer", "layout.fab.get": "viewer", "layout.pour.list": "viewer", "layout.route.rules": "viewer",
-  "layout.start": "editor", "layout.setTechnology": "editor", "layout.edit": "editor", "layout.placeBySchematic": "editor", "layout.syncNets": "editor", "layout.placeCells": "editor", "layout.updateCells": "editor", "layout.undo": "editor", "layout.redo": "editor", "layout.autoplace": "editor", "layout.propose": "editor", "layout.decide": "editor", "layout.exportKicad": "editor", "layout.placement.plan": "editor",
+  "layout.start": "editor", "layout.setTechnology": "editor", "layout.edit": "editor", "layout.placeBySchematic": "editor", "layout.syncNets": "editor", "layout.placeCells": "editor", "layout.updateCells": "editor", "layout.undo": "editor", "layout.redo": "editor", "layout.autoplace": "editor", "layout.propose": "editor", "layout.decide": "editor", "layout.exportKicad": "editor", "layout.exportStep": "editor", "layout.placement.plan": "editor",
   "layout.measure.keep": "editor", "layout.measure.remove": "editor", "layout.pour.fill": "editor", "layout.teardrops": "editor", "layout.stitch": "editor", "layout.review": "editor", "layout.drc.run": "editor", "layout.drc.waive": "editor", "layout.drc.keepWaiver": "editor", "layout.drc.unwaive": "editor",
   "layout.route.plan": "editor", "layout.route.autoroute": "editor", "layout.route.exportDsn": "editor",
   "layout.route.importSes": "editor", "layout.fab.write": "editor", // a path or folder is the owner's (GUARDS)
@@ -170,7 +170,7 @@ export const METHOD_ACCESS = {
 
 /** Work that can keep a core busy: on a server, one of these at a time for each person who isn't an owner (Limits.longWork). */
 export const LONG_WORK: ReadonlySet<string> = new Set<keyof Methods>([
-  "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.teardrops", "layout.stitch", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad",
+  "layout.route.plan", "layout.route.autoroute", "layout.route.exportDsn", "layout.fab.write", "fab.jlc", "layout.drc.run", "layout.pour.fill", "layout.teardrops", "layout.stitch", "layout.review", "layout.autoplace", "layout.step", "layout.exportKicad", "layout.exportStep",
   "cell.export", "cell.exportPdf", "faults.generate", "faults.fmeaReport", "parasitics.run", "knowledge.wikiExport", "kb.check",
   "project.copy.make", "addons.tool.run", "tasks.changes", "datasheet.read", "models3d.check", "models3d.generate",
 ]);
@@ -252,6 +252,8 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   "files.write": readable,
   "files.fabView": (p, c) => readable({ ...p, root: "design" }, c),
   "plot.big.open": (p, c) => plotFile(p["fileId"], c),
+  "plot.run.open": (p, c) => plotFile(p["fileId"], c),
+  "plot.run.columns": (p, c) => plotFile(p["fileId"], c),
   "plot.why": (p, c) => plotFile(p["fileId"], c),
   "plot.names": (p, c) => plotFile(p["file"], c),
   "cell.importNetlist": without("path", "Reading a file from the server's disk"),
@@ -269,6 +271,8 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
     const path = String(p["path"]);
     // A shape in a library of the knowledge base, which `models3d.chosenFor` names (0550): as they may read any file there.
     if (/^libraries\/.+\.(step|stp|stpz|wrl)$/i.test(path) && plainRelativePath(path)) return readable({ root: "kb", path }, c);
+    // The same of a shared part's version a design was made with (Q0573): what the library held, kept under `_kb`.
+    if (/^_kb\/shared-versions\/[^/]+\/\d+\/.+\.(step|stp)$/i.test(path) && plainRelativePath(path) && c.kbPath("kb", path) === path) return;
     if (!/^\$\{(KICAD\d*_3DMODEL_DIR|KISYS3DMOD|KIPRJMOD)\}\//.test(path) || path.split(/[\\/]/).includes("..") || !/\.(step|stp|stpz|wrl)$/i.test(path)) refuse("That 3D model file");
   },
   // Settings → Python names a program of the server's that runs their setup's outputs, and whether it is contained.

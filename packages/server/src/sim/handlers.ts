@@ -583,7 +583,7 @@ export function simHandlers(host: SimHost): Handlers {
     const wantsOp = rd.analyses.some((x) => x.a?.kind === "op") || (rd.ownControl && out.plots.some((p) => /^operating point/i.test(p.plotname)));
     const dcFail = dcSolveFailed(out.log);
     if (out.stopped) error = `stopped: ${out.stopped}`;
-    else if (out.timedOut) error = "ngspice took too long and was stopped";
+    else if (out.timedOut) error = `ngspice took longer than ${out.log.match(/Zhinü: ngspice took longer than (\d+ s)/)?.[1] ?? "it may"} and was stopped`;
     else if (out.crashed) error = `${out.crashed}. ${plain(problems(out.log))}`.trim();
     else if (/error: circuit not parsed/i.test(out.log)) error = `ngspice couldn't read the circuit. ${plain(problems(out.log))}`.trim();
     else if (wantsOp && dcFail) error = `${dcFail}, so no values are shown. ${plain(problems(out.log))}`.trim();

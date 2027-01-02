@@ -28,7 +28,6 @@ import { type CommandDef, KeyStrip, registerCommands, setSituation } from "@qixi
 import { type DrawingAnswer, isStandardView, outlineOf, SCALES, scaleWords, type ViewPick } from "@niulang/core";
 import { inView as inCellView } from "@zhinu/core";
 import { useNiulang } from "./state.tsx";
-import { useFlatPointers } from "./people-pointers.tsx";
 
 /** The window's own keys (not rebindable yet: listed in the hotkey index through the commands below). */
 const KEYS = { dimension: "m", diameter: "enter", radius: "r", remove: "delete", svg: "s", pdf: "p", dxf: "x", fit: "f", section: "c", detail: "e", cutaway: "b", apply: "enter", vertical: "v", horizontal: "h", turn: "t", larger: "+", smaller: "-", same: "0", done: "escape" } as const;
@@ -40,7 +39,6 @@ type Pick = { line: number; view: string; circle: boolean };
 
 export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitle(t: string): void }) {
   const s = useNiulang();
-  const others = useFlatPointers(`drawing:${id}`);
   const [a, setA] = useState<DrawingAnswer>();
   const [err, setErr] = useState<string>();
   const [tool, setTool] = useState<Tool | undefined>();
@@ -213,9 +211,8 @@ export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitl
     setDrag([s]);
   }
   function move(e: React.PointerEvent) {
-    const s = onSheet(e);
-    others.point(s);
-    if (s && drag) setDrag(tool === "detail" ? [drag[0]!, s] : [...drag, s]);
+    const s = drag && onSheet(e);
+    if (s) setDrag(tool === "detail" ? [drag[0]!, s] : [...drag, s]);
   }
   function up() {
     if (!drag) return;
@@ -286,7 +283,7 @@ export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitl
     <div className="nl-drawing" ref={box} tabIndex={0} onKeyDown={key} onFocus={() => setSituation(situation)} data-testid="drawing-window">
       {err && <div className="nl-error" role="alert"><span className="level-fail">✕</span> {err}</div>}
       <div className="nl-drawing-sheet" onWheel={(e) => { if (e.ctrlKey) { e.preventDefault(); setZoom((z) => Math.min(8, Math.max(0.5, z * (e.deltaY < 0 ? 1.1 : 1 / 1.1)))); } }}>
-        {a && <div className="nl-drawing-stack" style={{ width: `${zoom * 100}%` }}><div ref={sheet} className={`nl-drawing-paper${tool ? " picking" : ""}${tool === "detail" || (tool === "cutaway" && !outline) ? " dragging" : ""}`} onClick={click} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => others.point(undefined)} onPointerCancel={() => setDrag(undefined)} dangerouslySetInnerHTML={{ __html: a.svg.replace(/ width="[\d.]+mm" height="[\d.]+mm"/, ' width="100%"') }} />
+        {a && <div className="nl-drawing-stack" style={{ width: `${zoom * 100}%` }}><div ref={sheet} className={`nl-drawing-paper${tool ? " picking" : ""}${tool === "detail" || (tool === "cutaway" && !outline) ? " dragging" : ""}`} onClick={click} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(undefined)} dangerouslySetInnerHTML={{ __html: a.svg.replace(/ width="[\d.]+mm" height="[\d.]+mm"/, ' width="100%"') }} />
           {/* What is being drawn: a detail's circle, a cut-away's loop, where a section goes through. */}
           {(drag || outline || cut) && <svg className="nl-drawing-ghost" viewBox={`0 0 ${a.sheet[0]} ${a.sheet[1]}`} aria-hidden="true">
             <g transform={`translate(0 ${a.sheet[1]}) scale(1 -1)`}>
@@ -295,8 +292,7 @@ export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitl
               {outline && <polygon points={outline.mark.map((p) => p.join(",")).join(" ")} />}
               {cut && <circle cx={cut.mark[0]} cy={cut.mark[1]} r={1.5} />}
             </g>
-          </svg>}
-          {others.layer((p) => ({ x: `${(p[0] / a.sheet[0]) * 100}%`, y: `${(1 - p[1] / a.sheet[1]) * 100}%` }))}</div>}
+          </svg>}</div>}
       </div>
       <div className="nl-drawing-info muted" data-testid="drawing-info">
         {note ?? a?.text}

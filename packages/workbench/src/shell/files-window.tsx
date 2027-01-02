@@ -15,7 +15,7 @@ import { KbRow } from "../kbs/KbRow.tsx";
 import { usePhoneLayout } from "./narrow.ts";
 import { closePanel } from "./before-close.ts";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
-import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useSyncExternalStore } from "react";
 
 /** The Files window's dock panel id, in both apps. */
 export const FILES_PANEL = "explorer";
@@ -102,18 +102,12 @@ function FilesTabs({ front }: { front?: () => void }) {
 }
 
 /** The window's two tabs, in its bar (drawn by `WindowTab` for `FILES_PANEL`). */
-export function FilesWindowTab({ api, containerApi, hideClose }: IDockviewPanelHeaderProps & { hideClose: boolean }) {
+export function FilesWindowTab({ api, hideClose }: IDockviewPanelHeaderProps & { hideClose: boolean }) {
   // A phone's window has no title (Q0126): its two tabs are in the window.
   const narrow = usePhoneLayout() && api.location.type !== "popout";
   // dockview makes the window's tab a role="tab"; with the two tabs inside it, it is only their frame (no tab in a tab),
   // so "the Files tab" is this window's Files tab and nothing else.
-  const frame = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const say = () => frame.current?.closest(".dv-tab")?.setAttribute("role", "presentation");
-    say();
-    const moved = containerApi.onDidMovePanel(say); // a moved tab is a new element
-    return () => moved.dispose();
-  }, [containerApi]);
+  const frame = useCallback((el: HTMLDivElement | null) => el?.closest(".dv-tab")?.setAttribute("role", "presentation"), []);
   return (
     <div ref={frame} className="dv-default-tab files-tab" role="tablist" aria-label="Workspace and Files">
       {!narrow && <FilesTabs front={() => api.setActive()} />}

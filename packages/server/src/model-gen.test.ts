@@ -86,23 +86,26 @@ describe.skipIf(!have)("generated models on KiCad's footprints (installed KiCad 
     const r = await h["models3d.generate"]({ footprint: fp, value: "1k", mpn: "C21190", choose: { reason: "shows the 102 marking", differsBecause: "KiCad's model has no printed code" } }, agent);
     expect(r.chosen).toMatchObject({ mpn: "C21190", model: r.record.id, differsBecause: "KiCad's model has no printed code" });
     expect(r.record.name).toBe("R_0603_1608Metric_102.step");
-    const v = h["models3d.chosenFor"]({ parts: [{ footprint: fp, mpns: ["C21190"] }, { footprint: fp, mpns: ["C99"] }, { footprint: "Resistor_SMD:R_0402_1005Metric" }] }, agent) as { chosen: ({ path: string; placement?: unknown; mpn?: string } | null)[] };
+    const v = await h["models3d.chosenFor"]({ parts: [{ footprint: fp, mpns: ["C21190"] }, { footprint: fp, mpns: ["C99"] }, { footprint: "Resistor_SMD:R_0402_1005Metric" }] }, agent);
     expect(v.chosen[0]).toMatchObject({ path: r.record.file, mpn: "C21190", placement: { offset: { x: 0, y: 0, z: 0 } } });
     expect(v.chosen[1]).toBeNull(); // no footprint-wide choice yet
     expect(v.chosen[2]).toBeNull();
   }, 60_000);
 
-  it("with nothing chosen, a part's own shape from its library cell is drawn, only when made for this footprint (0550)", () => {
+  it("with nothing chosen, a part's own shape from its library cell is drawn, only when made for this footprint (0550)", async () => {
     const fp = "LED_SMD:LED_0603_1608Metric", file = "libraries/shared/X/views/3d/imported/X-3d.step";
     mkdirSync(join(ws, dirname(file)), { recursive: true });
     writeFileSync(join(ws, file), generateModel(fp, libs.get(fp)!, { colour: "green" }).step);
     const own = modelRecordHandlers({ workspace: () => ws, footprint: (id) => libs.get(id), changed: () => {}, cellModel: (ref) => (ref === "D1" ? file : undefined) });
-    const ask = (footprint: string, ref: string) => (own["models3d.chosenFor"]({ parts: [{ footprint, ref }] }, agent) as { chosen: ({ path: string } | null)[] }).chosen[0];
-    expect(ask("LED_SMD:LED_0805_2012Metric", "D1")).toBeNull();
-    expect(ask(fp, "D2")).toBeNull();
-    expect(ask(fp, "D1")).toMatchObject({ path: file, placement: { offset: { x: 0, y: 0, z: 0 } } });
+    const ask = async (footprint: string, ref: string) => (await own["models3d.chosenFor"]({ parts: [{ footprint, ref }] }, agent)).chosen[0];
+    expect(await ask("LED_SMD:LED_0805_2012Metric", "D1")).toBeNull();
+    expect(await ask(fp, "D2")).toBeNull();
+    expect(await ask(fp, "D1")).toMatchObject({ path: file, placement: { offset: { x: 0, y: 0, z: 0 } } });
+    // A STEP nobody can read: the part shows what it showed before, and the answer says why (Q0593).
     writeFileSync(join(ws, file), "ISO-10303-21; a maker's");
-    expect(ask(fp, "D1")).toBeNull();
+    const r = await own["models3d.chosenFor"]({ parts: [{ footprint: fp, ref: "D1" }] }, agent);
+    expect(r.chosen[0]).toBeNull();
+    expect(r.unplaced).toMatchObject([{ ref: "D1", why: expect.stringContaining("can't be read") }]);
   });
 
   it("refuses footprints no generator covers, saying which exist", () => {

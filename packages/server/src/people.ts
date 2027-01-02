@@ -104,14 +104,11 @@ export function smallEnough(what: string, list: unknown): void {
 /** A pointer as the others get it: only the fields it has, checked, since it goes straight to other people's pages. */
 export function pointerAt(at: unknown): PointerAt | null {
   if (at === null) return null;
-  const p = at as Partial<Record<"view" | "path" | "on" | "part" | "x" | "y" | "z", unknown>> | undefined;
+  const p = at as Partial<Record<"view" | "path" | "x" | "y", unknown>> | undefined;
   if (p && typeof p === "object" && Number.isFinite(p.x) && Number.isFinite(p.y)) {
     const x = p.x as number, y = p.y as number;
     if (p.view === "schematic" && typeof p.path === "string" && p.path.length <= MAX_TEXT) return { view: "schematic", path: p.path, x, y };
-    const z = Number.isFinite(p.z) ? { z: p.z as number } : {};
-    if (p.view === "layout") return { view: "layout", x, y, ...z };
-    const text = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= MAX_TEXT;
-    if (p.view === "window" && text(p.on) && (p.part === undefined || text(p.part))) return { view: "window", on: p.on, x, y, ...z, ...(p.part === undefined ? {} : { part: p.part }) };
+    if (p.view === "layout") return { view: "layout", x, y };
   }
-  throw new Error("pointer.set: at is { view: \"schematic\", path, x, y }, { view: \"layout\", x, y, z? }, { view: \"window\", on, x, y, z?, part? } or null");
+  throw new Error("pointer.set: at is { view: \"schematic\", path, x, y }, { view: \"layout\", x, y } or null");
 }

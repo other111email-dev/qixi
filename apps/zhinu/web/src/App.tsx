@@ -4,6 +4,7 @@
  * tabs, or popped out into separate windows
  * (other monitors). dockview (MIT) handles the layout.
  */
+import { said } from "@zhinu/core/words";
 import { endedWords, lostRun } from "./code/lost-run.ts";
 import { useLibraryFromUrl } from "./library-cells.ts";
 import { clockWords, setClockChoice, beginNotices, TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
@@ -35,7 +36,7 @@ import { type PlacePick, placePick } from "./place-pick.ts";
 import { isThreeD, openThreeD } from "./three-d-open.ts";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
-import { askBeforeClose, closePanel, applyViewCube, looksOnly, useConnectionLost } from "@qixi/workbench";
+import { askBeforeClose, closePanel, applyLanguage, applyViewCube, looksOnly, useConnectionLost } from "@qixi/workbench";
 import { CODE_EVENT, type CodeRequest } from "./code/open.ts";
 import { allDrafts, bringBack, filePlace, keptText, mayLose, useDraft, useKeptWords } from "./code/drafts.ts";
 import { openIn3D } from "./other-app.ts";
@@ -70,7 +71,7 @@ import { bomViews } from "./table/bom-view-store.ts";
 import { isNiulangWindow, NIULANG_LIBRARY, NIULANG_WINDOW_EVENT, type NiulangWindowRequest, openNiulangWindow, planThreeD, THREE_D_ADDON, THREE_D_EVENT, THREE_D_IDS, type ThreeDParams, type ThreeDRequest } from "./three-d-open.ts";
 import { threeDKeys, threeDWindows } from "./three-d-windows.ts";
 import type { KnowledgeTarget } from "@qixi/workbench";
-import { CHAT_PANEL, drawMode, FilesWindow, filesWindow, keptChatWidth, cellName, dropOverlay, narrowWindow, OwnWindow, phoneDevice, phoneDock, phoneSide, popOut, rememberedChatWidth, usePhoneLayout, useLeavesMarker, setUpWindow, setUpWindows, ShellBar, useDrawing, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
+import { CHAT_PANEL, drawMode, FilesWindow, filesWindow, keptChatWidth, cellName, narrowWindow, phoneDevice, phoneDock, phoneSide, popOut, rememberedChatWidth, usePhoneLayout, useLeavesMarker, setUpWindow, setUpWindows, ShellBar, useDrawing, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from "@qixi/workbench";
 import { fileEntryOfChoice } from "./open-choice.ts";
 import { UniversalInk } from "./ink/UniversalInk.tsx";
@@ -587,15 +588,15 @@ function splitFileId(id: string): { prefix: string; path: string } {
 
 /** Short message at the bottom of the window. */
 function toast(text: string) {
-  window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
+  window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: said(text) }));
 }
 
 /** The cell a `?bom=<cell>` link names, until it is opened. Read as the page loads: opening a design writes the address anew without it. */
 let bomLink = new URLSearchParams(location.search).get("bom");
 
 /**
- * Each view opens in its own window (D0079): one panel per group, so the "tab" is the window's title
- * bar; the person may drag it into another's bar, to be a tab there (D0595). Its buttons, in words: pop out to a separate window (another screen), maximise, close; in a
+ * Each view is its own window (D0079): one panel per group, so the "tab" is the window's title
+ * bar. Its buttons, in words: pop out to a separate window (another screen), maximise, close; in a
  * pop-out, dock (back into the layout) and close. No Float (D0168). The title tab and the buttons are the
  * shell's since batch 11 (@qixi/workbench WindowTab, windowActions; D0255).
  */
@@ -604,27 +605,31 @@ const isSheetPanel = (id: string | null | undefined) => !!id && id.startsWith("s
 const isFilePanel = (id: string | null | undefined) => !!id && id.startsWith("file:");
 /** A table's tab (D0141): every table is a tab of one table viewer window, like files (D0139). */
 const isTablePanel = (id: string | null | undefined) => !!id && id.startsWith("table:");
-/** The window new ones of a kind join as tabs: one that holds only that kind, the one in front first. */
-const windowOfOnly = (d: DockviewApi, kind: (id: string) => boolean) => {
-  const groups = d.groups.filter((g) => g.panels.length > 0 && g.panels.every((p) => kind(p.id)));
-  return groups.find((g) => g.api.isActive) ?? groups[0];
-};
 
 /** The dock's look (D0079): the spaced themes give gaps between windows; our colours are in style.css. */
 const dockTheme = (dark: boolean, phone: boolean): DockviewTheme => ({ ...(dark ? themeAbyssSpaced : themeLightSpaced), gap: phone ? 0 : 10 });
 
 /**
  * The window buttons (Pop out, Maximise / Restore, Close; Dock and Close in a pop-out) are the shell's
- * (@qixi/workbench windows.tsx, batch 11 item 8, D0255), and Own window where a window holds several tabs (D0595); a
- * window of sheets alone has Tile sheets in its place.
+ * (@qixi/workbench windows.tsx, batch 11 item 8, D0255); Zhinü adds its own two before them: Tile sheets
+ * and Own window.
  */
 function ZhinuWindowExtras({ group }: IDockviewHeaderActionsProps) {
-  if (group.panels.length < 2 || !group.panels.every((p) => isSheetPanel(p.id))) return <OwnWindow group={group} />;
   return (
+    <>
+      {group.panels.length > 1 && group.panels.every((p) => isSheetPanel(p.id)) && (
         <button className="dock-wide" title="Give each sheet its own window, tiled, to see them side by side" onClick={() => {
           const [, ...rest] = group.panels;
           for (const p of rest) p.api.moveTo({ group, position: group.api.width >= group.api.height ? "right" : "bottom" });
         }} aria-label="Tile sheets">Tile sheets</button>
+      )}
+      {group.panels.length > 1 && (group.panels.every((p) => isFilePanel(p.id)) || group.panels.every((p) => isTablePanel(p.id))) && (
+        <button className="dock-wide" title="Move the tab in front to a window of its own, beside this one, to see two side by side (or drag its tab out)" onClick={() => {
+          const p = group.activePanel;
+          if (p) p.api.moveTo({ group, position: group.api.width >= group.api.height ? "right" : "bottom" });
+        }} aria-label="Own window">Own window</button>
+      )}
+    </>
   );
 }
 const POPOUTS = { popoutUrl: kbAddress("/popout.html"), toast };
@@ -661,7 +666,8 @@ export function App() {
     } else {
       // Text files share one viewer window, as tabs like an editor (D0139, superseding D0079 for files):
       // a new file joins the file window in front (or the first one), else gets a window of its own.
-      const into = windowOfOnly(d, isFilePanel);
+      const fileGroups = d.groups.filter((g) => g.panels.length > 0 && g.panels.every((p) => isFilePanel(p.id)));
+      const into = fileGroups.find((g) => g.api.isActive) ?? fileGroups[0];
       if (into) {
         d.addPanel({ id, component: "file", title: fileId.split("/").pop()!, params, position: { referenceGroup: into, direction: "within" } });
         return;
@@ -690,14 +696,6 @@ const SIDE_PANELS: Record<PanelKind, { title: string; direction: "left" | "right
   settings: { title: "Settings", direction: "right", width: 560 },
   account: { title: ACCOUNT_TITLE, direction: "right", width: 560 },
 };
-/**
- * A side window that keeps its width: in the layout (not popped out) and holding nothing but side windows. Of several as
- * tabs of one another (D0595) the first says the width; not where the app itself folded one in (Q0034).
- */
-function sideWindow(d: DockviewApi, id: string) {
-  const g = d.getPanel(id)?.group;
-  return g && g.api.location.type === "grid" && !g.element.dataset["folded"] && g.panels[0]?.id === id && g.panels.every((p) => p.id in SIDE_PANELS) ? g : undefined;
-}
 /** A phone-sized window: side panels open as full-width tabs beside the schematic instead of squeezing it (D0050). */
 export const narrow = narrowWindow;
 /**
@@ -931,7 +929,8 @@ function showTab(d: DockviewApi, req: OpenTab) {
   }
   // Tables share one viewer window, as tabs (D0141, like files in D0139): a new table joins the table window in front (or the first one).
   if (req.tab === "table") {
-    const into = windowOfOnly(d, isTablePanel);
+    const groups = d.groups.filter((g) => g.panels.length > 0 && g.panels.every((x) => isTablePanel(x.id)));
+    const into = groups.find((g) => g.api.isActive) ?? groups[0];
     if (into) return void d.addPanel({ id, component: "table", title, params: req, position: { referenceGroup: into, direction: "within" } });
   }
   // The Plot window docks to the Lab console's right (batch 26 d12, M3), so the pair reads like the Lab mockup:
@@ -1027,8 +1026,8 @@ function useDockMemory(api: React.RefObject<DockviewApi | null>, ready: boolean,
     // The side windows keep the widths they came back at (the keeper in onReady would put the defaults back).
     setTimeout(() => {
       for (const id of Object.keys(SIDE_PANELS)) {
-        const g = sideWindow(d, id);
-        if (g) sideWidths.current[id] = g.api.width;
+        const g = d.getPanel(id)?.group;
+        if (g && g.api.location.type === "grid" && g.panels.every((p) => p.id === id)) sideWidths.current[id] = g.api.width;
       }
     }, 0);
   }, [ready, z.prefsLive, !!z.features, cell]);
@@ -1278,7 +1277,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if ((kind as string) === "layout") return void (api.current && showBoard(api.current, "board", srcNow.current.designId));
       const m = offPanel(kind);
       if (holdAsk(e, m)) return;
-      if (m) return toast(`${m.name} is an add-on that is off: turn it on in Settings → Add-ons.`);
+      if (m) return toast(`${said(m.name)} is an add-on that is off: turn it on in Settings → Add-ons.`);
       if (phoneSide.took(kind, "show")) return;
       if (api.current && !api.current.getPanel(kind)) addSidePanel(api.current, kind);
       else api.current?.getPanel(kind)?.api.setActive();
@@ -1340,7 +1339,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       }
       const m = req.tab === "table" && req.table ? offPanel(req.table) : undefined;
       if (holdAsk(e, m)) return;
-      if (m) return toast(`${m.name} is an add-on that is off: turn it on in Settings → Add-ons.`);
+      if (m) return toast(`${said(m.name)} is an add-on that is off: turn it on in Settings → Add-ons.`);
       if (api.current) showTab(api.current, req);
     };
     window.addEventListener("zhinu-tab", tab);
@@ -1420,12 +1419,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   useEffect(() => {
     const c = src.client;
     if (!c) return;
-    return c.on("local", ({ by, theme, keyStrip, clock, viewCube }) => {
+    return c.on("local", ({ by, theme, keyStrip, clock, viewCube, language }) => {
       if (theme) setThemeChoice.current(theme);
       if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
       if (clock) setClockChoice(clock);
       const who = by.kind === "agent" ? by.model : by.id;
-      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", clock ? `the clock to ${clockWords(clock)}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ");
+      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", clock ? `the clock to ${clockWords(clock)}` : "", applyViewCube(viewCube), applyLanguage(language)].filter(Boolean).join(" and ");
       toast(`${who} set ${what}.`);
     });
   }, [src.client]);
@@ -1583,21 +1582,17 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     window.addEventListener("zhinu-place", on);
     return () => window.removeEventListener("zhinu-place", on);
   });
-  /** Behind another tab of its window (D0595): a button that closes it when it is seen brings it forward. */
-  const behind = (p: IDockviewPanel) => !narrow() && p.group.activePanel?.id !== p.id;
   /** The 3D button: closes the 3D windows that are open (each asks first about what isn't saved), or opens one. */
   const toggleThreeD = () => {
     const open3d = api.current?.panels.filter((p) => isThreeD(p.id)) ?? [];
-    if (open3d.length && open3d.every(behind)) open3d[0]!.api.setActive();
-    else if (open3d.length) open3d.forEach((p) => closePanel(p));
+    if (open3d.length) open3d.forEach((p) => closePanel(p));
     else openThreeD();
   };
   const togglePanel = (kind: PanelKind) => {
     const d = api.current;
     if (!d || phoneSide.took(kind, "toggle")) return;
     const p = d.getPanel(kind);
-    if (p && behind(p)) p.api.setActive();
-    else if (p) closePanel(p);
+    if (p) closePanel(p);
     else addSidePanel(d, kind);
   };
 
@@ -1665,7 +1660,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
           ...(z.has("lab") && src.client ? [{ label: "Lab", title: "Lab bench: instruments, readings and captures on a unit, into the waveform browser (D0116)", on: open.lab, press: () => togglePanel("lab"), is: (id: string) => id === "lab" }] : []),
           // Plot between Lab and Library (batch 26 d13; Ben: "add "Graph" or "Plot" button to overall zhinu top bar, between Lab and
           // Library buttons"). Plot belongs to Simulate (core) and Lab, so it is always there.
-          { label: "Plot", aria: "Plot", title: "Plot: the waveform window; brings it forward, or opens an empty one with Open… (CSV, ngspice raw) and the recent runs and captures (D0464)", press: () => api.current && showPlotWindow(api.current), is: (id) => id.startsWith("plot:") },
+          { label: "Plot", aria: "Plot", title: "Plot: the waveform window; brings it forward, or opens an empty one with Open… and the recent runs and captures (D0464)", press: () => api.current && showPlotWindow(api.current), is: (id) => id.startsWith("plot:") },
           // Board, BOM, Interconnect and Faults are one design's data: they open from Items, find a command and their keys (batch 23 item 4, D0440).
           { label: "Library", aria: "Library", title: "Part libraries: Library › Category › Cell › View, with the symbol, footprint and info card; Place, Bind, and part search at distributors from there (D0216)", press: () => openLibrary(), is: (id) => id === "library" },
           ...(inDesktopApp() ? [{ label: "Browser", aria: "Browser", title: "Browser for Digi-Key, Mouser, LCSC, datasheets and forums: tabs, and Draw works on its pages", press: () => openTab({ tab: "browser" }), is: (id: string) => id.startsWith("browser") }] : []),
@@ -1716,7 +1711,6 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
             components={components}
             defaultTabComponent={WindowTab}
             singleTabMode="fullwidth"
-            dropOverlayModel={dropOverlay}
             rightHeaderActionsComponent={GroupActions}
             popoutUrl={kbAddress("/popout.html")}
             onReady={(e) => {
@@ -1726,11 +1720,20 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
               // Hotkeys, zoom keys and the theme in every pop-out too (app-keys.ts, @qixi/workbench windows.tsx), from the moment it opens:
               // a panel's own ZoomHere may still see the main window when it is moved out.
               setUpWindows(e.api, WINDOWS);
+              // One view per window (D0079): dropping a window onto another's title bar or middle would make tabs, so only edges tile.
+              // A phone keeps tabs (D0050).
+              e.api.onWillShowOverlay((o) => {
+                if (narrow()) return;
+                // Schematic sheets may join another schematic window as tabs (D0080).
+                const dragged = o.getData()?.panelId;
+                if (isSheetPanel(dragged) && o.group && o.group.panels.every((p) => isSheetPanel(p.id))) return;
+                // Files join the file viewer as tabs (D0139).
+                if (isFilePanel(dragged) && o.group && o.group.panels.every((p) => isFilePanel(p.id))) return;
+                // Tables join the table viewer as tabs (D0141).
+                if (isTablePanel(dragged) && o.group && o.group.panels.every((p) => isTablePanel(p.id))) return;
+                if (o.kind === "tab" || o.kind === "header_space" || (o.kind === "content" && o.position === "center")) o.preventDefault();
+              });
               rememberHands(e.api);
-              // A page in the browser tile stays in the document behind another tab (D0595): Electron loads a <webview> anew when it is put back.
-              const keepPage = (p: IDockviewPanel) => { if (p.id === "browser" && inDesktopApp()) p.api.setRenderer("always"); };
-              e.api.onDidAddPanel(keepPage);
-              e.api.onDidLayoutFromJSON(() => e.api.panels.forEach(keepPage));
               e.api.addPanel({ id: "schematic-1", component: "schematic", title: "Schematic", params: {} });
               const shared = takeSharedLink(); // shared to the installed app (Android, D0092)
               const routed = shared ? webInstead({ tab: "browser", url: shared }) : undefined; // the Parts panel on the web (D0146)
@@ -1748,7 +1751,11 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
               // Kept in a ref so a restored layout (batch 36 q2, D0520) can say what the side windows came back at.
               const widths = Object.assign(sideWidths.current, Object.fromEntries(sideIds.map((id) => [id, SIDE_PANELS[id as PanelKind].width])));
               const centre = () => e.api.panels.some((p) => !(p.id in SIDE_PANELS));
-              const docked = (id: string) => sideWindow(e.api, id);
+              const docked = (id: string) => {
+                const g = e.api.getPanel(id)?.group;
+                // Alone in its window, in the layout (not popped out, or a phone tab).
+                return g && g.api.location.type === "grid" && g.panels.every((p) => p.id === id) ? g : undefined;
+              };
               // A divider drag: remember the widths the person left the side windows at.
               const dock = document.querySelector(".zh-dock");
               dock?.addEventListener("pointerdown", (ev) => {

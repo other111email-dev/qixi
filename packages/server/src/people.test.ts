@@ -86,10 +86,7 @@ describe("the pieces", () => {
   });
   it("pointers are checked before they go to other people's pages", () => {
     expect(pointerAt({ view: "layout", x: 1, y: 2, extra: "x" })).toEqual({ view: "layout", x: 1, y: 2 });
-    expect(pointerAt({ view: "layout", x: 1, y: 2, z: 3 })).toEqual({ view: "layout", x: 1, y: 2, z: 3 });
-    expect(pointerAt({ view: "window", on: "3d:a/b", part: "lid/body", x: 1, y: 2, z: -3, extra: "x" })).toEqual({ view: "window", on: "3d:a/b", part: "lid/body", x: 1, y: 2, z: -3 });
-    expect(pointerAt({ view: "window", on: "drawing:a", x: 1, y: 2 })).toEqual({ view: "window", on: "drawing:a", x: 1, y: 2 });
-    for (const bad of [{ view: "window", x: 1, y: 2 }, { view: "window", on: "3d:a", part: 7, x: 1, y: 2 }, { view: "window", on: "x".repeat(1e6), x: 1, y: 2 }, { view: "layout", x: NaN, y: 0 }, { view: "schematic", x: 0, y: 0 }, { view: "3d", x: 0, y: 0 }, undefined, "x"]) expect(() => pointerAt(bad)).toThrow(/pointer.set/);
+    for (const bad of [{ view: "layout", x: NaN, y: 0 }, { view: "schematic", x: 0, y: 0 }, { view: "3d", x: 0, y: 0 }, undefined, "x"]) expect(() => pointerAt(bad)).toThrow(/pointer.set/);
   });
   it("moved instances: those whose place changed, not new ones", () => {
     const at = (x: number) => ({ x, y: 0 });

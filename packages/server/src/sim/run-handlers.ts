@@ -8,7 +8,7 @@ import { cpus } from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, renameSync, appendFileSync as appendFile } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
-  type Actor, actorLabel, isUnsourcedText, defaultJobs, emptySetup, fnv1a64, parseRaw, plotsFrom, type PlotData, pointFolder, pointPass, type PointSettings, pointSettings, readSetup, RESULTS_FILE, resultLineText, resultsText, resultsTable, type ResultLine,
+  type Actor, actorLabel, isUnsourcedText, defaultJobs, emptySetup, fnv1a64, parseRun, plotsFrom, type PlotData, pointFolder, pointPass, type PointSettings, pointSettings, readSetup, RESULTS_FILE, resultLineText, resultsText, resultsTable, type ResultLine,
   type RunRecordV2, type SetupBinding, type SetupOutput, type SimPoint, type SimRun, type SimRunChange, type SimSetup, type SimSetupMethods, SIM_SETUP_FILE, SIM_POINTS_DIR, RAW_FILE, setupPoints, setupProblems, setupText, simTextHash, specPass, type SpiceNetlist, type ComputeAnswer,
 } from "@zhinu/core";
 import { asked } from "../access/limits.ts";
@@ -115,13 +115,13 @@ export const stateNow = (view: string, dir: string, r: RunRecordV2): RunRecordV2
 
 /** Signals of a point's out.raw as a plot (the first analysis), for its outputs. `cut`: only a part of it was read. */
 function plotOf(abs: string, nodes: Record<string, string>): { plot: PlotData; cut?: string } | undefined {
-  let text: string;
+  let bytes: Uint8Array;
   try {
-    text = readFileSync(join(abs, RAW_FILE), "utf8");
+    bytes = readFileSync(join(abs, RAW_FILE));
   } catch {
     return undefined;
   }
-  const said: string[] = [], raws = parseRaw(text, said);
+  const said: string[] = [], raws = parseRun(bytes, said);
   for (const p of raws) {
     const pl = plotsFrom(p, { nodes, elements: [] }, p.plotname);
     // What was left out comes after the last one that was read, or is the end of it.

@@ -28,12 +28,10 @@ export interface Place<E = Element> {
   behind(): Behind<E>[];
   /** The open windows, the one in front first. */
   windows(): { title: string; front: boolean; show(): Promise<void> | void }[];
-  /** Those that are tabs of one window, by title, the one in front first. */
-  tabs?(): string[][];
 }
 export type Found<E = Element> =
   | { el: E; name: string; where?: string; opened?: string; others?: string[] }
-  | { there: string[]; windows: string[]; tabs?: string[][] };
+  | { there: string[]; windows: string[] };
 
 /** For comparing: no case, no "…", "▾" or "×" at the end; those alone are a name too. */
 export const fold = (s: string): string => {
@@ -109,6 +107,5 @@ export async function find<E>(page: Place<E>, asked: string, window?: string): P
   }
   if (h) return answer(h, same(h, all));
   const told = page.shown().filter((c) => !c.content), some = told.filter((c) => !window || isIn(window, c)), list = some.length ? some : told;
-  const tabs = page.tabs?.();
-  return { there: [...new Set(list.map((c) => c.names[0]!))].slice(0, 60), windows: page.windows().map((w) => w.title), ...(tabs?.length ? { tabs } : {}) };
+  return { there: [...new Set(list.map((c) => c.names[0]!))].slice(0, 60), windows: page.windows().map((w) => w.title) };
 }

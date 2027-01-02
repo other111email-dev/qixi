@@ -59,6 +59,3 @@ export const usePhoneLayout = (): boolean => useSyncExternalStore(onLayout, phon
 export const fingerFirst = (): boolean => matches(FINGER);
 /** Fingers only: no mouse, pen or touchpad that could hover, so no keys to name either. */
 export const touchOnly = (): boolean => matches(FINGER) && !matches("(any-pointer: fine)");
-
-/** A phone-width window (D0050): one window at a time there, as on any phone or tablet (Qixi Q0126). */
-export const narrowWindow = (): boolean => phoneLayout() || window.innerWidth < 700;

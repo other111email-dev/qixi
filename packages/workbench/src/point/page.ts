@@ -3,13 +3,13 @@
  * the window it is in. On a phone (Q0126, Q0280) also what lies behind the bottom bar's menus, in the Chat and the files, and in the window under those. The ring is
  * drawn over the page and takes no click; nothing here presses anything.
  */
+import { english } from "@zhinu/core/words";
 import type { Actor, PointAnswer, PointRequest } from "@zhinu/core";
 import { phoneLayout } from "../shell/narrow.ts";
 import { phoneDock } from "../shell/phone-dock.ts";
 import { rowsShown } from "../shell/PhoneRows.tsx";
 import { CHAT_PLACE, FILES_PLACE } from "../shell/phone-places.ts";
 import { phoneSide } from "../shell/phone-side.ts";
-import { tabsTogether } from "../shell/window-tabs.ts";
 import { type Behind, type Control, find, type Place } from "./find.ts";
 import { placeLabel, ringText } from "./label.ts";
 
@@ -41,8 +41,9 @@ export function namesOf(e: Element): string[] {
   const by = (e.getAttribute("aria-labelledby") ?? "").split(/\s+/).filter(Boolean).map((id) => e.ownerDocument.getElementById(id)).filter((x) => x !== null).map(words).join(" ");
   const labels = FIELD.test(e.tagName) ? [...((e as HTMLInputElement).labels ?? [])].map(words).join(" ") : "";
   const all = [tidy(by), tidy(e.getAttribute("aria-label")), tidy(labels), FIELD.test(e.tagName) ? "" : tidy(words(e))].filter(Boolean);
-  if (!all.length) all.push(...[tidy(e.getAttribute("placeholder")), tidy(e.getAttribute("title")).split(/[:.(]/)[0]!.trim()].filter(Boolean));
-  return [...new Set(all)];
+  if (!all.length) all.push(...[tidy(e.getAttribute("placeholder")), tidy(e.getAttribute("title")).split(/[:.(：。（]/)[0]!.trim()].filter(Boolean));
+  // On a Chinese page (Q0560) an agent still says "Files": the English names first, then what is on the screen.
+  return [...new Set([...all.flatMap(english), ...all])];
 }
 
 const seen = (e: Element): boolean => e.getClientRects().length > 0 && e.checkVisibility({ visibilityProperty: true });
@@ -56,8 +57,9 @@ function whereIs(e: Element): Pick<Control, "where" | "bar"> {
   const dialog = e.closest("dialog, [role=dialog]");
   if (dialog) return { where: tidy(dialog.getAttribute("aria-label")) || "a dialog" };
   const g = phoneDock.api()?.groups.find((x) => x.element.contains(e));
-  return g?.activePanel?.title ? { where: g.activePanel.title } : {};
+  return g?.activePanel?.title ? { where: inEnglish(g.activePanel.title) } : {};
 }
+const inEnglish = (title: string) => english(title)[0] ?? title;
 const controls = (root: ParentNode, only: (e: Element) => boolean, at?: Pick<Control, "where" | "bar">): Control[] =>
   [...root.querySelectorAll(CONTROLS)].filter((e) => only(e) && !closed(e)).flatMap((el) => {
     const names = namesOf(el);
@@ -72,10 +74,8 @@ export const page: Place = {
   windows: () => {
     // Under the Chat or the files none of the dock's is seen.
     const { chat, files, seen: now } = phoneSide.get(), front = phoneDock.shown(), over = (chat || files) && !now.includes(front?.id ?? "");
-    return phoneDock.windows().map((p) => ({ title: p.title ?? p.id, front: phoneLayout() ? !over && (p === front || now.includes(p.id)) : p.api.isVisible, show: async () => (p.api.setActive(), phoneSide.set({ menu: undefined }), drawn()) })).sort((a, b) => +b.front - +a.front);
+    return phoneDock.windows().map((p) => ({ title: inEnglish(p.title ?? p.id), front: phoneLayout() ? !over && (p === front || now.includes(p.id)) : p.api.isVisible, show: async () => (p.api.setActive(), phoneSide.set({ menu: undefined }), drawn()) })).sort((a, b) => +b.front - +a.front);
   },
-  // On a phone all lie behind one another, and the person sees no tabs.
-  tabs: () => (phoneLayout() ? [] : tabsTogether(phoneDock.api()?.groups ?? [])),
   behind: () => {
     if (!phoneLayout()) return [];
     const was = phoneSide.get(), out: Behind[] = [];
@@ -162,6 +162,12 @@ export function ringAt(el: Element, from: string, program: string, text: string 
   return false;
 }
 
+/** With the words on a Chinese page beside the English ones, so that the agent can say what the person sees. */
+function shownAs(el: Element, name: string): string {
+  const here = namesOf(el).find((n) => english(n).includes(name));
+  return here && here !== name ? `${name} (on this page: ${here})` : name;
+}
+
 export async function point({ by, from, ...req }: PointRequest & { by: Actor; from: string }, app: PointAnswer["app"]): Promise<PointAnswer> {
   const me = { app, ...(document.hidden ? { hidden: true } : {}), ...(phoneLayout() ? { phone: true } : {}) };
   if (req.clear) return { ...me, ...(clearPoint(from) ? { cleared: true } : {}) };
@@ -170,5 +176,5 @@ export async function point({ by, from, ...req }: PointRequest & { by: Actor; fr
   if (!("el" in r)) return { ...me, ...r };
   await uncover(r.el);
   const ringed = ringAt(r.el, from, by.kind === "agent" ? by.model : by.id, req.text);
-  return { ...me, found: { name: r.name, ...(r.where ? { where: r.where } : {}), ...(ringed ? {} : { covered: true }) }, ...(r.opened ? { opened: r.opened } : {}), ...(r.others ? { others: r.others } : {}) };
+  return { ...me, found: { name: shownAs(r.el, r.name), ...(r.where ? { where: r.where } : {}), ...(ringed ? {} : { covered: true }) }, ...(r.opened ? { opened: r.opened } : {}), ...(r.others ? { others: r.others } : {}) };
 }

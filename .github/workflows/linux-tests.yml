@@ -219,6 +219,14 @@ jobs:
         # In the log itself: what the page showed says more than the line that failed, and needs no download.
         if: ${{ failure() && matrix.e2e }}
         run: find tests/e2e -name node_modules -prune -o -name error-context.md -print | while read -r f; do echo "::group::$f"; head -c 30000 "$f"; echo; echo "::endgroup::"; done
+      - name: Pictures a test makes to be looked at
+        if: ${{ !cancelled() && matrix.e2e }}
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        with:
+          name: pictures-${{ strategy.job-index }}
+          path: tests/e2e/**/test-results/**/pictures/
+          retention-days: 3
+          if-no-files-found: ignore
       - name: What failed, to look at
         if: ${{ failure() && matrix.e2e }}
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0

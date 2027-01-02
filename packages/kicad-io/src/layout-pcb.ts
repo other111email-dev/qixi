@@ -45,6 +45,7 @@ import {
   type Instance,
   instanceXform,
   type Layout,
+  type Model3d,
   layoutFromBoard,
   type LayoutPadDetails,
   type LayoutShape,
@@ -217,7 +218,7 @@ function padLayers(p: CellPad, side: "top" | "bottom"): SExpr[] {
   return p.kind === "connector" ? [...cu.map(S), S(`${face}.Mask`)] : [...cu.map(S), S(`${face}.Mask`), S(`${face}.Paste`)];
 }
 
-export function writeKicadPcb(dbIn: Layout, opts: { title?: string } = {}): { text: string; warnings: string[] } {
+export function writeKicadPcb(dbIn: Layout, opts: { title?: string; /** A part's 3D models (by its designator, and which one of that name) instead of its footprint's own: what its 3D view shows (Q0593). */ models?: (ref: string, nth: number) => Model3d[] | undefined } = {}): { text: string; warnings: string[] } {
   // KiCad has no cells in a board: a block is written as its footprints, tracks, vias and zones (D0541).
   const db = expandBlocks(dbIn);
   const warnings: string[] = [];
@@ -321,7 +322,7 @@ export function writeKicadPcb(dbIn: Layout, opts: { title?: string } = {}): { te
     if (!inst.pcb) { warn(`Instance "${inst.name}" (cell "${inst.cell}") isn't a footprint: left out of the KiCad board`); continue; }
     const k = (seen.get(inst.name) ?? 0) + 1;
     seen.set(inst.name, k);
-    items.push(footprint(inst, cell, `${inst.sourceId ?? inst.name}#${k}`, netRef, netCode, okLayer, warn));
+    items.push(footprint(inst, cell, `${inst.sourceId ?? inst.name}#${k}`, netRef, netCode, okLayer, warn, opts.models?.(inst.name, k)));
   }
 
   // Board drawings, outline, tracks.
@@ -461,7 +462,7 @@ function primitives(gs: Geom[]): SList {
   return L("primitives", ...out);
 }
 
-function footprint(inst: Instance, cell: Cell, seed: string, netRef: (n: string | null | undefined) => SList, netCode: (n: string | null | undefined) => SList, okLayer: Set<string>, warn: (m: string) => void): SList {
+function footprint(inst: Instance, cell: Cell, seed: string, netRef: (n: string | null | undefined) => SList, netCode: (n: string | null | undefined) => SList, okLayer: Set<string>, warn: (m: string) => void, models?: Model3d[]): SList {
   const pcb = inst.pcb!;
   const side = pcb.side;
   const fpLayer = side === "bottom" ? "B.Cu" : "F.Cu";
@@ -585,9 +586,9 @@ function footprint(inst: Instance, cell: Cell, seed: string, netRef: (n: string 
     const item = zoneItem(z, place, `${seed}:zone:${i}`, netCode, okLayer);
     if (item) body.push(item.list);
   });
-  for (const m of pcb.models) {
+  for (const m of models?.map((o) => ({ ...o, offset: { x: o.offset.x * 1e6, y: o.offset.y * 1e6, z: o.offset.z * 1e6 } })) ?? pcb.models) {
     body.push(L("model", S(m.path),
-      L("offset", L("xyz", mmAtom(m.offset.x), mmAtom(m.offset.y), mmAtom(m.offset.z))),
+      L("offset", L("xyz", mmAtom(Math.round(m.offset.x)), mmAtom(Math.round(m.offset.y)), mmAtom(Math.round(m.offset.z)))),
       L("scale", L("xyz", numAtom(m.scale.x), numAtom(m.scale.y), numAtom(m.scale.z))),
       L("rotate", L("xyz", numAtom(m.rotation.x), numAtom(m.rotation.y), numAtom(m.rotation.z)))));
   }

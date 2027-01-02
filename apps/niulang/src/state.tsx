@@ -9,6 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AcrossAnswer, AssemblyView, BodyTreeView, ClashReport, Corner, ExplodedView, FitReport, Interface, ItemView, MakeReport, Methods, Transform, Vec3 } from "@niulang/core";
 import type { NiulangCall } from "@niulang/kb/tools";
 import type { Actor } from "@zhinu/core";
+import { t } from "@zhinu/core/words";
 import { shownOf } from "@qixi/view3d/open-view";
 import { phoneSide } from "@qixi/workbench";
 import { firstDrawn, niulangCall, type NiulangClient } from "./session.ts";
@@ -265,8 +266,8 @@ export function useCellState(app: AppState, slot: CellSlot) {
       }
     }
     setOpening({ id: selected, state: "opening" });
-    setBusy("Opening…");
-    const id = selected;
+    const opening = t("Opening…"), id = selected;
+    setBusy(opening);
     reload(id).then(
       () => { if (wanted.current === id) setOpening(undefined); if (slot.url && !viewer.current) firstDrawn(); },
       (e: unknown) => {
@@ -274,7 +275,7 @@ export function useCellState(app: AppState, slot: CellSlot) {
         // A cell found missing by the list meanwhile stays "missing" (started was cleared).
         if (wanted.current === id && started.current === id) { started.current = undefined; setOpening({ id, state: "failed", text: e instanceof Error ? e.message : String(e) }); }
       },
-    ).finally(() => setBusy((b) => (b === "Opening…" ? undefined : b)));
+    ).finally(() => setBusy((b) => (b === opening ? undefined : b)));
   }, [selected, selKind, itemsLoaded]);
 
   const row = items.find((i) => i.id === selected);

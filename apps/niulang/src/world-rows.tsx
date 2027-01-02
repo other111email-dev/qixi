@@ -196,7 +196,7 @@ export function WorldRows({ item, view, frames, t, live, onDriving }: { item: st
     const draw = () => {
       raf = requestAnimationFrame(draw);
       const a = at.current;
-      if (!a || s.viewer.current?.seen === false) return;
+      if (!a) return;
       const f = between(a.was, a.is, a.ms), x = Math.min(a.ms, performance.now() - a.since) / 1000, moves = motionPose(f, all, x);
       s.viewer.current?.setPose(motionPose(f, start, x));
       layer.current?.pose(moves);

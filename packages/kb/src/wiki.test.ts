@@ -135,7 +135,7 @@ describe("the Knowledge wiki (Q0043)", () => {
   it("a group's page says what each member is for, the net of a one-pin part, and the group's own notes", () => {
     const src = JSON.parse(JSON.stringify(source())) as ReturnType<typeof source>;
     const out = src.netlist!.nets[0]!;
-    src.netlist!.parts.push({ ids: ["tp-1"], ref: "TP10", value: "RH-5016", pins: [{ pin: "1", net: out.name }] } as never, { ids: ["tp-2"], ref: "TP2", value: "RH-5016", pins: [] } as never);
+    src.netlist!.parts.push({ ids: ["tp-1"], ref: "TP10", value: "LOOP-EX1", pins: [{ pin: "1", net: out.name }] } as never, { ids: ["tp-2"], ref: "TP2", value: "LOOP-EX1", pins: [] } as never);
     const add = (n: object) => (src.nodes as object[]).push(n);
     add({ id: "g-tp", kind: "group", title: "Test points", about: [{ subject: "part:tp-1", alias: "TP10" }, { subject: "part:tp-2", alias: "TP2" }] });
     add({ id: "r-tp", kind: "role", text: "The clean wave.", about: [{ subject: "part:tp-1", alias: "TP10" }] });

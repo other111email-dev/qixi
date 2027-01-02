@@ -56,9 +56,9 @@ export function createScene(canvas: HTMLCanvasElement, after?: () => void): Scen
   // Free orbit (Q0002, batch 27 e2): a vertical drag keeps turning over the top and under the board; OrbitControls
   // keeps zoom and pan.
   controls.enableRotate = false;
-  let frame = 0, away = false;
+  let frame = 0;
   const render = () => {
-    if (frame || away) return;
+    if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
       renderer.render(scene, camera);
@@ -70,9 +70,6 @@ export function createScene(canvas: HTMLCanvasElement, after?: () => void): Scen
   return {
     renderer, scene, camera, controls, render,
     resize(w, h) {
-      // Behind another tab of its window (D0595): it stays as it is, and is drawn when it is back.
-      if (!w || !h) return void (away = true);
-      away = false;
       renderer.setSize(w, h, false);
       camera.aspect = w / Math.max(1, h);
       camera.updateProjectionMatrix();

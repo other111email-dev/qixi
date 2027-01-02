@@ -12,10 +12,11 @@
  * The session map is a Settings section (the shared one, with the add-ons on). The 3D view and the whiteboards are
  * reached from Items since batch 24 (Niulang D0215, as Zhinü D0440): one item's views, not the bar's.
  */
+import { said } from "@zhinu/core/words";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DockviewReact, type DockviewApi, type IDockviewPanelProps, themeAbyssSpaced, themeLightSpaced } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { clockWords, dropOverlay, setClockChoice, drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
+import { clockWords, setClockChoice, drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { useTheme } from "@qixi/ui";
 import { type Actor, keymapOf, showCombo, kbAddress } from "@zhinu/core";
 import { chatStore, niulangDrawInk } from "./chat.ts";
@@ -34,7 +35,7 @@ import { KeymapCtx, NIULANG_APP_ACTIONS, NiulangHotkeys, niulangKeys, useKeymap,
 import { tabInkKeep } from "./ink-unsaved.ts";
 import { kbInkStore, type KbInkEvents, kbWhiteboardStore, type KbCall, whiteboardItem } from "./stores.ts";
 import { NiulangSettingsCtx, SettingsPanel } from "./settings.tsx";
-import { useOpenReports, ACCOUNT_TITLE, AccountPage, useAccountWindow, applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneDock, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping, beginNotices, AddAiHost } from "@qixi/workbench";
+import { useOpenReports, ACCOUNT_TITLE, AccountPage, useAccountWindow, applyLanguage, applyViewCube, connectionLost, followPointing, looksOnly, justReloaded, lazyPanel, narrowWindow, PeopleHere, TaskHere, phoneDock, phoneSide, popOut, usePhoneLayout, useConnectionLost, usePeopleHere, watchLine, watchTyping, beginNotices, AddAiHost } from "@qixi/workbench";
 // Windows whose code loads the first time they open (batch 41 p2, F20): the library (its own 3D previews) and the
 // Knowledge window; the sketcher and the Drawing window since batch 44.
 const LibraryPanel = lazyPanel(() => import("./library-panel.tsx"), "LibraryPanel");
@@ -48,7 +49,7 @@ import { useWalkPlay } from "./walkthrough-open.tsx";
 
 /** Something short to say (a blocked pop-out): shown in the app's error line. */
 const NIULANG_SAY = "niulang-say";
-const say = (text: string) => window.dispatchEvent(new CustomEvent(NIULANG_SAY, { detail: text }));
+const say = (text: string) => window.dispatchEvent(new CustomEvent(NIULANG_SAY, { detail: said(text) }));
 /**
  * Zhinü's window buttons (batch 11 item 8, Niulang D0025, Zhinü D0255): Pop out, Maximise / Restore and
  * Close on every window; Dock and Close in a pop-out (the OS × docks it back too).
@@ -189,12 +190,12 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
   // if picked on the Settings page, with a note saying who changed it. Niulang keeps its own theme choice; the agent's goes to both.
   const setTheme = useRef(theme.setChoice);
   setTheme.current = theme.setChoice;
-  useEffect(() => client.on("local", ({ by, theme: t, keyStrip, clock, viewCube }) => {
+  useEffect(() => client.on("local", ({ by, theme: t, keyStrip, clock, viewCube, language }) => {
     if (t) setTheme.current(t);
     if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
     if (clock) setClockChoice(clock);
     const who = by.kind === "agent" ? by.model : by.id;
-    say(`${who} set ${[t ? `the theme to ${t === "system" ? "follow the system" : t}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", clock ? `the clock to ${clockWords(clock)}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ")}.`);
+    say(`${who} set ${[t ? `the theme to ${t === "system" ? "follow the system" : t}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", clock ? `the clock to ${clockWords(clock)}` : "", applyViewCube(viewCube), applyLanguage(language)].filter(Boolean).join(" and ")}.`);
   }), [client]);
   useEffect(() => followPointing(client, "niulang"), [client]);
   // Settings from an agent (open_tab "settings", or "features", its old name) and from find a command (Niulang D0047).
@@ -373,7 +374,6 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
               theme={{ ...(theme.dark ? themeAbyssSpaced : themeLightSpaced), gap: phone ? 0 : 10 }}
               components={components}
               singleTabMode="fullwidth"
-              dropOverlayModel={dropOverlay}
               defaultTabComponent={WindowTab}
               rightHeaderActionsComponent={WindowActions}
               popoutUrl={kbAddress("/popout.html")}
@@ -407,8 +407,6 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
                     }
                     return;
                   }
-                  // Only what opens as its tab by itself: one the person put there (D0595) closes like any tab.
-                  if (!["sketch", "drawing", "file", "whiteboard"].includes(p.view.contentComponent)) return;
                   const v = VIEW_IDS.map((x) => e.api.getPanel(x)).find((x) => x?.group && p.group?.id === x.group.id);
                   if (!v) return;
                   requestAnimationFrame(() => v.api.setActive());

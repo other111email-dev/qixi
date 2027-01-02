@@ -59,8 +59,8 @@ function writeWhole(file: string, data: Uint8Array | string): void {
 }
 
 const lstat = (p: string) => lstatSync(p, { throwIfNoEntry: false });
-/** Rebuilt by tools or left by the system: neither the library's nor an edit. */
-const PASSING = /^(derived|\.DS_Store|Thumbs\.db|desktop\.ini|\..*\.qixi-tmp-\d+)$/;
+/** Rebuilt by tools (a STEP's mesh, made when somebody looks at it, Q0593) or left by the system: neither the library's nor an edit. */
+const PASSING = /^(derived|\.DS_Store|Thumbs\.db|desktop\.ini|\..*\.qixi-tmp-\d+|.+\.(step|stp)\.mesh)$/i;
 
 /** A part's files here with their hashes; `odd`: something in it that isn't a plain file or folder. */
 function partOnDisk(dir: string): { files: Map<string, string>; odd?: string } {

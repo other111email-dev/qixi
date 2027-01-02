@@ -42,7 +42,7 @@ const SHARED_IN_FLIGHT = new Set(["features.list", "rooms.own.programs"]);
 const NO_CHANGE = new Set([
   // Asked as every item opens; not kept, since putting its line away (prefs.set) changes the answer.
   "examples.newer",
-  "hello", "view.pointed", "about.newer", "about.report", "projects.list", "niulang.view.set", "prefs.get", "prefs.set", "features.list", "session.map", "people.list", "pointer.set", "libraries.shared", "voice.status", "files.list",
+  "hello", "view.pointed", "about.newer", "about.report", "projects.list", "niulang.view.set", "prefs.get", "prefs.set", "features.list", "session.map", "people.list", "libraries.shared", "voice.status", "files.list",
   // Who is here, whose AI answers and the Server page (batch 49): none is about a cell, and the page asks every few seconds.
   "ai.mine", "ai.choose", "ai.ask", "ai.own.set", "ai.own.remove", "ai.programs", "ai.program.add", "ai.program.code", "ai.program.antigravity", "ai.program.end", "ai.state", "ai.offered", "ai.key.save", "ai.key.remove",
   "ai.model.save", "ai.model.limits", "ai.model.remove", "ai.person", "ai.more", "ai.off", "server.state", "server.stop", "access.list", "access.invite", "access.setLevel", "access.removePerson", "access.removeDevice", "access.cancelInvite", "access.me", "access.unlink", "access.signOutPerson", "access.signOutOwn", "access.accountMine",

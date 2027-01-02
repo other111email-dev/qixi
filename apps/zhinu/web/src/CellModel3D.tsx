@@ -11,12 +11,21 @@ import { levelUp } from "@qixi/workbench/orbit";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { lazyChunk } from "@qixi/workbench";
 import type { Footprint } from "@zhinu/core";
+import { CellShapeOnPads, useShapeOnPads } from "./CellShapeOnPads.tsx";
 import { useFootprint } from "./PartViews.tsx";
 import * as THREE from "three";
 import { loadModel } from "./board/models3d.ts";
 import { createScene, disposeGroup, stepMeshes, webglAvailable } from "./board/scene3d.ts";
 
-export function CellModel3D({ out, client, offBoard }: { out: CellOutput | undefined; client: SessionClient | undefined; offBoard?: boolean }) {
+/** A cell's 3D view: on its pads as a board shows it (Q0593) where it has pads, else the shape alone. */
+export function CellModel3D(p: { out: CellOutput | undefined; client: SessionClient | undefined; offBoard?: boolean; library: string; cell: string }) {
+  const stored = p.out?.model3d?.source === "stored" && !p.offBoard;
+  const [lies, again] = useShapeOnPads(p.client, p.library, p.cell, stored);
+  if (stored && lies === undefined) return <div className="muted libview-empty" data-state="loading">Reading the 3D model…</div>;
+  return p.client && lies?.pads && lies.path ? <CellShapeOnPads client={p.client} library={p.library} cell={p.cell} lies={lies} again={again} /> : <ShapeAlone {...p} />;
+}
+
+function ShapeAlone({ out, client, offBoard }: { out: CellOutput | undefined; client: SessionClient | undefined; offBoard?: boolean }) {
   const m = out?.model3d;
   const file = m?.source === "stored" ? m.file : undefined;
   const [gl] = useState(webglAvailable);

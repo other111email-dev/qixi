@@ -11,7 +11,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, normalize, relative, sep } from "node:path";
 import { realInside } from "./delete-host.ts";
-import { OLD_SIM_VIEW, PLOT_VIEW_FILE, readResults, RESULTS_FILE, RUN_FILE, RunRecordV2, runFolderTime, SIM_POINTS_DIR, SIM_SCRATCH_DIR, SIM_VIEW, type Actor, type BrowseEntry, type BrowseListing, type Methods, type OpenPlaces, type PlaceCell, type RecentCapture, type RecentRun, type RunPoint } from "@zhinu/core";
+import { LOG_FILE, OLD_SIM_VIEW, PLOT_VIEW_FILE, readResults, RESULTS_FILE, RUN_FILE, RunRecordV2, runFolderTime, SIM_POINTS_DIR, SIM_SCRATCH_DIR, SIM_VIEW, type Actor, type BrowseEntry, type BrowseListing, type Methods, type OpenPlaces, type PlaceCell, type RecentCapture, type RecentRun, type RunPoint } from "@zhinu/core";
 import { isInside } from "@zhinu/kb-host";
 
 export interface OpenDialogHost {
@@ -113,6 +113,47 @@ function pointsOf(kb: string, rel: string, files: string[]): { list: RunPoint[];
   return { list, ...(varies ? { varies } : {}) };
 }
 
+const hasBytes = (file: string) => {
+  try {
+    return statSync(file).size > 0;
+  } catch {
+    return false;
+  }
+};
+
+/** What ngspice said in the first test of a run that left a log. */
+function logOf(dir: string): string {
+  const points = readDir(join(dir, SIM_POINTS_DIR)).filter((e) => e.isDirectory()).slice(0, 20);
+  const dirs = [dir, ...points.flatMap((p) => readDir(join(dir, SIM_POINTS_DIR, p.name)).filter((e) => e.isDirectory()).map((t) => join(dir, SIM_POINTS_DIR, p.name, t.name)))];
+  const log = dirs.map((d) => join(d, LOG_FILE)).find((f) => hasBytes(f));
+  try {
+    return log ? readFileSync(log, "utf8") : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Is the process that ran it still there? Without a process id nobody can say: yes. */
+function runs(pid: unknown): boolean {
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1) return true;
+  try {
+    process.kill(pid, 0); // only asks whether it runs
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/** Why a run failed, in a few words for its line in the list (D0587); the whole message is one click away. */
+export function shortWhy(error: string, log: () => string = () => ""): string {
+  const words = / took too long /.test(error) ? `${error}\n${log()}` : error;
+  const late = words.match(/ took longer than (\d[\d.]* ?[a-z]+)/i);
+  if (late) return `stopped after ${late[1]}`;
+  if (/ took too long /.test(error)) return "took too long and was stopped";
+  const first = error.replace(/\s+/g, " ").trim().split(/(?<=[a-z)])[.;:] /i)[0]!.replace(/\.$/, "");
+  return first.length > 70 ? `${first.slice(0, 69).trimEnd()}…` : first;
+}
+
 /** One run folder (with its run.json) as the dialog shows it. */
 function runOf(kb: string, rel: string, cell: PlaceCell): RecentRun {
   const dir = join(kb, rel);
@@ -149,9 +190,27 @@ function runOf(kb: string, rel: string, cell: PlaceCell): RecentRun {
   // Who, short: "claude-opus-5-5 via anthropic (cloud) via Claude Code, …" → "claude-opus-5-5".
   const by = str(rec.by)?.split(" via ")[0]?.split(",")[0]?.trim() || undefined;
   const name = str(rec.name);
-  const err = str(rec.error);
   const label = [what, hhmm(folder, at), points > 1 ? `${points} points` : cell.name].join(" · ");
-  const files = plotFiles(dir, rel);
+  const state = str(rec.state);
+  let files = plotFiles(dir, rel);
+  // A run that didn't end well can leave an empty file: nothing to open (D0587).
+  if (state !== "done" || rec.error) files = files.filter((f) => hasBytes(join(kb, f)));
+  let err = str(rec.error);
+  let why: string | undefined;
+  if (!err && (state === "failed" || (!files.length && state !== "running"))) {
+    let results: ReturnType<typeof readResults> = [];
+    try {
+      results = readResults(readFileSync(join(dir, RESULTS_FILE), "utf8"));
+    } catch {
+      /* no results: nothing says why */
+    }
+    err = results.flatMap((r) => Object.values(r.tests ?? {})).find((t) => t.state === "failed")?.error;
+    if (!err && state === "failed") err = "The run failed, and its record doesn't say why";
+  }
+  if (err) why = shortWhy(err, () => logOf(dir));
+  else if (state === "running" || state === "interrupted") why = state === "running" && runs(rec.pid) ? "still running" : "never finished";
+  else if (state === "stopped") why = "stopped before its end";
+  else if (!files.length) why = "no waveforms kept";
   const config = str(rec.config);
   const many = points > 1 && existsSync(pointsDir) ? pointsOf(kb, rel, files) : undefined;
   const savedView = files.some((f) => hasView(kb, f));
@@ -169,6 +228,7 @@ function runOf(kb: string, rel: string, cell: PlaceCell): RecentRun {
     scratch,
     files,
     ...(err ? { error: err } : {}),
+    ...(why ? { why } : {}),
     ...(failed ? { failed } : {}),
     ...(config ? { config } : {}),
     ...(savedView ? { savedView } : {}),

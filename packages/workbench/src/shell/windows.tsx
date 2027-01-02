@@ -11,10 +11,7 @@
  * - Every window (main and pop-outs) zooms on its own (window-zoom.ts), follows the app's light/dark theme
  *   (dockview copies the stylesheets into a pop-out but not `<html data-theme>`), and gets the app's keys.
  *
- * A window may hold several views as tabs (D0595, window-tabs.ts): then there is Own window too, Close closes the tab in
- * front, and Pop out and Maximise act on the window with all its tabs.
- *
- * Each app keeps its own extra buttons (Zhinü's Tile sheets) through `extra`.
+ * Each app keeps its own extra buttons (Zhinü's Tile sheets, Own window) through `extra`.
  * Styles: the shared `.dock-actions` in @qixi/ui style.css.
  */
 import { watchTyping } from "../reconnect.ts";
@@ -28,10 +25,8 @@ import { CHAT_PANEL, chatBar } from "../chat/chat-bar.ts";
 import { ChatTab } from "../chat/ChatTab.tsx";
 import { titleSlots, useTitleClaimed } from "./title-slots.ts";
 import { FILES_PANEL, FilesWindowTab, filesWindow } from "./files-window.tsx";
-import { narrowWindow } from "./narrow.ts";
+import { phoneLayout } from "./narrow.ts";
 import { installPhoneDock } from "./phone-dock.ts";
-import { WindowMenu } from "./WindowMenu.tsx";
-import { installWindowTabs, toOwnWindow } from "./window-tabs.ts";
 import { type Axis, canUnfold, fitTree, type Folded, type GridJson, nextFold, placeOf, sideOf, standingFolds } from "./window-fit.ts";
 
 export type WindowGroup = IDockviewHeaderActionsProps["group"];
@@ -47,19 +42,11 @@ export interface WindowActionsOptions {
   popoutUrl: string;
   /** Says something short to the person (the app's toast). */
   toast(text: string): void;
-  /** The app's own buttons, before the shared ones, in place of Own window. */
+  /** The app's own buttons, before the shared ones. */
   extra?: (p: IDockviewHeaderActionsProps) => ReactNode;
 }
 
 export const POPUP_BLOCKED = "The browser blocked the pop-out window. Allow pop-ups for this page (usually an icon in the address bar), then try again.";
-
-/** Own window (D0139, D0595): the tab in front out of a window that holds several. */
-export function OwnWindow({ group }: { group: WindowGroup }) {
-  if (group.panels.length < 2) return null;
-  return (
-    <button className="dock-wide" title="Move the tab in front to a window of its own, beside this one, to see two side by side (or drag its tab out)" onClick={() => group.activePanel && toOwnWindow(group.activePanel)} aria-label="Own window">Own window</button>
-  );
-}
 
 /** The dock's `rightHeaderActionsComponent`: the window buttons. */
 export function windowActions(o: WindowActionsOptions): (p: IDockviewHeaderActionsProps) => ReactNode {
@@ -75,7 +62,7 @@ export function windowActions(o: WindowActionsOptions): (p: IDockviewHeaderActio
     }, [containerApi, group, loc]);
     return (
       <div className="dock-actions">
-        {o.extra ? o.extra(p) : <OwnWindow group={group} />}
+        {o.extra?.(p)}
         {loc === "popout" && (
           // Dock (D0168): back into the main window's layout, where it came from. Closing the pop-out does that
           // (dockview puts the group back into the spot it left), so Dock and the window's own × are one path.
@@ -100,6 +87,9 @@ export function windowActions(o: WindowActionsOptions): (p: IDockviewHeaderActio
   };
 }
 
+/** A phone-width window (D0050): one window at a time there, as on any phone or tablet (Qixi Q0126). */
+export const narrowWindow = (): boolean => phoneLayout() || window.innerWidth < 700;
+
 /** Pops a window out of the page, to another monitor say; says so when the browser doesn't let it. */
 export const popOut = (api: DockviewApi, group: WindowGroup, o: Pick<WindowActionsOptions, "popoutUrl" | "toast">): void =>
   void api.addPopoutGroup(group, { popoutUrl: o.popoutUrl }).then((ok) => {
@@ -111,15 +101,6 @@ export const popOut = (api: DockviewApi, group: WindowGroup, o: Pick<WindowActio
  * Close does it); windows that hold several tabs give each its own ×, except on a phone (D0050, D0080).
  */
 export function WindowTab(p: IDockviewPanelHeaderProps) {
-  return (
-    <>
-      <WindowTitle {...p} />
-      <WindowMenu {...p} />
-    </>
-  );
-}
-
-function WindowTitle(p: IDockviewPanelHeaderProps) {
   // The chat's window hands it its dock group, so ☰ can widen the window for the list (batch 24 item 1, D0446).
   useEffect(() => {
     if (p.api.id !== CHAT_PANEL) return;
@@ -298,12 +279,11 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
     const front = into.activePanel;
     const ids = from.panels.map((p) => p.id);
     // Into the neighbour as tabs, behind the one in front there.
-    const was = from.activePanel?.id;
     for (const p of [...from.panels]) p.api.moveTo({ group: into, position: "center", skipSetActive: true });
     front?.api.setActive();
     // Folds that lived in the window that just folded now live in its neighbour.
     for (const x of folded) if (x.host === f.group) x.host = f.into;
-    folded.push({ panels: ids, front: was, host: f.into, places });
+    folded.push({ panels: ids, host: f.into, places });
     constrain(into);
     return true;
   };
@@ -326,7 +306,7 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
       first.api.moveTo({ group: beside, position: place.side, skipSetActive: true });
       const back = first.group as WindowGroup;
       for (const p of rest) p.api.moveTo({ group: back, position: "center", skipSetActive: true });
-      (panels.find((p) => p.id === f.front) ?? first).api.setActive();
+      first.api.setActive();
       front?.api.setActive();
       folded.splice(i, 1);
       constrain(back);
@@ -378,11 +358,6 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
   const subs = [
     api.onDidAddPanel(later),
     api.onDidMovePanel(later),
-    // What the person drags is theirs from then on, also where it only changes places with its neighbour.
-    api.onWillDrop((e) => {
-      const id = e.getData()?.panelId;
-      if (id) folded = folded.map((f) => ({ ...f, panels: f.panels.filter((x) => x !== id) })).filter((f) => f.panels.length);
-    }),
     api.onDidRemovePanel(later),
     api.onDidMaximizedGroupChange(later),
     api.onDidAddGroup((g) => watch(g as WindowGroup)),
@@ -437,9 +412,7 @@ export function setUpWindows(api: DockviewApi, s: WindowSetup): { dispose(): voi
   const palettes = installWindowPalettes(api);
   // Minimum widths and folding to a tab (batch 36 M, Q0034).
   const fit = installWindowFit(api, s);
-  // Any window may be a tab of any other (D0595).
-  const tabs = installWindowTabs(api);
   // A phone's one window (Q0126).
   const phone = installPhoneDock(api);
-  return { dispose: () => { phone.dispose(); tabs.dispose(); front.dispose(); pop.dispose(); unpop.dispose(); palettes.dispose(); fit.dispose(); } };
+  return { dispose: () => { phone.dispose(); front.dispose(); pop.dispose(); unpop.dispose(); palettes.dispose(); fit.dispose(); } };
 }

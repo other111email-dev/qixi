@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 import { placeOf } from "../workspace.ts";
-import { CIRCUIT_FILE, fnv1a64, isRunOutOfDate, MAX_RUNS, plotsFrom, parseRaw, pointFolder, type Project, RAW_FILE, readResults, readRunRecord, type ResultLine, RESULTS_FILE, RUN_FILE, RUN_SCHEMA_VERSION, type RunRecord, type RunRecordV2, SCRATCH_SIM, SIM_POINTS_DIR, SIM_RUNS_DIR, SIM_SCRATCH_DIR, SIMS_DIR, type SimKnowledge, type SimRun } from "@zhinu/core";
+import { CIRCUIT_FILE, fnv1a64, isRunOutOfDate, MAX_RUNS, plotsFrom, parseRun, pointFolder, type Project, RAW_FILE, readResults, readRunRecord, type ResultLine, RESULTS_FILE, RUN_FILE, RUN_SCHEMA_VERSION, type RunRecord, type RunRecordV2, SCRATCH_SIM, SIM_POINTS_DIR, SIM_RUNS_DIR, SIM_SCRATCH_DIR, SIMS_DIR, type SimKnowledge, type SimRun } from "@zhinu/core";
 import { simViewDir } from "./view.ts";
 import { relKey, runV2FromV1 } from "@zhinu/kb-host";
 
@@ -169,7 +169,7 @@ export function runFromFolder(dir: string, r: RunInfo): SimRun | undefined {
   const unread: string[] = [];
   if (r.hasRaw) {
     try {
-      const raw = parseRaw(readFileSync(join(placeOf(dir, r.dir), "out.raw"), "utf8"), unread);
+      const raw = parseRun(readFileSync(join(placeOf(dir, r.dir), "out.raw")), unread);
       const netlist = { nodes: rec.nodes, elements: (rec.models ?? []).map((m) => ({ ...m, pins: [] })) as never };
       plots = raw.filter((p) => p.points > 1).flatMap((p) => plotsFrom(p, netlist, `${rec.analyses[0] ?? p.plotname}`));
     } catch {

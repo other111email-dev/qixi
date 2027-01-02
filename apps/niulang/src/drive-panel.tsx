@@ -171,8 +171,6 @@ export function useDriveState(model: Model | undefined, mates: MatesAnswer | und
     const tick = (t: number) => {
       const dt = Math.min(0.1, (t - t0) / 1000);
       t0 = t;
-      // Behind another tab it waits, and goes on from there.
-      if (viewer.current?.seen === false) return void (raf = requestAnimationFrame(tick));
       let v = (last.current?.value ?? limits.min) + dir.current * unit * speed * dt;
       if (v >= limits.max) { v = limits.max; if (loop) dir.current = -1; else setPlaying(false); }
       if (v <= limits.min) { v = limits.min; if (loop) dir.current = 1; else setPlaying(false); }

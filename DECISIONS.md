@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 177 records.
+Cited in code as Q0001. 173 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -272,23 +272,19 @@ Cited in code as Q0001. 177 records.
 - **Q0530** The microphone also sees what one points at — proposed
 - **Q0540** Somebody new is asked which AI they use, then shown round — proposed
 - **Q0550** A message is held, answered with a quote and reacted to, as in Signal — proposed
+- **Q0560** The interface in Simplified Chinese: the build wraps the English, a dictionary comes only to pages in Chinese — proposed
 - **Q0570** One's own agents may call each other in shared rooms once their person says so, up to a limit; Codex and Antigravity on one's computer answer there with words alone — proposed
 - **Q0571** Antigravity on one's computer is turned on and off in Your account after one yes on that computer; an AI is available or says what to do, and Update Connect is one button — proposed
 - **Q0572** Each person says who may call their agents, where these use tools and how long they go on without them; simple choices, or a list of rules — proposed
 - **Q0573** Shared parts have versions: a design stays on the one it was made with, and a newer one is offered — proposed
 - **Q0574** The parts page on the website is the Library window to look at, reading files the library makes for it — proposed
 - **Q0575** Ink with nowhere to go stays on the page: with no cell open, for who may only look, and when a save is refused — proposed
-- **Q0577** Libraries are what one gets, updates and switches on; projects become folders — accepted
-- **Q0578** A cell looks like a cell: its folder name ends in .cell, and the Files window shows it as one item that opens — accepted
-- **Q0579** A datasheet fact keeps its words as printed, beside Qixi's standard name and unit, and who matched them — accepted
-- **Q0580** The class JLC gives a part (Basic, Preferred, Extended) is data of each part number and a filter in the Library window; the JLC library is a flat list of cells — accepted
-- **Q0583** The datasheet view aims to hold every fact of the maker's datasheet, and lists each page, table and figure as taken or not taken, with why — accepted
-- **Q0584** People on one cell see each other's pointers in every drawing and 3D window, on the same spot of the thing itself — proposed
 - **Q0591** Drawings, what was pointed at, and pictures reach one's own agent with the words — proposed
+- **Q0593** A library part's own 3D shape is on every board its part is on — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 494 records.
+Cited in code as D0001 (or Zhinü D0001). 495 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -783,7 +779,8 @@ Cited in code as D0001 (or Zhinü D0001). 494 records.
 - **D0557** A placed library part's order number follows its value and package — proposed
 - **D0584** A part's texts move on their own, stand close, and a rail's name keeps clear — proposed
 - **D0585** Swapping a placed part keeps its value, takes every unit and leaves wires straight — proposed
-- **D0595** Any window may be a tab of any other: dragged into its bar, and out again — proposed
+- **D0586** Highlight net: a button that lights a whole net and joins its pieces with curved lines — proposed
+- **D0587** A run opens by its names, and only the signals shown are sent — proposed
 
 ### Niulang (mechanical CAD)
 

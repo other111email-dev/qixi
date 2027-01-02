@@ -15,6 +15,7 @@
  */
 import { poly, type Layout, type NmPoint, type PlannedRoute, pointFeatureDistance, type RouteItem, routeItems, topCell, unrouteOps } from "@zhinu/board";
 import type { AutorouteSummary } from "@zhinu/core";
+import { t } from "@zhinu/core/words";
 import { plainError } from "@qixi/workbench";
 import { useSyncExternalStore } from "react";
 import { stepLayer } from "./builtin-tools.ts";
@@ -411,7 +412,7 @@ function RouteStatus({ ctx }: { ctx: ToolContext }) {
   const r = useRoute();
   const s = useEditor();
   if (r.running) return <>autorouting… <button type="button" className="link" aria-label="Stop autoroute" onClick={() => void stopAutoroute(ctx)} title="Nothing is proposed when stopped">Stop</button></>;
-  if (r.active) return <span data-route-net={r.active.net ?? ""}>routing {r.active.net ?? "no net"} on {r.active.layer}{r.active.plan ? `, ${mmText(r.active.plan.width)} mm wide, ${mmText(r.active.plan.clearance)} mm clear` : ""}{r.note && !r.note.startsWith("Routing ") ? ` · ${r.note}` : ""}</span>;
+  if (r.active) return <span data-route-net={r.active.net ?? ""}>routing {r.active.net ?? "no net"} on {r.active.layer}{r.active.plan ? `, ${mmText(r.active.plan.width)} mm wide, ${mmText(r.active.plan.clearance)} mm clear` : ""}{r.note && !r.note.startsWith(t("Routing")) ? ` · ${r.note}` : ""}</span>;
   if (s.tool === "path") return <span>{r.note ?? "click a pad or track on a copper layer: the path follows its net"}</span>;
   if (r.last) return <span title={r.last.text}>last autoroute: {r.last.text.split("\n")[0]}</span>;
   return null;

@@ -31,7 +31,7 @@ async function open(page: Page) {
   }).toPass({ timeout: 10_000 });
 }
 const shot = (page: Page, name: string) => page.screenshot({ path: `${process.env["ZHINU_SHOTS"] ?? "shots"}/schematic-menu-${name}.png` });
-const LOOK = ["Cell | View only", "Find", "Sheet notes 0 | Checks | Netlist | Fit", "All commands | Export…"];
+const LOOK = ["Cell | View only", "Find", "Highlight net | Sheet notes 0", "Checks | Netlist | Fit", "All commands | Export…"];
 const ALL = ["Select | Wire | Label | Add part", "Undo | Redo", ...LOOK];
 
 test("the schematic's Tools menu: even rows, Undo | Redo in one pill, one Checks, KiCad one tap into Export…", async ({ page }) => {

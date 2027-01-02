@@ -64,14 +64,14 @@ it("points at a button in the person's page, a viewer's too, with no cell open, 
   const t = token("Vic", "viewer"), vic = await page("Vic", t), asked: Events["point"][] = [];
   const other = await page("Eve", token("Eve", "editor")), notHers: unknown[] = [];
   other.on("point", (p) => notHers.push(p));
-  let ringed = false, tabs: string[][] | undefined;
+  let ringed = false;
   answers(vic, (p) => {
     asked.push(p);
     if (p.clear) return { ...(ringed ? { cleared: true } : {}) };
     ringed = p.control === "Files" || p.control === "Find";
     if (p.control === "Files") return { found: { name: "Show files", where: "the bar" } };
     if (p.control === "Find") return { found: { name: "Find", where: "Schematic" }, opened: "the Tools menu at the bottom", others: ["Library"], phone: true };
-    return { there: ["Show files", "Simulate"], windows: ["Schematic"], ...(tabs ? { tabs } : {}) };
+    return { there: ["Show files", "Simulate"], windows: ["Schematic"] };
   });
   const run = await agent(store.addProgram("Vic", "x").key);
   expect(await run("highlight", { control: "Files", text: "All designs are here" })).toBe(`Ringed "Show files" in the bar. You didn't press it: the person does. Your words stand beside buttons of the bar only; elsewhere it says to read the button first.`);
@@ -90,8 +90,6 @@ it("points at a button in the person's page, a viewer's too, with no cell open, 
   expect(behind).toContain("Another of that name is in Library");
   const none = await run("highlight", { control: "Print" });
   expect(none).toContain(`Nothing is called "Print", so nothing is ringed. There is: "Show files", "Simulate". Open windows: "Schematic".`);
-  tabs = [["3D", "Schematic"]];
-  expect(await run("highlight", { control: "Print" })).toContain(`Open windows: "Schematic". "3D", "Schematic" are tabs of one window, "3D" in front.`);
   expect(await run("highlight", {})).toMatch(/Say targets .* or control/);
   expect(notHers).toEqual([]);
 });

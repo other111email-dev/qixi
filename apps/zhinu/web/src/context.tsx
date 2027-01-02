@@ -3,6 +3,7 @@
  * panels can be tiled or popped out into other windows and still
  * show the same live design.
  */
+import { said } from "@zhinu/core/words";
 import { onCellRenamed } from "./cell-renames.ts";
 import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, checksLine, configChecks, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, prefsNow, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
 import { mergeDockLayouts } from "./dock-memory.ts";
@@ -433,7 +434,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
     signalOutcome(errors === 0, "erc");
     toast(v.length ? `Electrical check: ${errors} error${errors === 1 ? "" : "s"}, ${v.length - errors} warning${v.length - errors === 1 ? "" : "s"}, marked on the schematic. Same rules as KiCad's ERC.` : "Electrical check: no problems found (same rules as KiCad's ERC).");
   };
-  const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
+  const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: said(text) }));
   const exportKicad = useCallback((force = false) => {
     if (!src.client) return toast("Exporting needs the session server.");
     toast("Exporting to KiCad…");

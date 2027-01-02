@@ -6,6 +6,7 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
+import { type PlacedModel, shapesForKicad } from "./board-models.ts";
 import { adaptPages, adaptSymbolViews, boardSketches, cellPackages, checkFootprints, computeNetlist, footprintLandInput, genericLibrary, IPC_FOOTPRINT_GENERATOR, type LandInput, runGenerator, type SymbolViewChange, type SymbolViewExport, DATASHEET_LIB, type FootprintLookup, type Project, symLibTableWith } from "@zhinu/core";
 import { diffNets, exportKicadSchematic, footprintInfo, layoutRuleFiles, parseKicadNetlist, parseKicadNetlistFootprints, starterBoardFromSketch, toSimpleNets, writeFootprint, writeStarterPcb } from "@zhinu/kicad-io";
 import { isInside } from "@zhinu/kb-host";
@@ -117,7 +118,7 @@ export function kicadFootprintLookup(dir = kicadFootprintDir()): FootprintLookup
  * KiCad project folder, unless a board is already there or the design has
  * one (never overwritten). Undefined when there's no board sketch.
  */
-export function writeStarterBoard(project: Project, outDir: string, opts: { hasBoard?: boolean; partFootprint?: PartFootprintFinder } = {}): StarterBoardResult | undefined {
+export function writeStarterBoard(project: Project, outDir: string, opts: { hasBoard?: boolean; partFootprint?: PartFootprintFinder; /** Parts' own 3D shapes by their footprint's id (Q0593). */ partModels?: ReadonlyMap<string, readonly PlacedModel[]> } = {}): StarterBoardResult | undefined {
   const sketch = boardSketches(project)[0];
   if (!sketch) return undefined;
   const file = `${project.rootFile.replace(/\.kicad_sch$/, "")}.kicad_pcb`;
@@ -180,7 +181,8 @@ export function exportDesign(project: Project, outDir: string, sourceDir?: strin
   }
   // Library parts' own footprints (D0556): the project's Qixi_Parts library and its fp-lib-table entry.
   const partFps = partFootprintsUsed(adapted.project);
-  const missing = partFps.length ? writePartFootprints(outDir, partFps, opts.partFootprint ?? ((id) => findPartFootprint(id, project))).filter((id) => !existsSync(join(outDir, `${id.replace(":", ".pretty/")}.kicad_mod`))) : [];
+  const shaped = [...(opts.partModels ?? [])], lines = partFps.length && shaped.length ? shapesForKicad(outDir, shaped.map(([, m]) => m)) : [];
+  const missing = partFps.length ? writePartFootprints(outDir, partFps, opts.partFootprint ?? ((id) => findPartFootprint(id, project)), (id) => lines[shaped.findIndex(([f]) => f === id)]).filter((id) => !existsSync(join(outDir, `${id.replace(":", ".pretty/")}.kicad_mod`))) : [];
   // The project file, with the layout rules from the design's knowledge (D0093); the person's own net classes and rules stay.
   const rules = writeLayoutRules(project, outDir);
   const pro = rules.files.pro;

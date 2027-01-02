@@ -4,6 +4,7 @@
  * pages; the page opens it as its own window in the dock (D0079).
  * Portable (D0019).
  */
+import { isLanguageChoice, type LanguageChoice } from "./words.ts";
 import { checkPlot, type PlotData } from "./plot.ts";
 import { type AgentTableData, checkAgentTable } from "./table-sources.ts";
 
@@ -230,6 +231,8 @@ export interface LocalSetting {
   keyStrip?: boolean;
   /** Show the 3D views' view cube, for each kind of screen (batch 50 item 16): each window applies both, and shows its own kind's. */
   viewCube?: { phone?: boolean; computer?: boolean };
+  /** The interface's language (Qixi Q0560): each window loads again in it. */
+  language?: LanguageChoice;
   /** Times of day with 12 or 24 hours, or as the browser's language has them. */
   clock?: "auto" | "12" | "24";
 }
@@ -237,7 +240,7 @@ export interface LocalSetting {
 /** Check a `view.setLocal` request from an untrusted client; throws a plain message. */
 export function checkLocalSetting(raw: unknown): LocalSetting {
   const r = raw as Partial<LocalSetting> | null;
-  if (!r || typeof r !== "object") throw new Error("view.setLocal needs theme, keyStrip, clock and/or viewCube");
+  if (!r || typeof r !== "object") throw new Error("view.setLocal needs theme, keyStrip, clock, viewCube and/or language");
   const out: LocalSetting = {};
   if (r.theme !== undefined) {
     if (!["system", "light", "dark"].includes(r.theme as string)) throw new Error('theme is "system", "light" or "dark"');
@@ -246,6 +249,10 @@ export function checkLocalSetting(raw: unknown): LocalSetting {
   if (r.keyStrip !== undefined) {
     if (typeof r.keyStrip !== "boolean") throw new Error("keyStrip is true (shown) or false (hidden)");
     out.keyStrip = r.keyStrip;
+  }
+  if (r.language !== undefined) {
+    if (!isLanguageChoice(r.language)) throw new Error('language is "auto" (the browser\'s), "en" or "zh-CN"');
+    out.language = r.language;
   }
   if (r.clock !== undefined) {
     if (!["auto", "12", "24"].includes(r.clock as string)) throw new Error('clock is "auto", "12" or "24"');
@@ -256,7 +263,7 @@ export function checkLocalSetting(raw: unknown): LocalSetting {
     if (!v || typeof v !== "object" || !Object.keys(v).length || Object.entries(v).some(([k, on]) => (k !== "phone" && k !== "computer") || typeof on !== "boolean")) throw new Error("viewCube is { phone and/or computer: true (shown) or false (hidden) }");
     out.viewCube = { ...(v.phone !== undefined ? { phone: v.phone as boolean } : {}), ...(v.computer !== undefined ? { computer: v.computer as boolean } : {}) };
   }
-  if (!Object.keys(out).length) throw new Error("view.setLocal needs theme, keyStrip, clock and/or viewCube");
+  if (!Object.keys(out).length) throw new Error("view.setLocal needs theme, keyStrip, clock, viewCube and/or language");
   return out;
 }
 
@@ -286,8 +293,6 @@ export interface PointAnswer {
   /** Nothing fits: the names that are there, and the open windows. */
   there?: string[];
   windows?: string[];
-  /** Of those, the ones that are tabs of one window (Zhinü D0595), each window's in one list, the tab in front first. */
-  tabs?: string[][];
   /** A ring was there and is gone (`clear`). */
   cleared?: boolean;
   /** The page is in a tab behind another one, or its window is down. */
@@ -314,7 +319,6 @@ export function checkPointAnswer(raw: unknown): PointAnswer {
     app: r.app === "niulang" ? "niulang" : "zhinu",
     ...(name ? { found: { name, ...(where ? { where } : {}), ...(f?.covered === true ? { covered: true } : {}) } } : {}), ...(opened ? { opened } : {}),
     ...(r.others ? { others: names(r.others, 10) } : {}), ...(r.there ? { there: names(r.there, 80) } : {}), ...(r.windows ? { windows: names(r.windows, 30) } : {}),
-    ...(Array.isArray(r.tabs) ? { tabs: r.tabs.slice(0, 15).map((t) => names(t, 15)).filter((t) => t.length > 1) } : {}),
     ...(r.cleared === true ? { cleared: true } : {}), ...(r.hidden === true ? { hidden: true } : {}), ...(r.phone === true ? { phone: true } : {}),
   };
 }

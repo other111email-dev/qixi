@@ -76,26 +76,6 @@ describe("restorableLayout", () => {
   });
 });
 
-describe("windows as tabs of one another (D0595)", () => {
-  const known = new Set(["explorer", "schematic", "board", "chat"]);
-  const mixed = {
-    grid: { root: { type: "branch", data: [leaf("g1", ["explorer"]), leaf("g2", ["schematic-1", "chat", "board-x"], "chat")], size: 800 }, width: 1200, height: 800, orientation: "HORIZONTAL" },
-    panels: { ...layout.panels, chat: { ...panel("chat", "chat", { hand: true }), title: "Chat" } },
-    activeGroup: "g2",
-  };
-  it("come back as they were: which are together, their order and the one in front", () => {
-    const back = restorableLayout(savableLayout(mixed), known)!;
-    const kids = (back["grid"] as { root: { data: { data: { views: string[]; activeView: string } }[] } }).root.data;
-    expect(kids.map((k) => k.data.views)).toEqual([["explorer"], ["schematic-1", "chat", "board-x"]]);
-    expect(kids[1]!.data.activeView).toBe("chat");
-    expect((back["panels"] as Record<string, { params?: unknown }>)["chat"]!.params).toEqual({ hand: true });
-  });
-  it("an arrangement saved before it, one view a window, comes back the same", () => {
-    const back = restorableLayout(savableLayout(layout), new Set([...known, "lab"]))!;
-    expect(JSON.stringify(back["grid"])).toBe(JSON.stringify(savableLayout(layout)!["grid"]));
-  });
-});
-
 describe("restorableLayout on garbage (review, chain C)", () => {
   const known = new Set(["explorer", "schematic", "board", "lab"]);
   it("leaves out what `allowed` refuses (an add-on that is off)", () => {
