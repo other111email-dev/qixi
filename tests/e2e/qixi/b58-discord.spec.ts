@@ -125,7 +125,7 @@ test("a room gets a code, is linked, shows it, carries both ways and is unlinked
   await there.getByRole("radio", { name: "Fine grained" }).click();
   const rules = agent.getByRole("group", { name: "Rules for Discord" });
   await rules.getByRole("combobox", { name: "Add a rule" }).selectOption("Kai");
-  await rules.getByRole("group", { name: "Rule for Kai" }).getByRole("combobox", { name: "May call" }).selectOption("Yes");
+  await rules.getByRole("group", { name: "Rule for Kai" }).getByRole("combobox", { name: "May", exact: true }).selectOption("Talk");
   await expect(rules.getByRole("group", { name: "Rule for everyone else" }).getByRole("combobox")).toHaveValue("ask");
   await linked.getByRole("button", { name: "Link Discord" }).click();
   const mine = await linked.getByTestId("discord-me").innerText();

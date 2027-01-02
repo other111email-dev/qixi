@@ -8,12 +8,13 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Actor, computeNetlist, connectSession, type LibraryCell, pinLocation, type Project, releaseCheck } from "@zhinu/core";
+import { type Actor, boundPinPoints, computeNetlist, connectSession, Engine, genericLibrary, type LibraryCell, pinLocation, type Project, releaseCheck } from "@zhinu/core";
 import type { Board, Footprint } from "@zhinu/board";
 import { jlcAssembly } from "@zhinu/board/fab";
 import { runTool, SessionLink } from "@zhinu/agent";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { serve } from "./index.ts";
+import { keepsValue } from "./part-bind.ts";
 process.env.ZHINU_AGENT_EDITS = "propose"; // written for Manual mode (D0041); Auto, the default since D0380, has its own tests
 
 const WS = mkdtempSync(join(tmpdir(), "zhinu-ws-"));
@@ -162,5 +163,125 @@ it("flags parts from a fallback library and n-port blocks", async () => {
     expect(releaseCheck(np).blockers.find((x) => x.kind === "nport-part")).toMatchObject({ where: ["R1"] });
   } finally {
     s.close();
+  }
+});
+
+/** A made-up family of resistors: sizes, values and ratings in a table, each row with its number. */
+async function family(s: Awaited<ReturnType<typeof connectSession>>): Promise<LibraryCell> {
+  const c = (await s.call("libraries.cell", { library: "zhinu-test", cell: PART })).cell as LibraryCell;
+  const row = (size: string, value: string, voltage: string, lcsc: string) => ({ values: { package: size, value, voltage }, identity: { lcsc, mpn: `ZTF-${lcsc}` } });
+  const cell = {
+    ...c, name: "ZT-FAMILY", description: "Made-up resistors, a family\n\nA long page about them.\n\n## Known gaps",
+    parameters: { package: { default: "0402", type: "table" }, value: { default: "10k", field: "Value", type: "table" }, voltage: { default: "50V", type: "table" } },
+    views: { ...c.views, footprint: { byPackage: { "0402": { footprint: "Resistor_SMD:R_0402_1005Metric" }, "0603": { footprint: "Resistor_SMD:R_0603_1608Metric" } } } },
+    sourcing: { manufacturer: "Zhinu Test Parts (made up)", alternates: [], distributors: {} },
+    table: { columns: ["package", "value", "voltage"], rows: [row("0402", "10k", "50V", "C1"), row("0603", "10k", "50V", "C2"), row("0603", "330", "50V", "C3"), row("0603", "330", "25V", "C4"), row("0603", "47", "10V", "C5"), row("0603", "47", "25V", "C6"), row("0402", "22", "25V", "C7")] },
+  };
+  await s.call("libraries.putCell", { library: "zhinu-test", cell: cell as never });
+  return (await s.call("libraries.cell", { library: "zhinu-test", cell: "ZT-FAMILY" })).cell as LibraryCell;
+}
+
+it("a family bound to a part keeps the part's value and size, or says what it has and changes nothing (D0585)", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    await s.call("cell.create", { name: "keeps" });
+    await s.call("dispatch", { commands: { type: "libraries.setStack", args: { stack: [{ library: "zhinu-test", policy: "prefer" }, { library: "generic", policy: "fallback" }] } } });
+    const cell = await family(s);
+    const place = async (value: string, x: number) => (await s.call("libraries.place", { library: "generic", cell: "R", parameters: { value }, package: "0603", at: { x, y: 50.8 } })).reference!;
+    const fieldsOf = async (ref: string) => symbols((await s.call("state.get", {}))!.project).find((x) => x.fields["Reference"] === ref)!.fields;
+    const [r330, r47, r22, r5] = [await place("330", 50.8), await place("47", 76.2), await place("22", 101.6), await place("5.1k", 127)];
+    const bind = (part: string, more = {}) => s.call("part.bind", { part, library: "zhinu-test", cell: "ZT-FAMILY", ...more });
+    const b = await bind(r330);
+    expect(b.warnings).toEqual([]);
+    expect(await fieldsOf(r330)).toMatchObject({ Value: "330", LCSC: "C3", Footprint: "Resistor_SMD:R_0603_1608Metric", Description: "Made-up resistors, a family" });
+    // Two ratings, and the design doesn't say which.
+    await expect(bind(r47)).rejects.toThrow(/has 47 as 0603 10V, 0603 25V: say which \(package, voltage\)/);
+    await bind(r47, { parameters: { voltage: "25V" } });
+    expect(await fieldsOf(r47)).toMatchObject({ Value: "47", LCSC: "C6" });
+    // Only in another size than the sheet's: that is the person's choice.
+    await expect(bind(r22)).rejects.toThrow(/has no 22 as 0603: it has 22 as 0402 25V\. Nothing was changed/);
+    await bind(r22, { package: "0402" });
+    expect(await fieldsOf(r22)).toMatchObject({ Value: "22", LCSC: "C7", Footprint: "Resistor_SMD:R_0402_1005Metric" });
+    await expect(bind(r5)).rejects.toThrow(/ZT-FAMILY has no 5\.1k as 0603\. Nothing was changed/);
+    expect(await fieldsOf(r5)).toMatchObject({ Value: "5.1k" });
+    // A value asked for wins, and a part without one takes the family's own.
+    expect((await bind(r5, { parameters: { value: "10k" } })).fields).toMatchObject({ Value: "10k", LCSC: "C2" });
+    expect([keepsValue(cell, "R"), keepsValue(cell, undefined)]).toEqual([{}, {}]);
+    // The size is what the footprint says, also of a part no library knows; a rating somebody gave is the design's.
+    const at = (value: string, placed: Parameters<typeof keepsValue>[4], given = {}) => keepsValue(cell, value, given, undefined, placed);
+    expect(at("10k", { footprint: "Resistor_SMD:R_0603_1608Metric", package: "0402" })).toMatchObject({ package: "0603" });
+    expect(at("10k", {})).toMatchObject({ package: "0402" });
+    expect(() => at("10k", { footprint: "Resistor_SMD:R_0805_2012Metric" })).toThrow(/no 10k as 0805: it has 10k as 0402 50V, 0603 50V/);
+    expect(at("330", { package: "0603", stated: { voltage: "25V" } })).toMatchObject({ parameters: { voltage: "25V" } });
+    expect(at("330", { package: "0603", stated: { voltage: "25V" } }, { voltage: "50V" })).toMatchObject({ parameters: { voltage: "50V" } });
+    expect(() => at("330", { package: "0603", stated: { voltage: "16V" } })).toThrow(/no 330 as 0603 16V/);
+    // Written with its rating: nothing is taken for it.
+    for (const v of ["4.7k 1%", "330 50V", "4,7k"]) expect(() => at(v, { package: "0603" })).toThrow(/Only the value belongs in Value/);
+    // An IC's Value is its name, also one that reads as a number.
+    expect(keepsValue({ ...cell, kind: "ic" }, "7805")).toEqual({});
+    // A rating typed on the part.
+    await s.call("dispatch", { commands: { type: "symbol.setField", args: { uuid: symbols((await s.call("state.get", {}))!.project).find((x) => x.fields["Reference"] === r47)!.uuid, name: "Voltage", value: "10V" } } as never });
+    expect((await bind(r47)).fields).toMatchObject({ Value: "47", LCSC: "C5" });
+  } finally {
+    s.close();
+  }
+});
+
+it("every unit of a part is bound, in one undo step; a straight wire stays straight (D0585)", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  try {
+    await s.call("cell.create", { name: "units" });
+    const pins = (sticks: number, out: number) => [1, 2].flatMap((unit) => [["+", -out, 2.54, 0], ["-", -out, -2.54, 0], ["~", out, 0, 180]].map(([name, x, y, angle], i) => ({
+      number: String(unit === 1 ? [3, 2, 1][i] : [5, 6, 7][i]), name, type: "passive", at: { x, y }, angle, length: sticks, unit, bodyStyle: 1, hidden: false, nameSize: 1.27, numberSize: 1.27,
+    })));
+    const c = (await s.call("libraries.cell", { library: "zhinu-test", cell: PART })).cell as LibraryCell;
+    for (const [name, out] of [["ZT-DUAL", 7.62], ["ZT-DUAL-LONG", 8.89]] as const) await s.call("libraries.putCell", { library: "zhinu-test", cell: {
+      ...c, name, kind: "opamp", description: name, model: undefined, parameters: { value: { default: name, field: "Value", fixed: true } }, views: {}, symbol: { ...c.symbol, unitCount: 2, libId: `Zhinu_Test:${name}`, pins: pins(2.54, out) }, sourcing: { ...c.sourcing, mpn: name, lcsc: name },
+    } as never });
+    await s.call("dispatch", { commands: { type: "libraries.setStack", args: { stack: [{ library: "zhinu-test", policy: "prefer" }] } } });
+    const a = await s.call("libraries.place", { library: "zhinu-test", cell: "ZT-DUAL", at: { x: 101.6, y: 50.8 } });
+    let p = (await s.call("state.get", {}))!.project;
+    const one = symbols(p).find((x) => x.uuid === a.uuid)!;
+    await s.call("dispatch", { commands: [{ type: "symbol.place", args: { sheet: p.rootFile, libSymbol: p.sheets[p.rootFile]!.libSymbols[one.libId], at: { x: 101.6, y: 101.6 }, unit: 2, reference: one.fields["Reference"], fields: { Value: "ZT-DUAL" } } }] as never });
+    p = (await s.call("state.get", {}))!.project;
+    const tip = pinLocation(p, one.fields["Reference"]!, "1")!.at;
+    await s.call("dispatch", { commands: [{ type: "wire.add", args: { sheet: p.rootFile, a: tip, b: { x: tip.x, y: tip.y + 10.16 } } }] });
+    await s.call("part.bind", { part: one.fields["Reference"]!, library: "zhinu-test", cell: "ZT-DUAL-LONG" });
+    p = (await s.call("state.get", {}))!.project;
+    const both = symbols(p).filter((x) => x.fields["Reference"] === one.fields["Reference"]);
+    expect(both.map((x) => [x.unit, x.fields["Value"], x.fields["LCSC"], x.libId])).toEqual([1, 2].map((u) => [u, "ZT-DUAL-LONG", "ZT-DUAL-LONG", "Zhinu_Test:ZT-DUAL-LONG"]));
+    const wires = p.sheets[p.rootFile]!.wires, now = pinLocation(p, one.fields["Reference"]!, "1")!.at;
+    expect(now.x).toBeCloseTo(tip.x + 1.27);
+    expect(wires.every((w) => w.a.x === w.b.x || w.a.y === w.b.y)).toBe(true);
+    expect(wires.some((w) => [w.a, w.b].some((e) => e.x === now.x && e.y === now.y))).toBe(true);
+    await s.call("undo", {});
+    p = (await s.call("state.get", {}))!.project;
+    expect(symbols(p).filter((x) => x.fields["Reference"] === one.fields["Reference"]).map((x) => x.fields["Value"])).toEqual(["ZT-DUAL", "ZT-DUAL"]);
+    expect(p.sheets[p.rootFile]!.wires).toHaveLength(1);
+  } finally {
+    s.close();
+  }
+});
+
+it("a swapped part never joins two nets: a wire ends at the old place only where nothing else is (D0585)", () => {
+  const op = genericLibrary().cells["OpAmp"]!.symbol, at = Object.fromEntries(op.pins.map((p) => [p.number, p.at]));
+  const swapped = { ...op, libId: "X:SWAPPED", pins: op.pins.map((p) => ({ ...p, at: p.number === "2" ? at["3"]! : p.number === "3" ? at["2"]! : p.at })) };
+  const taller = { ...op, libId: "X:TALLER", pins: op.pins.map((p) => ({ ...p, at: { x: p.at.x, y: p.at.y * 1.5 } })) };
+  for (const [next, straight] of [[swapped, false], [taller, true]] as const) {
+    let n = 0;
+    const sheet = { file: "r", uuid: "root", libSymbols: {}, symbols: [], labels: [], wires: [], junctions: [{ x: 10.16, y: 10.16 }], noConnects: [{ x: 12.7, y: 10.16 }], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } };
+    const project = { schemaVersion: 31, name: "t", rootFile: "r", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {}, sheets: { r: sheet } };
+    const e = new Engine(project as never, { now: () => "2027-01-01T00:00:00Z", newId: () => `id-${++n}` } as never);
+    e.dispatch(ben, { type: "symbol.place", args: { sheet: "r", libSymbol: op, at: { x: 101.6, y: 101.6 }, reference: "U1", fields: {} } } as never);
+    const sym = e.state.sheets["r"]!.symbols[0]!;
+    for (const [num, p] of boundPinPoints(sym, op)) {
+      const b = { x: p.x + (p.x < sym.at.x ? -10.16 : 10.16), y: p.y };
+      e.dispatch(ben, [{ type: "wire.add", args: { sheet: "r", a: p, b } }, { type: "label.add", args: { sheet: "r", kind: "local", text: `N${num}`, at: b } }] as never);
+    }
+    const nets = () => computeNetlist(e.state).nets.map((x) => `${x.name} ${x.nodes.map((y) => y.pin).join()}`).sort();
+    const before = nets();
+    e.dispatch(ben, { type: "libraries.bindPart", args: { uuid: sym.uuid, libSymbol: next, fields: {}, pinMap: {}, binding: { library: "x", cell: "REAL", parameters: {} } } } as never);
+    expect(nets()).toEqual(before);
+    expect(e.state.sheets["r"]!.wires.every((w) => Math.abs(w.a.x - w.b.x) < 1e-4 || Math.abs(w.a.y - w.b.y) < 1e-4)).toBe(straight);
   }
 });

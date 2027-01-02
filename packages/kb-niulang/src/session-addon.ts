@@ -10,6 +10,7 @@
  *    so the session's gating and the caller's provenance apply.
  *  - A prompt section for the chat agent while the add-on is on.
  */
+import { asDoer } from "./undo.ts";
 import type { Server } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { type Engine, featuresOn, legacyCellFields, type Method, type Methods, MODULES as NIULANG_MODULES, NIULANG_SESSION_API_VERSION, NIULANG_SESSION_METHODS, type NiulangView } from "@niulang/core";
@@ -155,8 +156,10 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
   // One handler set per kind of writer (makeHandlers takes it at construction; building one is cheap).
   const sets = new Map<string, Handlers>();
   // An agent's set also carries its person's "Agent changes" mode (Zhinü D0380), read from the session on each call.
-  const keyOf = (a: Actor, agentEdits: "propose" | "direct") => (a.kind === "human" ? "human" : `agent:${a.onBehalfOf ?? ""}:${agentEdits}:${a.provider}`);
-  const optsOf = (a: Actor, agentEdits: "propose" | "direct"): ReadOpts => ({ writerKind: a.kind === "human" ? "human" : "agent", agentEdits, ...(a.kind === "agent" && a.onBehalfOf ? { onBehalfOf: a.onBehalfOf } : {}), ...(a.kind === "agent" ? { provider: a.provider } : {}) });
+  // Its records keep a writer's provider as text: who asked for it in a shared room stands there (Q0572).
+  const from = (a: Actor & { kind: "agent" }) => (a.askedBy ? `${a.provider}, asked by ${a.askedBy.name}` : a.provider);
+  const keyOf = (a: Actor, agentEdits: "propose" | "direct") => (a.kind === "human" ? "human" : `agent:${a.onBehalfOf ?? ""}:${agentEdits}:${from(a)}`);
+  const optsOf = (a: Actor, agentEdits: "propose" | "direct"): ReadOpts => ({ writerKind: a.kind === "human" ? "human" : "agent", agentEdits, ...(a.kind === "agent" && a.onBehalfOf ? { onBehalfOf: a.onBehalfOf } : {}), ...(a.kind === "agent" ? { provider: from(a) } : {}) });
   const forActor = (a: Actor, agentEdits: "propose" | "direct" = "direct"): Handlers => {
     const key = keyOf(a, agentEdits);
     let h = sets.get(key);
@@ -177,7 +180,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
   let mainState = false;
   /** The item last warmed in the engine for a page (one value: nothing to grow). */
   let lastWarmed: string | undefined;
-  const run = async (a: Actor, agentEdits: "propose" | "direct" | undefined, m: string, params: unknown): Promise<unknown> => {
+  const run = async (a: Actor, agentEdits: "propose" | "direct" | undefined, m: string, params: unknown, doer?: Parameters<typeof asDoer>[0]): Promise<unknown> => {
     const edits = agentEdits ?? "direct";
     if (reads?.usable && offThread(m, params) && writing === 0 && !(mainState && MAIN_STATE_READS.has(m))) {
       const on = NIULANG_MODULES.filter((x) => features.has(x.id)).map((x) => x.id);
@@ -196,7 +199,8 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
     }
     if (MAIN_THREAD_READS.has(m) && !m.startsWith("strength.") && !m.startsWith("motion.") && !m.startsWith("vibration.") && !m.startsWith("heat.") && !m.startsWith("slicer.") && m !== "engine.get") mainState = true;
     try {
-      return await (forActor(a, edits)[m as Method] as (p: unknown) => Promise<unknown>)(params);
+      // Whose undo it is on: this person's, or this agent's of theirs, whatever its model.
+      return await asDoer(doer, () => (forActor(a, edits)[m as Method] as (p: unknown) => Promise<unknown>)(params));
     } finally {
       if (w) {
         writing--;
@@ -258,7 +262,7 @@ export function niulangHandlers(workspace: string, features: Pick<ReadonlySet<st
         if (!roleAllows(role, "edit_design")) throw new Error(refusalMessage(role, "niulang.route.get with sweep", "edit_design"));
       }
       // The old cell field names beside the new ones for one version (session API 34, D0467).
-      return legacyCellFields(m, await run(ctx.actor, ctx.agentEdits, m, { ...rest, by: byOf(ctx.actor), ...(DRIVES.has(m) ? { who: driverOf(ctx) } : {}) }) as never);
+      return legacyCellFields(m, await run(ctx.actor, ctx.agentEdits, m, { ...rest, by: byOf(ctx.actor), ...(DRIVES.has(m) ? { who: driverOf(ctx) } : {}) }, { id: ctx.whose ?? ctx.connection, writes: ctx.writes }) as never);
     }) as HostAddonHandler;
   }
   return out;

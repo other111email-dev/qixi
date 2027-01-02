@@ -28,9 +28,10 @@
 import { type Box, libSymbolBox, overlaps, paperBox } from "./bounds.ts";
 import { computeNetlist, type NetlistResult, sheetInstances } from "./connectivity.ts";
 import type { ErcItem } from "./erc.ts";
-import type { Point, Project, SheetDoc, SymbolInstance, TextStyle } from "./model.ts";
+import type { Point, Project, SheetDoc, SymbolInstance } from "./model.ts";
 import { isPowerFlag } from "./power-nets.ts";
 import { powerLints } from "./power-place.ts";
+import { fieldBox, labelBox, segmentCrosses, shrink } from "./text-clear.ts";
 
 export type ReadabilityRule =
   | "read_overlap" | "read_wire_through_part" | "read_label_stub" | "read_labels_only" | "read_far_part" | "read_off_page"
@@ -82,48 +83,7 @@ export const MIN_TEXT_MM = 0.6;
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
-const shrink = (b: Box, d: number): Box => ({ min: { x: b.min.x + d, y: b.min.y + d }, max: { x: b.max.x - d, y: b.max.y - d } });
 const centre = (b: Box): Point => ({ x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2 });
-
-/** A text's box on the sheet, from its anchor, size, justification and angle (0 or 90). */
-export function textBox(at: Point, text: string, style: Pick<TextStyle, "size" | "angle" | "h" | "v">): Box {
-  const w = text.length * style.size * 0.8, h = style.size;
-  const vert = Math.round(style.angle) % 180 === 90;
-  const along = (j: string, len: number): [number, number] => (j === "left" ? [0, len] : j === "right" ? [-len, 0] : [-len / 2, len / 2]);
-  const [a0, a1] = along(style.h, w);
-  const [b0, b1] = style.v === "top" ? [0, h] : style.v === "bottom" ? [-h, 0] : [-h / 2, h / 2];
-  // A vertical text runs upwards from its anchor (KiCad's 90°): x across, y along (negated).
-  return vert ? { min: { x: at.x + b0, y: at.y - a1 }, max: { x: at.x + b1, y: at.y - a0 } } : { min: { x: at.x + a0, y: at.y + b0 }, max: { x: at.x + a1, y: at.y + b1 } };
-}
-
-/** A label's text box: it runs from its anchor in its angle's direction. */
-function labelBox(l: SheetDoc["labels"][number]): Box {
-  const w = (l.text.length + 1) * l.size * 0.8, h = l.size;
-  const a = ((Math.round(l.angle) % 360) + 360) % 360;
-  if (a === 0) return { min: { x: l.at.x, y: l.at.y - h }, max: { x: l.at.x + w, y: l.at.y + h / 4 } };
-  if (a === 180) return { min: { x: l.at.x - w, y: l.at.y - h }, max: { x: l.at.x, y: l.at.y + h / 4 } };
-  if (a === 90) return { min: { x: l.at.x - h, y: l.at.y - w }, max: { x: l.at.x + h / 4, y: l.at.y } };
-  return { min: { x: l.at.x - h, y: l.at.y }, max: { x: l.at.x + h / 4, y: l.at.y + w } };
-}
-
-/** Does segment a–b cross the inside of box b (Liang–Barsky)? */
-function segmentCrosses(a: Point, z: Point, b: Box): boolean {
-  let t0 = 0, t1 = 1;
-  const dx = z.x - a.x, dy = z.y - a.y;
-  const clip = (p: number, q: number) => {
-    if (p === 0) return q > 0;
-    const t = q / p;
-    if (p < 0) {
-      if (t > t1) return false;
-      if (t > t0) t0 = t;
-    } else {
-      if (t < t0) return false;
-      if (t < t1) t1 = t;
-    }
-    return true;
-  };
-  return clip(-dx, a.x - b.min.x) && clip(dx, b.max.x - a.x) && clip(-dy, a.y - b.min.y) && clip(dy, b.max.y - a.y) && t1 - t0 > 1e-9;
-}
 
 interface Text {
   box: Box;
@@ -131,6 +91,8 @@ interface Text {
   /** The part it belongs to (a field), if any. */
   owner?: string;
   uuid?: string;
+  /** A power symbol's hidden reference (#PWR03): how a tool names it. */
+  ref?: string;
 }
 
 /**
@@ -179,7 +141,7 @@ export function checkReadability(project: Project, opts: ReadabilityOptions = {}
         const v = f === "Reference" ? refOf(s) : s.fields[f];
         // Text under MIN_TEXT_MM is a way to hide a field (old KiCad demos: Footprint at 0.254 or 0.508 mm); nobody reads it.
         if (fs.style.hidden || !v || v === "~" || fs.style.size < MIN_TEXT_MM) continue;
-        texts.push({ box: textBox(fs.at, v, fs.style), what: `${name(s.uuid)}'s ${f === "Reference" ? "reference" : f === "Value" ? "value" : f}`, owner: s.uuid, uuid: s.uuid });
+        texts.push({ box: fieldBox(s, fs, v), what: `${name(s.uuid)}'s ${f === "Reference" ? "reference" : f === "Value" ? "value" : f}`, owner: s.uuid, uuid: s.uuid, ...(isPower(s) ? { ref: refOf(s) } : {}) });
       }
     }
     for (const l of doc.labels) texts.push({ box: labelBox(l), what: `label ${l.text}`, ...(l.uuid ? { uuid: l.uuid } : {}) });
@@ -194,7 +156,7 @@ export function checkReadability(project: Project, opts: ReadabilityOptions = {}
         const k = pair(t.what, s.uuid);
         if (said.has(k)) continue;
         said.add(k);
-        add({ rule: "read_overlap", message: `${t.what[0]!.toUpperCase()}${t.what.slice(1)} is written over ${name(s.uuid)}`, fix: "move the text (or the part) so nothing is drawn over it", sheetPath: path, at: centre(t.box), items: [{ text: t.what, ...(t.uuid ? { uuid: t.uuid } : {}) }, { text: name(s.uuid), uuid: s.uuid }] }, [t.uuid]);
+        add({ rule: "read_overlap", message: `${t.what[0]!.toUpperCase()}${t.what.slice(1)} is written over ${name(s.uuid)}`, fix: "move the text (or the part) so nothing is drawn over it", sheetPath: path, at: centre(t.box), items: [{ text: t.what, ...(t.uuid ? { uuid: t.uuid } : {}), ...(t.ref ? { ref: t.ref } : {}) }, { text: name(s.uuid), uuid: s.uuid }] }, [t.uuid]);
       }
     }
     for (let i = 0; i < texts.length; i++) {
@@ -202,7 +164,7 @@ export function checkReadability(project: Project, opts: ReadabilityOptions = {}
         const a = texts[i]!, b = texts[j]!;
         if (a.owner && a.owner === b.owner) continue; // a part's own fields are placed by its symbol
         if (!overlaps(shrink(a.box, 0.15), shrink(b.box, 0.15))) continue;
-        add({ rule: "read_overlap", message: `${a.what[0]!.toUpperCase()}${a.what.slice(1)} and ${b.what} are written over each other`, fix: "move one of the texts apart", sheetPath: path, at: centre(a.box), items: [{ text: a.what, ...(a.uuid ? { uuid: a.uuid } : {}) }, { text: b.what, ...(b.uuid ? { uuid: b.uuid } : {}) }] }, [a.uuid, b.uuid]);
+        add({ rule: "read_overlap", message: `${a.what[0]!.toUpperCase()}${a.what.slice(1)} and ${b.what} are written over each other`, fix: "move one of the texts apart", sheetPath: path, at: centre(a.box), items: [{ text: a.what, ...(a.uuid ? { uuid: a.uuid } : {}), ...(a.ref ? { ref: a.ref } : {}) }, { text: b.what, ...(b.uuid ? { uuid: b.uuid } : {}), ...(b.ref ? { ref: b.ref } : {}) }] }, [a.uuid, b.uuid]);
       }
     }
     for (let i = 0; i < parts.length; i++) {
@@ -224,7 +186,7 @@ export function checkReadability(project: Project, opts: ReadabilityOptions = {}
       const atPin = (q: Point) => !!ownPin && Math.abs(q.x - ownPin.x) < 0.01 && Math.abs(q.y - ownPin.y) < 0.01;
       const w = doc.wires.find((x) => !atPin(x.a) && !atPin(x.b) && segmentCrosses(x.a, x.b, shrink(t.box, 0.2)));
       if (!w) continue;
-      add({ rule: "read_overlap", message: `${t.what[0]!.toUpperCase()}${t.what.slice(1)} has a wire running through it`, fix: "move the text or the wire so the words stand clear", sheetPath: path, at: centre(t.box), items: [{ text: t.what, uuid: t.owner }, { text: "wire", ...(w.uuid ? { uuid: w.uuid } : {}) }] }, [t.owner]);
+      add({ rule: "read_overlap", message: `${t.what[0]!.toUpperCase()}${t.what.slice(1)} has a wire running through it`, fix: "move the text or the wire so the words stand clear", sheetPath: path, at: centre(t.box), items: [{ text: t.what, uuid: t.owner, ...(t.ref ? { ref: t.ref } : {}) }, { text: "wire", ...(w.uuid ? { uuid: w.uuid } : {}) }] }, [t.owner]);
     }
 
     // Wires across a part's body.
@@ -321,6 +283,10 @@ export function checkReadability(project: Project, opts: ReadabilityOptions = {}
 export function readabilityText(r: ReadabilityReport, limit = 40): string {
   const n = r.total ?? r.findings.length;
   const head = r.findings.length ? `Readability ${r.score} / 100: ${n} finding${n === 1 ? "" : "s"} over ${r.checked} parts, labels and wires.` : `Readability ${r.score} / 100: nothing to fix over ${r.checked} parts, labels and wires.`;
-  const lines = r.findings.slice(0, limit).map((f) => `- [${f.rule}] ${f.message} at (${r2(f.at.x)}, ${r2(f.at.y)}): ${f.fix}.`);
-  return [head, ...lines, ...(n > limit ? [`… and ${n - limit} more.`] : [])].join("\n");
+  const named = (f: ReadabilityFinding) => f.items.flatMap((i) => (i.ref?.startsWith("#") ? [i.ref] : []));
+  const lines = r.findings.slice(0, limit).map((f) => `- [${f.rule}] ${f.message}${named(f).length ? ` (${named(f).join(", ")})` : ""} at (${r2(f.at.x)}, ${r2(f.at.y)}): ${f.fix}.`);
+  // Which tool moves a text, once (D0584): a part's with move_part, a label with edit_label.
+  const texts = r.findings.some((f) => f.rule === "read_overlap" && f.items.some((i) => / (reference|value)$/.test(i.text)));
+  const how = 'A part\'s text moves on its own: move_part with text: "Value" and at, or text: "auto" to put its texts back beside it.';
+  return [head, ...(texts ? [how] : []), ...lines, ...(n > limit ? [`… and ${n - limit} more.`] : [])].join("\n");
 }

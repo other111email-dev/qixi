@@ -9,8 +9,9 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { type Actor, type ChatEvent, type ChatExchange, NOTE_ANSWER, type OwnCall, type OwnCallsMethods, type OwnCallState, ROOM_LIMITS, type RoomsMethods, type ToProgram } from "@zhinu/core";
+import { type Actor, type ChatEvent, type ChatExchange, NOTE_ANSWER, type OwnCall, type OwnCallsMethods, type OwnCallState, type OwnShown, ROOM_LIMITS, type RoomsMethods, type SavedAttachment, type ToProgram } from "@zhinu/core";
 import { MEMBER_LIMITS } from "@zhinu/rooms-core";
+import { readAttachment } from "./chat.ts";
 import { appendExchange, changeExchange, findChat, readChat } from "./chat-folder.ts";
 import { KEYLESS, keyName } from "./rooms/program-name.ts";
 import { ODD, type RoomsHandlers, type RoomsWho } from "./rooms/rooms.ts";
@@ -152,6 +153,17 @@ export class OwnCalls {
         this.host.changed(w);
         return null;
       },
+      "rooms.own.picture": ({ call, n }, c) => {
+        const w = this.host.who(c.id), o = w && this.forProgram(w).find((x) => x.call === call && x.read);
+        if (!w || !o) throw new Error("There is no such call to you that you have read and not answered");
+        // Taken back, the OK stops what hasn't gone yet; the words it has it may still answer (Q0490).
+        if (!this.host.agreed(w)) throw new Error("Your person has taken back their OK for the shared rooms, so no more pictures go out");
+        const path = readChat(o.dir, o.chat).find((x) => x.toProgram?.call === call)?.noteAttachments?.[n]?.image;
+        if (path === undefined) throw new Error("There is no such picture with that call");
+        const { mediaType, data } = readAttachment(o.dir, path);
+        if (mediaType !== "image/png" && mediaType !== "image/jpeg") throw new Error("That is no picture");
+        return { mediaType, data };
+      },
       "rooms.own.answer": ({ call, text }, c) => {
         const w = this.host.who(c.id), o = w && this.forProgram(w).find((x) => x.call === call);
         if (!w || !o) throw new Error("There is no such call to you, or it was answered already: one call has one answer");
@@ -189,9 +201,9 @@ export class OwnCalls {
       for (const y of this.host.agreed(o.of) ? h.slice(0, at).reverse() : []) {
         if (y.toProgram?.id !== o.program.id || y.toProgram.back || y.note === undefined) continue;
         if ((size += y.note.length) > MEMBER_LIMITS.characters) break;
-        before.unshift(y.note);
+        before.unshift(`${y.note}${y.noteAttachments?.length ? `\n(With it they showed: ${y.noteAttachments.map((a) => a.title ?? "a picture").join("; ")})` : ""}`);
       }
-      out.push({ call: o.call, at: o.at, text: x.note ?? "", before, ...(x.toProgram?.with?.length ? { with: x.toProgram.with } : {}), ...(x.toProgram?.without ? { without: x.toProgram.without } : {}) });
+      out.push({ call: o.call, at: o.at, text: x.note ?? "", before, ...(x.toProgram?.with?.length ? { with: x.toProgram.with } : {}), ...(x.toProgram?.without ? { without: x.toProgram.without } : {}), ...(x.noteAttachments?.length ? { shown: x.noteAttachments.map(shownTo) } : {}), ...(o.read ? {} : { fresh: true as const }) });
       if (!o.read) fresh.push(o);
     }
     if (fresh.length) {
@@ -223,6 +235,11 @@ export class OwnCalls {
   private all = (): Open[] => readOpen(this.host.file);
   private change = (now: (all: Open[]) => Open[]): void => changeOpen(this.host.file, now);
 }
+
+const shownTo = (a: SavedAttachment): OwnShown => ({
+  ...(a.title ? { title: a.title } : {}), ...(a.text ? { text: a.text } : {}), ...(a.anchors?.length ? { anchors: a.anchors } : {}),
+  ...(a.codes?.length ? { codes: a.codes.map((x) => x.text) } : {}), ...(a.kind === "image" ? { photo: true as const } : {}), ...(a.image ? { picture: true as const } : {}),
+});
 
 function readOpen(file: string): Open[] {
   if (!existsSync(file)) return [];

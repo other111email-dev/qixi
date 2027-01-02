@@ -2,7 +2,7 @@
  * "Your agents" in Your account (Qixi Q0572): who may call them in Qixi's shared chats and on Discord, and where they may use tools. A simple
  * answer for everybody, or rules (AccessRules.tsx). Each says it for their own; the server asks it at every call.
  */
-import { type AccessChange, type MayCall, ROOM_LIMITS, type ShownCallRow, type ToolPlace, type ToolRow } from "@zhinu/core";
+import { type AccessChange, type MayAll, ROOM_LIMITS, type ShownCallRow, type ToolPlace, type ToolRow } from "@zhinu/core";
 import { MEMBER_LIMITS } from "@zhinu/rooms-core";
 import { type ReactNode, useState } from "react";
 import type { SettingsClient } from "../settings/sections.tsx";
@@ -33,7 +33,7 @@ export function YourAgent({ client }: { client: SettingsClient }) {
   const [draft, setDraft] = useState<{ of: string | undefined; place: "here" | "discord"; row: ShownCallRow }>();
   if (!door || !a) return null;
   const change = (access: Omit<AccessChange, "of">) => (setDraft(undefined), does(async () => setDoor(await client.call("rooms.mine", { access: { ...access, of: door.version ?? "" } }))));
-  const call = (place: "here" | "discord", is: MayCall | "rules") => {
+  const call = (place: "here" | "discord", is: MayAll | "rules") => {
     const row = is === "rules" ? fineCalls(a[place]) : { ...a[place], is };
     if (is === "rules" && opens(a[place], row, place === "discord")) setDraft({ of: door.version, place, row });
     else change({ [place]: row });
@@ -47,6 +47,7 @@ export function YourAgent({ client }: { client: SettingsClient }) {
   );
   const home = atHomeNames(door), there = !!door.discord;
   const rows = [a.here, ...(there ? [a.discord] : []), ...(draft ? [draft.row] : [])], keys = rows.some(anyYes) || (door.agents?.some((x) => x.is === "key") && rows.some((r) => r.is !== "off"));
+  const works = door.toolPlaces?.some((p) => p !== "me" && (p !== "discord" || there) && a.tools[p].is !== "no");
   return (
     <section className="account-part" aria-label="Your agents" data-part="agent" tabIndex={-1}>
       <h4>Your agents</h4>
@@ -63,11 +64,12 @@ export function YourAgent({ client }: { client: SettingsClient }) {
         {a.discord.is === "rules" && <CallRules door={door} row={a.discord} there busy={busy} set={(discord) => change({ discord })} />}
         {a.discord.is !== "off" && <p className="muted">Linked Discord servers show their names with yours.</p>}
       </Line>}
-      {keys && <p className="muted">All and Any include your AIs with a key, also those you add later. They answer at your cost, at most {MEMBER_LIMITS.perHour} times an hour.</p>}
+      {keys && <p className="muted">All and Any include your AIs with a key, also those you add later. They answer at your cost, at most {MEMBER_LIMITS.perHour} times an hour.{works && ` One answer that uses tools writes at most ${MEMBER_LIMITS.tokens.toLocaleString("en")} tokens, in at most ${MEMBER_LIMITS.toolSteps} steps. Each step reads the chat and what the tools found again, and you pay for that too.`}</p>}
       {TOOLS.filter((t) => door.toolPlaces?.includes(t.place) && (t.place !== "discord" || there)).map(({ place, label }) => {
         const row = a.tools[place], set = (r: ToolRow) => change({ tools: { [place]: r } });
         return (
           <Line key={place} label={label} value={row.is} all={TOOL} busy={busy} set={(is) => set(is === "rules" ? fineTools(row) : { ...row, is })}>
+            {place !== "me" && (row.is === "yes" || (row.is === "rules" && (row.rest || row.rules.some((r) => r.may)))) && <p className="muted">What they find in a design can stand in their answer, for everybody {place === "here" ? "in the room" : "who reads that channel"}.</p>}
             {row.is === "rules" && <ToolRules door={door} row={row} place={place} label={label} busy={busy} set={set} />}
           </Line>
         );

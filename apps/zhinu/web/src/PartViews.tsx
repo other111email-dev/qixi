@@ -17,22 +17,17 @@
  * The footprint box draws FootprintView (2D / 3D, D0303–D0305; wired in at the batch-13 merge),
  * in `FootprintBox` only.
  */
-import { cellDefaultPackage, cellPackages, datasheetTarget, type Footprint, GENERIC_LIBRARY, KICAD_LIBRARY, type LibraryCell, librariesOf, type PartBinding, type Project, type SessionClient } from "@zhinu/core";
-import { darkTheme, libSymbolPrims, lightTheme, primsToSvg } from "@zhinu/render";
+import { cellDefaultPackage, cellPackages, datasheetTarget, type Footprint, GENERIC_LIBRARY, isPartFootprint, KICAD_LIBRARY, type LibraryCell, librariesOf, type PartBinding, type Project, type SessionClient } from "@zhinu/core";
 import { type ReactNode, type Ref, useEffect, useMemo, useState } from "react";
 import { useZhinu } from "./context.tsx";
+import { footprintName } from "./footprint-name.ts";
 import { FootprintView } from "./FootprintView.tsx";
 import { openLibrary } from "./library-open.ts";
 import { showOnSchematic } from "./show.ts";
+import { SymbolDrawing } from "./SymbolDrawing.tsx";
 import { openDatasheet } from "./workbench/tabs.ts";
 
 type LibSymbol = LibraryCell["symbol"];
-
-/** A library symbol drawn by the sheet's renderer, cropped to itself. */
-export function SymbolDrawing({ symbol, dark, className, label }: { symbol: LibSymbol; dark: boolean; className: string; label: string }) {
-  const src = useMemo(() => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(primsToSvg(libSymbolPrims(symbol, { x: 0, y: 0 }, 0, null), dark ? darkTheme : lightTheme))}`, [symbol, dark]);
-  return <img className={className} src={src} alt={label} draggable={false} />;
-}
 
 /** A footprint read from KiCad's libraries (footprint.get), by its lib id. */
 export function useFootprint(client: SessionClient | undefined, libId: string | undefined) {
@@ -152,7 +147,7 @@ function usePackageMismatch(client: SessionClient | undefined, part: PlacedPart 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [client, key]);
   const own = part?.fields["Footprint"] ?? "";
-  return cellFp?.key === key && cellFp.fp && own && cellFp.fp !== own ? cellFp.fp : undefined;
+  return cellFp?.key === key && cellFp.fp && own && !isPartFootprint(own) && cellFp.fp !== own ? cellFp.fp : undefined;
 }
 
 /**
@@ -196,7 +191,7 @@ export function PlacedPartViews({ parts, heading, actions, className }: { parts:
       <dl className="libview-dl">
         {f["Value"] && <div><dt>Value</dt><dd>{f["Value"]}</dd></div>}
         {sourcing.map((k) => <div key={k}><dt>{k}</dt><dd>{f[k]}</dd></div>)}
-        <div><dt>Footprint</dt><dd>{footprint ?? <span className="muted">none</span>}</dd></div>
+        <div><dt>Footprint</dt><dd title={footprint}>{footprint ? footprintName(footprint) : <span className="muted">none</span>}</dd></div>
         {ds && <div><dt>Datasheet</dt><dd><button className="link" onClick={() => openDatasheet({ ...ds, part: part.ref })} title={f["Datasheet"]}>Open the datasheet</button></dd></div>}
       </dl>
       {mismatch && <div className="fp-warn" role="note">{part.ref} uses {footprint}; this cell's package is {mismatch}.</div>}

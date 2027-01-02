@@ -216,11 +216,11 @@ describe("reference circuits, drawn through the tools and scored by the readabil
       await d.ok("add_label", { pin, name: net });
     }
     for (const pin of ["V1.2", "V2.2", "Q1.2"]) await d.ok("add_power", { pin, symbol: "GND" });
-    // A ground symbol dropped on the diode's reference, as in the screenshot.
+    // A ground symbol dropped right on the diode's reference, as in the screenshot (beside it, its name steps aside: D0584).
     const p0 = await d.project();
     const d2 = p0.sheets[p0.rootFile]!.symbols.find((s) => s.annotations[0]?.reference === "D2")!;
     const refAt = d2.fieldStyles["Reference"]!.at;
-    await d.ok("place_part", { part: "power:GND", kicad: true, at: { x: refAt.x, y: refAt.y - 2.54 } });
+    await d.ok("place_part", { part: "power:GND", kicad: true, at: { x: refAt.x, y: refAt.y - 1.27 } });
     const { r } = await finish(d, "switching-demo-labels");
     const rules = new Set(r.findings.map((f) => f.rule));
     expect(rules).toContain("read_labels_only");

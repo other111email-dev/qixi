@@ -3,7 +3,9 @@
  * sketch edits; and (Niulang D0117) making an assembly, adding or taking out its parts, mates (add, edit, keep or
  * drop, remove), Keep this angle (drive with keep), intent notes, kept measurements and clash settings. Niulang's changes are files in the knowledge base (features.json, sketches.json, refs.json,
  * the body's STEP), so one change is the files one command wrote, with their bytes before and after.
- * Each writer (`by`) has its own undo and redo stacks.
+ * Each writer has its own undo and redo stacks: a person, or an agent of theirs (`asDoer`). Not by `by`, which is an
+ * agent's model: two people's agents of one model are two (Qixi Q0572). Without anybody said (the CLI, a server of one
+ * person's own), by `by`; a change made so is nobody's who is told apart.
  *
  * Undo puts your change's files back as they were before it, if they still are as it left them. If a later
  * change by someone else wrote one of the same files (the agent padded the part you push/pulled), it is
@@ -26,6 +28,8 @@ interface FileChange { before: Buffer | null; after: Buffer | null }
 interface Entry {
   seq: number;
   by: string;
+  /** Whose undo it is on (`UndoJournal.who`). */
+  who: string;
   /** In words: "Push/pull Lid top face 2 mm". */
   label: string;
   files: Map<string, FileChange>;
@@ -33,7 +37,7 @@ interface Entry {
   undid?: number[];
   kind: "do" | "undo" | "redo";
   /** An undo anyway: the others' changes it took with it (said again by its redo). */
-  with?: { by: string; label: string }[];
+  with?: { by: string; who: string; label: string }[];
   /** Taken back by someone's undo anyway, or undone: not on anyone's stack any more. */
   gone?: boolean;
   /** When it was made (ISO), and whether its writer is an agent (the review lens, Niulang D0192). */
@@ -85,7 +89,15 @@ export class UndoRefusedError extends Error {
 
 const read = (abs: string): Buffer | null => (existsSync(abs) ? readFileSync(abs) : null);
 const same = (a: Buffer | null, b: Buffer | null) => (a === null || b === null ? a === b : a.equals(b));
-const shortBy = (by: string, me: string) => (by === me ? "you" : /^claude/i.test(by) ? "Claude" : by);
+/** As `me`, whose change it is: one's own, somebody's, or another agent of the very model. */
+const shortBy = (e: Pick<Entry, "by" | "who">, me: Pick<Entry, "by" | "who">) => (e.who === me.who ? "you" : `${/^claude/i.test(e.by) ? "Claude" : e.by}${e.by === me.by ? " (another agent)" : ""}`);
+
+/** Who a command is for: a person or an agent of theirs, as a key to compare (the session's `whose`), for whose undo it is on. */
+interface Doer { id: string; /** Asked before a file is written (relative to the root): throws when it may not be. */ writes?: ((rel: string) => void) | undefined }
+const doers = new AsyncLocalStorage<Doer>();
+export const asDoer = <T>(who: Doer | undefined, fn: () => T): T => (who === undefined ? fn() : doers.run(who, fn));
+/** Right before a file is written or put back. */
+const mayWrite = (rel: string): void => doers.getStore()?.writes?.(rel);
 
 export class UndoJournal {
   private root: string;
@@ -117,9 +129,14 @@ export class UndoJournal {
     return cells?.map((c) => today.get(c) ?? this.dirs.get(c)).filter((x): x is string => !!x);
   }
 
-  private stack(m: Map<string, number[]>, by: string): number[] {
-    let s = m.get(by);
-    if (!s) m.set(by, (s = []));
+  private who(by: string): string {
+    const id = doers.getStore()?.id;
+    return id === undefined ? `by ${by}` : `doer ${id}`;
+  }
+
+  private stack(m: Map<string, number[]>, who: string): number[] {
+    let s = m.get(who);
+    if (!s) m.set(who, (s = []));
     return s;
   }
 
@@ -131,13 +148,13 @@ export class UndoJournal {
   async track<T>(by: string, label: (result: T | undefined) => string, fn: () => Promise<T>, agent = false): Promise<T> {
     const outer = this.current.getStore();
     if (outer && !outer.scratch) return fn();
-    const e: Entry = { seq: this.log.length + 1, by, label: "", files: new Map(), kind: "do", at: new Date().toISOString(), agent, ...(outer ? { parent: outer } : {}) };
+    const who = this.who(by), e: Entry = { seq: this.log.length + 1, by, who, label: "", files: new Map(), kind: "do", at: new Date().toISOString(), agent, ...(outer ? { parent: outer } : {}) };
     if (outer) (outer.children ??= []).push(e);
     let result: T | undefined;
     let failed = false;
     const run = this.current.run(e, fn);
-    let mine = this.running.get(by);
-    if (!mine) this.running.set(by, (mine = new Set()));
+    let mine = this.running.get(who);
+    if (!mine) this.running.set(who, (mine = new Set()));
     mine.add(run);
     try {
       result = await run;
@@ -154,8 +171,8 @@ export class UndoJournal {
         if ([...e.files.values()].some((c) => !same(c.before, c.after))) {
           e.seq = this.log.length + 1;
           this.log.push(e);
-          this.stack(this.undoStacks, by).push(e.seq);
-          this.redoStacks.set(by, []);
+          this.stack(this.undoStacks, who).push(e.seq);
+          this.redoStacks.set(who, []);
         }
       }
     }
@@ -168,7 +185,7 @@ export class UndoJournal {
    */
   async atomic<T>(fn: () => Promise<T>): Promise<T> {
     if (this.current.getStore()) return fn();
-    const e: Entry = { seq: 0, by: "", label: "", files: new Map(), kind: "do", at: new Date().toISOString(), agent: false, scratch: true };
+    const e: Entry = { seq: 0, by: "", who: "", label: "", files: new Map(), kind: "do", at: new Date().toISOString(), agent: false, scratch: true };
     try {
       return await this.current.run(e, fn);
     } catch (err) {
@@ -279,6 +296,7 @@ export class UndoJournal {
    * `created`: the file was just made by this command, outside it (a new project's README, `_project.json` before kbSchemaVersion 6): it had none.
    */
   touch(rel: string, created = false): void {
+    mayWrite(rel);
     let before: Buffer | null | undefined;
     const cur = this.current.getStore();
     if (cur) {
@@ -322,7 +340,7 @@ export class UndoJournal {
 
   /** The label of what `by`'s next undo / redo acts on. */
   peek(by: string, kind: "undo" | "redo"): string | undefined {
-    const seq = this.stack(kind === "undo" ? this.undoStacks : this.redoStacks, by).at(-1);
+    const seq = this.stack(kind === "undo" ? this.undoStacks : this.redoStacks, this.who(by)).at(-1);
     return seq === undefined ? undefined : this.log[seq - 1]!.label;
   }
 
@@ -334,7 +352,7 @@ export class UndoJournal {
    */
   async settled(by: string): Promise<void> {
     for (;;) {
-      const mine = [...(this.running.get(by) ?? [])];
+      const mine = [...(this.running.get(this.who(by)) ?? [])];
       if (!mine.length) return;
       await Promise.allSettled(mine);
     }
@@ -398,7 +416,7 @@ export class UndoJournal {
   }
 
   private replay(by: string, kind: "undo" | "redo", anyway: boolean, within?: readonly string[]): UndoAnswer | null {
-    const st = this.stack(kind === "undo" ? this.undoStacks : this.redoStacks, by);
+    const me = { by, who: this.who(by) }, st = this.stack(kind === "undo" ? this.undoStacks : this.redoStacks, me.who);
     const seq = within ? this.newestIn(st, within) : st.at(-1);
     if (seq === undefined) return null;
     const own = this.log[seq - 1]!;
@@ -409,18 +427,19 @@ export class UndoJournal {
     if ((later.length || outside.length) && !anyway) {
       const blocking = later.map((l) => ({ by: l.by, label: labelOf(l) }));
       const who = later.length
-        ? `${[...new Set(later.map((l) => shortBy(l.by, by)))].join(" and ")} has since ${blocking.map((x) => lower(x.label)).join("; ")}`
+        ? `${[...new Set(later.map((l) => shortBy(l, me)))].join(" and ")} has since ${blocking.map((x) => lower(x.label)).join("; ")}`
         : `${outside.join(", ")} changed outside Niulang since`;
       throw new UndoRefusedError(`Can't ${kind} ${lower(own.label)}: ${who}. Drop that first, or ${kind} anyway (takes ${later.length > 1 ? "all of them" : "both"} in one step).`, blocking);
     }
     // Newest first: each puts its places back as they were before it.
     const taken = [...later, own];
+    for (const l of taken) for (const rel of l.files.keys()) mayWrite(rel);
     const files = new Map<string, FileChange>();
     for (const l of taken) for (const rel of l.files.keys()) if (!files.has(rel)) files.set(rel, { before: read(join(this.root, rel)), after: null });
     for (const l of taken) for (const u of this.unitsOf(l)) this.put(u);
     for (const [rel, c] of files) c.after = read(join(this.root, rel));
-    const withThem = [...later.map((l) => ({ by: l.by, label: labelOf(l) })), ...(own.with ?? [])];
-    const e: Entry = { seq: this.log.length + 1, by, label: own.label, files, kind, at: new Date().toISOString(), agent: own.agent && own.by === by, undid: [own.seq, ...later.map((l) => l.seq).reverse()], ...(withThem.length ? { with: withThem } : {}) };
+    const withThem = [...later.map((l) => ({ by: l.by, who: l.who, label: labelOf(l) })), ...(own.with ?? [])];
+    const e: Entry = { seq: this.log.length + 1, ...me, label: own.label, files, kind, at: new Date().toISOString(), agent: own.agent && own.who === me.who, undid: [own.seq, ...later.map((l) => l.seq).reverse()], ...(withThem.length ? { with: withThem } : {}) };
     this.log.push(e);
     st.splice(st.indexOf(seq), 1);
     own.gone = true;
@@ -431,9 +450,9 @@ export class UndoJournal {
         if (i >= 0) x.splice(i, 1);
       }
     }
-    this.stack(kind === "undo" ? this.redoStacks : this.undoStacks, by).push(e.seq);
-    const undone = [{ by, label: own.label }, ...withThem];
-    return { text: `${verb}: ${undone.map((u) => `${lower(u.label)} (${shortBy(u.by, by)})`).join(", and with it ")}`, undone };
+    this.stack(kind === "undo" ? this.redoStacks : this.undoStacks, me.who).push(e.seq);
+    const undone = [{ ...me, label: own.label }, ...withThem];
+    return { text: `${verb}: ${undone.map((u) => `${lower(u.label)} (${shortBy(u, me)})`).join(", and with it ")}`, undone: undone.map(({ by, label }) => ({ by, label })) };
   }
 
   /** The folders a file's undo left empty (a new assembly's item folder, its project), up to the root (D0117). */

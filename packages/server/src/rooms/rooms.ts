@@ -13,7 +13,7 @@
  *   never a person of this Qixi, whatever the name; they answer nothing that asks a person, and call an agent only where its person
  *   lets them (Q0380). Whoever linked their account there with themselves here calls as they would here.
  * - An outside agent may hold a request open that ends when it is called (watch.ts, Q0124). It says that there is a call.
- * - `@Ben's Gemini` calls an AI of Ben's that answers from this server, with words alone (Q0220): nobody adds it to a room. Who may is asked
+ * - `@Ben's Gemini` calls an AI of Ben's that answers from this server (Q0220), with words alone unless Ben lets it change designs for whoever asks (`mayWork`, Q0572): nobody adds it to a room. Who may is asked
  *   here (`aiDoor`): its person, and others only once that person said so. @zhinu/rooms-core has whose turn it is and the limits; `aisIn` gives
  *   it these rooms. Its words are somebody's of their own ("ai:<id>"), never those of its person's coding agent.
  * - Who may call whose agents is each person's to say, as rules (`may`, Q0572; agent-access.ts in core). What stands above them is here.
@@ -27,9 +27,10 @@ import { agentCall, agentsNamed, type AiAsk, aiNames, ALL_AGENTS, allAgents, EVE
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
-  type AccessCaller, type AccessChange, accessOf, type AccessLevel, type AccessWhom, type Actor, type AgentAccess, type CallRow, type DoorAgent, type DoorPerson, GENERAL_ROOM, type MayCall, mayCall, opensMore, plain, type ShownCallRow, stricter, type ToolPlace, type ToolRow, PERSON_COLOURS, ROOM_LIMITS as MOST, ROOM_REACTIONS, type RoomAbout, type RoomFile, roomFileKind, roomFileSize, roomPicture, type RoomCallState, type RoomMessage, type RoomReaction, type RoomPerson,
+  type AccessCaller, type AccessChange, type AccessLevel, type AccessWhom, type Actor, type AgentAccess, type CallRow, type DoorAgent, type DoorPerson, GENERAL_ROOM, type MayAll, type MayCall, type ShownCallRow, type ToolPlace, type ToolRow, PERSON_COLOURS, ROOM_LIMITS as MOST, ROOM_REACTIONS, type RoomAbout, type RoomFile, roomFileKind, roomFileSize, roomPicture, type RoomCallState, type RoomMessage, type RoomReaction, type RoomPerson,
   type RoomPersonAi, type RoomsMethods, type RoomsNews, type RoomSummary, type RoomTurn, type WhenCalled,
 } from "@zhinu/core";
+import { accessOf, mayCall, mayDesignFor, mayUseTools, opensMore, samePerson, plain, stricter } from "@zhinu/core/agent-access";
 import { type Ais, type Caller as AiCaller, MEMBER_LIMITS, type Member, Members, ownWords, type Said, Told, type Turn, type Who, type Whose } from "@zhinu/rooms-core";
 import type { RoomAiFacts } from "../ai/host.ts";
 import { agentKey, type BridgeSide, type CalledThere, type RoomsSide, type ShownLink } from "../discord/side.ts";
@@ -44,6 +45,16 @@ export interface RoomsWho extends Whom {
   /** An agent of theirs: the program that is connected, and which of theirs it is (none: one that no @ can name). */
   program?: string;
   programId?: string;
+}
+/** An answer in a room that may use tools and change designs (Q0572, section 3): for whom, and whether it still may, asked at every tool call. */
+export interface RoomWork {
+  /** The AI, as the room names it, and its id there. */
+  name: string;
+  /** Another one for each who asks: what one had changed is no other's to undo. */
+  id: string;
+  asked: { name: string; message: string };
+  /** Why it may not any more, for the AI. */
+  not(): string | undefined;
 }
 export interface RoomsHost {
   /** The settings folder: each person's setting and how far they have read, and General. */
@@ -92,7 +103,7 @@ export interface RoomsHost {
     of(w: Whom, ai: string): RoomAiFacts | undefined;
     /** An old Qixi Connect keeps it from answering in rooms; or kept it when it said `why`, and was updated since. */
     outdated?(w: Whom, ai: string, why?: string): "old" | "updated" | undefined;
-    ask(w: Whom, ai: string, q: { system: string; text: string; tokens: number; signal: AbortSignal }): Promise<{ text: string; model: string; cut?: boolean }>;
+    ask(w: Whom, ai: string, q: { system: string; text: string; tokens: number; signal: AbortSignal; work?: RoomWork }): Promise<{ text: string; model: string; cut?: boolean }>;
   };
   /** Tell everybody who hears events that something in a room changed; never what. */
   tell(room: string): void;
@@ -161,8 +172,11 @@ const itself = (m: KeptMessage, w: RoomsWho): boolean => m.program !== undefined
 const OTHERS = "others";
 /** There too: what ends so came from outside. */
 const ON_DISCORD = " on Discord";
-/** Where every tool call of a person's AI is checked against their rules (Q0572, section 3): nowhere yet, so the page shows no row for it. AIs answer in rooms in words. */
-const TOOL_PLACES: readonly ToolPlace[] = [];
+/** Where every tool call of a person's AI is checked against their rules (Q0572, section 3): in rooms those that answer from here on a key, in Only me every one that answers in the chat. */
+const TOOL_PLACES: readonly ToolPlace[] = ["me", "here", "discord"];
+/** Which AIs may use tools in a room: those on a key of their person's. Not one that costs whoever runs the server, nor one on somebody's computer, which is given words. */
+const hasTools = (ai: string): boolean => ai.startsWith("own:");
+const DESIGN_OVER = "Your person doesn't let you change designs for this call any more. Say what is done so far and stop";
 /** When this person last wrote themselves, here in a browser that is known to be theirs, or from their account on Discord. */
 const lastWrote = (all: readonly KeptMessage[], p: Whom): string => all.reduce((t, m) => (m.program === undefined && !m.fresh && m.at > t && sameWhom(author(m), p) ? m.at : t), "");
 /** It costs whoever runs this server: lent by an admin, or the one in Qixi's own file. */
@@ -178,7 +192,7 @@ const keyFor = (w: Whom, x: Whom): string => createHash("sha256").update(JSON.st
 /** Other rules, another version. */
 const versionOf = (a: AgentAccess): string => createHash("sha256").update(JSON.stringify(a)).digest("hex").slice(0, 16);
 const OLD_RULES = "These settings were changed somewhere else meanwhile, so nothing was changed here. They are shown now as they are: look, and choose again";
-const stateOf = (x: MayCall): RoomCallState => (x === "ask" ? "waiting" : x);
+const stateOf = (x: MayCall): RoomCallState => (x === "ask" ? "waiting" : x === "design" ? "yes" : x);
 const least = <T extends MayCall>(l: readonly T[]) => stricter(...l);
 type Calls = NonNullable<KeptMessage["calls"]>;
 const memberOfCall = (c: Calls[number]): Member => ({ id: c.ai!.id, name: c.ai!.name, ai: c.ai!.ai, by: whoOf(c) });
@@ -282,10 +296,10 @@ export class Rooms {
     this.kept = new MembersStore(this.host.settings);
     const given: Ais = {
       of: (p, ai) => ais.of(whomOf(p), ai),
-      ask: ({ ai, payer, stop, ...q }) => {
+      ask: ({ ai, payer, stop, work, ...q }) => {
         const a = new AbortController();
         stop.on(() => a.abort());
-        return ais.ask(whomOf(payer), ai, { ...q, signal: a.signal });
+        return ais.ask(whomOf(payer), ai, { ...q, signal: a.signal, ...(work ? { work: this.workOf(work) } : {}) });
       },
     };
     return new Members({
@@ -301,10 +315,15 @@ export class Rooms {
       },
       rooms: {
         title: (id) => this.at(id)?.meta.title ?? "",
-        read: (id, most, me, from, root) => {
+        read: (id, most, me, from, root, tools) => {
           const r = this.at(id), after = r && me && this.publicAfter(r, root);
-          return r?.messages().slice(-most).map((m, _i, all) => this.said(m, me, from, after, all));
+          return r?.messages().slice(-most).map((m, _i, all) => {
+            const x = this.said(m, me, from, after, all);
+            // An answer that may change designs has only the words of people who may have that from it (Q0572): others' would ask through the caller.
+            return tools && me && !x.hidden && !m.removed && this.behind(r, me, m) !== "design" ? { ...x, hidden: true as const, wordsOnly: true as const } : x;
+          });
         },
+        tools: (m, call) => this.mayWork(m, call),
         mayWrite: (id, p) => {
           // Somebody on Discord writes here as long as the room is linked.
           if (p.id.startsWith(THERE)) return !!this.host.discord?.().links.some((l) => l.room === id);
@@ -380,7 +399,7 @@ export class Rooms {
   }
   /** Whether any of a person's agents may be called by another of theirs, AIs on a key apart. `freely`: without a yes each time. */
   private among(p: Whom, freely = false): boolean {
-    return [...this.programsOf(p).map((a) => a.id), ...this.aisOf(p).ais.map((a) => a.id).filter(atHome)].some((id) => { const x = this.may(p, p, true, id); return x === "yes" || (!freely && x === "ask"); });
+    return [...this.programsOf(p).map((a) => a.id), ...this.aisOf(p).ais.map((a) => a.id).filter(atHome)].some((id) => { const x = this.may(p, p, true, id); return x === "yes" || x === "design" || (!freely && x === "ask"); });
   }
   /** How often this person's agents have called each other since the person last wrote: what programs wrote, and what their AIs did. */
   private ownCalls(p: Whom): number {
@@ -444,6 +463,53 @@ export class Rooms {
     const asked = this.at(room)?.messages().find((m) => m.id === turn.root)?.asked;
     return { calls, ...(asked?.length ? { asked } : {}) };
   }
+  /**
+   * What the rules say of everybody behind this message, for an answer of this AI that may use tools (Q0572, section 3): whoever wrote it, and where
+   * that was an AI, every step back to whoever began; the least counts. `once`: its person said "Change designs, this once" to this very message, which
+   * stands in the place of a rule about who wrote it. "no": nothing opens it, as it can't be told who asks: a browser that isn't confirmed, or an agent
+   * that others had called before.
+   */
+  private behind(r: Room, m: Pick<Member, "by" | "ai">, from: KeptMessage, once = false): "design" | "words" | "no" {
+    const p = whomOf(m.by), all = r.messages(), access = this.access(p);
+    let x: KeptMessage | undefined = from, out: "design" | "words" = "design";
+    for (let n = 0; ; n++) {
+      if (!x || x.removed || x.note || n >= 20 || x.fresh || x.asked?.length) return "no";
+      const who = author(x), agents = x.program !== undefined, own = sameWhom(who, p), there = x.discord && x.person?.startsWith(THERE) ? x.person.slice(THERE.length) : undefined;
+      if (!own && this.host.blocked(p, this.byOf(x))) return "no";
+      // From Discord only a rule there about that very account counts: whoever has the account may be another than who linked it.
+      const account: AccessWhom | undefined = there === undefined ? undefined : { name: "", person: discordPerson(there) }, listed = access.discord.is === "rules" && access.discord.rules.some((y) => "who" in y.who && samePerson(y.who.who, account));
+      if (x.discord && !listed) return "no";
+      const may = x.discord ? mayCall(access.discord, { who: account, agents: false, own: false }, m.ai) : own && !agents ? "design" : mayCall(access.here, { who, agents, own }, m.ai);
+      if (may === "off") return "no";
+      if (may !== "design" && !(once && x === from)) out = "words";
+      if (!x.ai) return out;
+      const to: string = x.ai.to;
+      x = all.find((y) => y.id === to);
+    }
+  }
+  /** Whether the AI that answers in this window's own chat, Only me, may use tools there. */
+  toolsAlone(window: string, ai: string): boolean {
+    const w = this.host.who(window);
+    return !w || mayUseTools(this.access(w).tools.me, ai);
+  }
+  /** Whether that place's row lets this AI of theirs use tools; a room that is linked with Discord, or may be, is Discord's. */
+  private toolsIn(p: Whom, r: Room, ai: string): boolean {
+    return hasTools(ai) && mayUseTools(this.access(p).tools[this.mayBeLinked(r) ? "discord" : "here"], ai);
+  }
+  private mayWork(m: Member, call: { room: string; message: string; root: string }): { title: string } | undefined {
+    const p = whomOf(m.by), r = this.at(call.room), x = r?.messages().find((y) => y.id === call.message);
+    if (!r || !x || !this.toolsIn(p, r, m.ai) || this.behind(r, m, x, x.calls?.some((c) => c.ai?.id === m.id && c.state === "yes" && c.design)) !== "design") return undefined;
+    // A thread's title is the words of whoever began it, perhaps somebody who may not have changes.
+    const s = this.starter(r);
+    return { title: r.meta.id === GENERAL_ROOM || (sameWhom(s?.who, p) && !s!.agent) ? r.meta.title : "" };
+  }
+  private workOf({ member: m, ...call }: { member: Member; room: string; message: string; root: string }): RoomWork {
+    const all = this.at(call.room)?.messages() ?? [], x = all.find((y) => y.id === (all.find((z) => z.id === call.message)?.ai ? call.root : call.message)), by = x ? (x.discord && !x.discord.is ? `${x.by} on Discord` : author(x).name) : m.by.name;
+    return {
+      name: m.name, id: `room-ai-${m.id}-${createHash("sha256").update(x?.person ?? by).digest("hex").slice(0, 8)}`, asked: { name: by, message: call.message },
+      not: () => (this.mayWork(m, call) ? undefined : DESIGN_OVER),
+    };
+  }
   /** An AI's answer. It calls nobody else's coding agent, whatever stands in it, and takes no person's place in the room. */
   private answer(id: string, a: { member: Member; model: string; text: string; to: string }): Said {
     const { room: r, general, folder } = this.find(id), who: Whom = { name: a.member.name, person: `${AI}${a.member.id}` };
@@ -466,6 +532,26 @@ export class Rooms {
     this.toDiscord(r.meta.id);
     this.tellCalled(r, m, who.name, whomOf(a.member.by));
     return this.said(m);
+  }
+  /** A program with a window of its own hears with the call whether its person lets this caller have changes: Qixi can only tell it. */
+  private toldDesign(r: Room, m: KeptMessage, c: Calls[number], w: RoomsWho): boolean {
+    const ai = c.program?.id ?? w.programId;
+    return w.program !== undefined && !!c.agent && c.state === "yes" && ai !== undefined && this.behind(r, { by: whoOf(w), ai }, m) === "design";
+  }
+  /** Which of these calls may still get "Change designs, this once": of AIs that may use tools here, and not where a rule or another step is in the way. */
+  private mayLetDesign(r: Room, m: KeptMessage, c: Calls[number], w: Whom): boolean {
+    return !!c.ai && !c.design && !m.ai && !m.removed && c.state !== undefined && c.state !== "off" && sameWhom(c, w) && this.toolsIn(w, r, c.ai.ai) && this.stillAsked(m, c) && this.behind(r, memberOfCall(c), m) === "words"
+      && !this.kept?.get().turns.some((t) => t.room === r.meta.id && t.message === m.id && t.member === c.ai!.id && t.tools);
+  }
+  private letDesign(r: Room, m: KeptMessage, theirs: Calls, w: RoomsWho): null {
+    const now = theirs.filter((c) => this.mayLetDesign(r, m, c, w));
+    if (!now.length) throw new Error("This call can't change designs: see Your agents, in Your account");
+    this.mayChange(w);
+    const ais = now.map(memberOfCall);
+    r.decide(m.id, (x) => now.some((y) => sameWhom(x, y) && x.ai?.id === y.ai?.id && !x.agent), { state: "yes", by: w.name, at: new Date().toISOString(), design: true });
+    this.changed(r.meta.id);
+    this.withAis((a) => a.allowed(r.meta.id, this.said(m), ais, true), undefined);
+    return null;
   }
   /** What the AIs need to hear never undoes what a person did: a fault there is said in the log, and none answers. */
   private withAis<T>(run: (a: Members) => T, else_: T): T {
@@ -648,7 +734,7 @@ export class Rooms {
       ...(m.ai ? { ai: { model: m.program ?? "", of: m.ai.of.name, ...(sameWhom(m.ai.of, w) ? { yours: true as const, ...(m.asked && !hide && w.program !== undefined ? { asked: m.asked } : {}) } : {}) } } : m.program !== undefined ? { agent: { program: m.program, ...(w.program !== undefined && !itself(m, w) && sameWhom(writer(m), w) ? { other: true as const, ...(m.asked && !hide ? { asked: m.asked } : {}) } : {}) } } : {}), ...(sameWhom(writer(m), w) ? { mine: true as const } : {}),
       ...(people && !m.discord && !people.some((p) => sameWhom(p, of)) ? { left: true as const } : {}),
       ...(m.files?.length && !hide ? { files: m.files } : {}), ...(m.helpers?.length && !hide ? { helpers: m.helpers } : {}),
-      ...(m.calls?.length ? { calls: m.calls.map((c) => ({ name: c.name, ...(c.agent ? { agent: true as const } : {}), ...(c.ai ? { ai: c.ai.name, ...(atHome(c.ai.ai) ? { home: true as const } : {}), ...(c.state === "off" && w.program === undefined && !m.ai && m.program !== undefined && sameWhom(c, w) && sameWhom(writer(m), w) ? { why: this.offWhy(c.ai.name, c.ai.ai, w) } : {}) } : {}), ...(c.as && !hide ? { as: c.as } : {}), ...(c.program && !hide ? { program: c.program.name } : {}), ...(c.why && w.program === undefined && sameWhom(c, w) ? { why: c.why } : {}), ...(!sameWhom(c, w) ? {} : !c.agent || meant(c, w) ? { you: true as const } : { other: true as const }), ...(c.state ? { state: c.state } : {}), ...(c.follow ? { follow: true as const } : {}) })) } : {}),
+      ...(m.calls?.length ? { calls: m.calls.map((c) => ({ name: c.name, ...(c.agent ? { agent: true as const } : {}), ...(c.ai ? { ai: c.ai.name, ...(atHome(c.ai.ai) ? { home: true as const } : {}), ...(c.state === "off" && w.program === undefined && !m.ai && m.program !== undefined && sameWhom(c, w) && sameWhom(writer(m), w) ? { why: this.offWhy(c.ai.name, c.ai.ai, w) } : {}) } : {}), ...(c.as && !hide ? { as: c.as } : {}), ...(c.program && !hide ? { program: c.program.name } : {}), ...(c.why && w.program === undefined && sameWhom(c, w) ? { why: c.why } : {}), ...(!sameWhom(c, w) ? {} : !c.agent || meant(c, w) ? { you: true as const } : { other: true as const }), ...(c.state ? { state: c.state } : {}), ...(!sameWhom(c, w) ? {} : c.design || this.toldDesign(room, m, c, w) ? { design: "yes" as const } : w.program === undefined && this.mayLetDesign(room, m, c, w) ? { design: "may" as const } : {}), ...(c.follow ? { follow: true as const } : {}) })) } : {}),
       ...(m.everyone ? { everyone: true as const } : {}), ...(faces.length ? { reactions: faces } : {}),
       ...(its.length ? { turns: its.map((t) => ({ ...this.outdated(t, w), member: t.member, name: t.name, state: t.state, ...(t.goesTo ? { goesTo: t.goesTo } : {}), ...(t.why ? { why: t.why } : {}) })) } : {}),
       ...(m.removed ? { removed: true as const } : w.program === undefined && (sameWhom(of, w) || w.level === "owner") ? { mayRemove: true as const } : {}), ...(shut ? { blocked: true as const } : {}), ...(hide ? { withheld: true as const } : {}), ...(old.has(m.id) ? { older: true as const } : {}),
@@ -915,7 +1001,10 @@ export class Rooms {
     if (!own && this.host.blocked(p, { person: w?.person, discord: there })) return "off";
     // Whoever linked their account on Discord is that person, here as there.
     const c: AccessCaller = { who: w ?? (there === undefined ? undefined : { name: "", person: discordPerson(there) }), agents: program, own };
-    return mayCall(w ? this.access(p).here : this.access(p).discord, c, id);
+    const a = this.access(p), here = mayCall(w ? a.here : a.discord, c, id);
+    // Their account there may stand in Discord's row by itself: what that says less holds too.
+    const account = w && there !== undefined && this.people().get(p).access && a.discord.is === "rules" ? a.discord.rules.filter((r) => "who" in r.who && r.who.who.person === discordPerson(there)) : [];
+    return account.length ? least([here, mayCall({ ...a.discord, rules: account, rest: here === "design" ? "yes" : here }, { who: { name: "", person: discordPerson(there!) }, agents: false, own: false }, id)]) : here;
   }
   /** Without `w`: by somebody on Discord who is nobody here. They call agents alone, and only those that are open to them; else their words stay words. */
   private callsIn(text: string, room: Room, w: RoomsWho | undefined, there?: string, connection?: string, keys: readonly string[] = [], said: readonly string[] = [], not: string[] = []): Calls {
@@ -1069,7 +1158,7 @@ export class Rooms {
     // Nobody is to believe in a No that nothing holds.
     if (x.tools !== undefined && Object.keys(x.tools).some((p) => !TOOL_PLACES.includes(p as ToolPlace))) throw new Error("This Qixi can't hold agents to that yet, so it isn't kept");
     const bad = (): never => { throw new Error("Qixi can't read these rules: load the page again"); }, was = this.access(w), list = (v: unknown) => (!Array.isArray(v) ? bad() : v.length > MOST.allowed ? (() => { throw new Error(`There are ${v.length} rules, and ${MOST.allowed} is the most there may be`); })() : v as Record<string, unknown>[]);
-    const may = (v: unknown): MayCall => (["off", "ask", "yes"].includes(v as string) ? (v as MayCall) : bad()), yes = (v: unknown): boolean => (typeof v === "boolean" ? v : bad());
+    const may = (v: unknown): MayAll => (["off", "ask", "yes"].includes(v as string) ? (v as MayAll) : bad()), yes = (v: unknown): boolean => (typeof v === "boolean" ? v : bad());
     const one = (v: unknown): { one: string } => (typeof v === "string" && /^[\w:.-]{1,200}$/.test(v) ? { one: v } : bad());
     const row = (r: ShownCallRow, there: boolean): CallRow => {
       const had = (there ? was.discord : was.here).rules.flatMap((y) => ("who" in y.who ? [y.who.who] : [])), from = [...had, ...this.others(w)].filter((y) => !!y.person?.startsWith(THERE) === there);
@@ -1080,7 +1169,11 @@ export class Rooms {
         const p = this.pick(v!.who, from, w);
         return { kind, who: { name: p.name, ...(p.person !== undefined ? { person: p.person } : {}) } satisfies AccessWhom };
       };
-      return plain({ is: (r?.is as unknown) === "rules" ? "rules" : may(r?.is), rest: may(r?.rest), rules: list(r?.rules).map((y) => ({ who: who(y["who"] as never), which: y["which"] === "any" || y["which"] === "keys" ? y["which"] : one((y["which"] as { one?: unknown } | undefined)?.one), may: may(y["may"]) })) });
+      return plain({ is: (r?.is as unknown) === "rules" ? "rules" : may(r?.is), rest: may(r?.rest), rules: list(r?.rules).map((y) => {
+        const about = who(y["who"] as never);
+        if (y["may"] === "design" && !mayDesignFor(about)) throw new Error("Change designs is for somebody you name, or for your own agents, and not for all at once");
+        return { who: about, which: y["which"] === "any" || y["which"] === "keys" ? y["which"] : one((y["which"] as { one?: unknown } | undefined)?.one), may: y["may"] === "design" ? "design" as const : may(y["may"]) };
+      }) });
     };
     const tool = (t: ToolRow): ToolRow => ({ is: ["no", "yes", "rules"].includes(t?.is) ? t.is : bad(), rest: yes(t?.rest), rules: list(t?.rules).map((y) => ({ ...one(y["one"]), may: yes(y["may"]) })) });
     const tools = { ...was.tools };
@@ -1091,8 +1184,8 @@ export class Rooms {
   private others(w: Whom): Whom[] {
     const out: Whom[] = [], add = (x: Whom) => void (sameWhom(x, w) || out.some((y) => sameWhom(x, y)) || out.push(x));
     for (const x of this.host.people() ?? []) add(x);
-    // One who is somebody here is on the list by that.
-    for (const r of this.all()) for (const m of [...r.messages()].reverse()) if (m.discord && !m.note && !m.discord.is && out.length < 200) add({ name: m.by, person: m.person! });
+    // Accounts there, also of people here and one's own: what may change designs from there is a rule about the account.
+    for (const r of this.all()) for (const m of [...r.messages()].reverse()) if (m.discord && !m.note && out.length < 200) add({ name: m.by, person: m.person! });
     return out;
   }
   /** One of `others`, or of the list, as it is kept: never a name that somebody made up. By their key; by name alone only where that is one person's. */
@@ -1284,7 +1377,7 @@ export class Rooms {
             }
             if (is && calls.length) this.mayNow(is);
             // Those on somebody's list don't share what strangers may do together.
-            else if (calls.length && !this.mayCallFromThere(x.user, calls.some((c) => this.access(c).discord.rules.some((y) => "who" in y.who && y.may === "yes" && y.who.who.person === discordPerson(x.user))))) calls = [];
+            else if (calls.length && !this.mayCallFromThere(x.user, calls.some((c) => this.access(c).discord.rules.some((y) => "who" in y.who && (y.may === "yes" || y.may === "design") && y.who.who.person === discordPerson(x.user))))) calls = [];
           } catch {
             calls = []; // too many at once: it stays what it says, and calls nobody
           }
@@ -1322,7 +1415,7 @@ export class Rooms {
         if (!m || m.removed) return;
         const here = m.discord!.files ?? [], now = [words(text), ...(files ?? []).filter((f) => !here.includes(f.id)).map(only)].filter(Boolean).join("\n");
         // A yes was to the words as they were then. Taken back first: should the rest fail, nothing new stands under it.
-        if (now !== m.text || (files && files.length !== here.length)) r.decide(m.id, (c) => !!c.agent && c.state === "yes" && c.by !== undefined, { state: "waiting", by: "Qixi", at: new Date().toISOString() });
+        if (now !== m.text || (files && files.length !== here.length)) r.decide(m.id, (c) => (!!c.agent || !!c.design) && c.state === "yes" && c.by !== undefined, { state: "waiting", by: "Qixi", at: new Date().toISOString() });
         r.reword(m.id, now, edited, files?.map((f) => f.id));
         if (now !== m.text) this.withAis((a) => a.taken(id, m.id, "The message was changed meanwhile. Call it again"), undefined);
         this.changed(id);
@@ -1584,7 +1677,7 @@ export class Rooms {
         }
         return { ...f, data };
       },
-      "rooms.answer": ({ room, message, allow }, c) => {
+      "rooms.answer": ({ room, message, allow, design, text }, c) => {
         const w = this.who(c), { room: r } = this.find(room), m = r.messages().find((x) => x.id === message), state = allow === true ? "yes" as const : "no" as const;
         if (allow === true && this.host.isNew?.(c.id)) throw new Error(notConfirmed(w.program !== undefined));
         if (w.program !== undefined) throw new Error("Whether an agent answers is for its person to say, in Qixi's Chat window");
@@ -1592,6 +1685,9 @@ export class Rooms {
         if (!m || m.removed || !theirs.length) throw new Error("There is no such call");
         // One answer for all of theirs that it asks about, and for no other: what a rule refused ("off") was never asked, so a yes doesn't open it, nor does a no
         // make it one that a yes could. What an AI has begun is ended with its Stop.
+        // A yes is to the words that its person read: on Discord a message can be changed right before the click.
+        if (state === "yes" && (text !== undefined || design) && text !== m.text) throw new Error(text === undefined ? "This page is from before this was made new: load it again" : "The message was changed meanwhile. Read it again, then answer");
+        if (design && state === "yes") return this.letDesign(r, m, theirs, w);
         const asks = theirs.filter((x) => x.state === "waiting" || (x.state === "no" && state === "yes") || (!!x.agent && x.state === "yes" && state === "no"));
         // A rule made since the question stands over a yes to it.
         const now = state === "no" ? asks : asks.filter((x) => this.stillAsked(m, x));

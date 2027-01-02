@@ -14,7 +14,7 @@ const TEXT = `(text "DNP on the 5 V build\\nR5" (exclude_from_sim no) (at 50.8 3
 const BOX = `(text_box "keep this loop short" (exclude_from_sim no) (at 100 60 0) (size 30.48 10.16) (margins 0.9525 0.9525 0.9525 0.9525) (stroke (width 0) (type solid)) (fill (type none)) (effects (font (size 1.27 1.27)) (justify left top)) (uuid "66666666-7777-4888-8999-aaaaaaaaaaaa"))`;
 
 const project = (): Project => ({
-  schemaVersion: 30, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+  schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
   sheets: { "r.kicad_sch": { file: "r.kicad_sch", uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
 });
 const ben = { kind: "human", id: "Ben" } as const;

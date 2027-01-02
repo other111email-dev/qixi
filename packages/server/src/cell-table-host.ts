@@ -13,7 +13,7 @@ import { type CellEntry, isInside, cellFrontMatter, cellIndex, cellToWrite, reso
 import { loadDesignAt, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { madeBy } from "./whose.ts";
 import { writeCellMeta } from "./workspace.ts";
-import { loadModels } from "./sim/models.ts";
+import { modelsFor } from "./shared-library/versions.ts";
 
 type TableMethod = "cell.table" | "cell.setRow" | "cell.removeRow" | "cell.move" | "cell.configUses";
 type Handlers = { [M in TableMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
@@ -174,7 +174,7 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
       const state = h.state();
       if (!state) throw new Error("Open a cell first");
       const kb = h.workspace();
-      const r = projectForRow(kb, h.openDesignDir(), state, config, { dropUnfitted: true, models: loadModels(kb) });
+      const r = projectForRow(kb, h.openDesignDir(), state, config, { dropUnfitted: true, models: modelsFor(kb, state) });
       return { ...(r.row ? { config: r.row } : {}), uses: r.uses ?? [], warnings: r.warnings ?? [] };
     },
     "cell.move": ({ cell, project, library, folder, testbenchFor, dryRun }, client) => {

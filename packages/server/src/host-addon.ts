@@ -28,6 +28,11 @@ export interface HostAddonContext {
    * the key it signs in with, else the name it connected with). Two people's agents of one model are two.
    */
   whose?: string;
+  /**
+   * Called before a file is written or removed (relative to the knowledge base); throws, in words, when this caller may not: an answer in a
+   * shared room that was stopped, or a cell that another one changes now (Qixi Q0572). None: it always may.
+   */
+  writes?: (file: string) => void;
   /** Send one of the manifest's `events` to every connection. */
   emit(event: string, data: unknown): void;
 }

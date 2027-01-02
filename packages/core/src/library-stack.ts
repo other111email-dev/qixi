@@ -6,6 +6,7 @@
  * Portable (D0019).
  */
 import { z } from "zod";
+import { PartFootprint, partFootprintId } from "./part-footprint.ts";
 import { SymbolStyle } from "./symbol-style.ts";
 
 /** The library shipped with Zhinü (generic-library.ts). */
@@ -57,12 +58,29 @@ export const PartBinding = z.object({
    * inputs, so the same inputs give the same symbol and a newer generator says what it would change.
    */
   generated: z.object({ view: z.string(), generator: z.string(), version: z.number().int(), inputs: z.string() }).optional(),
+  /**
+   * The order numbers and footprint the library gave it, by field (design format v31, D0557): what differs is a person's
+   * and is never touched, and a number the library takes back is known to be its own. Parts from before have none.
+   */
+  gave: z.record(z.string(), z.string()).optional(),
   /** Why (an agent's fallback reason, D0206 rule 6). */
   why: z.string().optional(),
   by: z.string().optional(),
   at: z.string().optional(),
 });
 export type PartBinding = z.infer<typeof PartBinding>;
+
+/** An order number, and the value its part had when it was given (D0557). */
+export const NumberFor = z.object({ number: z.string(), value: z.string() });
+export type NumberFor = z.infer<typeof NumberFor>;
+
+/** A library just said which numbers are this part's: nothing is left to check about those (D0557). */
+export function numbersVouched(l: DesignLibraries, uuid: string, gave: Readonly<Record<string, string>> | undefined): void {
+  const kept = l.orderFor?.[uuid];
+  if (!kept || !gave) return;
+  for (const [f, k] of Object.entries(kept)) if (gave[f] === k.number) delete kept[f];
+  if (!Object.keys(kept).length) delete l.orderFor![uuid];
+}
 
 export const DesignLibraries = z.object({
   /** Libraries in priority order. The generic library is always in it. */
@@ -71,6 +89,10 @@ export const DesignLibraries = z.object({
   bindings: z.record(z.string(), PartBinding).default({}),
   /** The design's symbol style (v21, D0331): overrides the person's when placing, and is what exports draw. Absent = each person's own. */
   style: SymbolStyle.optional(),
+  /** Footprints the design carries itself (v31, D0556), by id (`Qixi_Parts:<name>`): a library part's pads from its maker, kept whether the part uses them or KiCad's. */
+  footprints: z.record(z.string(), PartFootprint).optional(),
+  /** Order numbers that stayed when a part's value changed (v31, D0557), by symbol uuid and field: to be checked (order-doubt.ts). */
+  orderFor: z.record(z.string(), z.record(z.string(), NumberFor)).optional(),
 });
 export type DesignLibraries = z.infer<typeof DesignLibraries>;
 
@@ -86,5 +108,11 @@ export function normalizeStack(stack: readonly StackEntry[]): StackEntry[] {
   return out;
 }
 
+/** Keep a footprint with the design (D0556). One that is there stays: its name says its numbers. */
+export function keepPartFootprint(l: { footprints?: Record<string, PartFootprint> | undefined }, fp: PartFootprint): void {
+  const id = partFootprintId(fp);
+  if (!Object.hasOwn(l.footprints ?? {}, id)) (l.footprints ??= {})[id] = fp;
+}
+
 export const isDefaultLibraries = (l: DesignLibraries | undefined) =>
-  !l || (Object.keys(l.bindings).length === 0 && !l.style && JSON.stringify(l.stack) === JSON.stringify(defaultStack()));
+  !l || (Object.keys(l.bindings).length === 0 && !l.style && !Object.keys(l.footprints ?? {}).length && !Object.keys(l.orderFor ?? {}).length && JSON.stringify(l.stack) === JSON.stringify(defaultStack()));

@@ -138,7 +138,7 @@ test("a person's AIs answer to their name in a room at once, others' only once t
   const asks = ben.getByRole("group", { name: "Mei calls your Claude" });
   await expect(asks).toContainText("It uses your own key or allowance");
   await shot(ben, "room-ais-asked");
-  await asks.getByRole("button", { name: "Let it answer" }).click();
+  await asks.getByRole("button", { name: "Talk" }).click();
   await expect(hers.locator(".room-msg", { hasText: "Yes, it is stuck." })).toBeVisible();
   await shot(mei, "room-ais-phone-answer");
 

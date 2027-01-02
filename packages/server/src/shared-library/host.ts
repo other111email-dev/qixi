@@ -232,7 +232,7 @@ export class SharedLibrary {
     this.host.changed(SHARED_LIBRARY);
     const by = (...c: SharedPartChange["change"][]) => steps.filter((s) => c.includes(s.change.change)).map((s) => s.change.name);
     const added = by("new", "deleted"), changed = by("changed"), same = by("same");
-    const said = [added.length && `added ${list(added)}`, changed.length && `updated ${list(changed)}`, same.length && `noted ${list(same)} as the library's`].filter(Boolean).join("; ");
+    const said = [added.length && `added ${list(added)}`, changed.length && `updated ${list(changed)} (cells that use them keep their version until you take the new one there)`, same.length && `noted ${list(same)} as the library's`].filter(Boolean).join("; ");
     return { status: "taken", text: `${said[0]!.toUpperCase()}${said.slice(1)}, in ${SHARED_FOLDER}/ (commit ${commit.slice(0, 7)}).` };
   }
 }
@@ -241,7 +241,7 @@ export class SharedLibrary {
 function planText(plan: Plan, commit: string): string {
   const of = (c: SharedPartChange["change"]) => plan.steps.filter((s) => s.change.change === c).map((s) => s.change);
   const lines = [
-    ["new", of("new").map((p) => p.name)], ["would change", of("changed").map((p) => `${p.name} (${p.what?.join(", ")})`)],
+    ["new", of("new").map((p) => p.name)], ["would change", of("changed").map((p) => `${p.name} (${p.from !== undefined && p.version !== undefined ? `version ${p.from} to ${p.version}; ` : ""}${p.what?.join(", ")})`)],
     ["kept as you edited them", of("yours").map((p) => p.name)], ["deleted here", of("deleted").map((p) => p.name)],
     ["no longer shared, kept", of("gone").map((p) => p.name)], ["refused", of("refused").map((p) => `${p.name} (${p.why})`)], ["the same", of("same").map((p) => p.name)],
   ] as const;

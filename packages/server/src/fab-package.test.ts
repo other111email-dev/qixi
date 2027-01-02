@@ -4,13 +4,14 @@
  * KiCad isn't installed.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type Board, boardFromLayout, type Footprint } from "@zhinu/board";
-import { jlcAssembly, padCentre, parsePlacements, rotationRule } from "@zhinu/board/fab";
+import { JLC_ROTATIONS, jlcAssembly, jlcReportText, padCentre, parsePlacements, rotationRule } from "@zhinu/board/fab";
 import { importKicadLayout, importKicadPcb } from "@zhinu/kicad-io";
+import { kicadFootprintDir } from "./export.ts";
 import { writeJlcFabPackage } from "./fab-package.ts";
 import { readZip, writeZip } from "./zip.ts";
 
@@ -116,6 +117,17 @@ describe("JLC rotation and position rules", () => {
     expect(a.cpl[2]!.correction).toBeUndefined();
   });
 
+  it("the maker's pads (D0556) turn as KiCad's footprint only where they stand as its do; else it is said, never by a name that looks right", () => {
+    const libId = "Qixi_Parts:BAV99_SOT-23_0a1b2c3d";
+    const of = (turn?: { kicad: string } | { why: string }, more: Partial<Footprint> = {}) => { const a = jlcAssembly(boardOf([footprint({ libId, ...more }), footprint({ refdes: "U2", libId, ...more })]), turn ? { turns: new Map([[libId, turn]]) } : {}); return [a.cpl[0]!.rotation, a.warnings]; };
+    expect(of({ kicad: "Package_TO_SOT_SMD:SOT-23" })).toEqual([180, []]);
+    expect(of({ kicad: "Resistor_SMD:R_0603_1608Metric" })).toEqual([0, []]);
+    expect(of({ why: "they are another way round" })).toEqual([0, ["U1, U2: they are another way round, so no turn is known for JLC: check how they stand in JLC's placement preview"]]);
+    expect(of()[1]).toEqual([expect.stringMatching(/^U1, U2: .*KiCad's footprint for the package isn't known here/)]);
+    // A turn the person gave settles it.
+    expect(of({ why: "x" }, { fields: { "JLC Rotation Offset": "90" } })).toEqual([90, []]);
+  });
+
   it("bottom parts: 180 − KiCad rotation, then the correction with the same sign", () => {
     const a = jlcAssembly(boardOf([
       footprint({ refdes: "R1", libId: "R:R_0603", side: "bottom", rotation: 90 }),
@@ -124,7 +136,47 @@ describe("JLC rotation and position rules", () => {
     expect(a.cpl.map((r) => [r.layer, r.rotation])).toEqual([["B", 330], ["B", 90]]);
   });
 
+  it("polarised parts always carry the note to check their polarity, turned or not; a turn the person gave settles it", () => {
+    const of = (...fps: Partial<Footprint>[]) => jlcAssembly(boardOf(fps.map(footprint)));
+    const a = of(
+      { refdes: "C1", libId: "Capacitor_Tantalum_SMD:CP_EIA-3216-18_Kemet-A" }, { refdes: "C2", libId: "Capacitor_SMD:CP_Elec_4x5.4" }, { refdes: "C3", libId: "Capacitor_SMD:C_0603_1608Metric" },
+      { refdes: "C4", libId: "Capacitor_SMD:C_Elec_4x5.4" }, { refdes: "D1", libId: "Diode_SMD:D_SMA" }, { refdes: "D2", libId: "LED_SMD:LED_0603_1608Metric" }, { refdes: "D3", libId: "Package_TO_SOT_SMD:SOT-23" },
+      { refdes: "A1/D4", libId: "mine:odd" }, { refdes: "D5", libId: "Diode_SMD:D_SMA", fields: { "JLC Rotation Offset": "0" } }, { refdes: "R1", libId: "Resistor_SMD:R_0603_1608Metric" },
+    );
+    expect(Object.fromEntries(a.cpl.map((r) => [r.designator, r.rotation]))).toMatchObject({ C1: 180, C2: 180, C3: 0, D1: 0, D2: 0, D3: 180, D5: 0 });
+    expect(a.warnings).toEqual(["A1/D4, C1, C2, D1, D2, D3: polarised, and JLC doesn't publish which way round it takes them: a part turned wrong is destroyed. Check each one's polarity in JLC's placement preview before paying"]);
+    expect(jlcReportText(a)).toContain("Check each one's polarity");
+    // With the maker's pads: by KiCad's footprint for the package, whether the pads stand as its do or not.
+    const libId = "Qixi_Parts:T_CASE-A_0a1b2c3d", kicad = "Capacitor_Tantalum_SMD:CP_EIA-3216-18_Kemet-A";
+    for (const [turn, degrees] of [[{ kicad }, 180], [{ kicad, why: "another way round" }, 0]] as const) {
+      const m = jlcAssembly(boardOf([footprint({ refdes: "C1", libId })]), { turns: new Map([[libId, turn]]) });
+      expect([m.cpl[0]!.rotation, m.warnings.filter((w) => w.startsWith("C1: polarised"))]).toEqual([degrees, [expect.stringContaining("polarity")]]);
+    }
+  });
+
+  // Every alternative of every pattern, or a slip like `CP_EIA_` (KiCad writes `CP_EIA-`) turns nothing and nobody hears of it.
+  it.skipIf(!kicadFootprintDir())("each pattern of the table is the beginning of a name KiCad really has", () => {
+    const dir = kicadFootprintDir()!, names = readdirSync(dir).filter((d) => d.endsWith(".pretty")).flatMap((d) => readdirSync(join(dir, d)).map((f) => f.replace(/\.kicad_mod$/, "")));
+    expect(names.length).toBeGreaterThan(5000);
+    /** "a|b(c|d)?" → a, bc, bd, b. */
+    const each = (s: string): string[] => {
+      const close = (i: number) => { let d = 0; do d += s[i] === "(" ? 1 : s[i] === ")" ? -1 : 0; while (i++, d); return i; };
+      const parts: string[] = [""];
+      for (let i = 0; i < s.length;) { const to = s[i] === "(" ? close(i) : i + 1; if (s[i] === "|") parts.push(""); else parts[parts.length - 1] += s.slice(i, to); i = to; }
+      if (parts.length > 1) return parts.flatMap(each);
+      const i = s.indexOf("(");
+      if (i < 0) return [s];
+      const to = close(i), maybe = s[to] === "?";
+      return [...each(s.slice(i + 1, to - 1)), ...(maybe ? [""] : [])].flatMap((x) => each(s.slice(0, i) + x + s.slice(to + (maybe ? 1 : 0))));
+    };
+    expect(each("^(a|b(c|d)?)-|^e")).toEqual(["^a-", "^bc-", "^bd-", "^b-", "^e"]);
+    const nothing = JLC_ROTATIONS.flatMap((r) => each(r.pattern.source).filter((a) => !names.some((n) => new RegExp(a, r.pattern.flags).test(n))));
+    // KiCad 9 has no D_SOT-23…; kept for boards that do, whose turn would change without it.
+    expect(nothing).toEqual(["^D_SOT-23"]);
+  });
+
   it("the table matches families, more specific first", () => {
+    expect(rotationRule("CP_EIA-3216-18_Kemet-A")?.degrees).toBe(180);
     expect(rotationRule("SOT-23-5")?.degrees).toBe(180);
     expect(rotationRule("SOP-4_3.8x4.1mm_P2.54mm")?.degrees).toBe(0);
     expect(rotationRule("SOP-8_3.9x4.9mm_P1.27mm")?.degrees).toBe(270);

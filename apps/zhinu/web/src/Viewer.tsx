@@ -10,7 +10,7 @@ import type { Scene, Theme } from "@zhinu/render";
 import { clampScale, LOD, lodHit, placeSheetName, readablePx, zoomLimits } from "@zhinu/render";
 import { typingIn } from "./app-keys.ts";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import { drawScene, objectBoxes, type Tint, type View } from "./draw.ts";
+import { drawScene, textBoxes, fieldKey, objectBoxes, type Tint, type View } from "./draw.ts";
 
 export interface ViewerHandle {
   fit(): void;
@@ -20,7 +20,8 @@ export interface ViewerHandle {
   focus(box: { min: { x: number; y: number }; max: { x: number; y: number } }): void;
 }
 
-type Hit = { id: string; kind: string } | undefined;
+/** `field`: on one of the part's texts (D0584). */
+type Hit = { id: string; kind: string; field?: string } | undefined;
 
 /**
  * Editing tool hooks (Editor.ts). Points are in sheet millimetres. A tool can
@@ -151,6 +152,12 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
     for (const e of boxes) g.add(e[1], e);
     return g;
   }, [boxes]);
+  /** The parts' texts and the net labels', picked on their own (D0584). */
+  const textGrid = useMemo(() => {
+    const g = new BoxGrid<ReturnType<typeof textBoxes>[number]>(10);
+    for (const f of textBoxes(scene)) g.add(f.box, f);
+    return g;
+  }, [scene]);
   /**
    * Zoom limits from the design, not fixed (D0159): out until the design is a few dozen px, in until
    * its smallest text (deep inside exploded sub-sheets, drawn scaled down) fills the view.
@@ -263,7 +270,7 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
     const all = (win() as { zhinuDrawAll?: boolean }).zhinuDrawAll;
     drawUnder?.(ctx, view);
     const out = live?.hidden.size ? new Set([...(hidden ?? []), ...live.hidden]) : hidden;
-    const shown = out?.size ? { ...scene, prims: scene.prims.filter((p) => !p.ref || !out.has(p.ref.id)) } : scene;
+    const shown = out?.size ? { ...scene, prims: scene.prims.filter((p) => !p.ref || !(out.has(p.ref.id) || (p.ref.field && out.has(fieldKey(p.ref.id, p.ref.field))))) } : scene;
     drawScene(ctx, shown, view, theme, ids.size ? { ids, color: highlightColor } : undefined, tint, all ? undefined : { w: size.w, h: size.h, dpr, stats });
     el.dataset.frameMs = (performance.now() - t0).toFixed(2);
     // When a changed scene (an edit's result, the server's answer) was first painted: the drop-to-redraw measure (e15, D0487).
@@ -320,18 +327,34 @@ export function Viewer({ scene: fullScene, page = "infinite", theme, selected, s
   /** Smallest object box containing the point (with a few px of slack); for a finger, else the nearest one it covers. */
   const pick = (sx: number, sy: number, finger = false) => {
     const p = toSheet(sx, sy), slack = 4 / view.scale;
-    let best: { id: string; kind: string; area: number } | undefined;
+    let best: { id: string; kind: string; field?: string; words?: boolean; area: number } | undefined;
+    // A part's text or a label's, where it can be read: only right on it, so a wire or a part beside it is still easy to get.
+    const readable = readablePx(canvasRef.current?.ownerDocument.defaultView?.devicePixelRatio || 1);
+    const off = (b: { min: Point; max: Point }) => Math.hypot(Math.max(b.min.x - p.x, 0, p.x - b.max.x), Math.max(b.min.y - p.y, 0, p.y - b.max.y));
+    const text = (f: ReturnType<typeof textBoxes>[number]) => f.size * view.scale >= readable && !hidden?.has(f.id);
+    for (const f of textGrid.query({ min: p, max: p })) {
+      if (off(f.box) > 0 || !text(f)) continue;
+      const area = (f.box.max.x - f.box.min.x) * (f.box.max.y - f.box.min.y);
+      if (!best || area < best.area) best = { id: f.id, kind: f.kind, ...(f.field ? { field: f.field } : {}), words: true, area };
+    }
     for (const [id, b] of boxGrid.query({ min: { x: p.x - slack, y: p.y - slack }, max: { x: p.x + slack, y: p.y + slack } })) {
       if (p.x < b.min.x - slack || p.x > b.max.x + slack || p.y < b.min.y - slack || p.y > b.max.y + slack) continue;
       const area = (b.max.x - b.min.x + slack) * (b.max.y - b.min.y + slack);
+      // Right on a wire that runs through a text, the wire is what one means; beside it, still on the text, the text.
+      const thin = b.kind === "wire" && Math.min(b.max.x - b.min.x, b.max.y - b.min.y) < 1e-6 && off(b) < 2 / view.scale;
+      if (thin && best?.words) best = undefined;
       if (!best || area < best.area) best = { id, kind: b.kind, area };
     }
     if (best || !finger) return best;
     const reach = FINGER / view.scale;
     let near = reach;
     for (const [id, b] of boxGrid.query({ min: { x: p.x - reach, y: p.y - reach }, max: { x: p.x + reach, y: p.y + reach } })) {
-      const d = Math.hypot(Math.max(b.min.x - p.x, 0, p.x - b.max.x), Math.max(b.min.y - p.y, 0, p.y - b.max.y));
+      const d = off(b);
       if (d < near) (near = d), (best = { id, kind: b.kind, area: 0 });
+    }
+    for (const f of textGrid.query({ min: { x: p.x - reach, y: p.y - reach }, max: { x: p.x + reach, y: p.y + reach } })) {
+      const d = off(f.box);
+      if (d < near && text(f)) (near = d), (best = { id: f.id, kind: f.kind, ...(f.field ? { field: f.field } : {}), area: 0 });
     }
     return best;
   };

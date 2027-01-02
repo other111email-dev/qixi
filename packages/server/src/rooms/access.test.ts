@@ -106,9 +106,11 @@ it("only the person changes it, and only a browser known to be theirs opens anyt
   expect(await why(set({ here: ALLOW }, "ben:k1"))).toMatch(/for that person to say/);
   for (const a of [{ here: ALLOW }, { here: row([{ who: GEORGE, which: "any", may: "yes" }], "ask") }, { discord: { is: "ask", rules: [], rest: "off" } }] as Omit<AccessChange, "of">[]) expect(await why(set(a, "ben new"))).toMatch(/This browser is new/);
   expect((await set({ here: row([{ who: GEORGE, which: "any", may: "off" }], "ask") }, "ben new")).access).toMatchObject({ here: { is: "rules" } });
-  // What nothing holds isn't kept, and the page isn't told that it could be.
-  for (const place of ["me", "here", "discord"]) expect(await why(set({ tools: { [place]: { is: "no", rules: [], rest: false } } }))).toMatch(/can't hold agents to that yet/);
-  expect((await call("ben", "rooms.mine", {})).toolPlaces).toBeUndefined();
+  // What nothing holds isn't kept; taking tools away any browser may, and giving them only a confirmed one.
+  expect(await why(set({ tools: { elsewhere: { is: "no", rules: [], rest: false } } } as never))).toMatch(/can't hold agents to that yet/);
+  expect((await call("ben", "rooms.mine", {})).toolPlaces).toEqual(["me", "here", "discord"]);
+  expect((await set({ tools: { me: { is: "no", rules: [], rest: false } } }, "ben new")).access!.tools.me.is).toBe("no");
+  for (const place of ["me", "here", "discord"]) expect(await why(set({ tools: { [place]: { is: "yes", rules: [], rest: true } } }, "ben new"))).toMatch(/This browser is new/);
   // Taking that No away opens.
   expect(await why(set({ here: { is: "ask", rules: [], rest: "ask" } }, "ben new"))).toMatch(/This browser is new/);
   for (const bad of [{ here: { is: "itself" } }, { here: row([{ who: { kind: "person", who: { name: "Nobody here" } }, which: "any", may: "yes" }]) }, { here: row(Array(51).fill({ who: { kind: "people" }, which: "any", may: "off" })) }]) expect(await why(set(bad as never))).not.toBe("");

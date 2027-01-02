@@ -26,7 +26,7 @@ function project(): Project {
     annotations: [{ path: "/root", reference: ref, unit: 1 }],
   });
   return {
-    schemaVersion: 30, name: "t", rootFile: S, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: S, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       [S]: {
         file: S, uuid: "root", libSymbols: { "Device:R": R }, wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 },
@@ -116,6 +116,19 @@ describe("undo your own changes (D0362)", () => {
     e.redo(claude);
     expect(e.state.sheets[S]!.symbols.map((s) => s.uuid).sort()).toEqual([own, other].sort());
     expect(Object.keys(e.state.libraries!.bindings).sort()).toEqual([own, other].sort());
+  });
+
+  it("a part without a library record but with the maker's pads can be undone after somebody placed a library part", () => {
+    const p = project(), e = new Engine({ ...p, sheets: { ...p.sheets, [S]: { ...p.sheets[S]!, symbols: [], libSymbols: {} } } }, host());
+    const footprint = { name: "T_0603_0a1b2c3d", description: "", tags: "", pads: [], paste: [], lines: [], polys: [], courtyard: { x0: 0, y0: 0, x1: 1, y1: 1 }, body: { w: 1, h: 1 }, text: { refY: 0, valueY: 0, fabSize: 1 }, from: { library: "fam", cell: "T", package: "0603", revision: 1, page: 1 } };
+    const own = e.dispatch(claude, { type: "symbol.place", args: { sheet: S, libSymbol: R, at: { x: 50, y: 50 }, reference: "R7", footprint } }).created[0]!;
+    const other = e.dispatch(ben, { type: "libraries.place", args: { sheet: S, libSymbol: R, at: { x: 100, y: 50 }, reference: "R8", binding: { library: "generic", cell: "R", parameters: {} } } }).created[0]!;
+    e.undo(claude);
+    expect(e.state.sheets[S]!.symbols.map((s) => s.uuid)).toEqual([other]);
+    expect(Object.keys(e.state.libraries!.bindings)).toEqual([other]);
+    e.redo(claude);
+    expect(e.state.sheets[S]!.symbols.map((s) => s.uuid).sort()).toEqual([own, other].sort());
+    expect(Object.keys(e.state.libraries!.footprints!)).toEqual(["Qixi_Parts:T_0603_0a1b2c3d"]);
   });
 
   it("a stack or a style somebody chose isn't what a part brought along: its undo is refused, not used up for nothing (Q0210)", () => {

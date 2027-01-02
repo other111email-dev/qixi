@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 168 records.
+Cited in code as Q0001. 171 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -275,11 +275,14 @@ Cited in code as Q0001. 168 records.
 - **Q0570** One's own agents may call each other in shared rooms once their person says so, up to a limit; Codex and Antigravity on one's computer answer there with words alone — proposed
 - **Q0571** Antigravity on one's computer is turned on and off in Your account after one yes on that computer; an AI is available or says what to do, and Update Connect is one button — proposed
 - **Q0572** Each person says who may call their agents, where these use tools and how long they go on without them; simple choices, or a list of rules — proposed
+- **Q0573** Shared parts have versions: a design stays on the one it was made with, and a newer one is offered — proposed
+- **Q0574** The parts page on the website is the Library window to look at, reading files the library makes for it — proposed
 - **Q0575** Ink with nowhere to go stays on the page: with no cell open, for who may only look, and when a save is refused — proposed
+- **Q0591** Drawings, what was pointed at, and pictures reach one's own agent with the words — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 489 records.
+Cited in code as D0001 (or Zhinü D0001). 493 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -770,6 +773,10 @@ Cited in code as D0001 (or Zhinü D0001). 489 records.
 - **D0553** On a phone the layer list takes the width a finger gives it, and is slim at first — proposed
 - **D0554** A phone's layout menu is for looking first; a layout opens in View there — proposed
 - **D0555** A phone's schematic menu says each thing once; Undo | Redo is one button in halves — proposed
+- **D0556** A library part can carry its maker's pads, and the design keeps them — proposed
+- **D0557** A placed library part's order number follows its value and package — proposed
+- **D0584** A part's texts move on their own, stand close, and a rail's name keeps clear — proposed
+- **D0585** Swapping a placed part keeps its value, takes every unit and leaves wires straight — proposed
 
 ### Niulang (mechanical CAD)
 

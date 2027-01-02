@@ -5,7 +5,7 @@
  * Who wrote something is what the server knows of the connection, never what a message or an agent says of itself. The
  * page and the agents' tools use these same methods.
  */
-import type { AccessWhich, AccessWho, AgentAccess, MayCall, ToolPlace, ToolRow } from "./agent-access.ts";
+import type { AccessWhich, AccessWho, AgentAccess, MayAll, MayCall, ToolPlace, ToolRow } from "./agent-access.ts";
 import type { OwnCall } from "./own-calls-protocol.ts";
 import { type PictureType, pictureSize } from "./image-size.ts";
 
@@ -49,6 +49,8 @@ export interface RoomCall {
   home?: true;
   /** Of a call of one's own agent that wasn't made, by another of one's own or after a rule said No while it waited: why, a sentence. */
   why?: string;
+  /** To its person (Q0572): this agent may change designs for this message ("yes"; the agent itself is told it too), or may be let to, this once ("may"). */
+  design?: "yes" | "may";
   /** With `agent`: the one program of theirs that is called, by its name ("Codex"). None: their agent, whichever that is. */
   program?: string;
   /** To an agent that reads: another program of its own person's is called, not it. */
@@ -226,7 +228,7 @@ export interface AgentDoor {
 /** `key`: it answers from the server on their key; `server`: one of the server's; `connect`: on their computer, only for them and their own agents; `program`: with a window of its own. */
 export interface DoorAgent { id: string; name: string; is: "program" | "key" | "connect" | "server" }
 /** `gone`: who it names isn't here any more, or the agent isn't there. */
-export interface ShownCallRow { is: MayCall | "rules"; rules: { who: AccessWho<DoorPerson>; which: AccessWhich; may: MayCall; gone?: true }[]; rest: MayCall }
+export interface ShownCallRow { is: MayAll | "rules"; rules: { who: AccessWho<DoorPerson>; which: AccessWhich; may: MayCall; gone?: true }[]; rest: MayAll }
 export type ShownAccess = Omit<AgentAccess<DoorPerson>, "here" | "discord"> & { here: ShownCallRow; discord: ShownCallRow };
 /** Rows that change, each as a whole. `of`: the `version` they were made from; where the rules are others by now, nothing is changed. */
 export interface AccessChange { of: string; here?: ShownCallRow; discord?: ShownCallRow; tools?: Partial<Record<ToolPlace, ToolRow>> }
@@ -250,7 +252,7 @@ export interface RoomsList {
   mayStart: boolean;
   whenCalled: WhenCalled;
   /** Who may call their agents in Qixi's shared rooms (Q0572), as the first row of the card says it. */
-  here?: MayCall | "rules";
+  here?: MayAll | "rules";
   /** A program of the reader's agent waits for calls now (`rooms.watch`). */
   listening?: true;
 }
@@ -303,8 +305,9 @@ export interface RoomsMethods {
   "rooms.people": { params: { room: string }; result: RoomPerson[] };
   /** A file's bytes, base64. */
   "rooms.file": { params: { room: string; file: string }; result: RoomFile & { data: string } };
-  /** A person says whether their agent may answer a call. */
-  "rooms.answer": { params: { room: string; message: string; allow: boolean }; result: null };
+  /** A person says whether their agent may answer a call. `design`: and may change designs for it, this once (Q0572): for AIs of theirs that answer from here and may use tools there. */
+  /* `text`: the message as the person read it, which a yes is to; needed with `design`. Where it says something else by now, nothing is allowed. */
+  "rooms.answer": { params: { room: string; message: string; allow: boolean; design?: true; text?: string }; result: null };
   /** One's own setting, set by a person only. `knows`: a room of which they have read that their oldest messages go (`makesRoom`). */
   "rooms.mine": { params: { whenCalled?: WhenCalled; knows?: string; fromDiscord?: WhenCalled; allow?: DoorPerson; disallow?: DoorPerson; chatAis?: boolean; agentsCall?: boolean; /** Q0572. Once it was used, the five before it are refused. */ access?: AccessChange }; result: AgentDoor };
   /** Calls to this agent that it may answer and hasn't been told of; each is given once. */

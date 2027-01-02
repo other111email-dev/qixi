@@ -51,7 +51,11 @@ import { openSymbolEditor } from "./symbol-editor/open.ts";
 import { NPortEditor, nportParameters, nportPreview, type NPortValue, rowsOfPorts } from "./NPortEditor.tsx";
 import { useZhinu } from "./context.tsx";
 import { GenericStyleChips, useGenericStyle } from "./GenericStyleChips.tsx";
-import { FootprintBox, PlacedPartViews, placedPart, placedPartByRef, SymbolDrawing } from "./PartViews.tsx";
+import { KIND_NAME } from "./kind-names.ts";
+import { FootprintBox, PlacedPartViews, placedPart, placedPartByRef } from "./PartViews.tsx";
+import { SymbolDrawing } from "./SymbolDrawing.tsx";
+import { useSharedVersion } from "./shared-versions.ts";
+import { SharedVersion } from "./SharedVersion.tsx";
 import { FootprintView } from "./FootprintView.tsx";
 import { CellFacts, CellInputs, footprintCaption, GetSharedParts, LibraryFrame, MaskFacts, maskedPlaceNote, ModelNotReported, phoneLayout, useCellOutput, useMasks, usePoint, useSharedLibrary } from "@qixi/workbench";
 import { showOnSchematic } from "./show.ts";
@@ -60,13 +64,6 @@ import { openDatasheet, openTab } from "./workbench/tabs.ts";
 
 export { type LibraryRequest, openLibrary } from "./library-open.ts";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
-
-const KIND_NAME: Record<PartKind, string> = {
-  resistor: "Resistors", potentiometer: "Potentiometers", capacitor: "Capacitors", inductor: "Inductors", diode: "Diodes", led: "LEDs", zener: "Zener diodes",
-  "bjt-npn": "NPN transistors", "bjt-pnp": "PNP transistors", "mosfet-n": "N-MOSFETs", "mosfet-p": "P-MOSFETs",
-  opamp: "Op amps", comparator: "Comparators", crystal: "Crystals", switch: "Switches", fuse: "Fuses", connector: "Connectors", source: "Sources", battery: "Batteries",
-  power: "Power symbols", nport: "N-port blocks", ic: "ICs", module: "Modules", other: "Other",
-};
 
 export { categoryOfPart, libraryActions } from "./library-actions.tsx";
 import { categoryOfPart } from "./library-actions.tsx";
@@ -176,6 +173,8 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const [pkg, setPkg] = useState("");
   /** The other inputs (D0376): values given for the cell's parameters, over their defaults. `package` is `pkg`. */
   const [vals, setVals] = useState<Record<string, string>>({});
+  /** The inputs chosen here by hand: a swap sends only these, the rest is what the part on the sheet has (D0585). */
+  const [typed, setTyped] = useState<ReadonlySet<string>>(new Set());
   const [text, setText] = useState("");
   const [found, setFound] = useState<CellSummary[]>();
   /**
@@ -297,6 +296,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
       if (!live) return;
       setCell(r.cell);
       const own = shownRef.current;
+      setTyped(new Set());
       // A placed part's own inputs when its link opened this cell; otherwise the defaults.
       setVals(own?.binding?.library === library && own.binding.cell === r.cell.name ? { ...own.binding.parameters } : {});
       setPkg((own?.binding?.library === library && own.binding.cell === r.cell.name && own.binding.package && cellPackages(r.cell)[own.binding.package] ? own.binding.package : undefined) ?? cellDefaultPackage(r.cell) ?? Object.keys(cellPackages(r.cell))[0] ?? "");
@@ -354,7 +354,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   // Masks (D0389): what can be used now, over the domain; greyed, still pickable. Not for a generic cell with no package
   // (a rail, a source): nothing to buy, its Style chips instead (D0511); a generic R or C keeps them (the values your list has).
   const masks = useMasks(client, library, cell?.kind === "nport" || (!!cell && library === GENERIC_LIBRARY && !Object.keys(cellPackages(shaped ?? cell)).length) ? undefined : cell, point?.inputs ?? inputs);
-  const setInput = (name: string, v: string) => (name === PACKAGE_PARAM ? setPkg(v) : setVals((x) => ({ ...x, [name]: v })), setDry(undefined));
+  const setInput = (name: string, v: string) => (setTyped((x) => new Set([...x, name])), name === PACKAGE_PARAM ? setPkg(v) : setVals((x) => ({ ...x, [name]: v })), setDry(undefined));
 
   // The Add to library form opened (＋ Add a part…, Save as a cell…, a distributor result): into view, Name focused.
   useEffect(() => {
@@ -395,6 +395,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const generic = library === GENERIC_LIBRARY;
   const bound = cell ? boundParts(z.project, library, cell.name) : [];
   const unbound = here && !here.binding ? here : undefined;
+  const version = useSharedVersion(client, z.project, library, cell?.name);
   const now = bindTo ? placedPartByRef(z.project, bindTo) : undefined;
   /** The part whose link opened this cell uses another footprint than the cell's package (D0301). */
   const own = here?.binding && cell && here.binding.library === library && here.binding.cell === cell.name ? here.fields["Footprint"]?.trim() : undefined;
@@ -425,6 +426,8 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const npShown = cell?.kind === "nport" && np ? nportPreview(np) : undefined;
   /** A generic cell's symbol for these inputs, in the picked style (D0511). */
   const shownSymbol = shaped && generic ? styledSymbol(shaped, gstyle.style ?? "ansi") : undefined;
+  /** The inputs typed here; the ones left alone are the cell's own. */
+  const given = () => Object.fromEntries(Object.entries(vals).filter(([k, v]) => k !== PACKAGE_PARAM && cell?.parameters[k] && !cell.parameters[k]!.fixed && v.trim() !== ""));
   const place = () => {
     if (!cell) return;
     // An n-port block is placed with its configured pins (D0232), the cursor showing that drawing.
@@ -435,7 +438,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
     }
     // Placed with these inputs (D0376): the values given, checked again by libraries.place.
     if (point && !point.check.ok) return toast(`${cell.name} can't be placed with these inputs: ${point.check.problems.join("; ")}.`);
-    const parameters = Object.fromEntries(Object.entries(vals).filter(([k, v]) => k !== PACKAGE_PARAM && cell.parameters[k] && !cell.parameters[k]!.fixed && v.trim() !== ""));
+    const parameters = given();
     window.dispatchEvent(new CustomEvent("zhinu-place", { detail: { symbol: shownSymbol ?? cell.symbol, cell: { library, cell: cell.name, ...(pkg ? { package: pkg } : {}), ...(Object.keys(parameters).length ? { parameters } : {}), ...(gstyle.style ? { style: gstyle.style } : {}) } } }));
     toast(placeWords(`${cell.name}${Object.keys(parameters).length ? ` (${Object.values(parameters).join(", ")})` : ""}`));
   };
@@ -451,7 +454,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
       setTick((t) => t + 1);
     }, (e: Error) => toast(e.message));
   };
-  const bindArgs = () => ({ part: bindTo!, library, cell: cell!.name, ...(pkg ? { package: pkg } : {}), why: `bound ${bindTo} to ${library}:${cell!.name} from the library view` });
+  const bindArgs = () => ({ part: bindTo!, library, cell: cell!.name, ...(pkg && typed.has(PACKAGE_PARAM) ? { package: pkg } : {}), ...(Object.keys(given()).some((k) => typed.has(k)) ? { parameters: Object.fromEntries(Object.entries(given()).filter(([k]) => typed.has(k))) } : {}), why: `bound ${bindTo} to ${library}:${cell!.name} from the library view` });
   const checkBind = () => {
     if (!cell || !bindTo) return;
     client.call("part.bind", { ...bindArgs(), check: true }).then(setDry, (e: Error) => toast(e.message));
@@ -475,6 +478,9 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   const shownView: ViewId = cell && mechanicalOnly(cell) && (view === "footprint" || view === "symbol") ? "model3d" : cell && view === "footprint" && !VIEWS[1]!.has(cell) ? "symbol" : view;
   const viewOf = VIEWS.find((v) => v.id === shownView)!;
   const gen = out?.footprint.source === "generated" ? out.footprint : undefined;
+  // As placing has it: the row's own number and JLC class, the cell's only where no row has one.
+  const bought = out?.row?.identity, rowHas = (k: "lcsc" | "jlc") => !!cell?.table?.rows.some((r) => r.identity?.[k]);
+  const lcsc = bought?.lcsc ?? (rowHas("lcsc") ? undefined : cell?.sourcing?.lcsc), jlc = bought?.jlc ?? (rowHas("jlc") ? undefined : cell?.sourcing?.jlc);
   const symbolPane: ReactNode = !cell ? null : (
     <figure className="libview-box" aria-label="Symbol preview">
       <SymbolDrawing symbol={npShown?.symbol ?? shownSymbol ?? cell.symbol} dark={dark} className="libview-symbol" label={`Symbol ${(npShown?.symbol ?? shownSymbol ?? cell.symbol).libId}`} />
@@ -514,7 +520,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
     <dl className="libview-dl">
       {cell.sourcing.manufacturer && <div><dt>Manufacturer</dt><dd>{cell.sourcing.manufacturer}</dd></div>}
       {cell.sourcing.mpn && <div><dt>MPN</dt><dd>{cell.sourcing.mpn}</dd></div>}
-      {cell.sourcing.lcsc && <div><dt>LCSC</dt><dd>{cell.sourcing.lcsc}{cell.sourcing.jlc ? ` (JLC ${cell.sourcing.jlc})` : ""}</dd></div>}
+      {lcsc && <div><dt>LCSC</dt><dd>{lcsc}{jlc ? ` (JLC ${jlc})` : ""}</dd></div>}
       {(cell.sourcing.alternates ?? []).length > 0 && <div><dt>Alternates</dt><dd>{cell.sourcing.alternates!.map((a) => `${a.manufacturer} ${a.mpn}`).join(", ")}</dd></div>}
     </dl>
   ) : <div className="muted libview-empty">No sourcing: a generic part has no manufacturer until it is bound to a real one.</div>;
@@ -555,6 +561,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
                 </button>
                 {/* The chosen library's place in the stack (D0239): its policy, order, out of the stack; or in. */}
                 {chosen && e && <div className="libview-stack"><StackTools client={client} stack={stack} index={n} /></div>}
+                {chosen && l.leftOut && <div className="muted small" role="note">{Object.entries(l.leftOut).slice(0, 5).map(([n, why]) => <div key={n}>{n} is left out: {why}.</div>)}{Object.keys(l.leftOut).length > 5 && <div>And {Object.keys(l.leftOut).length - 5} more.</div>}</div>}
                 {chosen && !e && !l.error && <div className="libview-stack"><button className="mini" onClick={() => addToStack(l.name)} title="Put this library in the cell's stack (prefer, before the generic library when that is last)" aria-label={`Add ${l.name} to the stack`}>＋ Add to stack</button></div>}
                 </div>
               );
@@ -694,6 +701,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
               {bound.length > 0 && (
                 <div className="libview-used">In this cell: {bound.map((b, i) => <span key={b.uuid}>{i ? ", " : ""}<button className="link" onClick={() => showOnSchematic({ type: "symbol", id: b.uuid })}>{b.ref}</button></span>)}</div>
               )}
+              {version && client && !dry && <SharedVersion v={version} client={client} dark={dark} toast={toast} />}
               {dry && (
                 <div className="libview-dry" role="status" aria-label="Bind proposal">
                   <b>{dry.reference} → {dry.library}:{dry.cell}</b>

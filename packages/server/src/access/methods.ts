@@ -92,7 +92,7 @@ export const METHOD_ACCESS = {
   // "editor", which the handlers check, since it hangs on the room. Whose agent may do what is checked there too.
   "rooms.list": "viewer", "rooms.read": "viewer", "rooms.write": "viewer", "rooms.remove": "viewer", "rooms.react": "viewer", "rooms.people": "viewer", "rooms.file": "viewer", "rooms.answer": "viewer", "rooms.mine": "viewer", "rooms.news": "viewer", "rooms.hint": "viewer", "rooms.watch": "viewer",
   // A program of one's own, called in one's own chat (Q0490): a person's list and taking back, and the program's answer. The handlers check which.
-  "rooms.own.programs": "viewer", "rooms.own.back": "viewer", "rooms.own.answer": "viewer",
+  "rooms.own.programs": "viewer", "rooms.own.back": "viewer", "rooms.own.picture": "viewer", "rooms.own.answer": "viewer",
   // AIs in a room (Q0220): for whoever may write in it, a person only, their own AIs only. The handlers check all three.
   "rooms.ai.pause": "viewer", "rooms.ai.stop": "viewer",
   "rooms.start": "editor", "rooms.set": "editor", "rooms.delete": "editor",
@@ -110,7 +110,7 @@ export const METHOD_ACCESS = {
   // Libraries: used by editors, written by the owner.
   "library.search": "viewer", "library.get": "viewer",
   "footprint.search": "viewer", "footprint.libraries": "viewer", "footprint.get": "viewer", "footprint.model": "viewer", "footprint.check": "viewer",
-  "libraries.list": "viewer", "libraries.cells": "viewer", "libraries.categories": "viewer", "libraries.cell": "viewer", "libraries.output": "viewer", "libraries.find": "viewer", "libraries.stack": "viewer", "libraries.view": "viewer",
+  "libraries.list": "viewer", "libraries.cells": "viewer", "libraries.categories": "viewer", "libraries.cell": "viewer", "libraries.output": "viewer", "libraries.find": "viewer", "libraries.stack": "viewer", "libraries.view": "viewer", "libraries.versions": "viewer",
   "libraries.place": "editor", "libraries.updateParts": "editor", "libraries.reconfigure": "editor", "part.bind": "editor",
   "libraries.create": "owner", "libraries.putCell": "owner", "libraries.decide": "owner", "libraries.addPart": "owner", "libraries.saveSymbol": "owner", "libraries.editCell": "owner", "libraries.inferSources": "owner",
   "libraries.shared": "owner", "libraries.getShared": "owner", "libraries.declineShared": "owner", // downloads, and writes a library
@@ -194,7 +194,7 @@ export const CHAT_WRITES: ReadonlySet<string> = new Set<keyof Methods>(["chat.se
 
 /** Who hears each event. One that isn't listed (a host add-on's own) goes to the owner only. */
 export const EVENT_ACCESS = {
-  opened: "viewer", agentMade: "viewer", rooms: "viewer", tasks: "viewer", buying: "viewer", bomView: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", point: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
+  opened: "viewer", agentMade: "viewer", rooms: "viewer", tasks: "viewer", buying: "viewer", bomView: "viewer", cellId: "viewer", saveProblem: "viewer", txn: "viewer", presence: "viewer", selection: "viewer", people: "viewer", pointer: "viewer", movedAfterYou: "viewer", orderFollowed: "viewer", files: "viewer", kbChanged: "viewer", kbInk: "viewer", drc: "viewer", prefs: "viewer", view: "viewer", play: "viewer", steps: "viewer", tab: "viewer", local: "viewer", point: "viewer", openFile: "viewer", explode: "viewer", plot: "viewer", board: "viewer", plotBig: "viewer",
   simModels: "viewer", libraries: "viewer", masks: "viewer", units: "viewer", diagnosis: "viewer", faults: "viewer", answers: "viewer", unit: "viewer", features: "viewer", datasheets: "viewer", partsPolicy: "viewer", models3d: "viewer", layout: "viewer", layoutMeasure: "viewer", parasitics: "viewer", deleted: "viewer",
   jobs: "editor",
   labPending: "owner", lab: "owner", labConsole: "owner", labSupply: "owner", labTerminal: "owner", labShared: "viewer", labAsk: "viewer", chat: "viewer", ai: "viewer", sessionMap: "owner", sessionActivity: "owner", featuresPending: "owner", deleteProposals: "owner", code: "viewer", live: "viewer", wiring: "viewer", sources: "viewer", sharedLibrary: "owner", joinAsks: "owner",

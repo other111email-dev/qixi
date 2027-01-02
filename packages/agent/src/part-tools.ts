@@ -102,19 +102,21 @@ export const PART_TOOLS: ToolDef[] = [
       library: z.string().describe("Library name, e.g. jlc"),
       cell: z.string().describe("The cell (part) name in that library, e.g. its MPN"),
       package: z.string().optional().describe("Package, when the cell has several"),
+      parameters: z.record(z.string(), z.string()).optional().describe('The cell\'s other inputs, e.g. {"voltage":"10V"}. The value the part has on the sheet is kept without saying it'),
       pin_map: z.record(z.string(), z.string()).optional().describe('This part\'s pin number → the real part\'s pin number, e.g. {"1":"3","2":"1"}'),
       check: z.boolean().optional().describe("Only say what would change"),
+      pads: z.enum(["maker", "kicad"]).optional().describe("Whose footprint: the maker's pads from its datasheet where the part has them (default), or KiCad's"),
       replace: z.boolean().optional().describe("When the pins differ: replace the part by the real one, carrying each net over (it says the plan first without this)"),
       why: z.string().optional(),
     },
-    async ({ ref, library, cell, package: pkg, pin_map, check, replace, why }, ctx) => {
+    async ({ ref, library, cell, package: pkg, parameters, pin_map, check, pads, replace, why }, ctx) => {
       let r;
       try {
-        r = await ctx.call("part.bind", { part: ref, library, cell, ...(pkg ? { package: pkg } : {}), ...(pin_map ? { pinMap: pin_map } : {}), ...(check ? { check } : {}), ...(why ? { why } : {}) });
+        r = await ctx.call("part.bind", { part: ref, library, cell, ...(pkg ? { package: pkg } : {}), ...(parameters ? { parameters } : {}), ...(pin_map ? { pinMap: pin_map } : {}), ...(check ? { check } : {}), ...(pads ? { footprint: pads } : {}), ...(why ? { why } : {}) });
       } catch (e) {
         const msg = (e as Error).message;
         if (pin_map || !/ has \d+ pins, .* has \d+/.test(msg)) throw e;
-        return replacePart(ctx, { ref, library, cell, ...(pkg ? { pkg } : {}), ...(why ? { why } : {}), run: !!replace && !check, refusal: msg });
+        return replacePart(ctx, { ref, library, cell, ...(pkg ? { pkg } : {}), ...(parameters ? { parameters } : {}), ...(why ? { why } : {}), run: !!replace && !check, refusal: msg });
       }
       const fields = Object.entries(r.fields).filter(([k]) => !k.startsWith("Sim.")).map(([k, v]) => `${k} = ${v}`).join(", ");
       const pins = Object.entries(r.pinMap).filter(([a, b]) => a !== b).map(([a, b]) => `${a}→${b}`).join(", ");
@@ -135,7 +137,7 @@ export const PART_TOOLS: ToolDef[] = [
  * part), place the new cell where it was with the same reference, then each net onto its new pins (a power symbol
  * for a rail, a label for a named net, a wire to another pin of an auto-named net), and check the nets after.
  */
-async function replacePart(ctx: ToolContext, a: { ref: string; library: string; cell: string; pkg?: string; why?: string; run: boolean; refusal: string }): Promise<string> {
+async function replacePart(ctx: ToolContext, a: { ref: string; library: string; cell: string; pkg?: string; parameters?: Record<string, string>; why?: string; run: boolean; refusal: string }): Promise<string> {
   const { runTool } = await import("./tools.ts");
   const project = await ctx.project();
   if (!project) throw new Error("No cell is open");
@@ -167,7 +169,7 @@ async function replacePart(ctx: ToolContext, a: { ref: string; library: string; 
   };
   const done: string[] = [];
   done.push(await step("delete_part", { ref: a.ref, why }));
-  done.push(await step("place_library_part", { library: a.library, cell: a.cell, ...(a.pkg ? { package: a.pkg } : {}), at: found.sym.at, rotation: found.sym.rotation, reference: a.ref, sheet: found.file, why }));
+  done.push(await step("place_library_part", { library: a.library, cell: a.cell, ...(a.pkg ? { package: a.pkg } : {}), ...(a.parameters ? { parameters: a.parameters } : {}), at: found.sym.at, rotation: found.sym.rotation, reference: a.ref, sheet: found.file, why }));
   for (const l of plan.links) {
     for (const n of l.pins) {
       const pin = `${a.ref}.${n}`;

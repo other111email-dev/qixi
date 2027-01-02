@@ -7,9 +7,11 @@ import { expect, it } from "vitest";
 /** `cell`, `item`, `design` or `assembly` that isn't a cell's id: never translated. */
 const NOT_IDS = new Set([
   // A library cell's name (with `library`), or a library part.
-  "libraries.cell", "libraries.output", "libraries.place", "libraries.putCell", "libraries.decide", "libraries.saveSymbol", "libraries.updateParts", "libraries.view",
+  "libraries.cell", "libraries.output", "libraries.place", "libraries.putCell", "libraries.decide", "libraries.saveSymbol", "libraries.updateParts", "libraries.versions", "libraries.view",
   "masks.evaluate", "masks.unmasked", "masks.refresh", "models3d.add", "part.bind", "datasheet.family.propose", "niulang.library.uses", "niulang.library.place", "niulang.library.add",
   "sim.model.fit", "sim.model.list", "sim.model.entries", "sim.model.link",
+  // A yes or no: "Change designs, this once" (Q0572).
+  "rooms.answer",
   // The path of a cell's schematic folder.
   "bringup.plan", "diagnosis.list", "units.create", "system.placeBlock", "system.updateBlocks",
 ]);

@@ -35,6 +35,7 @@ import { findDatasheet } from "../datasheet.ts";
 import { asked } from "../access/limits.ts";
 import { withJobSlot } from "./slots.ts";
 import { defaultSymbolDir } from "../library.ts";
+import { modelsFor } from "../shared-library/versions.ts";
 import { FIRMWARE_TIMEOUT_MS, finishFirmware, firmwareDeckOptions, firmwareReads, readHex, refuseTooMany, speedLine, startFirmware } from "./firmware.ts";
 import { shiftTime, stopWith, STRETCH, type Stretch, stretchCircuit } from "./stretch.ts";
 import { firmwareHandlers, partFirmware } from "./firmware-handlers.ts";
@@ -56,6 +57,8 @@ export interface SimHost {
   exportDir(): string;
   /** Files of the design changed on disk. */
   filesChanged(): void;
+  /** As the engine's host's (core): asked before a run's files are kept. */
+  still?(): void;
   /** The workspace (knowledge base) folder: the model library lives in it (D0122). */
   workspace?(): string | undefined;
   /** The model library changed (clients reload it). */
@@ -121,6 +124,7 @@ function agentWrittenFiles(p: Project, sourceDir: string | undefined, inside: (a
     for (const sym of doc.symbols) {
       const lib = sym.fields["Sim.Library"];
       if (!lib || (!agentRuns && lastBy(p, sym.uuid)?.kind !== "agent")) continue;
+      if (genericModel(lib)) continue;
       const f = resolveLibrary(lib, sourceDir);
       if (!f || !inside(f)) out.push(`${sym.annotations[0]?.reference ?? sym.uuid}'s Sim.Library reads ${lib}`);
     }
@@ -232,6 +236,12 @@ export function genericModelDir(): string {
   return dir;
 }
 
+/** One of Qixi's own generic model files, named exactly: its text comes from this program, so an agent may read and run it. */
+function genericModel(lib: string): boolean {
+  const name = /^\$\{ZHINU_GENERIC\}\/([\w.-]+)$/.exec(lib)?.[1];
+  return name !== undefined && Object.hasOwn(genericModelFiles(), name);
+}
+
 /** A Sim.Library path as a file on this computer: ${VAR} expanded (${ZHINU_GENERIC}: the generic library's models), relative to the design's folder. */
 export function resolveLibrary(path: string, designDir: string | undefined): string | undefined {
   let p = path.replace(/\$\{(\w+)\}/g, (_m, v: string) => (v === "ZHINU_GENERIC" ? genericModelDir() : /^KICAD\d*_SYMBOL_DIR$/.test(v) ? kicadSymbolDir() : (process.env[v] ?? "")));
@@ -296,7 +306,7 @@ export function simHandlers(host: SimHost): Handlers {
     const key = `${cfg.name ?? ""}\n${cfg.table ?? ""}`;
     if (!projectIn && !fresh && !without.length && !dcSources && !fill && !standIns && cache?.state === live && cache.key === key) return cache.netlist;
     // The generic library's logic entries (D0510) live in code, beside the knowledge base's own; a bench's slot fill's (Q0045).
-    const all = [...loadModels(host.workspace?.()), ...genericModelEntries(), ...(fill?.models ?? [])].filter((m) => !without.includes(m.doc.id));
+    const all = [...modelsFor(host.workspace?.(), projectIn ?? live), ...genericModelEntries(), ...(fill?.models ?? [])].filter((m) => !without.includes(m.doc.id));
     let project = projectIn ?? live;
     let entries = entriesIn, say = said;
     if (cfg.table !== undefined) {
@@ -724,7 +734,7 @@ export function simHandlers(host: SimHost): Handlers {
     "sim.status": async ({ fresh }) => ({ ...(await findNgspice(!!fresh)), ...(process.platform === "linux" ? { box: await boxState() } : {}), openvaf: await findOpenvaf(!!fresh), xspice: await findXspice(!!fresh) }),
     "sim.netlist": ({ write, row }) => {
       // A config of the cell (Qixi Q0007, Q0021): the simulation leaves its unfitted parts out and takes each part's model by its rule.
-      const r = row ? projectForRow(host.workspace?.(), host.designFolder?.() ?? undefined, host.engine().state, row, { dropUnfitted: true, models: loadModels(host.workspace?.()) }) : undefined;
+      const r = row ? projectForRow(host.workspace?.(), host.designFolder?.() ?? undefined, host.engine().state, row, { dropUnfitted: true, models: modelsFor(host.workspace?.(), host.engine().state) }) : undefined;
       const n = r ? netlistOf(true, [], r.project, entriesOf(r.uses), undefined, undefined, undefined, undefined, r.by?.modelWarnings) : netlistOf();
       let file: string | undefined;
       if (write) {
@@ -827,6 +837,7 @@ export function simHandlers(host: SimHost): Handlers {
       try {
         const run = () => (stretch?.signal?.throwIfAborted(), stretch?.check?.(), runTest(prep, client.actor, { name, text: [text, ...(put?.lines ?? [])].join("\n") }, join(view, pointRel), { ...(saveAll ? { saveAll } : {}), ...(stretch && put ? { stretch, point: { params: [], alters: put.alters }, onStart: (id: string) => stopWith(stretch.signal, id) } : {}), label: stretch ? "simulate a stretch of the live run in detail" : `simulate ${name}` }));
         r = await (ended ? withJobSlot(run) : run());
+        host.still?.(); // an answer in a shared room that was stopped meanwhile keeps nothing
       } catch (err) {
         rmSync(join(view, runRel), { recursive: true, force: true });
         throw err;
@@ -956,7 +967,7 @@ export function simHandlers(host: SimHost): Handlers {
     "sim.part": async ({ symbol }) => {
       const firmware = partFirmware(host.engine().state, symbol, host.designFolder?.() ?? undefined);
       const verilog = await partVerilog(host.engine().state, symbol, host.designFolder?.() ?? undefined, host.configDir?.(), () => findNgspice());
-      return { ...partInfo(host.engine().state, symbol, netlistOf(!!verilog?.file), netlistModels(loadModels(ws()))), ...(firmware ? { firmware } : {}), ...(verilog ? { verilog } : {}) };
+      return { ...partInfo(host.engine().state, symbol, netlistOf(!!verilog?.file), netlistModels(modelsFor(ws(), host.engine().state))), ...(firmware ? { firmware } : {}), ...(verilog ? { verilog } : {}) };
     },
 
     // The model library (D0122).

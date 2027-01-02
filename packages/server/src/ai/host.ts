@@ -316,7 +316,7 @@ export class AiHost {
     return { text: r.text, model: this.connectModel(w.person, ai, r.model) };
   }
   /** One answer on this person's account: the same way, limits and counting as their chat's. Throws in a person's words. */
-  async askAs(p: AiPerson, ai: string, q: { system: string; text: string; tokens: number; signal: AbortSignal }): Promise<{ text: string; model: string; cut?: boolean }> {
+  async askAs(p: AiPerson, ai: string, q: { system: string; text: string; tokens: number; signal: AbortSignal; /** With tools: does it with this AI itself (Q0572). */ work?: (r: { config: ChatConfig; access: ModelAccess }) => Promise<{ text: string; model: string; cut?: boolean }> }): Promise<{ text: string; model: string; cut?: boolean }> {
     const id = this.asId(p), its = isConnect(ai) ? wantedOf(ai) : undefined, w = its && this.window(id);
     if (its && w && this.o.connect) try {
       return await this.askConnect(w, its, q);
@@ -327,8 +327,10 @@ export class AiHost {
     const r = ai === "computer" ? this.computerApi(p) : ai.startsWith("server:") || ai.startsWith("own:") ? this.route(id, id, ai as AiChoice) : undefined;
     if (!r?.access) throw new Told(`${p.name} doesn't have this AI any more`);
     try {
+      if (q.work) return await q.work({ config: r.config, access: r.access as ModelAccess });
       return await askOnce(r.config.provider === "anthropic", r.config.model, r.access, q);
     } catch (e) {
+      if (e instanceof Told) throw e;
       // Its person gets the reason in a chat of theirs. The log gets what kind it is: a service's own words may name an account.
       const told = roomWords(e, p.name);
       if (!q.signal.aborted) console.error(`Qixi: an AI in a room (${ai}) didn't answer${e instanceof AiRefusal ? (e.status ? ` (${e.status})` : "") : ` (${(e as Error)?.name})`}: ${told}`);

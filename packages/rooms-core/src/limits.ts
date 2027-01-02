@@ -9,11 +9,15 @@ export const MEMBER_LIMITS = {
   /** The room's newest messages that go with a call, and their characters together. */
   messages: 30,
   characters: 24_000,
-  /** What a model may write, its own thinking among it, and what of it goes into the room. */
+  /** What a model may write for one answer, its own thinking among it and in all steps together, and what of it goes into the room. */
   tokens: 8000,
   answer: 6000,
   /** An answer that takes longer is given up. */
   seconds: 120,
+  /** The same where it may use tools (Q0572): it changes a design first and answers then. */
+  toolSeconds: 1200,
+  /** And the times that it is asked there at most: again after each of its tools' results. Chosen: a circuit takes some tens, and its person pays for each. */
+  toolSteps: 60,
   /** After a restart, a call that is older isn't answered any more. */
   againSeconds: 120,
   /** How often one call may be sent to a model, restarts counted. */

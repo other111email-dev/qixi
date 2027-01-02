@@ -22,7 +22,8 @@ import type { Draft } from "immer";
 import { z } from "zod";
 import { CommandError, type CommandDef } from "./engine.ts";
 import { applyTransform, pointKey, symbolTransform } from "./geometry.ts";
-import { defaultLibraries, PartBinding } from "./library-stack.ts";
+import { defaultLibraries, keepPartFootprint, numbersVouched, PartBinding } from "./library-stack.ts";
+import { PartFootprint } from "./part-footprint.ts";
 import { LibSymbol, type Point, type Project, type SheetDoc, type SymbolInstance } from "./model.ts";
 import { actorLabel } from "./provenance.ts";
 
@@ -95,6 +96,8 @@ export const BindPartArgs = z.object({
    * had is kept as it was.
    */
   binding: PartBinding.omit({ by: true, at: true }).optional(),
+  /** The maker's footprint, kept with the design (D0556). */
+  footprint: PartFootprint.optional(),
 });
 export type BindPartArgs = z.output<typeof BindPartArgs>;
 
@@ -146,11 +149,41 @@ function swapPart(d: Draft<Project>, a: BindPartArgs, ctx: Parameters<CommandDef
     if (to && pointKey(to) !== pointKey(at)) moves.set(pointKey(at), to);
   }
   if (moves.size) {
+    const u = (v: number) => Math.round(v * 1e4); // whole 100 nm: 93.98 may come as 93.97999999999999
+    const straight = (p: Point, q: Point) => u(p.x) === u(q.x) || u(p.y) === u(q.y);
+    const key = pointKey;
+    // Everything that would join a piece of wire laid over it: the new symbol's pins, the others' pins, wire ends, labels.
+    let points: Point[] | undefined;
+    const others = () => (points ??= [
+      ...after.values(),
+      ...sheet.symbols.flatMap((s) => (s === sym || !sheet.libSymbols[s.libId] ? [] : [...boundPinPoints(s as SymbolInstance, sheet.libSymbols[s.libId] as LibSymbol).values()])),
+      ...sheet.wires.flatMap((w) => [w.a, w.b]), ...sheet.labels.map((l) => l.at), ...sheet.junctions, ...sheet.noConnects,
+      ...sheet.sheets.flatMap((b) => b.pins.map((x) => x.at)),
+      ...sheet.busEntries.flatMap((b) => [b.at, { x: b.at.x + b.size.x, y: b.at.y + b.size.y }]),
+    ].map((p) => ({ x: p.x, y: p.y })));
+    const pinsNow = new Set([...after.values()].map(key));
+    const within = (v: number, a: number, b: number) => u(v) >= Math.min(u(a), u(b)) && u(v) <= Math.max(u(a), u(b));
+    const on = (p: Point, a: Point, b: Point) => within(p.x, a.x, b.x) && within(p.y, a.y, b.y); // a straight piece: its box is the line
+    // May the wire end where the pin was, and a piece go on from there? Only where that piece joins nothing else.
+    const piece = (from: Point, to: Point) => straight(from, to) && !pinsNow.has(key(from)) && !others().some((p) => key(p) !== key(from) && key(p) !== key(to) && on(p, from, to));
+    // A straight wire stays straight (D0585): one that would slant to the new pin ends where it did, and a short piece goes on to the pin.
+    const pieces = new Map<string, { from: Point; to: Point }>();
     for (const w of sheet.wires) {
-      const ma = moves.get(pointKey(w.a)), mb = moves.get(pointKey(w.b));
+      const ma = moves.get(key(w.a)), mb = moves.get(key(w.b));
+      if (!ma && !mb) continue;
+      const ends = ([[w.a, ma], [w.b, mb]] as const).flatMap(([from, to]) => (to ? [{ from: { x: from.x, y: from.y }, to }] : []));
+      if (straight(w.a, w.b) && !straight(ma ?? w.a, mb ?? w.b) && ends.every((e) => piece(e.from, e.to))) {
+        for (const e of ends) pieces.set(key(e.from), e);
+        continue;
+      }
       if (ma) w.a = { ...ma };
       if (mb) w.b = { ...mb };
-      if ((ma || mb) && w.uuid) ctx.touched(w.uuid);
+      if (w.uuid) ctx.touched(w.uuid);
+    }
+    for (const { from, to } of pieces.values()) {
+      const uuid = ctx.newId();
+      sheet.wires.push({ uuid, a: from, b: { ...to } });
+      ctx.touched(uuid);
     }
   }
 
@@ -183,6 +216,7 @@ function swapPart(d: Draft<Project>, a: BindPartArgs, ctx: Parameters<CommandDef
     return;
   }
   d.libraries ??= defaultLibraries();
+  if (a.footprint) keepPartFootprint(d.libraries, a.footprint);
   const old = d.libraries.bindings[a.uuid];
   const from = a.binding.from ?? (old && (old.library !== a.binding.library || old.cell !== a.binding.cell) ? { library: old.library, cell: old.cell, ...(old.package ? { package: old.package } : {}) } : old?.from);
   d.libraries.bindings[a.uuid] = {
@@ -192,6 +226,7 @@ function swapPart(d: Draft<Project>, a: BindPartArgs, ctx: Parameters<CommandDef
     by: actorLabel(ctx.actor),
     at: ctx.now,
   };
+  numbersVouched(d.libraries, a.uuid, a.binding.gave);
   ctx.touched(a.uuid);
 }
 
@@ -267,7 +302,7 @@ export interface BindMethods {
    * real part numbers its pins differently. `check: true` only says what would change.
    */
   "part.bind": {
-    params: { part: string; library: string; cell: string; package?: string; parameters?: Record<string, string>; pinMap?: Record<string, string>; why?: string; check?: boolean };
+    params: { part: string; library: string; cell: string; package?: string; parameters?: Record<string, string>; pinMap?: Record<string, string>; why?: string; check?: boolean; /** Whose pads (D0556): the maker's where the cell has them complete (default), or KiCad's. */ footprint?: "maker" | "kicad" };
     result: BindResult;
   };
 }

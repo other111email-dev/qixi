@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORKER_PROTOCOL } from "@zhinu/core";
 import { afterAll, describe, expect, it } from "vitest";
-import { JobError, JobRunner } from "./jobs.ts";
+import { JobError, JobRunner, PersonWork, workFor } from "./jobs.ts";
 
 const node = process.execPath;
 const dir = mkdtempSync(join(tmpdir(), "qixi-jobs-"));
@@ -80,6 +80,17 @@ describe("one-shot jobs", () => {
     expect((err as JobError).message).toBe("long run was stopped by Ben");
     expect(r.get(job.id)).toMatchObject({ state: "cancelled", cancelledBy: "Ben" });
     expect(r.cancel(job.id)).toBe(false);
+  });
+
+  it("what an answer in a room began ends with it, and nothing of anybody else's (Q0572)", async () => {
+    const r = fresh(), mine = new PersonWork("Ben", "p-ben"), long = { kind: "test", label: "sweep", command: node, args: ["-e", "setInterval(() => {}, 1000)"] };
+    const its = workFor(mine, () => r.run(long)), other = workFor(new PersonWork("Ben", "p-ben"), () => r.run(long));
+    await until(() => !!r.get(its.id)?.pid && !!r.get(other.id)?.pid);
+    r.endWork(mine, "the end of the answer that began it");
+    expect(((await its.done.catch((e: unknown) => e)) as Error).message).toBe("sweep was stopped by the end of the answer that began it");
+    expect(r.get(other.id)?.state).toBe("running");
+    r.cancel(other.id);
+    await other.done.catch(() => undefined);
   });
 
   it("a timeout and a crash are errors too", async () => {

@@ -253,6 +253,17 @@ export class Gate {
     }
   }
 
+  /** What an AI of this person's may do while it answers in a room (Q0572), where no device of theirs is connected: theirs now, never more than an editor. */
+  forPerson(id: string): Standing | undefined {
+    try {
+      const p = this.store.leaving().some((l) => l.id === id) ? undefined : this.store.people().find((x) => x.id === id);
+      return p && { level: p.level === "owner" ? "editor" : p.level, person: p.name };
+    } catch (e) {
+      this.warn(e);
+      return undefined;
+    }
+  }
+
   private warned = "";
   private warn(e: unknown) {
     const m = (e as Error).message;

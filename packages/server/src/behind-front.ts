@@ -237,6 +237,11 @@ export class GateBehindFront extends Gate {
     return { ...s, level: levelHere(m.level, s.level), ...(m.keeps && m.level === "editor" && a.via === "device" ? { keeps: true as const } : {}), ...(m.looks ? { looks: true as const } : {}), ...(m.paused ? { paused: true as const } : {}) };
   }
 
+  override forPerson(id: string): Standing | undefined {
+    const s = super.forPerson(id), m = this.here.member(id);
+    return s && m && !m.looks ? { ...s, ...(m.paused ? { paused: true as const } : {}) } : undefined;
+  }
+
   override addresses(): string[] {
     return super.addresses().map((a) => a + this.prefix);
   }
