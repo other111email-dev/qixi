@@ -14,7 +14,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { GF180MCU, gf180DemoLayout, type Layout, readGds, writeGds } from "@zhinu/board";
+import { GF180MCU, type Layout, readGds, writeGds } from "@zhinu/board";
+import { gf180DemoLayout } from "@zhinu/board/testing";
 import { describe, expect, it } from "vitest";
 
 const KLAYOUT = process.env.ZHINU_KLAYOUT ?? "klayout";

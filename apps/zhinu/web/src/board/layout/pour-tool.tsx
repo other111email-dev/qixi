@@ -56,7 +56,10 @@ async function refill(ctx: ToolContext, zones?: number[]) {
   try {
     const r = await ctx.client.call("layout.pour.fill", zones?.length ? { zones } : {});
     lastFill = { text: r.text, at: Date.now() };
-    editor.set({ note: r.zones.length ? `Filled ${new Set(r.zones.map((z) => z.index)).size} pour${new Set(r.zones.map((z) => z.index)).size === 1 ? "" : "s"} in ${r.ms} ms` : r.text.split("\n")[0] });
+    // A pour that couldn't be filled comes first: its copper is still the old one.
+    const stayed = r.failed.map((f) => `Zone ${f.index + 1}${f.name ? ` "${f.name}"` : ""}`);
+    if (stayed.length) ctx.toast(`${stayed.join(", ")} couldn't be filled and stay${stayed.length === 1 ? "s" : ""} as before: see the Pour tool`);
+    editor.set({ note: stayed.length ? `Not filled: ${stayed.join(", ")}` : r.zones.length ? `Filled ${new Set(r.zones.map((z) => z.index)).size} pour${new Set(r.zones.map((z) => z.index)).size === 1 ? "" : "s"} in ${r.ms} ms` : r.text.split("\n")[0] });
     await loadLayout(ctx.client);
   } catch (e) {
     editor.set({ note: (e as Error).message });
@@ -127,8 +130,9 @@ registerLayoutOverlay((g, v, ctx) => {
     const db = ctx.layout();
     const zones = topCell(db).zones ?? [];
     const picked = pickedZone();
+    const few = zones.filter((z) => !z.teardrop).length < 12;
     zones.forEach((z, i) => {
-      if (!z.outline || z.outline.length < 3) return;
+      if (z.teardrop || !z.outline || z.outline.length < 3) return;
       const s = z.outline.map((p) => v.project(toMm(p))).filter((p): p is { x: number; y: number } => !!p);
       if (s.length < 3) return;
       g.save();
@@ -139,7 +143,7 @@ registerLayoutOverlay((g, v, ctx) => {
       s.forEach((p, k) => (k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)));
       g.closePath();
       g.stroke();
-      if (i === picked || zones.length < 12) {
+      if (i === picked || few) {
         g.font = "11px system-ui";
         g.fillStyle = g.strokeStyle;
         g.fillText(`${z.keepout ? "keep-out" : z.net ?? "no net"}${z.name ? ` · ${z.name}` : ""}`, s[0]!.x + 4, s[0]!.y + 13);
@@ -149,7 +153,7 @@ registerLayoutOverlay((g, v, ctx) => {
   }
 });
 
-registerLayoutTool({ id: "refill", title: "Refill all pours", short: "Refill", key: "refill", words: ["refill", "fill zones", "pour", "zone fill", "repour", "plane"], strip: ["layout.idle"], run: (ctx) => void refill(ctx), disabled: (ctx) => ((topCell(ctx.layout()).zones ?? []).some((z) => z.outline && !z.keepout) ? false : "No pours to fill: draw one with Pour (Z)") });
+registerLayoutTool({ id: "refill", title: "Refill all pours", short: "Refill", key: "refill", words: ["refill", "fill zones", "pour", "zone fill", "repour", "plane"], strip: ["layout.idle"], run: (ctx) => void refill(ctx), disabled: (ctx) => ((topCell(ctx.layout()).zones ?? []).some((z) => z.outline && !z.keepout && !z.teardrop) ? false : "No pours to fill: draw one with Pour (Z)") });
 registerLayoutTool({
   id: "pour-delete", title: "Delete the picked pour", words: ["remove zone", "delete pour", "delete zone"],
   disabled: () => (pickedZone() === undefined ? "Pick a pour on the board first (click inside it)" : false),

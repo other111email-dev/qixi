@@ -11,17 +11,27 @@
  * - Every window (main and pop-outs) zooms on its own (window-zoom.ts), follows the app's light/dark theme
  *   (dockview copies the stylesheets into a pop-out but not `<html data-theme>`), and gets the app's keys.
  *
- * Each app keeps its own extra buttons (Zhinü's Tile sheets, Own window) through `extra`.
+ * A window may hold several views as tabs (D0595, window-tabs.ts): then there is Own window too, Close closes the tab in
+ * front, and Pop out and Maximise act on the window with all its tabs.
+ *
+ * Each app keeps its own extra buttons (Zhinü's Tile sheets) through `extra`.
  * Styles: the shared `.dock-actions` in @qixi/ui style.css.
  */
+import { watchTyping } from "../reconnect.ts";
 import { type DockviewApi, DockviewDefaultTab, type IDockviewHeaderActionsProps, type IDockviewPanelHeaderProps } from "dockview-react";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { installWindowZoom } from "./window-zoom.ts";
+import { closePanel } from "./before-close.ts";
 import { popoutWindows } from "./popout-windows.ts";
+import { installWindowPalettes } from "./window-palette.ts";
 import { CHAT_PANEL, chatBar } from "../chat/chat-bar.ts";
 import { ChatTab } from "../chat/ChatTab.tsx";
 import { titleSlots, useTitleClaimed } from "./title-slots.ts";
 import { FILES_PANEL, FilesWindowTab, filesWindow } from "./files-window.tsx";
+import { narrowWindow } from "./narrow.ts";
+import { installPhoneDock } from "./phone-dock.ts";
+import { WindowMenu } from "./WindowMenu.tsx";
+import { installWindowTabs, toOwnWindow } from "./window-tabs.ts";
 import { type Axis, canUnfold, fitTree, type Folded, type GridJson, nextFold, placeOf, sideOf, standingFolds } from "./window-fit.ts";
 
 export type WindowGroup = IDockviewHeaderActionsProps["group"];
@@ -37,11 +47,19 @@ export interface WindowActionsOptions {
   popoutUrl: string;
   /** Says something short to the person (the app's toast). */
   toast(text: string): void;
-  /** The app's own buttons, before the shared ones. */
+  /** The app's own buttons, before the shared ones, in place of Own window. */
   extra?: (p: IDockviewHeaderActionsProps) => ReactNode;
 }
 
 export const POPUP_BLOCKED = "The browser blocked the pop-out window. Allow pop-ups for this page (usually an icon in the address bar), then try again.";
+
+/** Own window (D0139, D0595): the tab in front out of a window that holds several. */
+export function OwnWindow({ group }: { group: WindowGroup }) {
+  if (group.panels.length < 2) return null;
+  return (
+    <button className="dock-wide" title="Move the tab in front to a window of its own, beside this one, to see two side by side (or drag its tab out)" onClick={() => group.activePanel && toOwnWindow(group.activePanel)} aria-label="Own window">Own window</button>
+  );
+}
 
 /** The dock's `rightHeaderActionsComponent`: the window buttons. */
 export function windowActions(o: WindowActionsOptions): (p: IDockviewHeaderActionsProps) => ReactNode {
@@ -57,7 +75,7 @@ export function windowActions(o: WindowActionsOptions): (p: IDockviewHeaderActio
     }, [containerApi, group, loc]);
     return (
       <div className="dock-actions">
-        {o.extra?.(p)}
+        {o.extra ? o.extra(p) : <OwnWindow group={group} />}
         {loc === "popout" && (
           // Dock (D0168): back into the main window's layout, where it came from. Closing the pop-out does that
           // (dockview puts the group back into the spot it left), so Dock and the window's own × are one path.
@@ -67,11 +85,7 @@ export function windowActions(o: WindowActionsOptions): (p: IDockviewHeaderActio
           <button
             className="dock-mid"
             title="Pop out into a separate window (e.g. another monitor)"
-            onClick={() =>
-              void containerApi.addPopoutGroup(group, { popoutUrl: o.popoutUrl }).then((ok) => {
-                if (!ok) o.toast(POPUP_BLOCKED);
-              })
-            }
+            onClick={() => popOut(containerApi, group, o)}
             aria-label="Pop out"
           >
             Pop out
@@ -80,20 +94,32 @@ export function windowActions(o: WindowActionsOptions): (p: IDockviewHeaderActio
         {loc === "grid" && (
           <button className="dock-max" title={max ? "Back to the tiled layout" : "Fill the whole area"} onClick={() => (group.api.isMaximized() ? group.api.exitMaximized() : group.api.maximize())} aria-label="Maximise" aria-pressed={max}>{max ? "Restore" : "Maximise"}</button>
         )}
-        <button className="dock-close" title={group.panels.length > 1 ? "Close the tab in front" : "Close this window"} onClick={() => (group.activePanel ?? group.panels[0])?.api.close()} aria-label="Close">Close</button>
+        <button className="dock-close" title={group.panels.length > 1 ? "Close the tab in front" : "Close this window"} onClick={() => closePanel(group.activePanel ?? group.panels[0])} aria-label="Close">Close</button>
       </div>
     );
   };
 }
 
-/** A phone-width window (D0050): every view stacks as tabs there. */
-export const narrowWindow = () => window.innerWidth < 700;
+/** Pops a window out of the page, to another monitor say; says so when the browser doesn't let it. */
+export const popOut = (api: DockviewApi, group: WindowGroup, o: Pick<WindowActionsOptions, "popoutUrl" | "toast">): void =>
+  void api.addPopoutGroup(group, { popoutUrl: o.popoutUrl }).then((ok) => {
+    if (!ok) o.toast(POPUP_BLOCKED);
+  });
 
 /**
  * A window's title tab (`defaultTabComponent`): one view per window has no × of its own (the window's
  * Close does it); windows that hold several tabs give each its own ×, except on a phone (D0050, D0080).
  */
 export function WindowTab(p: IDockviewPanelHeaderProps) {
+  return (
+    <>
+      <WindowTitle {...p} />
+      <WindowMenu {...p} />
+    </>
+  );
+}
+
+function WindowTitle(p: IDockviewPanelHeaderProps) {
   // The chat's window hands it its dock group, so ☰ can widen the window for the list (batch 24 item 1, D0446).
   useEffect(() => {
     if (p.api.id !== CHAT_PANEL) return;
@@ -147,7 +173,7 @@ function OwnBar(p: IDockviewPanelHeaderProps & { hideClose: boolean }) {
     <div className="dv-default-tab own-bar-tab" title="">
       <span className="dv-default-tab-content own-bar" ref={set} />
       {!p.hideClose && (
-        <button type="button" className="dv-default-tab-action" aria-label="Close tab" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); p.api.close(); }}>
+        <button type="button" className="dv-default-tab-action" aria-label="Close tab" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); closePanel({ id: p.api.id, api: p.api }); }}>
           ×
         </button>
       )}
@@ -272,11 +298,12 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
     const front = into.activePanel;
     const ids = from.panels.map((p) => p.id);
     // Into the neighbour as tabs, behind the one in front there.
+    const was = from.activePanel?.id;
     for (const p of [...from.panels]) p.api.moveTo({ group: into, position: "center", skipSetActive: true });
     front?.api.setActive();
     // Folds that lived in the window that just folded now live in its neighbour.
     for (const x of folded) if (x.host === f.group) x.host = f.into;
-    folded.push({ panels: ids, host: f.into, places });
+    folded.push({ panels: ids, front: was, host: f.into, places });
     constrain(into);
     return true;
   };
@@ -299,7 +326,7 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
       first.api.moveTo({ group: beside, position: place.side, skipSetActive: true });
       const back = first.group as WindowGroup;
       for (const p of rest) p.api.moveTo({ group: back, position: "center", skipSetActive: true });
-      first.api.setActive();
+      (panels.find((p) => p.id === f.front) ?? first).api.setActive();
       front?.api.setActive();
       folded.splice(i, 1);
       constrain(back);
@@ -351,6 +378,11 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
   const subs = [
     api.onDidAddPanel(later),
     api.onDidMovePanel(later),
+    // What the person drags is theirs from then on, also where it only changes places with its neighbour.
+    api.onWillDrop((e) => {
+      const id = e.getData()?.panelId;
+      if (id) folded = folded.map((f) => ({ ...f, panels: f.panels.filter((x) => x !== id) })).filter((f) => f.panels.length);
+    }),
     api.onDidRemovePanel(later),
     api.onDidMaximizedGroupChange(later),
     api.onDidAddGroup((g) => watch(g as WindowGroup)),
@@ -375,6 +407,7 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
 export function setUpWindow(win: Window, s: WindowSetup): void {
   installWindowZoom(win, win === window ? "main" : "popout", s.app);
   followMainWindow(win, s.rootClass);
+  watchTyping(win);
   s.each?.(win);
 }
 
@@ -400,7 +433,13 @@ export function setUpWindows(api: DockviewApi, s: WindowSetup): { dispose(): voi
     if (w && !api.getPopouts().some((p) => p.window === w)) popoutWindows.remove(w);
   });
   for (const p of api.getPopouts()) if (p.window) popoutWindows.add(p.window);
+  // Each window in its own colours (batch 50, Q0086).
+  const palettes = installWindowPalettes(api);
   // Minimum widths and folding to a tab (batch 36 M, Q0034).
   const fit = installWindowFit(api, s);
-  return { dispose: () => { front.dispose(); pop.dispose(); unpop.dispose(); fit.dispose(); } };
+  // Any window may be a tab of any other (D0595).
+  const tabs = installWindowTabs(api);
+  // A phone's one window (Q0126).
+  const phone = installPhoneDock(api);
+  return { dispose: () => { phone.dispose(); tabs.dispose(); front.dispose(); pop.dispose(); unpop.dispose(); palettes.dispose(); fit.dispose(); } };
 }

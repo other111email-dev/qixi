@@ -41,7 +41,8 @@
  *   ("disk:workspace:projects/divider/divider/views/…/out.raw") or a folder file ("folder:…"); "run" sources (an id
  *   in the open cell) are still read, never written by the window. A `disk:design:` ref (the open cell's, before
  *   version 6) is rewritten against the cell the view is kept in when the window opens it (`kbRefOf`).
- * migratePlotView reads 1 to 5 as 6; views are written as version 6.
+ * Version 7 (batch 58) adds `measurements[].tag`: where a person dragged its label to, css px from its usual place.
+ * migratePlotView reads 1 to 6 as 7; views are written as version 7.
  *
  * Portable (D0019).
  */
@@ -49,7 +50,7 @@ import type { PlotData } from "./plot.ts";
 import { applyComputeOp, checkComputed, checkComputeOp, type ComputedTrace, type ComputeOp, computedIdOf, computedKey } from "./plot-compute.ts";
 import { followRenamedNets, traceAnchors } from "./signal-names.ts";
 
-export const PLOT_VIEW_SCHEMA_VERSION = 6;
+export const PLOT_VIEW_SCHEMA_VERSION = 7;
 
 /** One end of a kept measurement: a data point of a trace (its own values, not a tick's). */
 export interface PlotPoint {
@@ -76,6 +77,8 @@ export interface PlotMeasurement {
   yUnit?: string;
   /** The run, capture or file it was read off. */
   source?: string;
+  /** Where its label was dragged to: css px right and down from its usual place, above the line's middle. */
+  tag?: { x: number; y: number };
   /** Who kept it (actor label) and when (ISO). */
   by: string;
   at: string;
@@ -487,7 +490,7 @@ export function applyPlotOps(view: PlotView, ops: PlotOp[], plot: Pick<PlotData,
         break;
       case "measure": {
         const m = o.measurement;
-        const kept = cleanMeasurement({ ...m, by: m.by ?? by ?? "unknown", at: m.at ?? new Date().toISOString() });
+        const kept = cleanMeasurement({ ...(m.tag === undefined ? { tag: v.measurements?.find((x) => x.id === m.id)?.tag } : {}), ...m, by: m.by ?? by ?? "unknown", at: m.at ?? new Date().toISOString() });
         known(kept.a.signal);
         if (kept.b) known(kept.b.signal);
         v.measurements = [...(v.measurements ?? []).filter((x) => x.id !== kept.id), kept].slice(-200);
@@ -744,6 +747,8 @@ const PLOT_VIEW_MIGRATIONS: Record<number, (o: Record<string, unknown>) => Recor
   // Version 5 → 6 (D0505): aliases are new and optional; sources keep their refs (a `disk:design:` one is rewritten
   // against the cell the view is kept in by the window that opens it, `kbRefOf`, since only it knows where that is).
   6: (o) => ({ ...o, schemaVersion: 6 }),
+  // 7: a measurement's label can have a place of its own.
+  7: (o) => ({ ...o, schemaVersion: 7 }),
 };
 
 /** An older view as the current version (D0013): 1 (D0123) → 2 (D0464) → 3 (D0501) → 4 (D0503) → 5 (D0502) → 6 (D0505). A newer or unknown one is returned as it is. */
@@ -771,10 +776,11 @@ export function cleanMeasurement(raw: unknown): PlotMeasurement {
   const id = typeof m.id === "string" && /^[\w.-]{1,40}$/.test(m.id) ? m.id : undefined;
   if (!id) throw new Error("A measurement needs an id (letters, digits, . _ -)");
   const str = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : undefined);
+  const px = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(Math.max(-4000, Math.min(4000, v))) : 0), tag = m.tag && typeof m.tag === "object" ? { x: px(m.tag.x), y: px(m.tag.y) } : undefined;
   const name = str(m.name, 120), xUnit = str(m.xUnit, 20), yUnit = str(m.yUnit, 20), source = str(m.source, 400);
   return {
     id, ...(name ? { name } : {}), a, ...(b ? { b, dx: b.x - a.x, dy: b.y - a.y } : {}),
-    ...(xUnit ? { xUnit } : {}), ...(yUnit ? { yUnit } : {}), ...(source ? { source } : {}),
+    ...(xUnit ? { xUnit } : {}), ...(yUnit ? { yUnit } : {}), ...(source ? { source } : {}), ...(tag && (tag.x || tag.y) ? { tag } : {}),
     by: str(m.by, 120) ?? "unknown", at: str(m.at, 40) ?? new Date(0).toISOString(),
   };
 }
@@ -826,6 +832,15 @@ export function viewFor(plot: Pick<PlotData, "traces"> & { view?: PlotView }, op
   return v;
 }
 
+/** `viewFor`, but a plot with no view of its own starts with `show` (net names or signals, as a setup's outputs name them), a strip each. */
+export function firstView(plot: Pick<PlotData, "traces"> & { view?: PlotView }, show: readonly string[] | undefined, opts: Parameters<typeof viewFor>[1] = {}): PlotView {
+  if (plot.view || !show?.length) return viewFor(plot, opts);
+  const bare = (n: string) => n.replace(/^V\((.*)\)$/i, "$1").replace(/^\//, "").toLowerCase();
+  const names = [...new Set(show.flatMap((s) => plot.traces.find((t) => t.name === s)?.name ?? plot.traces.find((t) => bare(t.name) === bare(s))?.name ?? []))];
+  if (!names.length) return viewFor(plot, opts);
+  return applyPlotOps({ schemaVersion: PLOT_VIEW_SCHEMA_VERSION, layout: "unit", strips: [], styles: {} }, names.map((signal) => ({ op: "add", signal, strip: "new" })), plot);
+}
+
 // ---------- Mouse bindings (preferences, D0035) ----------
 
 /**
@@ -850,14 +865,14 @@ export type PlotMouse = Partial<Record<PlotGesture, PlotGestureAction>>;
 export type PlotLock = "x" | "y" | "xy";
 
 /**
- * Defaults (D0501, amending D0464 and D0123). The wheel zooms along the lock
+ * Defaults (D0531, amending D0501, D0464 and D0123). Right-drag pans and a drag draws the zoom box, as right-drag pans in
+ * the schematic and the layout (Ben, 2026-12-24: "can we have right click be pan around and left click be drag the zoom box"). The wheel zooms along the lock
  * (both axes by default), Shift+wheel X only, Ctrl+wheel Y only (Ben: "shift
  * scroll works for limit to horizontal zoom but ctrl scroll doesn't work");
- * a drag pans along the lock, Shift+drag X only, Ctrl+drag Y only (Ben: "Pan
- * gets Shift+drag and Ctrl+drag, shown the same way"); right-drag box-zooms,
+ * right-drag pans along the lock, Shift+drag X only, Ctrl+drag Y only (Ben: "Pan
+ * gets Shift+drag and Ctrl+drag, shown the same way"); a plain drag box-zooms,
  * middle-drag pans freely; Alt+wheel pans X. With Measure on (M), a left
- * click or drag measures instead. D0464 had a drag box-zoom and right-drag
- * pan; a person's own bindings (Prefs.plotMouse, now under Settings → Plot)
+ * click or drag measures instead. A person's own bindings (Prefs.plotMouse, now under Settings → Plot)
  * still win.
  */
 export const PLOT_MOUSE_DEFAULTS: Record<PlotGesture, PlotGestureAction> = {
@@ -865,10 +880,10 @@ export const PLOT_MOUSE_DEFAULTS: Record<PlotGesture, PlotGestureAction> = {
   ctrlWheel: "zoomY",
   shiftWheel: "zoomX",
   altWheel: "panX",
-  leftDrag: "pan",
+  leftDrag: "box",
   shiftLeftDrag: "panX",
   ctrlLeftDrag: "panY",
-  rightDrag: "box",
+  rightDrag: "pan",
   middleDrag: "panXY",
 };
 /** The tab's locks when it opens (D0464): free in both axes. */

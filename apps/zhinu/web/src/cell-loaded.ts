@@ -6,11 +6,17 @@ import type { DesignSource } from "./live.ts";
  */
 export const cellLoaded = (s: Pick<DesignSource, "project" | "projectId" | "designId">): boolean => !!s.project && (!s.projectId || s.projectId === s.designId);
 
+/** Connected with no cell open, and none on its way (an empty knowledge base, somebody's first visit): `status` is empty once that is settled. */
+export const noCellOpen = (s: Pick<DesignSource, "client" | "designId" | "status">): boolean => !!s.client && !s.designId && !s.status;
+
+/** Nothing here keeps ink with the cell (Qixi Q0575): none is open, or it has no schematic (a mechanical part), isn't there or didn't open. Not while one is on its way. */
+export const noCellInk = (s: Pick<DesignSource, "client" | "project" | "projectId" | "designId" | "status">): boolean => noCellOpen(s) || (!!s.client && !!s.designId && !cellLoaded(s) && !!s.status && s.status !== "Opening…");
+
 /**
  * What a window says while the page moves to its cell (review rb of batch 41 z1): "Opening…", or the page's error when
  * the open failed (a cell removed meanwhile), which would otherwise stay hidden behind "Opening…" for good.
  */
-export const openingStatus = (pageStatus: string): string => (pageStatus.startsWith("Error") ? pageStatus : "Opening…");
+export const openingStatus = (pageStatus: string): string => (pageStatus.startsWith("Error") || pageStatus === CELL_GONE || pageStatus === NO_SCHEMATIC ? pageStatus : "Opening…");
 
 /**
  * Counts what the page made by itself in place of the session's answer (batch 41 fx7): "items" (the Workspace's rows,
@@ -27,3 +33,8 @@ export function countPageMade(what: "items" | "files"): void {
   performance.clearMarks(name);
   performance.mark(name, { detail: n });
 }
+
+/** What a window says when its cell's folder isn't there. */
+export const CELL_GONE = "This cell isn't in the knowledge base any more. Pick another from the list above.";
+/** The same for a cell that is there and has none, such as a mechanical part (batch 51 item 3). */
+export const NO_SCHEMATIC = "This cell has no schematic.";

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What Xcode doesn't write by itself (GENERATE_INFOPLIST_FILE in the project). check-app.sh looks at the whole of it. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>Qixi</string>
+	<key>NSCameraUsageDescription</key>
+	<string>To take a photo or a video for the chat or to read a code, when you choose to.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>To speak to Qixi, when you press the microphone, and for the sound of a video that you film.</string>
+	<!-- https is the system's own: no encryption of ours. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>UILaunchScreen</key>
+	<dict/>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+	</dict>
+	<!-- Under the app's icon when it is held. -->
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>app.qixi.mobile.server</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Change server</string>
+		</dict>
+	</array>
+</dict>
+</plist>

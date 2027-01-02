@@ -62,9 +62,14 @@ export function placesOf(marks: readonly StepMark[], home: string): StepPlace[] 
   return out;
 }
 
-/** The step's marks, or a mark made from a walkthrough step that has none (its anchor, highlighted). */
-export function stepMarks(w: Walkthrough, i: number): StepMark[] {
+/**
+ * The step's marks, or a mark made from a walkthrough step that has none (its anchor, highlighted). `idNow`: a cell
+ * named before it got the id it has now (Qixi Q0084).
+ */
+export function stepMarks(w: Walkthrough, i: number, idNow: (id: string) => string): StepMark[] {
   const s = w.steps[i]!;
-  if (s.marks?.length) return s.marks;
-  return [{ type: "highlight", at: { anchor: s.anchor, text: s.title ?? "" } }, ...s.highlight.map((a) => ({ type: "highlight" as const, at: { anchor: a, text: "" } }))];
+  if (!s.marks?.length) return [{ type: "highlight", at: { anchor: s.anchor, text: s.title ?? "" } }, ...s.highlight.map((a) => ({ type: "highlight" as const, at: { anchor: a, text: "" } }))];
+  const now = (e: StepEnd): StepEnd => (e.cell ? { ...e, cell: idNow(e.cell) } : e);
+  return s.marks.map((m): StepMark =>
+    m.type === "probe" ? { ...m, red: now(m.red), ...(m.black ? { black: now(m.black) } : {}) } : m.type === "arrow" ? { ...m, from: now(m.from), to: now(m.to) } : { ...m, at: now(m.at) });
 }

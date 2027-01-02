@@ -116,3 +116,19 @@ export function compareFootprints(oursIn: ComparePad[], theirsIn: ComparePad[], 
 
 /** A source that wasn't available, said so. */
 export const unavailable = (source: string, name: string, why: string): CrossSide => ({ source, name, available: false, why, differences: [], summary: why });
+
+/** How much nearer, mm, a pad must be to its own number's pad than to any other for the two drawings to stand alike. */
+const CLEARLY = 0.05;
+
+/**
+ * Two footprints stand the same way: the same pad numbers, and each pad lies nearest to the other's pad of its number.
+ * A quarter or half turn, a mirror image or another numbering doesn't. Pads of other sizes, or a little further out, do.
+ */
+export function standAlike(a: readonly Pick<ComparePad, "number" | "x" | "y">[], b: readonly Pick<ComparePad, "number" | "x" | "y">[]): boolean {
+  const ours = a.filter((p) => p.number), theirs = b.filter((p) => p.number), numbers = (l: typeof ours) => [...new Set(l.map((p) => p.number))].sort().join("\u0000");
+  if (!ours.length || numbers(ours) !== numbers(theirs)) return false;
+  return ours.every((p) => {
+    const to = (own: boolean) => Math.min(...theirs.filter((q) => (q.number === p.number) === own).map((q) => Math.hypot(q.x - p.x, q.y - p.y)));
+    return to(true) + CLEARLY < to(false);
+  });
+}

@@ -99,19 +99,26 @@ function orderKeys(keys: string[], first: readonly string[], last: readonly stri
   return [...head, ...keys.filter((k) => !fixed.has(k)).sort(byCodeUnit), ...tail];
 }
 
-function writeValue(v: unknown, under: string | undefined, nested: Record<string, readonly string[]>, where: string): string {
+/** Per list of keys, their order: a file has thousands of objects with the same few. */
+type Orders = Map<string, string[]>;
+const NUL = "\u0000";
+
+function writeValue(v: unknown, under: string | undefined, nested: Record<string, readonly string[]>, orders: Orders): string {
   if (v === null) return "null";
   if (typeof v === "number") {
-    if (!Number.isFinite(v)) throw new Error(`${where}: ${v} can't be written (only finite numbers)`);
-    return JSON.stringify(Object.is(v, -0) ? 0 : v);
+    if (!Number.isFinite(v)) throw new Error(`${v} can't be written (only finite numbers)`);
+    return String(v); // as JSON writes it; -0 is 0
   }
   if (typeof v === "string" || typeof v === "boolean") return JSON.stringify(v);
-  if (Array.isArray(v)) return `[${v.map((x, i) => (x === undefined ? "null" : writeValue(x, under, nested, `${where}[${i}]`))).join(",")}]`;
+  if (Array.isArray(v)) return `[${v.map((x, i) => (x === undefined ? "null" : writeValue(x, under, nested, orders))).join(",")}]`;
   if (isPlain(v)) {
-    const keys = orderKeys(Object.keys(v).filter((k) => v[k] !== undefined), ownKey(nested, under) ?? []);
-    return `{${keys.map((k) => `${JSON.stringify(k)}:${writeValue(v[k], k, nested, `${where}.${k}`)}`).join(",")}}`;
+    const have = Object.keys(v).filter((k) => v[k] !== undefined), first = ownKey(nested, under) ?? [];
+    const name = `${first.join(NUL)}${NUL}${NUL}${have.join(NUL)}`;
+    let keys = orders.get(name);
+    if (!keys) orders.set(name, (keys = orderKeys(have, first)));
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${writeValue(v[k], k, nested, orders)}`).join(",")}}`;
   }
-  throw new Error(`${where}: a ${typeof v} can't be written as JSON`);
+  throw new Error(`a ${typeof v} can't be written as JSON`);
 }
 
 const kindOf = (o: Record<string, unknown>) => (typeof o.kind === "string" ? o.kind : undefined);
@@ -142,19 +149,36 @@ export function fillDefaults<T extends Record<string, unknown>>(o: T, spec: Json
 }
 const structuredCloneJson = (v: unknown): unknown => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 
+/** What the lines of one file have in common, worked out once. */
+interface Common {
+  nested: Record<string, readonly string[]>;
+  defaults: Map<string | undefined, Record<string, unknown>>;
+  orders: Orders;
+}
+const common = (spec: JsonlSpec): Common => ({ nested: { ...BUILTIN_NESTED, ...(spec.nested ?? {}) }, defaults: new Map(), orders: new Map() });
+
 /** One object's line (no newline): canonical keys and numbers, defaults left out. */
-export function canonicalLine(o: Record<string, unknown>, spec: JsonlSpec = {}): string {
-  const isHeader = typeof o.id !== "string";
-  const nested = { ...BUILTIN_NESTED, ...(spec.nested ?? {}), ...(!isHeader && o.kind === "conflict" ? { fields: CONFLICT_FIELD_ORDER } : {}) };
-  const v = isHeader ? o : omitDefaults(o, spec);
-  const kind = kindOf(v);
-  const keys = Object.keys(v).filter((k) => v[k] !== undefined);
-  const first = isHeader
-    ? ["kind", "schemaVersion", ...(spec.headerOrder ?? [])]
-    : ["id", "kind", ...(ownKey(spec.order, kind) ?? (kind === "conflict" ? CONFLICT_ORDER : ownKey(spec.order, "*")) ?? [])];
-  const ordered = orderKeys(keys, first, isHeader ? [] : ["prov"]);
-  const where = isHeader ? "header" : `object ${String(o.id)}`;
-  return `{${ordered.map((k) => `${JSON.stringify(k)}:${writeValue(v[k], k, nested, `${where}.${k}`)}`).join(",")}}`;
+export function canonicalLine(o: Record<string, unknown>, spec: JsonlSpec = {}, c: Common = common(spec)): string {
+  const isHeader = typeof o.id !== "string", kind = kindOf(o);
+  const nested = !isHeader && kind === "conflict" ? { ...c.nested, fields: CONFLICT_FIELD_ORDER } : c.nested;
+  let d = isHeader ? undefined : c.defaults.get(kind);
+  if (!isHeader && !d) c.defaults.set(kind, (d = defaultsFor(spec, kind)));
+  const keys = Object.keys(o).filter((k) => o[k] !== undefined && !(d && k !== "id" && k !== "kind" && Object.prototype.hasOwnProperty.call(d, k) && jsonEqual(o[k], d[k])));
+  const name = `${isHeader ? "header" : `kind ${kind}`}${NUL}${keys.join(NUL)}`;
+  let ordered = c.orders.get(name);
+  if (!ordered) {
+    const first = isHeader
+      ? ["kind", "schemaVersion", ...(spec.headerOrder ?? [])]
+      : ["id", "kind", ...(ownKey(spec.order, kind) ?? (kind === "conflict" ? CONFLICT_ORDER : ownKey(spec.order, "*")) ?? [])];
+    c.orders.set(name, (ordered = orderKeys(keys, first, isHeader ? [] : ["prov"])));
+  }
+  return `{${ordered.map((k) => {
+    try {
+      return `${JSON.stringify(k)}:${writeValue(o[k], k, nested, c.orders)}`;
+    } catch (e) {
+      throw new Error(`${isHeader ? "header" : `object ${String(o.id)}`}.${k}: ${(e as Error).message}`);
+    }
+  }).join(",")}}`;
 }
 
 /** The file's text: header first, then the objects sorted by id. Throws on a missing or repeated id. */
@@ -165,8 +189,9 @@ export function writeJsonl(doc: JsonlDoc, spec: JsonlSpec = {}): string {
     if (seen.has(o.id)) throw new Error(`id ${o.id} is on two objects`);
     seen.add(o.id);
   }
-  const lines = [...doc.objects].sort((a, b) => byCodeUnit(a.id, b.id)).map((o) => canonicalLine(o, spec));
-  if (doc.header) lines.unshift(canonicalLine(stripId(doc.header), spec));
+  const c = common(spec);
+  const lines = [...doc.objects].sort((a, b) => byCodeUnit(a.id, b.id)).map((o) => canonicalLine(o, spec, c));
+  if (doc.header) lines.unshift(canonicalLine(stripId(doc.header), spec, c));
   return lines.length ? `${lines.join("\n")}\n` : "";
 }
 const stripId = (h: Record<string, unknown>) => {
@@ -263,6 +288,7 @@ export const KNOWLEDGE_JSONL_SPEC: JsonlSpec = {
     decision: ["about", "title", "text", "context", "alternatives", "consequences", "status", "statusHistory", "basis", "links"],
     group: ["about", "title", "function", "text", "parent", "status", "basis", "links"],
     walkthrough: ["about", "title", "flavour", "steps"],
+    "assembly-walkthrough": ["about", "title", "schemaVersion", "order", "assembly", "proposed", "steps"],
     observation: ["about", "title", "text", "unit", "method", "value", "instrument", "calibration", "conditions", "at", "links"],
     doubt: ["about", "title", "text", "window", "instrument", "links"],
     attempt: ["about", "title", "text", "where", "outcome", "why", "links"],
@@ -614,7 +640,8 @@ function setPath(target: Record<string, unknown>, path: string[], value: unknown
   let cur = target;
   for (let i = 0; i < path.length - 1; i++) {
     const k = path[i]!;
-    if (!isPlain(cur[k])) setOwn(cur, k, {});
+    // Its own fields only: a record's path may say `__proto__`, and that would write into every object there is.
+    if (!Object.hasOwn(cur, k) || !isPlain(cur[k])) setOwn(cur, k, {});
     cur = cur[k] as Record<string, unknown>;
   }
   const last = path[path.length - 1]!;

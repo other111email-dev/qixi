@@ -7,19 +7,20 @@
 import { execFileSync } from "node:child_process";
 import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
 import { isMeshPath } from "@zhinu/server/mesh-source";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { ASSEMBLY_VIEW_SCHEMA_VERSION, upgradeAssemblyText } from "@zhinu/core";
-import { formatFit, formatSolve, type MateEndInput, type MateType, MODULES, rectangleSketch, type SketchDraft, type SketchSupport, type Vec3 } from "@niulang/core";
+import { directionOf, formatFit, formatSolve, type MateEndInput, type MateType, MODULES, rectangleSketch, type SketchDraft, type SketchSupport, type HeatView, type StrengthView, type Vec3, type VibrationView } from "@niulang/core";
 import { niulangFeaturesFor } from "./features.ts";
 
 export { formatFit };
-import { formatCheck, formatSearch } from "@zhinu/kb-host";
+import { formatCheck, formatSearch, refuseInNewerKb } from "@zhinu/kb-host";
 import { call, makeHandlers } from "./handlers.ts";
 import { loadNiulang, openNiulangKb } from "./kb.ts";
 import { upgradeAssemblyFiles } from "./routes.ts";
 import { formatBody, formatSketch } from "./tools.ts";
 import { formatDrive } from "./assembly-tools.ts";
 import { formatMerge, mergeIntoWorkspace, mergesOf, trashMerged } from "./merge.ts";
+import { keepWasmCode } from "../../../apps/qixi/src/keep-wasm-code.ts";
 
 export const usage = `usage: pnpm niulang <command> <kb> …
   items     <kb>                                 the items in the knowledge base
@@ -68,8 +69,18 @@ export const usage = `usage: pnpm niulang <command> <kb> …
   assembly remove <kb> <assembly> <instance | part>        and the mates that used it
   drive     <kb> <assembly> (--mate <mate> | --instance <inst> [--motion <n>]) [--value <v> [--keep] | --from <a> --to <b> [--steps <n>]] [--min <a>] [--max <b>]
                                                  move a joint and say what happens; --keep stores the value (Niulang D0088)
+  make      <kb> <item> [--process fdm|milling] [--technology <id>] [--up +Z] [--sides +Z,-Z] [--list]
+                                                 can the part be made? (Niulang 0250); --process keeps how on the part; exit 2: something found
   clash     <kb> <assembly> [--sweep <mate> <from>..<to>[:<steps>]] [--tolerance <mm>]
                                                  where bodies overlap (touching is not a clash); over a driven mate too (Niulang D0090)
+  strength  <kb> <part> [--body <id>] [--run]     its strength simulation: setup and last answer; --run solves it first (Niulang 0251)
+  motion    <kb> <assembly> [--run]               how it moves by itself: setup and last answer; --run moves it first (Niulang 0258)
+  motion    <kb> <assembly> --drive <forward>,<turn>,<seconds>[/…]   driven by hand in its world (−1 to 1 each), one leg after another (Niulang 0270)
+  motion    <kb> <assembly> --export              it and its world as MJCF, for MuJoCo (Niulang 0270)
+  world     <kb> <file.xml> [--title <t>] [--project <p>]   a world from an MJCF file, as an assembly
+  shape     <kb> <assembly> box|ramp|wall|cylinder <sizes, mm: 100,50,20> [--create] [--title <t>] [--at x,y,z] [--turn x,y,z] [--grams <n>] [--friction <n>] [--from <source>]   a simple part put into an assembly
+  vibration <kb> <part> [--body <id>] [--run]     its natural frequencies, the same way (Niulang 0261)
+  heat <kb> <part> [--body <id>] [--run]          its steady temperatures, the same way (Niulang 0261)
   clash tolerance <kb> <assembly> [<mm>]         read or set the assembly's clash tolerance
   flat      <kb> <item> [--out path] [--no-write]  a sheet metal part's flat pattern (add-on sheet-metal, Niulang D0186):
                                                  size, bends, and its DXF written to <cell>/views/3d/derived/exports/<cell>-flat.dxf
@@ -146,6 +157,13 @@ export async function main(argv: string[]): Promise<number> {
     console.log(usage);
     return cmd ? 0 : 1;
   }
+  // A knowledge base newer than this Qixi is left alone (Q0111). `features` only says what is on.
+  try {
+    if (cmd !== "features") for (const p of rest) if (existsSync(p)) refuseInNewerKb(p);
+  } catch (e) {
+    console.error((e as Error).message);
+    return 1;
+  }
   if (cmd === "features") {
     // The knowledge base's one _kb/features.json (Niulang D0048), unless NIULANG_FEATURES says otherwise.
     const kbDir = rest[0] ?? process.env.NIULANG_KB ?? (process.env.ZHINU_KB || process.env.ZHINU_WORKSPACE);
@@ -181,7 +199,7 @@ export async function main(argv: string[]): Promise<number> {
     // The native engine worker (batch 41 o3, Niulang 0239): build it in a checkout, say what the server would use,
     // package it as an installed Qixi carries it. The server uses it when it's there (NIULANG_ENGINE=auto, the default
     // since o5); NIULANG_ENGINE=wasm turns it off.
-    const { NATIVE_WORKER_BUILT, NATIVE_WORKER_BUILT_CONDA, nativeWorkerPath } = await import("@niulang/engine");
+    const { NATIVE_WORKER_BUILT, NATIVE_WORKER_BUILT_CONDA, nativeWorkerPath, routedEngine } = await import("@niulang/engine");
     const native = dirname(dirname(NATIVE_WORKER_BUILT)); // packages/niulang-engine/native
     const sub = rest[0];
     if (sub === "build" || sub === "package") {
@@ -200,12 +218,22 @@ export async function main(argv: string[]): Promise<number> {
     }
     if (sub === "status" || !sub) {
       const mode = process.env.NIULANG_ENGINE || "auto";
-      const path = nativeWorkerPath();
-      const v = { mode, built: [NATIVE_WORKER_BUILT, NATIVE_WORKER_BUILT_CONDA].find((p) => existsSync(p)) ?? null, using: mode === "wasm" ? null : (path ?? null) };
+      const path = nativeWorkerPath(), named = process.env.NIULANG_ENGINE_NATIVE;
+      const v = { mode, built: [NATIVE_WORKER_BUILT, NATIVE_WORKER_BUILT_CONDA].find((p) => existsSync(p)) ?? null, using: mode === "wasm" ? null : (path ?? null), problem: null as null | { kind: string; text: string; fix: string; detail: string } };
+      if (v.using) {
+        // Started and asked, as the server does: being there doesn't mean it can be used (batch 44 E).
+        const e = routedEngine({ mode: mode === "native" ? "native" : "auto", nativePath: v.using });
+        const p = await e.checkNative();
+        if (p) v.problem = { ...p, detail: e.nativeDetail() ?? "" };
+        e.close();
+      }
       out(v, [
         `NIULANG_ENGINE=${mode}${process.env.NIULANG_ENGINE ? "" : " (the default)"}`,
-        v.built ? `native worker built: ${v.built}` : "native worker not built (pnpm niulang native build; Linux only so far)",
-        v.using ? `the server would use the native worker (${v.using}) for what it answers, WebAssembly for the rest` : "the server would use the WebAssembly worker for everything",
+        // The engine NIULANG_ENGINE_NATIVE names is the one meant: "not built" beside it would be about another (batch 44 fx3).
+        named ? (existsSync(named) ? `native worker from NIULANG_ENGINE_NATIVE: ${named}` : `NIULANG_ENGINE_NATIVE names ${named}, which isn't there`)
+          : v.built ? `native worker built: ${v.built}` : "native worker not built (pnpm niulang native build; Linux only so far)",
+        ...(v.problem ? [`${v.problem.text} ${v.problem.fix}`, `details: ${v.problem.detail}`] : []),
+        v.problem && mode === "native" ? "the server would refuse to work out shapes" : v.using && !v.problem ? `the server would use the native worker (${v.using}) for what it answers, WebAssembly for the rest` : "the server would use the WebAssembly worker for everything",
       ].join("\n"));
       return 0;
     }
@@ -307,6 +335,17 @@ export async function main(argv: string[]): Promise<number> {
         out(r, r.text);
         return 0;
       }
+      case "make": {
+        // make <kb> <item> [--process fdm|milling [--technology <id>] [--up +Z] [--sides +Z,-Z]] [--list] (Niulang 0250)
+        const item = args[0] ?? "", dir = (x: string) => directionOf(x);
+        if (flags.list) { const r = await h["make.get"]({ item }); out(r, r.text); return 0; }
+        const p = flags.process;
+        if (p !== undefined && p !== "fdm" && p !== "milling") throw new Error("--process fdm or --process milling");
+        if (p) await h["params.set"]({ item, by: needBy(), making: { process: p, ...(typeof flags.technology === "string" ? { technology: flags.technology } : {}), ...(typeof flags.up === "string" ? { up: dir(flags.up) } : {}), ...(typeof flags.sides === "string" ? { sides: flags.sides.split(",").map(dir) } : {}) } });
+        const r = await h["make.check"]({ item });
+        out(r, r.text);
+        return r.bodies.some((b) => b.findings.length || b.error) ? 2 : 0;
+      }
       case "mass": {
         const [x] = args;
         const items = await h["items.list"]({});
@@ -315,11 +354,12 @@ export async function main(argv: string[]): Promise<number> {
         return 0;
       }
       case "export": {
-        // export <kb> stl|3mf <item> [--out path] | export <kb> dxf <face ref> [--out path] (Niulang D0167)
+        // export <kb> stl|3mf <item> [--out path] | export <kb> csv <item> (parts list, Niulang 0254) | export <kb> dxf <face ref> [--out path] (Niulang D0167)
         const [format, what] = args;
         const o = typeof flags.out === "string" ? { out: flags.out } : {};
         if (format === "dxf") { const r = await h["export.dxf"]({ ref: args.slice(1).join(" "), ...o, by: needBy() }); out(r, r.text); return 0; }
-        if (format !== "stl" && format !== "3mf" && format !== "step") throw new Error("export <kb> stl|3mf|step <item> | export <kb> dxf <face ref>");
+        if (format === "csv") { const r = await h["export.parts"]({ item: what ?? "", ...o, by: needBy() }); out(r, r.text); return 0; }
+        if (format !== "stl" && format !== "3mf" && format !== "step") throw new Error("export <kb> stl|3mf|step <item> | export <kb> csv <item> (its parts list) | export <kb> dxf <face ref>");
         const r = await h["export.mesh"]({ item: what ?? "", format, ...o, by: needBy() });
         out(r, r.text);
         return 0;
@@ -329,6 +369,56 @@ export async function main(argv: string[]): Promise<number> {
         const r = await h["sheet.flat"]({ item: args[0] ?? "", ...(typeof flags.out === "string" ? { out: flags.out } : {}), ...(flags["no-write"] ? { write: false } : {}), by: needBy() });
         out(r, r.text);
         return 0;
+      }
+      case "strength":
+      case "vibration":
+      case "heat": {
+        // strength|vibration|heat <kb> <item> [--body id] [--run]: the setup and the last answer; --run solves first and waits (Niulang 0251, 0261)
+        const at = { item: args[0] ?? "", ...(typeof flags.body === "string" ? { body: flags.body } : {}) };
+        const study = cmd as "strength" | "vibration" | "heat";
+        const read = (): Promise<StrengthView | VibrationView | HeatView> => h[`${study}.get`](at);
+        let r = flags.run ? await h[`${study}.run`]({ ...at, by: needBy() }) : await read();
+        while (r.job?.state === "running") {
+          await new Promise((ok) => setTimeout(ok, 500));
+          const now = await read();
+          if (now.job && now.job.state === "running" && now.job.text !== r.job.text) process.stderr.write(`${now.job.text}\n`);
+          r = now;
+        }
+        out(r, r.text);
+        return r.job?.state === "failed" ? 1 : 0;
+      }
+      case "world": {
+        const r = await h["motion.import"]({ path: resolve(args[0] ?? ""), ...(typeof flags.title === "string" ? { title: flags.title } : {}), ...(typeof flags.project === "string" ? { project: flags.project } : {}), by: needBy() });
+        out(r, r.text);
+        return 0;
+      }
+      case "shape": {
+        const n = (k: string) => (typeof flags[k] === "string" ? { [k]: Number(flags[k]) } : {}), three = (k: string) => (typeof flags[k] === "string" ? { [k]: String(flags[k]).split(",").map(Number) as [number, number, number] } : {});
+        const [a = 0, b = 0, c = 0] = (args[2] ?? "").split(",").map(Number), type = args[1];
+        const shape = type === "cylinder" ? { type, radius: a, height: b } as const : type === "wall" ? { type, length: a, height: b, thick: c } as const : type === "box" || type === "ramp" ? { type, size: [a, b, c] as [number, number, number] } as const : undefined;
+        if (!shape) throw new Error("the shape is box, ramp (length,width,height), wall (length,height,thickness) or cylinder (radius,height)");
+        const r = await h["assembly.shape"]({ assembly: args[0] ?? "", shape, ...(flags.create ? { create: true } : {}), ...(typeof flags.title === "string" ? { title: flags.title } : {}), ...(typeof flags.from === "string" ? { from: flags.from } : {}), ...three("at"), ...three("turn"), ...n("grams"), ...n("friction"), by: needBy() });
+        out(r, r.text);
+        return 0;
+      }
+      case "motion": {
+        // motion <kb> <assembly> [--run]: what moves, what is set, the last answer; --run moves it first and waits (Niulang 0258)
+        const at = { item: args[0] ?? "" };
+        if (flags.export) { const r = await h["motion.export"]({ ...at, by: needBy() }); out(r, r.text); return 0; }
+        if (typeof flags.drive === "string") {
+          const legs = flags.drive.split("/").map((l) => l.split(",").map(Number));
+          if (legs.some((l) => l.length !== 3 || l.some((x) => !Number.isFinite(x)))) throw new Error("--drive is forward,turn,seconds, such as 1,0,2/0.5,1,1");
+          await h["motion.drive"]({ ...at, by: needBy() });
+          try { for (const [forward, turn, seconds] of legs) { const r = await h["motion.steer"]({ ...at, forward: forward!, turn: turn!, seconds: seconds!, wait: true, by: needBy() }); out(r, r.text); } } finally { await h["motion.park"]({}); }
+          return 0;
+        }
+        let r = flags.run ? await h["motion.run"]({ ...at, by: needBy() }) : await h["motion.get"](at);
+        while (r.job?.state === "running") {
+          await new Promise((ok) => setTimeout(ok, 300));
+          r = await h["motion.get"](at);
+        }
+        out(r, r.text);
+        return r.job?.state === "failed" ? 1 : 0;
       }
       case "rollback": tree(await h["body.rollback"]({ body: args[0] ?? "", ...(args[1] ? { to: args[1] } : {}), by: needBy() })); return 0;
       case "recompute": tree(await h["body.recompute"]({ body: args[0] ?? "", by: needBy() })); return 0;
@@ -679,7 +769,10 @@ export function endArg(s: string): MateEndInput {
   return { instance: s.slice(0, i), ref: s.slice(i + 1) };
 }
 
-if (import.meta.main) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) {
+  keepWasmCode(); // before any thread starts
+  process.exitCode = await main(process.argv.slice(2));
+}
 
 /**
  * The STEP files a page may show (batch 41 m1): every `.step` / `.stp` in the knowledge base but its exports (files out,

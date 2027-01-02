@@ -5,12 +5,15 @@
  * proposal kept with a key. Results are checked through the live session,
  * the same way agents see the design.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { existsSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
 import { pickDesign } from "./design-picker.ts";
+import { andDrawn } from "./view-settled.ts";
 import { addKicadOriginal, resetExplorerRoots } from "./explorer-roots.ts";
 import { HAS_KICAD_SYMBOLS, NO_KICAD_SYMBOLS } from "./standalone.ts";
+import { ask } from "./ask.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -31,16 +34,22 @@ async function hoverClick(page: Page, p: { x: number; y: number }) {
   await page.mouse.click(p.x, p.y);
 }
 
+/** A cell that opens is fitted twice, up to half a second apart, and Home fits it again: go on once the view stands still. */
+async function viewStands(page: Page) {
+  let view: string | null = "";
+  await expect.poll(async () => { const was = view; view = await page.locator("canvas.viewer").first().getAttribute("data-view"); return view === was; }, { intervals: [600] }).toBe(true);
+}
 async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   // The session is shared: wait until it has switched to this design.
   const watcher = await session();
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
   // …and the page shows it.
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
   await expect(page.locator("canvas.viewer").first()).toHaveAttribute("data-view", /scale/);
+  await viewStands(page);
   // Zoom in so parts are big enough to hit.
   const c = page.locator("canvas.viewer").first();
   const b = (await c.boundingBox())!;
@@ -114,6 +123,7 @@ test("lasso around a part selects it (and only it)", async ({ page }) => {
   const sym = (await symbolsOf(c)).find((s) => !s.libId.startsWith("power:"))!;
   // Bring the part to the middle of the canvas first (middle-drag pans): fitted, it can sit so near the edge
   // that the loop's corner would start outside the canvas (it did once the key strip made the canvas shorter).
+  await viewStands(page); // Home's fit and the changed setting, or the pan starts from the old view
   const at0 = await toPage(page, sym.at);
   const box = (await page.locator("canvas.viewer").first().boundingBox())!;
   await page.mouse.move(at0.x, at0.y);
@@ -139,7 +149,7 @@ test("new design: place a part (A), paste a copy, put a no-connect flag (Q), exp
   await pickDesign(page, "__add__"); // the Add a cell form, New (d9, D0471)
   await page.getByLabel("Cell name").fill("E2E board");
   await page.getByLabel("Cell name").press("Enter");
-  await expect(page).toHaveURL(/design=my%2Fe2e-board/);
+  await expect(page).toHaveURL(/[?&]design=e2e-board(?:&|$)/);
   const c = await session();
   const canvas = page.locator("canvas.viewer").first();
   await canvas.click({ position: { x: 20, y: 20 } });
@@ -149,9 +159,14 @@ test("new design: place a part (A), paste a copy, put a no-connect flag (Q), exp
   await page.getByLabel("Search parts").fill("Device:R");
   await expect(page.locator(".chooser-item").first()).toContainText("Device:R");
   await page.keyboard.press("Enter");
+  // The symbol is on the pointer: until it has come, the list is still open.
+  await expect(page.locator(".hint", { hasText: "Placing Device:R" })).toBeVisible();
   const spot = await toPage(page, { x: 101.6, y: 76.2 });
-  await hoverClick(page, spot);
-  await expect.poll(async () => (await symbolsOf(c)).length).toBe(1);
+  // The page fits itself again round the part: the next aim waits until it has drawn that.
+  await andDrawn(page, async () => {
+    await hoverClick(page, spot);
+    await expect.poll(async () => (await symbolsOf(c)).length).toBe(1);
+  });
 
   // Select it, copy, paste beside it.
   const r1 = (await symbolsOf(c))[0]!;
@@ -298,7 +313,7 @@ test("review: an agent's proposal and comment show in /review; keep, reply, reso
   const last = () => chat.locator(".msg.msg-ai:not(.chat-welcome)").last();
   const say = async (text: string) => {
     const box = chat.getByLabel("Message");
-    await box.fill(text);
+    await box.fill(ask(text));
     await box.press("Enter");
   };
   await expect(last()).toContainText("waiting for a person");

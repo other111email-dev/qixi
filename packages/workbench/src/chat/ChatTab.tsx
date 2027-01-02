@@ -7,6 +7,7 @@
  */
 import { useEffect, useSyncExternalStore } from "react";
 import type { IDockviewPanelHeaderProps } from "dockview-react";
+import { usePhoneLayout } from "../shell/narrow.ts";
 import { chatBar } from "./chat-bar.ts";
 
 let tabsUp = 0;
@@ -15,17 +16,20 @@ export function ChatTab({ api, hideClose }: IDockviewPanelHeaderProps & { hideCl
   const bar = useSyncExternalStore(chatBar.subscribe, chatBar.get);
   // While a tab is up, ☰ is here and not in the chat's own head. Counted (review fix 6): dockview can mount the new tab
   // before the old one unmounts, and the old one's clean-up must not take ☰ out of the bar.
+  // On a phone the window has no title (Q0126): the chat shows ☰ itself. A popped-out one has its title.
+  const narrow = usePhoneLayout() && api.location.type !== "popout";
   useEffect(() => {
+    if (narrow) return;
     tabsUp++;
     chatBar.set({ inBar: true, tabMounts: (chatBar.get().tabMounts ?? 0) + 1 });
     return () => {
       tabsUp--;
       chatBar.set({ inBar: tabsUp > 0 });
     };
-  }, []);
-  const title = bar.title || "Chat";
+  }, [narrow]);
+  const title = bar.room || bar.title || "Chat";
   return (
-    <div className="dv-default-tab chat-tab" title={title}>
+    <div className="dv-default-tab chat-tab" title={bar.readers ? `${title} (${bar.readers})` : title}>
       {bar.hasList && (
         <span className="dock-actions chat-tab-actions">
           <button
@@ -34,7 +38,7 @@ export function ChatTab({ api, hideClose }: IDockviewPanelHeaderProps & { hideCl
             aria-label="Chats"
             aria-expanded={bar.listOpen}
             aria-pressed={bar.listOpen}
-            title={bar.listOpen ? "Hide your chats" : "Your chats: reopen, rename, delete, search"}
+            title={bar.news && !bar.listOpen ? "Your chats, and something new in the shared rooms" : bar.listOpen ? "Hide your chats" : "Your chats: reopen, rename, delete, search"}
             // Not a drag of the window by its tab, and the click stays with the button.
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
@@ -42,12 +46,12 @@ export function ChatTab({ api, hideClose }: IDockviewPanelHeaderProps & { hideCl
               chatBar.toggle?.();
             }}
           >
-            ☰
+            ☰{bar.news && <span className="room-new" data-testid="rooms-new" />}
           </button>
         </span>
       )}
       <span className="dv-default-tab-content">
-        {title}
+        {title}{bar.readers && <> <span className="chat-tab-where">{bar.readers}</span></>}
       </span>
       {!hideClose && (
         <button type="button" className="dv-default-tab-action" aria-label="Close tab" onPointerDown={(e) => e.preventDefault()} onClick={(e) => { e.preventDefault(); api.close(); }}>

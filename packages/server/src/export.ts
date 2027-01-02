@@ -13,6 +13,7 @@ import { kicadLibraryFolder } from "./kicad-libraries.ts";
 import { generatorCache } from "./generator-cache.ts";
 import { runKicadCliSync } from "./kicad-cli.ts";
 import { fpLibTableWith } from "./datasheet-footprint.ts";
+import { findPartFootprint, type PartFootprintFinder, partFootprintText, partFootprintsUsed, writePartFootprints } from "./part-footprints.ts";
 
 /** KiCad project files kept alongside the schematic (layout, libraries, settings). */
 const KICAD_PROJECT_FILES = /\.(kicad_pro|kicad_sym|kicad_pcb|kicad_prl|kicad_dru)$|^(sym-lib-table|fp-lib-table)$/;
@@ -43,6 +44,8 @@ export interface ExportResult {
   changed?: SymbolViewChange[];
   /** Multi-page cells, and how their pages became KiCad sub-sheets (D0461): one message per cell. */
   pages?: string[];
+  /** Footprints of library parts (`Qixi_Parts:…`, D0556) that neither the design nor a library here has: KiCad won't find them. */
+  footprintsMissing?: string[];
 }
 
 export interface StarterBoardResult {
@@ -62,7 +65,7 @@ export function kicadFootprintReader(dir = kicadFootprintDir()): ((libId: string
   if (!dir) return undefined;
   return (libId) => {
     const i = libId.indexOf(":");
-    if (i <= 0) return undefined;
+    if (i <= 0 || /[/\\]/.test(libId)) return undefined; // names, never a path
     const file = join(dir, `${libId.slice(0, i)}.pretty`, `${libId.slice(i + 1)}.kicad_mod`);
     return existsSync(file) ? readFileSync(file, "utf8") : undefined;
   };
@@ -114,7 +117,7 @@ export function kicadFootprintLookup(dir = kicadFootprintDir()): FootprintLookup
  * KiCad project folder, unless a board is already there or the design has
  * one (never overwritten). Undefined when there's no board sketch.
  */
-export function writeStarterBoard(project: Project, outDir: string, opts: { hasBoard?: boolean } = {}): StarterBoardResult | undefined {
+export function writeStarterBoard(project: Project, outDir: string, opts: { hasBoard?: boolean; partFootprint?: PartFootprintFinder } = {}): StarterBoardResult | undefined {
   const sketch = boardSketches(project)[0];
   if (!sketch) return undefined;
   const file = `${project.rootFile.replace(/\.kicad_sch$/, "")}.kicad_pcb`;
@@ -123,8 +126,8 @@ export function writeStarterBoard(project: Project, outDir: string, opts: { hasB
   if (opts.hasBoard) return no(`The design already has a board, so the board sketch "${sketch.name}" wasn't written as a starter board`);
   const joined = starterBoardFromSketch(project, sketch);
   if (!joined) return no(`Board sketch "${sketch.name}" needs an outline and a scale (type one real dimension) before it can become a starter board`);
-  const read = kicadFootprintReader();
-  const { text, warnings } = writeStarterPcb(joined.board, read ? { footprint: read } : {});
+  const read = kicadFootprintReader(), find = opts.partFootprint ?? ((id: string) => findPartFootprint(id, project));
+  const { text, warnings } = writeStarterPcb(joined.board, read || partFootprintsUsed(project).length ? { footprint: (id) => partFootprintText(find(id)) ?? read?.(id) } : {});
   writeFileSync(join(outDir, file), text);
   const all = [...joined.warnings, ...warnings, ...(read ? [] : ["KiCad's footprint library wasn't found, so connectors are outlines that Update PCB from Schematic replaces"])];
   return { file, written: true, message: `Starter board ${file} from the board sketch "${sketch.name}": open it in KiCad and run Update PCB from Schematic (F8)`, warnings: all };
@@ -142,7 +145,7 @@ export function writeLayoutRules(project: Project, outDir: string) {
   return { files: r.files, dru: r.dru !== undefined, active: active.length, netclasses: new Set(active.map((x) => x.netclass).filter(Boolean)).size, druRules: (r.dru?.match(/^\(rule /gm) ?? []).length, set: r.set };
 }
 
-export function exportDesign(project: Project, outDir: string, sourceDir?: string, opts: { hasBoard?: boolean; designFolder?: string; symbolViews?: SymbolViewExport; /** Notes to write (Qixi Q0026); default the cell's KiCad pick. */ notes?: readonly string[] } = {}): ExportResult {
+export function exportDesign(project: Project, outDir: string, sourceDir?: string, opts: { hasBoard?: boolean; designFolder?: string; symbolViews?: SymbolViewExport; /** Notes to write (Qixi Q0026); default the cell's KiCad pick. */ notes?: readonly string[]; /** Finds a library part's own footprint (D0556); default the design's. */ partFootprint?: PartFootprintFinder } = {}): ExportResult {
   // Generated folder: start clean so no stale sheets remain.
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
@@ -175,11 +178,15 @@ export function exportDesign(project: Project, outDir: string, sourceDir?: strin
     const table = join(outDir, "fp-lib-table");
     writeFileSync(table, fpLibTableWith(existsSync(table) ? readFileSync(table, "utf8") : undefined));
   }
+  // Library parts' own footprints (D0556): the project's Qixi_Parts library and its fp-lib-table entry.
+  const partFps = partFootprintsUsed(adapted.project);
+  const missing = partFps.length ? writePartFootprints(outDir, partFps, opts.partFootprint ?? ((id) => findPartFootprint(id, project))).filter((id) => !existsSync(join(outDir, `${id.replace(":", ".pretty/")}.kicad_mod`))) : [];
   // The project file, with the layout rules from the design's knowledge (D0093); the person's own net classes and rules stay.
   const rules = writeLayoutRules(project, outDir);
   const pro = rules.files.pro;
   const result: ExportResult = { dir: outDir, files: [pro, ...(rules.dru ? [rules.files.dru] : []), ...Object.keys(files)] };
   if (adapted.changes.length) result.changed = adapted.changes;
+  if (missing.length) result.footprintsMissing = missing;
   if (paged.changes.length) result.pages = paged.changes.map((c) => c.message);
   if (rules.active) result.rules = { netclasses: rules.netclasses, dru: rules.druRules, message: `${rules.active} layout rule${rules.active > 1 ? "s" : ""} from the cell's knowledge: ${rules.netclasses} net class${rules.netclasses === 1 ? "" : "es"} in ${pro}${rules.druRules ? `, ${rules.druRules} custom rule${rules.druRules > 1 ? "s" : ""} in ${rules.files.dru}` : ""}` };
   // No board yet: a starter board from the board sketch (D0085).

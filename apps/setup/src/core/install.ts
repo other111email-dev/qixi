@@ -307,6 +307,8 @@ export function desktopEntry(exe: string, icon?: string): string {
     ...(icon ? [`Icon=${icon}`] : []),
     "Terminal=false",
     "Categories=Development;Electronics;Engineering;",
+    // The words people know it by, as scripts/menu-entry.sh has them (Q0097).
+    "Keywords=qixi;七夕;zhinu;zhinü;织女;niulang;牛郎;schematic;circuit;electronics;kicad;pcb;layout;simulation;cad;mechanical;enclosure;step;3d;",
     "StartupWMClass=Qixi",
     "X-Qixi-Setup=1",
     "",

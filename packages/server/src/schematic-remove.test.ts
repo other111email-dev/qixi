@@ -47,10 +47,11 @@ describe("every window on a cell follows it (D0488)", () => {
     await b.call("cell.open", { id: "fixture/rc_filter" });
     const heard: string[] = [];
     b.on("board", (e) => heard.push(`board:${e.designId}`));
+    // Its first change makes it a cell with its own id (Q0084); both windows opened it by the file's name.
     b.on("layout", (e) => heard.push(`layout:${e.designId}`));
     await a.call("layout.start", { from: "blank", size: { w: 30, h: 20 } });
     await new Promise((r) => setTimeout(r, 200));
-    expect(heard).toContain("board:fixture/rc_filter");
+    expect(heard).toContain("board:rc_filter");
     heard.length = 0;
     // The agent's edit, on its own connection: both windows hear it.
     const bot = await connect(agent);
@@ -59,7 +60,7 @@ describe("every window on a cell follows it (D0488)", () => {
     const ask = await a.call("layout.remove", { confirm: true });
     expect(ask.status).toBe("trashed");
     await new Promise((r) => setTimeout(r, 200));
-    expect(heard).toContain("board:fixture/rc_filter");
+    expect(heard).toContain("board:rc_filter");
     a.close();
     b.close();
     bot.close();

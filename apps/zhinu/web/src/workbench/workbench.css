@@ -98,6 +98,11 @@
    lines it wraps to, sits above the plot); below that the strips scroll instead of squeezing. */
 .plot-strip { position: relative; flex: 1 0 auto; min-height: 170px; display: flex; flex-direction: column; }
 .plot-strip + .plot-strip { border-top: 1px solid var(--border); }
+/* Heights dragged by a person: what they are, also smaller than usual. */
+.plot-strip[data-sized] { min-height: auto; } /* its chips, however many rows, and the plot */
+.plot-strip[data-sized] > .plot-chart { contain: size; min-height: max(80px, calc(170px * var(--high, 1) - 40px)); }
+.plot-strip > .splitter { z-index: 2; margin-bottom: -4px; }
+@media (pointer: coarse) { .plot-strip > .splitter { height: 16px; } .plot-strip > .splitter::before { content: ""; position: absolute; inset: -12px 0 0; } }
 .plot-chart { flex: 1; min-height: 130px; overflow: hidden; } /* room for a plot area under the x axis, however many chips (D0464) */
 .plot-legend { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 3px 4px; align-items: center; position: relative; z-index: 1; user-select: none; -webkit-user-select: none; }
 .plot-chip .plot-path { font-family: ui-monospace, monospace; font-size: 12px; }
@@ -198,7 +203,7 @@ a.mini { text-decoration: none; display: inline-block; }
 /* .wb fills the window (absolute, inset 0), which is also the containing block the picked-dots bubble needs. */
 /* Out of the plot's way: top right, beside the legend, never over the dots being picked. */
 .plot-big-canvas { position: relative; flex: 1; min-width: 0; padding: 0; overflow: hidden; }
-.plot-big-canvas canvas { display: block; cursor: grab; }
+.plot-big-canvas canvas { display: block; cursor: crosshair; }
 
 /* The Plot window to M3 (batch 26 d12, d13): the white row's pill and its menu, the bottom toolbar, the empty window. */
 .plot-grow { flex: 1; }
@@ -230,11 +235,15 @@ a.mini { text-decoration: none; display: inline-block; }
 .plot-opt { padding: 0 7px; line-height: 1.5; font-size: 12px; }
 .plot-key-glyph { font-size: 11px; line-height: 1; }
 .plot-chip.loading { opacity: 0.6; }
+.plot-middle { position: absolute; inset: 0 0 0 48px; z-index: 3; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.plot-warning { flex: none; padding: 0 6px 3px; font-size: 12px; color: var(--warn); }
 .plot-strip-hint { margin-left: auto; font-size: 11px; user-select: none; -webkit-user-select: none; }
 .plot-strip-hint + .plot-strip-x { margin-left: 4px; }
 .plot-title { font-size: 13px; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
 .plot-title .plot-when { font-weight: 400; }
 .plot-foot .plot-hint { font-size: 11.5px; padding-left: 4px; }
+.plot-hint { display: inline-flex; align-items: center; gap: 8px; }
+.plot-hint.alone { flex: none; padding: 4px 10px; font-size: 13px; } .plot-hint.alone > .mini { margin-left: auto; min-height: 40px; }
 .plot-source-menu { z-index: 40; min-width: 200px; }
 .plot-offset { position: absolute; left: 12px; top: 80px; }
 .plot-panel[data-measuring="1"] .u-over { cursor: crosshair; }

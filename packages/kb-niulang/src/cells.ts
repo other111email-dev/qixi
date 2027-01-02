@@ -158,7 +158,8 @@ export function revisedProvenance(prev: LibraryCell, cell: LibraryCell, actor: A
  */
 function checkReadable(lib: Library, cellName: string): void {
   try {
-    loadLibrary(saveLibrary(lib));
+    const left = Object.entries(loadLibrary(saveLibrary(lib)).leftOut ?? {})[0];
+    if (left) throw new Error(`${left[0]}: ${left[1]}`);
   } catch (e) {
     throw new Error(`${cellName} wasn't saved: library ${lib.name} wouldn't read back with it (${(e as Error).message}). Nothing was written.`);
   }
@@ -166,6 +167,7 @@ function checkReadable(lib: Library, cellName: string): void {
 
 function writeLibrary(root: string, lib: Library, changed: string[] = []): void {
   const dir = libFolder(root, lib.name);
+  for (const n of changed) if (lib.leftOut?.[n]) throw new Error(`${lib.name} already has a ${n} that this Qixi left out: ${lib.leftOut[n]}. Its files were kept as they are; put that right, or use another name`);
   checkReadable(lib, changed.join(", ") || lib.name);
   // A path on this computer stays in _kb/local/ (Q0005); views a changed cell no longer has are removed (Q0009).
   const cells = keepMachinePathsLocal(root, lib.cells, (c) => c.id ?? libraryCellId(lib.name, c.name), changed);
@@ -843,11 +845,12 @@ export async function placeOwnCell(ctx: CellContext, p: LibraryPlaceParams): Pro
   let note = "";
   // The part's id: the cell and its inputs; one taken by another part (the source part itself, for a cell with no
   // inputs) gets -2, -3, …; one already made from the same cell, revision and inputs is reused.
-  let id = base;
+  let id = base, changed: string | undefined;
   // Reused only while it is still what was placed (review 7): its function as built, hashed into the pin.
   for (let k = 2; d.items.has(id); k++) {
     const had = await ctx.readPin(id);
     if (had && had.library === library && had.cell === cell.name && had.revision === cell.revision && stable(had.inputs) === stable(inputs) && had.functionHash !== undefined && had.functionHash === placedHash(d, id)) break;
+    if (had?.cell === cell.name && had.library === library) changed ??= id;
     id = `${base}-${k}`;
   }
   const existing = d.items.get(id);
@@ -899,7 +902,7 @@ export async function placeOwnCell(ctx: CellContext, p: LibraryPlaceParams): Pro
   if (p.assembly) assembly = await ctx.assemblyAdd({ assembly: p.assembly, item: id, by: p.by });
   else if (p.assemblyTitle) assembly = await ctx.assemblyCreate({ title: p.assemblyTitle, parts: [{ item: id }], ...(p.project ? { project: p.project } : {}), by: p.by });
   const instance = assembly?.assembly.instances.filter((x) => x.item === id).at(-1)?.id;
-  const text = `${title} (${cell.name} r${cell.revision} from ${library}): ${built ? "built" : "already in the project, reused"} (${id})${assembly ? `, placed in ${assembly.assembly.id} as ${instance}` : ""}.${note} Refs: ${Object.keys(refs).slice(0, 8).join(", ") || "none"}${Object.keys(refs).length > 8 ? ", …" : ""}.`;
+  const text = `${title} (${cell.name} r${cell.revision} from ${library}): ${built ? "built" : "already in the project, reused"} (${id})${built && changed ? `, a part of its own beside ${changed}, which was changed or is of another revision` : ""}${assembly ? `, placed in ${assembly.assembly.id} as ${instance}` : ""}.${note} Refs: ${Object.keys(refs).slice(0, 8).join(", ") || "none"}${Object.keys(refs).length > 8 ? ", …" : ""}.`;
   return { item: id, title, built, refs, ...(assembly ? { assembly } : {}), ...(instance ? { instance } : {}), pin, text };
 }
 

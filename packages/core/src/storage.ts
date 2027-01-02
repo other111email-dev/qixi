@@ -547,6 +547,12 @@ const migrations: Record<number, (files: FileMap) => FileMap> = {
     const meta = JSON.parse(files["project.json"]!) as Record<string, unknown>;
     return { ...files, "project.json": JSON.stringify({ ...meta, schemaVersion: 30 }) };
   },
+
+  /** v30 → v31 (D0556): a design may carry footprints of its own (`footprint` lines in schematic.jsonl). Older designs have none. */
+  30: (files) => {
+    const meta = JSON.parse(files["project.json"]!) as Record<string, unknown>;
+    return { ...files, "project.json": JSON.stringify({ ...meta, schemaVersion: 31 }) };
+  },
 };
 
 /** Set by the v20 → v21 migration: the loaded design's PWR_FLAG nets become powered. Never written. */
@@ -586,7 +592,8 @@ function simsFiles(files: FileMap, read: (path: string) => unknown): { sims?: un
   return {
     sims: Object.fromEntries(names.map((p) => {
       const name = p.slice("sims/".length, -".cir".length);
-      const m = meta[name] ?? {};
+      // "*": what a host says of the ones without a line of their own (a cell that came from elsewhere, Qixi Q0063).
+      const m = (Object.hasOwn(meta, name) ? meta[name] : Object.hasOwn(meta, "*") ? meta["*"] : undefined) ?? {};
       return [name, { uuid: m.uuid ?? `sim-${name}`, name, text: files[p]!, author: m.author ?? "human", ...(m.approved ? { approved: m.approved } : {}) }];
     })),
   };

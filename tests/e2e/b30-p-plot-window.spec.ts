@@ -59,7 +59,7 @@ test("one legend, Import with names first, per-strip zoom, Ctrl+wheel never the 
 
     await page.goto("/?design=fixture/sim_rc");
     await expect(page.locator(".conn-live")).toBeVisible();
-    await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
     const open = async () => {
       await page.evaluate((fileId) => window.dispatchEvent(new CustomEvent("zhinu-tab", { detail: { tab: "plot", fileId, title: "scope-a.csv" } })), fileId);
       await expect(page.locator(".plot-panel")).toHaveAttribute("data-traces", "2", { timeout: 15_000 });
@@ -82,7 +82,7 @@ test("one legend, Import with names first, per-strip zoom, Ctrl+wheel never the 
     const foot = plot.getByRole("toolbar", { name: "Plot" });
     const titles = async (group: string) => Promise.all(["X", "Y", "XY"].map(async (n) => (await foot.getByRole("group", { name: group }).getByRole("button", { name: n, exact: true }).getAttribute("title"))!));
     expect((await titles("Zoom lock")).map((s) => s.split(".")[0])).toEqual(["Shift+scroll", "Ctrl+scroll", "Scroll"]);
-    expect((await titles("Pan lock")).map((s) => s.split(".")[0])).toEqual(["Shift+drag", "Ctrl+drag", "Drag"]);
+    expect((await titles("Pan lock")).map((s) => s.split(".")[0])).toEqual(["Shift+drag", "Ctrl+drag", "Right-drag"]);
     await expect(foot.getByRole("button", { name: /^Measure/ })).toHaveAttribute("aria-keyshortcuts", "M");
 
     // Ctrl+wheel: only that strip's y, never the page's zoom (over the plot area and over its y axis).
@@ -146,7 +146,7 @@ test("one legend, Import with names first, per-strip zoom, Ctrl+wheel never the 
     await card.getByRole("button", { name: "Point cross" }).click();
     await card.getByRole("button", { name: "Join line" }).click();
     await expect.poll(() => view()?.styles["CH1"]).toEqual({ color: "#D55E00", marker: "cross", join: "line" });
-    expect(view()?.schemaVersion).toBe(6); // the current plot view version (C: 4, D0503; N: 5, D0502; P: 6, D0505)
+    expect(view()?.schemaVersion).toBe(7); // the current plot view version (C: 4, D0503; N: 5, D0502; P: 6, D0505)
     // One card at a time. The card opens beside the square, so CH2's square below it is clickable (batch 32 review fix:
     // it used to open under CH1's square, over CH2's).
     await tree.getByRole("button", { name: "Colour and style of CH2" }).click();
@@ -203,7 +203,7 @@ test("one legend, Import with names first, per-strip zoom, Ctrl+wheel never the 
     // Reopened: the source, its ticked column, the style and the measurement come back.
     await page.reload();
     await expect(page.locator(".conn-live")).toBeVisible();
-    await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
     // The window comes back with the layout, or is opened again; either way with the imported column.
     const back = page.locator(".plot-panel");
     await expect(back).toHaveAttribute("data-traces", "3", { timeout: 10_000 }).catch(async () => {
@@ -217,7 +217,7 @@ test("one legend, Import with names first, per-strip zoom, Ctrl+wheel never the 
     await page.locator(".settings-nav").getByRole("tab", { name: "Plot", exact: true }).click();
     const wheel = page.getByLabel("Wheel does", { exact: true });
     await expect(wheel).toHaveValue("zoom");
-    await expect(page.getByLabel("Drag does", { exact: true })).toHaveValue("pan");
+    await expect(page.getByLabel("Drag does", { exact: true })).toHaveValue("box");
     await wheel.selectOption("zoomY");
     await expect.poll(async () => (await c.call("prefs.get", {})).plotMouse).toEqual({ wheel: "zoomY" });
     await page.getByRole("button", { name: "Defaults" }).click();

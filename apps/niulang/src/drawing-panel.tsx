@@ -26,7 +26,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type CommandDef, KeyStrip, registerCommands, setSituation } from "@qixi/workbench";
 import { type DrawingAnswer, isStandardView, outlineOf, SCALES, scaleWords, type ViewPick } from "@niulang/core";
+import { inView as inCellView } from "@zhinu/core";
 import { useNiulang } from "./state.tsx";
+import { useFlatPointers } from "./people-pointers.tsx";
 
 /** The window's own keys (not rebindable yet: listed in the hotkey index through the commands below). */
 const KEYS = { dimension: "m", diameter: "enter", radius: "r", remove: "delete", svg: "s", pdf: "p", dxf: "x", fit: "f", section: "c", detail: "e", cutaway: "b", apply: "enter", vertical: "v", horizontal: "h", turn: "t", larger: "+", smaller: "-", same: "0", done: "escape" } as const;
@@ -34,26 +36,11 @@ type Key = keyof typeof KEYS;
 type Tool = "dimension" | "section" | "detail" | "cutaway";
 type P2 = [number, number];
 
-/** Open (or make) the open part's drawing: Shift+O and the 3D view's strip. */
-export async function openDrawingOfOpenPart(s: ReturnType<typeof useNiulang>) {
-  const item = s.model?.kind === "item" ? s.model.id : undefined;
-  if (!item) return s.setError(s.model ? "Drawings are of parts so far: open a part" : "Open a part first, then Shift+O makes its drawing");
-  await s.run("Making the drawing…", async () => {
-    const list = await s.client.call("niulang.drawing.list", { item });
-    const id = list[0]?.id ?? (await s.client.call("niulang.drawing.create", { item })).drawing.id;
-    window.dispatchEvent(new CustomEvent("niulang-panel", { detail: { id: `drawing:${id}`, params: { drawing: id } } }));
-  });
-}
-
-/** The 3D view's command for it (strip "niulang.idle", the hotkey index). */
-export function drawingCommands(s: () => ReturnType<typeof useNiulang>, key: string | undefined): CommandDef[] {
-  return [{ id: "view.drawing", title: "Drawing of this part: front, top, side and iso views, dimensions, PDF / DXF / SVG", short: "Drawing", where: "3D view", action: "drawing", kind: "view", words: ["drawing", "2d", "views", "print", "pdf", "dxf", "techdraw", "blueprint"], ...(key ? { key } : {}), strip: ["niulang.idle"], disabled: () => (s().model?.kind === "item" ? false : "Open a part first"), run: () => void openDrawingOfOpenPart(s()) }];
-}
-
 type Pick = { line: number; view: string; circle: boolean };
 
 export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitle(t: string): void }) {
   const s = useNiulang();
+  const others = useFlatPointers(`drawing:${id}`);
   const [a, setA] = useState<DrawingAnswer>();
   const [err, setErr] = useState<string>();
   const [tool, setTool] = useState<Tool | undefined>();
@@ -77,7 +64,7 @@ export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitl
   const load = () => call("niulang.drawing.get", { drawing: id }).then((r) => { setA(r); setErr(undefined); onTitle(`Drawing · ${r.drawing.title}`); }, (e: Error) => setErr(e.message));
   useEffect(() => { void load(); }, [id]);
   // The part or the drawing changed (the agent, another window, a feature edit): read it again.
-  useEffect(() => s.client.on("kbChanged", (c) => { if (c.paths.some((p) => p.includes("/views/3d/") || p.includes("/views/drawing/") || p.includes("/views/assembly/") || p.includes("/views/schematic/") || p.endsWith("drawings.json") || p.includes("/mechanical/") || p.endsWith(".step"))) void load(); }), [id]);
+  useEffect(() => s.client.on("kbChanged", (c) => { if (c.paths.some((p) => ["3d", "drawing", "assembly", "schematic"].some((v) => inCellView(p, v)) || p.endsWith("drawings.json") || p.includes("/mechanical/") || p.endsWith(".step"))) void load(); }), [id]);
 
   const situation = tool === "dimension" ? "niulang.drawing.dim" : tool === "section" ? "niulang.drawing.section" : tool === "cutaway" ? "niulang.drawing.cutaway" : tool ? "niulang.drawing.detail" : view ? "niulang.drawing.view" : "niulang.drawing";
   const viewOf = (v = view) => a?.views.find((x) => x.id === v);
@@ -148,8 +135,8 @@ export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitl
       d("apply", "Make it: a section upright (along a shaft seen from the side), a cut-away to the part's middle", "Make", ["niulang.drawing.section", "niulang.drawing.cutaway"], { disabled: () => (cut || outline ? false : tool === "cutaway" ? "Draw a loop first" : "Click where to cut first") }),
       d("vertical", "An upright cut", "Upright", ["niulang.drawing.section"], { disabled: () => (cut ? false : "Click where to cut first") }),
       d("horizontal", "A level cut", "Level", ["niulang.drawing.section"], { disabled: () => (cut ? false : "Click where to cut first") }),
-      d("larger", "The selected view's scale: the next larger standard one", "Larger", ["niulang.drawing.view"], { disabled: noView }),
-      d("smaller", "The selected view's scale: the next smaller standard one", "Smaller", ["niulang.drawing.view"], { disabled: noView }),
+      d("larger", "The selected view's scale: the next larger standard one", "Larger", ["niulang.drawing.view"], { again: true, disabled: noView }),
+      d("smaller", "The selected view's scale: the next smaller standard one", "Smaller", ["niulang.drawing.view"], { again: true, disabled: noView }),
       d("same", "The selected view's default scale (the sheet's; a detail: twice its parent's)", "Default scale", ["niulang.drawing.view"], { disabled: noView }),
       d("turn", "Look at the section from the other side", "Turn round", ["niulang.drawing.view"], { disabled: () => (picked?.kind === "section" ? false : "Select a section first") }),
       d("pdf", "Export PDF (next to the part)", "PDF", ["niulang.drawing"], { words: ["print", "export"] }),
@@ -226,8 +213,9 @@ export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitl
     setDrag([s]);
   }
   function move(e: React.PointerEvent) {
-    const s = drag && onSheet(e);
-    if (s) setDrag(tool === "detail" ? [drag[0]!, s] : [...drag, s]);
+    const s = onSheet(e);
+    others.point(s);
+    if (s && drag) setDrag(tool === "detail" ? [drag[0]!, s] : [...drag, s]);
   }
   function up() {
     if (!drag) return;
@@ -298,7 +286,7 @@ export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitl
     <div className="nl-drawing" ref={box} tabIndex={0} onKeyDown={key} onFocus={() => setSituation(situation)} data-testid="drawing-window">
       {err && <div className="nl-error" role="alert"><span className="level-fail">✕</span> {err}</div>}
       <div className="nl-drawing-sheet" onWheel={(e) => { if (e.ctrlKey) { e.preventDefault(); setZoom((z) => Math.min(8, Math.max(0.5, z * (e.deltaY < 0 ? 1.1 : 1 / 1.1)))); } }}>
-        {a && <div className="nl-drawing-stack" style={{ width: `${zoom * 100}%` }}><div ref={sheet} className={`nl-drawing-paper${tool ? " picking" : ""}${tool === "detail" || (tool === "cutaway" && !outline) ? " dragging" : ""}`} onClick={click} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(undefined)} dangerouslySetInnerHTML={{ __html: a.svg.replace(/ width="[\d.]+mm" height="[\d.]+mm"/, ' width="100%"') }} />
+        {a && <div className="nl-drawing-stack" style={{ width: `${zoom * 100}%` }}><div ref={sheet} className={`nl-drawing-paper${tool ? " picking" : ""}${tool === "detail" || (tool === "cutaway" && !outline) ? " dragging" : ""}`} onClick={click} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerLeave={() => others.point(undefined)} onPointerCancel={() => setDrag(undefined)} dangerouslySetInnerHTML={{ __html: a.svg.replace(/ width="[\d.]+mm" height="[\d.]+mm"/, ' width="100%"') }} />
           {/* What is being drawn: a detail's circle, a cut-away's loop, where a section goes through. */}
           {(drag || outline || cut) && <svg className="nl-drawing-ghost" viewBox={`0 0 ${a.sheet[0]} ${a.sheet[1]}`} aria-hidden="true">
             <g transform={`translate(0 ${a.sheet[1]}) scale(1 -1)`}>
@@ -307,13 +295,14 @@ export function DrawingPanel({ drawing: id, onTitle }: { drawing: string; onTitl
               {outline && <polygon points={outline.mark.map((p) => p.join(",")).join(" ")} />}
               {cut && <circle cx={cut.mark[0]} cy={cut.mark[1]} r={1.5} />}
             </g>
-          </svg>}</div>}
+          </svg>}
+          {others.layer((p) => ({ x: `${(p[0] / a.sheet[0]) * 100}%`, y: `${(1 - p[1] / a.sheet[1]) * 100}%` }))}</div>}
       </div>
       <div className="nl-drawing-info muted" data-testid="drawing-info">
         {note ?? a?.text}
         {lost.length > 0 && <span className="level-warn"> Lost: {lost.map((d) => `${d.id} (${d.why})`).join("; ")}</span>}
       </div>
-      <div className="nl-key-strip" data-testid="drawing-strip"><KeyStrip situation={situation} label={tool === "dimension" ? `Dimension${picks.length ? `: ${picks.length} picked` : ""}` : tool ? { section: "Section", detail: "Detail", cutaway: "Cut away" }[tool] : view ? (viewOf()?.title ?? "Cut-away") : "Drawing"} /></div>
+      <div className="nl-key-strip" data-testid="drawing-strip"><KeyStrip situation={situation} held={!!tool} label={tool === "dimension" ? `Dimension${picks.length ? `: ${picks.length} picked` : ""}` : tool ? { section: "Section", detail: "Detail", cutaway: "Cut away" }[tool] : view ? (viewOf()?.title ?? "Cut-away") : "Drawing"} /></div>
     </div>
   );
 }

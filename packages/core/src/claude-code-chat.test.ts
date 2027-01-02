@@ -1,6 +1,6 @@
 /** Claude Code in the Qixi chat (Qixi Q0015): the design-file guard, what a card says and covers, the settings handed over. */
 import { describe, expect, it } from "vitest";
-import { bashKind, claudeCodeModeInfo, claudeCodeSettings, cliMode, describePermission, folderWithin, guardedPath, offersFor, parseAlwaysFile, ruleCovers } from "./claude-code-chat.ts";
+import { bashKind, claudeCodeModeInfo, claudeCodeMoreThanUsual, claudeCodeSettings, cliMode, describePermission, folderWithin, guardedPath, offersFor, parseAlwaysFile, ruleCovers } from "./claude-code-chat.ts";
 
 const rel = (kb: string) => (p: string) => (p.startsWith(`${kb}/`) ? p.slice(kb.length + 1) : p.startsWith("/") ? undefined : p);
 
@@ -33,6 +33,26 @@ describe("bashKind (review fix 1)", () => {
   });
   it("the ask list, the session's socket and design files always ask", () => {
     for (const c of ["git push origin main", "curl https://x", "pnpm add left-pad", "pip install numpy", "wscat -c ws://localhost:5173/rpc", "printf x > /dev/tcp/127.0.0.1/5173", "cat _kb/agents.json", "ls projects/p/c/views/", "head knowledge.jsonl"]) expect(bashKind(c).warning, c).toBeTruthy();
+  });
+});
+
+describe("what only the person may allow or change (D0540)", () => {
+  it("arduino-cli asks every time, however it is called", () => {
+    for (const c of ["arduino-cli lib install DHT", "arduino-cli core install arduino:avr", "/usr/local/bin/arduino-cli lib install x", "~/bin/arduino-cli.exe lib upgrade", "env X=1 arduino-cli lib install x", "echo y | arduino-cli lib install x", "arduino-cli --config-file c.yaml lib install x", "'/a b/arduino-cli' lib install x", "arduino-cli \"lib\" install x", "arduino-cli \\\n lib install x", "arduino --install-library DHT", "arduino-ide --install-boards x"]) {
+      expect(bashKind(c), c).toEqual({ warning: expect.stringMatching(/installs something/) });
+    }
+    for (const c of ["arduino-cli upgrade", "arduino-cli update", "arduino-cli config set directories.user /x", "arduino-cli compile --profile p .", "arduino-cli compile -m p", "arduino-cli compile .", "arduino-cli daemon"]) expect(bashKind(c).warning, c).toMatch(/installs something/);
+    expect(claudeCodeSettings().permissions.ask).toEqual(expect.arrayContaining(["Bash(*arduino-cli*)"]));
+  });
+  it("Qixi's settings folder isn't written, and a command that names it warns", () => {
+    for (const c of ["cat ~/.config/zhinu/prefs.json", "ls /home/ann/.config/zhinu", "touch prefs.json", "ls $ZHINU_CONFIG_DIR"]) expect(bashKind(c).warning, c).toMatch(/Qixi's own settings/);
+    expect(bashKind("ls /srv/qixi-settings/x", ["/srv/qixi-settings/"]).warning).toMatch(/Qixi's own settings/);
+    for (const c of ["ls /srv/other", "ls /srv/qixi-settings-kb/x", "ls /srv/qixi-settings.old"]) expect(bashKind(c, ["/srv/qixi-settings"]).warning, c).toBeUndefined();
+    expect(bashKind("ls /srv/qixi-settings-kb /srv/qixi-settings", ["/srv/qixi-settings"]).warning).toMatch(/settings/);
+    expect(bashKind("ls ~/.config/zhinu-notes").warning).toBeUndefined();
+    const s = claudeCodeSettings("/kb", ["/srv/qixi-settings"]).permissions;
+    for (const t of ["Edit", "Write", "NotebookEdit"]) expect(s.deny).toEqual(expect.arrayContaining([`${t}(~/.config/zhinu/**)`, `${t}(//srv/qixi-settings/**)`]));
+    expect(s.ask).toEqual(expect.arrayContaining(["Bash(*.config/zhinu*)", "Bash(*/srv/qixi-settings/*)", "Bash(*/srv/qixi-settings)"]));
   });
 });
 
@@ -78,4 +98,16 @@ it("hands Claude Code deny rules for design files (relative and absolute) and as
   // Claude Code's own name for Ask (review fix 2).
   expect(cliMode("manual")).toBe("default");
   expect(cliMode("auto")).toBe("auto");
+});
+
+it("a chat says under its box that it lets more through than usual (Q0087)", () => {
+  for (const m of ["manual", "acceptEdits", "auto", "plan"] as const) expect(claudeCodeMoreThanUsual(m, m)).toBe(false);
+  expect(claudeCodeMoreThanUsual("auto", "manual")).toBe(true);
+  expect(claudeCodeMoreThanUsual("auto", "acceptEdits")).toBe(true); // commands go ahead too
+  expect(claudeCodeMoreThanUsual("acceptEdits", "auto")).toBe(true); // every edit, unjudged
+  expect(claudeCodeMoreThanUsual("acceptEdits", "plan")).toBe(true);
+  for (const usual of ["auto", "acceptEdits", "plan", "manual"] as const) {
+    expect(claudeCodeMoreThanUsual("manual", usual)).toBe(false);
+    expect(claudeCodeMoreThanUsual("plan", usual)).toBe(false);
+  }
 });

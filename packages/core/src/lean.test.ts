@@ -8,7 +8,7 @@ const sheet = (file: string, kicad: boolean): SheetDoc => ({
   ...(kicad ? { kicad: { head: ["(version 1)"], libSymbols: { "Device:R": "(symbol …)" }, items: { u1: "(symbol …)" }, passthrough: [] } } : {}),
 });
 const project = (): Project => ({
-  schemaVersion: 30, name: "t", rootFile: "a.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+  schemaVersion: 31, name: "t", rootFile: "a.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
   sheets: { "a.kicad_sch": sheet("a.kicad_sch", true), "b.kicad_sch": sheet("b.kicad_sch", false) },
 } as Project);
 

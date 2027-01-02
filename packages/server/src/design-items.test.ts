@@ -93,11 +93,11 @@ describe("cell.items", () => {
     await c.call("cell.open", { id: ITEMS_DESIGNS.pkg });
     const tool = TOOLS.find((t) => t.name === "cell_items")!;
     const text = (await tool.run({} as never, { call: (m, p) => c.call(m, p), project: async () => (await c.call("state.get", {}))?.project })) as string;
-    expect(text).toMatch(/hub_package \(my\/hub_package\): package · 4-layer substrate/);
+    expect(text).toMatch(/hub_package \(hub_package\): package · 4-layer substrate/);
     expect(text).toMatch(/- Package layout \(4-layer substrate\)/);
-    expect(text).toMatch(/usb_phy \[cell ▸\] \(GF180MCU\) = cell my\/usb_phy/);
+    expect(text).toMatch(/usb_phy \[cell ▸\] \(GF180MCU\) = cell usb_phy/);
     expect(text.indexOf("- Schematic")).toBeLessThan(text.indexOf("- Package layout"));
-    expect(text).toMatch(/Other cells:\n.*amp_core \(my\/amp_core\): IC · GF180MCU/);
+    expect(text).toMatch(/Other cells:\n.*amp_core \(amp_core\): IC · GF180MCU/);
   });
 });
 
@@ -120,7 +120,7 @@ describe("the design's own board and its fab files", () => {
 
   it("a fab folder (a zip of Gerbers + drill, as JLC's package keeps them) reads back as a board with its drill table", async () => {
     const { mkdirSync, readFileSync, writeFileSync } = await import("node:fs");
-    const { writeFabFiles } = await import("@zhinu/board");
+    const { writeFabFiles } = await import("@zhinu/board/fab");
     const { importKicadLayout } = await import("@zhinu/kicad-io");
     const { writeZip } = await import("./zip.ts");
     const { fabView } = await import("./fab-view.ts");

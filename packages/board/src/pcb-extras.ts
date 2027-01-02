@@ -29,7 +29,7 @@ export const ZONE_CONNECT_CODES: readonly ZoneConnect[] = ["none", "thermal", "f
 export const LENGTH_KEYS = new Set([
   "clearance", "minWidth", "thermalGap", "spokeWidth", "cornerRadius", "thickness", "gap", "pitch",
   "maskMargin", "pasteMargin", "thermalWidth", "dieLength", "x", "y", "w", "h", "size",
-  "padToMask", "maskMinWidth", "padToPaste",
+  "padToMask", "maskMinWidth", "padToPaste", "maxLength", "maxWidth",
 ]);
 /** Keys holding areas (mm² ↔ nm²). */
 export const AREA_KEYS = new Set(["islandMinArea"]);
@@ -77,8 +77,18 @@ const settings = <L extends z.ZodTypeAny>(len: L) => {
     placement: z.object({ enabled: z.boolean(), sheet: z.string().optional(), componentClass: z.string().optional() }).optional(),
     /** KiCad 5 fills: the fill polygons are outlines stroked with `minWidth` (no (filled_areas_thickness no) in the file); KiCad inflates them on reading. KiCad-only. */
     strokedFill: z.boolean().optional(),
-    /** A teardrop made as a zone (KiCad-only). */
+    /** A teardrop, kept as a zone as KiCad keeps it: at a pad or via, or where a track gets wider (D0551). */
     teardrop: z.enum(["padvia", "track_end"]).optional(),
+    /** What Zhinü made the teardrop with (D0551), so it is made again the same way; absent on one read from KiCad. */
+    teardropShape: z
+      .object({
+        /** Length and width as parts of the pad's or via's size (TEARDROP_PARAMETERS m_BestLengthRatio, m_BestWidthRatio), and their limits (0: none). */
+        lengthRatio: z.number(), widthRatio: z.number(), maxLength: len, maxWidth: len,
+        /** No teardrop on a track wider than this part of the pad (m_WidthtoSizeFilterRatio). */
+        widthFilter: z.number(),
+        curved: z.boolean(), twoTracks: z.boolean(), padsInZones: z.boolean(),
+      })
+      .optional(),
   });
 
   const padCorner = {

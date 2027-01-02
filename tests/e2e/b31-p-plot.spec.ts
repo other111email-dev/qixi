@@ -66,7 +66,7 @@ test("names with badges, colours that stay, Alias, chips above the strip at 400 
   await daytime(page);
   await page.goto("/?design=fixture/sim_rc");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
   await openPlot(page, path, "bench.csv");
   const plot = page.locator(".plot-panel");
   await expect(plot).toHaveAttribute("data-traces", "8", { timeout: 15_000 });
@@ -104,7 +104,7 @@ test("names with badges, colours that stay, Alias, chips above the strip at 400 
   await expect(chip.locator(".plot-alias")).toHaveText("feedback");
   await expect(chip).not.toContainText("/amp/FB");
   await expect(chip).toHaveAttribute("title", /^feedback\n\/amp\/FB\n/);
-  await expect.poll(() => (existsSync(viewFile) ? (JSON.parse(readFileSync(viewFile, "utf8")) as { schemaVersion: number; aliases?: Record<string, string> }) : undefined), { timeout: 10_000 }).toMatchObject({ schemaVersion: 6, aliases: { "V(/amp/FB)": "feedback" } });
+  await expect.poll(() => (existsSync(viewFile) ? (JSON.parse(readFileSync(viewFile, "utf8")) as { schemaVersion: number; aliases?: Record<string, string> }) : undefined), { timeout: 10_000 }).toMatchObject({ schemaVersion: 7, aliases: { "V(/amp/FB)": "feedback" } });
 
   // f1: the window is reported; view.plot by its id reaches it, no second window opens.
   const bot = await connectSession(RPC, agent, WebSocket as never);
@@ -121,7 +121,7 @@ test("names with badges, colours that stay, Alias, chips above the strip at 400 
   // f4: the page opens another cell; the Plot stays as it was.
   const treeText = await tree.innerText();
   await page.evaluate(() => window.dispatchEvent(new CustomEvent("zhinu-open-cell-front", { detail: { cell: "fixture/rc_filter" } })));
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await expect(plot).toHaveAttribute("data-traces", "8");
   expect(await plot.getByRole("tree", { name: "Signals" }).innerText()).toBe(treeText);
   await expect(plot.getByText("isn't in the cell any more")).toHaveCount(0);
@@ -136,7 +136,9 @@ test("names with badges, colours that stay, Alias, chips above the strip at 400 
   if ((await max.getAttribute("aria-pressed")) !== "true") await max.click();
   await expect(max).toHaveAttribute("aria-pressed", "true");
   await page.setViewportSize({ width: 400, height: 800 });
-  await expect(max).toHaveAttribute("aria-pressed", "true");
+  // The window in front fills a page this narrow: there is no title and no Maximise any more (Qixi Q0126).
+  await expect(page.locator(".phone-foot")).toBeVisible();
+  await expect(plot).toBeVisible();
   await expect(plot).toHaveAttribute("data-strips", "2");
   const overlaps = await plot.evaluate((el) => {
     const out: string[] = [];
@@ -170,7 +172,7 @@ test("f5: a run's out.raw reads as its own cell's, whatever cell is open", async
   await daytime(page);
   // Another cell open on the page.
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await openPlot(page, path!, f.label ?? "run");
   const plot = page.locator(".plot-panel");
   await expect(plot).not.toHaveAttribute("data-traces", "0", { timeout: 15_000 });
@@ -196,7 +198,7 @@ test("a family (the Simulation window's Plot all, D0504): every point's file is 
   const id = (k: number) => `disk:workspace:${DIR}-family/p${k}.csv`;
   await daytime(page);
   await page.goto("/?design=fixture/sim_rc");
-  await expect(page.locator('.app[data-design="fixture/sim_rc"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/sim_rc"], [data-design="sim_rc"])')).toBeVisible({ timeout: 15_000 });
   await page.evaluate((ids) => window.dispatchEvent(new CustomEvent("zhinu-tab", { detail: { tab: "plot", fileId: ids[0], family: ids.slice(1), title: "Plot all" } })), [id(1), id(2), id(3)]);
   const plot = page.locator(".plot-panel");
   await expect(plot).toHaveAttribute("data-shown", "3", { timeout: 15_000 });
@@ -224,7 +226,7 @@ test("review fix 1: a saved view's source kept as a file of the open cell (befor
   await daytime(page);
   // Another cell open on the page.
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   await openPlot(page, pathA!, "run a");
   const plot = page.locator(".plot-panel");
   await expect(plot.locator('.plot-chip[data-signal="b:V(/OUT)"]')).not.toHaveClass(/loading/, { timeout: 15_000 });

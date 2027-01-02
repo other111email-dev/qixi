@@ -31,7 +31,7 @@ let prefsBefore: Prefs | undefined;
 const made: string[] = [];
 test.afterEach(async () => {
   if (c) {
-    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+    if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
     for (const path of made) await c.call("files.delete", { paths: [path], root: "kb", why: "b32-g6 spec cleanup", confirm: true, name: path.split("/").pop()! }).catch(() => undefined);
   }
   made.length = 0;
@@ -66,11 +66,11 @@ async function onSheet(page: Page, p: { x: number; y: number }) {
 /** The Y harness demo: four cells from netlists, placed as parts, linked with link_connectors (one line per pair). */
 async function yHarness(cl: SessionClient, tag: string) {
   const name = (n: string) => `g6${tag}_${n}`;
-  await cl.call("cell.importNetlist", { name: name("boarda"), text: part("J1", "Trunk") + part("U1", "MCU") + TRUNK.map((n, i) => net(n, `J1-${i + 1}`, `U1-${i + 1}`)).join("") });
+  await cl.call("cell.importNetlist", { another: true, name: name("boarda"), text: part("J1", "Trunk") + part("U1", "MCU") + TRUNK.map((n, i) => net(n, `J1-${i + 1}`, `U1-${i + 1}`)).join("") });
   // The harness: J1 (8) to J2 (the first 2) and J3 (the other 6), wire by wire.
-  await cl.call("cell.importNetlist", { name: name("harness"), text: part("J1", "trunk") + part("J2", "to B") + part("J3", "to C") + TRUNK.map((n, i) => net(n, `J1-${i + 1}`, i < 2 ? `J2-${i + 1}` : `J3-${i - 1}`)).join("") });
-  await cl.call("cell.importNetlist", { name: name("boardb"), text: part("J1", "Pwr") + part("U1", "Reg") + TRUNK.slice(0, 2).map((n, i) => net(n, `J1-${i + 1}`, `U1-${i + 1}`)).join("") });
-  await cl.call("cell.importNetlist", { name: name("boardc"), text: part("J1", "Bus") + part("U1", "Sensor") + TRUNK.slice(2).map((n, i) => net(n, `J1-${i + 1}`, `U1-${i + 1}`)).join("") });
+  await cl.call("cell.importNetlist", { another: true, name: name("harness"), text: part("J1", "trunk") + part("J2", "to B") + part("J3", "to C") + TRUNK.map((n, i) => net(n, `J1-${i + 1}`, i < 2 ? `J2-${i + 1}` : `J3-${i - 1}`)).join("") });
+  await cl.call("cell.importNetlist", { another: true, name: name("boardb"), text: part("J1", "Pwr") + part("U1", "Reg") + TRUNK.slice(0, 2).map((n, i) => net(n, `J1-${i + 1}`, `U1-${i + 1}`)).join("") });
+  await cl.call("cell.importNetlist", { another: true, name: name("boardc"), text: part("J1", "Bus") + part("U1", "Sensor") + TRUNK.slice(2).map((n, i) => net(n, `J1-${i + 1}`, `U1-${i + 1}`)).join("") });
   const sys = await cl.call("cell.create", { name: name("system") });
   const items = await cl.call("system.items", {});
   for (const it of items.filter((i) => i.name.startsWith(`g6${tag}_`))) if (it.id) made.push(await folderOf(cl, it.id));
@@ -165,9 +165,9 @@ async function onDrawing(page: Page, p: { x: number; y: number }) {
 test("the harness's Make a symbol… gives J1 (8), J2 (2), J3 (6); D<0:7> with Pin makes a connector pin; Fill with Bus, then Undo", async ({ page }) => {
   const cl = await connect();
   const tag = Date.now().toString(36);
-  const { designId: id } = await cl.call("cell.importNetlist", { name: `g6${tag}_harness`, text: part("J1", "trunk") + part("J2", "to B") + part("J3", "to C") + TRUNK.map((n, i) => net(n, `J1-${i + 1}`, i < 2 ? `J2-${i + 1}` : `J3-${i - 1}`)).join("") });
+  const { designId: id } = await cl.call("cell.importNetlist", { another: true, name: `g6${tag}_harness`, text: part("J1", "trunk") + part("J2", "to B") + part("J3", "to C") + TRUNK.map((n, i) => net(n, `J1-${i + 1}`, i < 2 ? `J2-${i + 1}` : `J3-${i - 1}`)).join("") });
   made.push(await folderOf(cl, id));
-  await cl.call("prefs.set", { prefs: { workspace: { zhinu: [id] } } as Prefs });
+  await cl.call("prefs.set", { prefs: { workspace: { cells: [id] } } as Prefs });
   if (SHOTS) await page.setViewportSize({ width: 1500, height: 950 });
   await openCell(page, id);
   await page.getByRole("tab", { name: "Workspace" }).click();

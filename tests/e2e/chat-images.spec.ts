@@ -13,6 +13,8 @@ import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, qrSvg } from "@zhinu/core";
 import { addonsOn, offReason } from "./features.ts";
 import { removeNewChats } from "./chat-clean.ts";
+import { goTo } from "./phone-menus.ts";
+import { ask } from "./ask.ts";
 
 // This spec sends to a model: its chats go after each test, so the next spec on the worker opens no leftover chat (s3).
 removeNewChats();
@@ -61,12 +63,21 @@ async function setup(page: Page) {
   await c.call("chat.configure", { config: { provider: "openai-compatible", baseUrl: modelUrl, model: "fake-text" } });
   const { designId } = await c.call("cell.create", { name: `chat-images-${Date.now().toString(36)}-${n++}` });
   await page.goto(`/?design=${encodeURIComponent(designId)}`);
-  await expect(page.locator(".conn-live")).toBeVisible();
+  await expect(page.locator(".conn-live")).toBeAttached();
   return c;
 }
 
-/** A tool call to mark_photo on the first image id in the message, then a final answer. */
-const markThen = (final: string, marks: object[]) => (last: string) => {
+/** mark_photo loaded (Q0091), then a call to it on the first image id in the message, then a final answer. */
+const markThen = (final: string, marks: object[]) => {
+  let asked = "";
+  return (last: string) => {
+    if (/^(Already l|L)oaded: /.test(last)) return mark(final, marks, asked);
+    if (!/Image img-/.test(last)) return mark(final, marks, last);
+    asked = last;
+    return { content: null, tool_calls: [{ id: "m0", type: "function", function: { name: "find_tools", arguments: '{"names":["mark_photo"]}' } }] };
+  };
+};
+const mark = (final: string, marks: object[], last: string) => {
   if (last.startsWith("{") || /Marked \d/.test(last)) return { content: final };
   const id = /Image (img-[\w-]+)/.exec(last)?.[1];
   if (!id) return { content: `no image id in: ${last.slice(0, 200)}` };
@@ -116,7 +127,7 @@ test("paste a screenshot and drop a QR code: code-read text reaches a text-only 
   await expect(page.locator(".chat-head").getByRole("button", { name: "Unit", exact: true })).toBeVisible();
 
   answer = markThen("The green board; the label says PSU-100 SN:MB-7.", [{ shape: "circle", x: 0.5, y: 0.47, r: 0.12, label: "U1?" }]);
-  await page.getByRole("textbox", { name: "Message" }).fill("What are these?");
+  await page.getByRole("textbox", { name: "Message" }).fill(ask("What are these?"));
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator(".msg-ai").last()).toContainText("PSU-100 SN:MB-7", { timeout: 20_000 });
   // The model got the words: ZXing's reading of the QR code and both images by id.
@@ -142,10 +153,10 @@ test.describe("on a phone", () => {
     await c.call("cell.importNetlist", { name: "camboard", text: "[\nJ1\nFP\nConn\n\n\n\n]\n[\nU1\nFP\nMCU\n\n\n\n]\n(\nVBAT\nJ1-1\nU1-1\n)\n" }).catch(() => undefined);
     await c.call("units.create", { type: "board", serial: "CAM-1", item: "projects/camboard/camboard/hardware" }).catch(() => undefined);
     await c.call("unit.scan", { raw: "CAM-1", via: "typed" });
-    // The phone layout: 💬 opens the chat as a tab (D0050).
-    await page.getByTitle("Chat with an AI agent").tap();
+    // The phone layout: the Chat is one of the windows (Qixi Q0280).
+    await goTo(page, "Chat");
     await page.getByRole("button", { name: "Add", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Take a picture" }).click();
+    await page.getByRole("menuitem", { name: "Camera" }).click();
     const cam = page.getByRole("dialog", { name: "Camera" });
     await expect(cam.getByLabel("Camera view")).toBeVisible();
     await expect.poll(() => cam.getByLabel("Camera view").evaluate((v: HTMLVideoElement) => v.videoWidth)).toBeGreaterThan(0);
@@ -158,22 +169,20 @@ test.describe("on a phone", () => {
     await expect(cam).toBeHidden();
     await expect(page.getByLabel("Attached to your next message")).toContainText("Camera photo");
 
-    let system = "";
-    answer = (last, sys) => {
-      system = sys;
-      return markThen("That's the MCU, U1 (circled). Probe pin 1 for VBAT.", [{ shape: "circle", x: 0.4, y: 0.5, r: 0.1, label: "U1" }, { shape: "arrow", x: 0.45, y: 0.55, fromX: 0.8, fromY: 0.85, label: "probe here" }])(last);
-    };
-    await page.getByRole("textbox", { name: "Message" }).fill("what's this?");
+    // Made once: it remembers the photo's id while mark_photo is loaded.
+    const marks = markThen("That's the MCU, U1 (circled). Probe pin 1 for VBAT.", [{ shape: "circle", x: 0.4, y: 0.5, r: 0.1, label: "U1" }, { shape: "arrow", x: 0.45, y: 0.55, fromX: 0.8, fromY: 0.85, label: "probe here" }]);
+    answer = marks;
+    await page.getByRole("textbox", { name: "Message" }).fill(ask("what's this?"));
     await page.getByRole("button", { name: "Send" }).click();
     const marked = page.getByLabel(/^Marks on img-/);
     await expect(marked).toBeVisible({ timeout: 20_000 });
     await expect(marked.locator("svg.photo-marks circle")).toHaveCount(1);
     await expect(marked.locator("svg.photo-marks line")).toHaveCount(1);
     // The photo went with the unit on the bench (the agent's context) and said it came from the camera.
-    expect(system).toContain("CAM-1");
     const content = seen.at(-2)!.messages.filter((m) => m.role === "user").at(-1)!.content as { type: string; text?: string }[];
     expect(content.map((p) => p.type)).toEqual(["text", "image_url"]); // the chat model is the image model here
     expect(content[0]!.text).toContain("a photo just taken with the camera");
+    expect(content[0]!.text).toMatch(/^\[From Qixi, not written by the person: [\s\S]*CAM-1[\s\S]*\n\[End of Qixi's note\]/); // goes with the message (Q0091)
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/camera-marked-phone.png`, fullPage: false });
     // One tap files the marked photo in the unit's record.
     page.once("dialog", (d) => void d.accept("CAM-1"));

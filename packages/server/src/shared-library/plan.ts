@@ -11,6 +11,7 @@ import { parseFrontMatter } from "@zhinu/kb";
 import { isInside } from "@zhinu/kb-host";
 import { z } from "zod";
 import { fileHash, type Incoming } from "./digest.ts";
+import { keepVersion, versionIn } from "./versions.ts";
 
 export const SHARED_LIBRARY = "shared";
 export const SHARED_FOLDER = `libraries/${SHARED_LIBRARY}`;
@@ -84,7 +85,16 @@ const WORDS: [RegExp, string][] = [
   [/^README\.md$/, "its page"], [/^views\/symbol\//, "symbol"], [/^views\/layout\//, "footprint"], [/^views\/(3d|assembly)\//, "3D shape"],
   [/^views\/datasheet\//, "datasheet numbers"], [/^views\/models\//, "simulation model"], [/^knowledge\//, "knowledge"],
 ];
-const inWords = (paths: Iterable<string>) => [...new Set([...paths].map((p) => WORDS.find(([re]) => re.test(p))?.[1] ?? p))];
+export const inWords = (paths: Iterable<string>) => [...new Set([...paths].map((p) => WORDS.find(([re]) => re.test(p))?.[1] ?? p))];
+
+/** From which version to which, each one's line, and what is wrong with the one here. */
+function versionsSaid(part: Incoming["parts"][string], from: number | undefined): Partial<SharedPartChange> {
+  const mistake = part.versions.find((v) => v.version === from && v.mistake)?.mistake;
+  return {
+    version: part.version, ...(from !== undefined ? { from } : {}), ...(mistake ? { mistake } : {}),
+    changes: part.versions.filter((v) => from === undefined ? v.version === part.version : v.version > from).map(({ version, note }) => ({ version, ...(note ? { note } : {}) })),
+  };
+}
 
 interface Step { change: SharedPartChange; write: string[]; remove: string[] }
 /** `readmeSame`: the library's own README is here as it comes now. */
@@ -137,7 +147,12 @@ export function planShared(kb: string, inc: Incoming, record: SharedRecord | und
     const differs = all.filter((p) => disk.files.get(p) !== part.files[p]);
     const dropped = [...disk.files].filter(([p, h]) => part.files[p] === undefined && (base?.[p] === h || half?.[p] === h)).map(([p]) => p);
     if (edited.length || missing.length) add({ ...said, change: "yours", why: base ? `edited here: ${inWords([...edited, ...missing]).join(", ")}` : "it was here before, and isn't the same" });
-    else if (differs.length || dropped.length) add({ ...said, change: "changed", what: inWords([...differs, ...dropped]) }, differs, dropped);
+    else if (differs.length || dropped.length) {
+      // A released version never changes (Q0573): designs would change with it, without anyone saying so. A take that stopped partway isn't one.
+      const from = versionIn(join(dir, name));
+      if (!half && from !== undefined && part.version <= from) add({ name, change: "refused", why: `it changed in the library without a new version (still ${part.version}), so yours stays. To have the library's, delete yours and get it again` });
+      else add({ ...said, change: "changed", what: inWords([...differs, ...dropped]), ...versionsSaid(part, half ? undefined : from) }, differs, dropped);
+    }
     else add({ ...said, change: "same", ...(!base || half || all.some((p) => base[p] !== part.files[p]) ? { adopt: true } : {}) });
   }
   for (const r of inc.refused) add({ name: r.name, change: "refused", why: r.why });
@@ -174,6 +189,8 @@ export function takeShared(kb: string, inc: Incoming, plan: Plan, steps: readonl
     const was = Object.hasOwn(parts, name) ? parts[name] : undefined;
     parts[name] = { commit: was?.commit ?? inc.commit, files: change === "deleted" ? {} : (was?.files ?? {}), taking: { ...inc.parts[name]!.files } };
   }
+  // Designs made with the version that is here go on with it.
+  for (const { change: { name, change } } of steps) if (change === "changed" && record && Object.hasOwn(record.parts, name)) keepVersion(kb, name, record.parts[name]!.files);
   save(record?.readme);
   for (const { change: { name }, write, remove } of steps) {
     const part = inc.parts[name]!;

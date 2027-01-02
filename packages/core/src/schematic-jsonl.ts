@@ -23,7 +23,8 @@
  */
 import type { HistoryBatch } from "./history.ts";
 import type { KicadSheetExtras, Label, LibSymbol, Point, Project, SheetDoc, SheetRef, SymbolInstance, TextStyle, Wire } from "./model.ts";
-import type { PartBinding } from "./library-stack.ts";
+import type { DesignLibraries, PartBinding } from "./library-stack.ts";
+import type { PartFootprint } from "./part-footprint.ts";
 import type { Actor, Provenance } from "./provenance.ts";
 import { computeNetlist } from "./connectivity.ts";
 import { pinKeys } from "./knowledge-jsonl.ts";
@@ -99,11 +100,11 @@ export function pageIds(files: readonly string[]): Record<string, string> {
 const actorLine = (a: Actor): Record<string, unknown> =>
   a.kind === "human"
     ? { by: a.id, ...(a.role ? { role: a.role } : {}) }
-    : { by: a.model, agent: { id: a.id, provider: a.provider }, ...(a.onBehalfOf ? { for: a.onBehalfOf } : {}), ...(a.role ? { role: a.role } : {}) };
+    : { by: a.model, agent: { id: a.id, provider: a.provider }, ...(a.onBehalfOf ? { for: a.onBehalfOf } : {}), ...(a.askedBy ? { asked: a.askedBy } : {}), ...(a.role ? { role: a.role } : {}) };
 function actorOf(l: Record<string, unknown>): Actor {
   const role = l.role as Actor["role"];
   const ag = l.agent as { id: string; provider: string } | undefined;
-  if (ag) return { kind: "agent", id: ag.id, model: String(l.by), provider: ag.provider, ...(l.for ? { onBehalfOf: String(l.for) } : {}), ...(role ? { role } : {}) };
+  if (ag) return { kind: "agent", id: ag.id, model: String(l.by), provider: ag.provider, ...(l.for ? { onBehalfOf: String(l.for) } : {}), ...(l.asked ? { askedBy: l.asked as { name: string; message?: string } } : {}), ...(role ? { role } : {}) };
   return { kind: "human", id: String(l.by), ...(role ? { role } : {}) };
 }
 const sameActor = (a: Actor, b: Actor) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
@@ -259,7 +260,7 @@ function partOf(id: string, l: Record<string, unknown>, rootPath: string): Symbo
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The other objects. Kinds: part, power, wire, bus, bus-entry, junction, no-connect, label, global-label, hier-label,
-// sheet, text, drawing, symbol (a library symbol copy), prov (provenance of something that isn't a line here).
+// sheet, text, drawing, symbol (a library symbol copy), footprint (one the design carries, v31, D0556), prov (provenance of something that isn't a line here).
 
 const LABEL_KIND: Record<Label["kind"], string> = { local: "label", global: "global-label", hierarchical: "hier-label" };
 const LABEL_OF: Record<string, Label["kind"]> = { label: "local", "global-label": "global", "hier-label": "hierarchical" };
@@ -456,7 +457,7 @@ export const historyLine = (b: HistoryBatch, position = 0): Record<string, unkno
   id: batchId(b, position), at: b.from, by: b.actor, changes: b.changes, ...(b.to !== b.from ? { to: b.to } : {}), ...(b.area ? { area: b.area } : {}),
 });
 const batchOf = (l: Record<string, unknown>): HistoryBatch => ({
-  id: String(l.id), batch: 0, from: String(l.at), to: String(l.to ?? l.at), actor: l.by as Actor, changes: (l.changes as HistoryBatch["changes"]) ?? [], ...(l.area ? { area: l.area as "layout" } : {}),
+  id: String(l.id), batch: 0, from: String(l.at), to: String(l.to ?? l.at), actor: l.by as Actor, changes: (l.changes as HistoryBatch["changes"]) ?? [], ...(l.area ? { area: l.area as "layout" | "files" } : {}),
 });
 
 /** `schematic.jsonl`'s spec for the shared writer (Q0011), kept with the other formats' in `@zhinu/kb` (the merge driver reads it there). */
@@ -527,7 +528,7 @@ export function writeSchematic(project: Project, history: readonly HistoryBatch[
   const plan = idPlan(project);
   const lines: Line[] = [];
   const withProv = new Set<string>();
-  const bindings = { ...(project.libraries?.bindings ?? {}) };
+  const bindings = { ...(project.libraries?.bindings ?? {}) }, orderFor = project.libraries?.orderFor ?? {};
   let rounded = 0;
   const count = (...mm: number[]) => { for (const v of mm) if (!onIuGrid(v)) rounded++; };
   const out: Record<string, string> = {};
@@ -552,7 +553,7 @@ export function writeSchematic(project: Project, history: readonly HistoryBatch[
       const power = (doc.libSymbols[s.libId]?.power ?? "none") !== "none";
       const b = bindings[s.uuid];
       delete bindings[s.uuid];
-      add("symbols", s.uuid, "", power ? "power" : "part", { ...partLine(s, { rootPath, power }), ...(b ? bindingLine(b) : {}) });
+      add("symbols", s.uuid, "", power ? "power" : "part", { ...partLine(s, { rootPath, power }), ...(b ? bindingLine(b) : {}), ...(isEmpty(orderFor[s.uuid] ?? {}) ? {} : { orderFor: orderFor[s.uuid] }) });
     }
     const wireLike = (arr: "wires" | "buses", kind: string, w: Wire) => { count(w.a.x, w.a.y, w.b.x, w.b.y); add(arr, w.uuid, `w:${hash8(JSON.stringify([kind, xy(w.a), xy(w.b)]))}`, kind, { a: xy(w.a), b: xy(w.b) }); };
     for (const w of doc.wires) wireLike("wires", "wire", w);
@@ -582,6 +583,8 @@ export function writeSchematic(project: Project, history: readonly HistoryBatch[
     if (withProv.has(id) || onKnowledgeLines.has(id)) continue;
     lines.push({ id: plan.prov[id] ?? id, kind: "prov", prov: provLine(project.provenance[id]!) });
   }
+  // Footprints the design carries (v31, D0556): millimetres as they are, as a library symbol's copy.
+  for (const id of Object.keys(project.libraries?.footprints ?? {}).sort()) lines.push({ id: `~fp:${id}`, kind: "footprint", ...(sortKeys(project.libraries!.footprints![id]) as object) });
   // Open merge conflict records (Q0011): carried unchanged until someone decides them.
   for (const c of project.schematicConflicts ?? []) lines.push(c as Line);
 
@@ -704,6 +707,8 @@ export function readSchematic(files: Record<string, string>, maxVersion: number)
   const ids = pageIds(pages.map((p) => String(p.file)));
   for (const p of pages) {
     const file = String(p.file);
+    // As a key it would be what every object inherits from, not a page.
+    if (file === "__proto__") throw new Error("The schematic has a page that can't be read");
     const id = one ? undefined : String(p.id);
     pageOfId.set(id, file);
     const copy = copies.get(one ? ids[file]! : String(p.id));
@@ -727,6 +732,7 @@ export function readSchematic(files: Record<string, string>, maxVersion: number)
   const conflicts: Record<string, unknown>[] = [];
   const provenance: Record<string, Provenance> = {};
   const bindings: Record<string, PartBinding> = { ...((header.bindings as Record<string, PartBinding>) ?? {}) };
+  const footprints: Record<string, PartFootprint> = {}, orderFor: NonNullable<DesignLibraries["orderFor"]> = {};
   const lineIds: Record<string, Partial<Record<Ordered, string[]>>> = {};
   const strip = (id: string, page: string | undefined) => {
     const at = id.indexOf("@");
@@ -745,6 +751,11 @@ export function readSchematic(files: Record<string, string>, maxVersion: number)
       provenance[strip(id, "prov")] = provOf(l.prov as Record<string, unknown>);
       continue;
     }
+    if (kind === "footprint") {
+      const { id: _i, kind: _k, ...fp } = l;
+      footprints[id.slice("~fp:".length)] = fp as unknown as PartFootprint;
+      continue;
+    }
     let file = pageOfId.get(l.page === undefined ? undefined : String(l.page));
     if (file === undefined || !sheets[file]) {
       if (!(one && l.page !== undefined && String(l.page) === onePage)) strayed.set(String(l.page ?? "(none)"), (strayed.get(String(l.page ?? "(none)")) ?? 0) + 1);
@@ -759,6 +770,7 @@ export function readSchematic(files: Record<string, string>, maxVersion: number)
         doc.symbols.push(partOf(uuid!, l, rootPath));
         const b = bindingOf(l);
         if (b) bindings[uuid!] = b;
+        if (l.orderFor) orderFor[uuid!] = l.orderFor as (typeof orderFor)[string];
         seen("symbols");
         break;
       }
@@ -806,7 +818,7 @@ export function readSchematic(files: Record<string, string>, maxVersion: number)
     warnings,
     provenance: sortKeys(provenance) as Record<string, Provenance>,
     ...(conflicts.length ? { schematicConflicts: conflicts } : {}),
-    ...(libs || !isEmpty(bindings) ? { libraries: { stack: libs?.stack ?? [{ library: "generic", policy: "prefer" }], bindings: sortKeys(bindings), ...(libs?.style ? { style: libs.style } : {}) } } : {}),
+    ...(libs || !isEmpty(bindings) || !isEmpty(footprints) || !isEmpty(orderFor) ? { libraries: { stack: libs?.stack ?? [{ library: "generic", policy: "prefer" }], bindings: sortKeys(bindings), ...(libs?.style ? { style: libs.style } : {}), ...(isEmpty(footprints) ? {} : { footprints: sortKeys(footprints) }), ...(isEmpty(orderFor) ? {} : { orderFor: sortKeys(orderFor) }) } } : {}),
   } as ReturnType<typeof readSchematic>["fields"];
 
   // Net properties: each pin key → the net that pin is on now (its alias when the pin is gone or ambiguous).

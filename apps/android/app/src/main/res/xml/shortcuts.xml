@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Under the icon, held down, also in the list of all apps: the way to another server when the page can't offer it, and to an icon on the home screen after a no. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="server" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/change_server">
+        <intent android:action="app.qixi.mobile.SERVER" android:targetPackage="app.qixi.mobile" android:targetClass="app.qixi.mobile.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="icon" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/icon_line">
+        <intent android:action="app.qixi.mobile.ICON" android:targetPackage="app.qixi.mobile" android:targetClass="app.qixi.mobile.MainActivity" />
+    </shortcut>
+</shortcuts>

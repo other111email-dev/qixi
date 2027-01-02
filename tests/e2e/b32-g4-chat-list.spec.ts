@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, type ChatConfig, connectSession, type Prefs } from "@zhinu/core";
 import { expectDesign, pickDesign } from "./design-picker.ts";
+import { ask as toAi, holds } from "./ask.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -64,14 +65,14 @@ test.afterEach(async ({ page }) => {
   await c.call("cell.open", { id: "fixture/sim_rc" }).catch(() => undefined);
   if (made.length) await c.call("files.delete", { paths: [...made], root: "kb", why: "b32-g4 spec cleanup", confirm: true }).catch(() => undefined);
   made.length = 0;
-  if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { zhinu: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
+  if (prefsBefore) await c.call("prefs.set", { prefs: { workspace: prefsBefore.workspace ?? { cells: [] }, recent: prefsBefore.recent ?? { zhinu: [] } } as Prefs }).catch(() => undefined);
   prefsBefore = undefined;
   c.close();
 });
 
 async function ask(page: Page, text: string) {
   const box = page.getByLabel("Message");
-  await box.fill(text);
+  await box.fill(toAi(text));
   await box.press("Enter");
   await expect(page.locator(".chat .msg-ai").last()).toContainText(`Answer to: ${text}`);
 }
@@ -121,7 +122,7 @@ test("switching the schematic to another cell leaves the chat list and the open 
   await expect(l.locator(".chat-chats-title")).toHaveText(titlesBefore);
   await expect(l.locator(".chat-chats-row.on .chat-chats-title")).toHaveText("What is V1's gain?");
   await expect(l.locator(".chat-chats-group")).toHaveCount(0);
-  await expect(page.locator(".chat .msg-user")).toHaveText(["What is V1's gain?"]);
+  await expect(page.locator(".chat .msg-user .said-words")).toHaveText([holds("What is V1's gain?")]);
   await shot(page, "2-switched-to-y-harness.png");
 
   // The next message is about the Y harness cell (what is open and in front when it is sent).
@@ -133,11 +134,11 @@ test("switching the schematic to another cell leaves the chat list and the open 
 
   // Search finds the chat by either cell's name; "This cell" on shows it (it touched this cell), off shows every chat again.
   await l.getByLabel("Search chats").fill(`ecc83 g4 ${stamp}`);
-  await expect(l.locator(".chat-chats-title")).toHaveText(["What is V1's gain?"]);
+  await expect(l.locator(".chat-chats-title")).toHaveText([holds("What is V1's gain?")]);
   await l.getByLabel("Search chats").fill("");
   await l.getByRole("button", { name: "This cell" }).click();
   await expect(l.getByRole("button", { name: "This cell" })).toHaveAttribute("aria-pressed", "true");
-  await expect(l.locator(".chat-chats-title")).toHaveText(["What is V1's gain?"]);
+  await expect(l.locator(".chat-chats-title")).toHaveText([holds("What is V1's gain?")]);
   await shot(page, "3-this-cell-filter.png");
   await l.getByRole("button", { name: "This cell" }).click();
   await expect(l.locator(".chat-chats-title").first()).toHaveText("What is V1's gain?");

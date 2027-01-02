@@ -20,7 +20,7 @@ function design(): Project {
   const r = lib("Device:R", [pin("1", "~", "passive", 0, 3.81, 270, 1.27), pin("2", "~", "passive", 0, -3.81, 90, 1.27)]);
   const gnd = lib("power:GND", [pin("1", "GND", "power_in", 0, 0, 270, 0)], "global");
   return {
-    schemaVersion: 30, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       "r.kicad_sch": {
         file: "r.kicad_sch", uuid: "root", libSymbols: { [nport.libId]: nport, [r.libId]: r, [gnd.libId]: gnd },
@@ -119,7 +119,7 @@ describe("pinInfo (the pin card)", () => {
   it("R1.1: on the same net; an unwired pin has none", () => {
     const r = pinInfo(p, nl, "r.kicad_sch", "/root", pinKey("r1", "1"))!;
     expect(r.net).toBe(pinInfo(p, nl, "r.kicad_sch", "/root", pinKey("u1", "3"))!.net);
-    expect(r.mpn).toBe("1k"); // no MPN field: the value
+    expect(r.mpn).toBe(""); // no part number: a value isn't one
     expect(pinInfo(p, nl, "r.kicad_sch", "/root", pinKey("u1", "4"))!.others).toEqual([]);
   });
   it("undefined for a pin or part that isn't there", () => {

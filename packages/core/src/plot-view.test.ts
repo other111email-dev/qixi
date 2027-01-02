@@ -22,7 +22,7 @@ const plot: PlotData = {
     { name: "I(R2)", unit: "A", y: [0, 1e-6, 0] },
   ],
 };
-const empty: PlotView = { schemaVersion: 6, layout: "unit", strips: [], styles: {} };
+const empty: PlotView = { schemaVersion: 7, layout: "unit", strips: [], styles: {} };
 
 describe("strips", () => {
   it("puts new signals in the strip of their unit, a new strip for a new unit", () => {
@@ -88,7 +88,7 @@ describe("styles and storage", () => {
   it("is versioned: an unknown view version is refused, bad styles are dropped, the plot itself stays version 1", () => {
     expect(() => checkPlotView({ schemaVersion: 9, strips: [] })).toThrow(/schemaVersion 9/);
     const v = checkPlotView({ strips: [{ id: "a", signals: ["V(/OUT)", 3] }], styles: { "V(/OUT)": { dash: "wiggly" }, "I(R1)": { width: 2 } } });
-    expect(v).toMatchObject({ schemaVersion: 6, layout: "unit", strips: [{ id: "a", signals: ["V(/OUT)"] }], styles: { "I(R1)": { width: 2 } } });
+    expect(v).toMatchObject({ schemaVersion: 7, layout: "unit", strips: [{ id: "a", signals: ["V(/OUT)"] }], styles: { "I(R1)": { width: 2 } } });
     expect(checkPlot({ ...plot, view: v }).schemaVersion).toBe(1);
   });
 
@@ -113,8 +113,8 @@ describe("zoom and pan bindings", () => {
     expect(gestureAxes(m.wheel, { zoom: "xy", pan: "x" })).toEqual({ kind: "zoom", axes: "xy" });
     expect(gestureAxes(m.ctrlWheel, { zoom: "x", pan: "x" })).toEqual({ kind: "zoom", axes: "y" });
     // D0501: a drag pans along the pan lock, right-drag box-zooms along the zoom lock.
-    expect(gestureAxes(m.leftDrag, { zoom: "y", pan: "x" })).toEqual({ kind: "pan", axes: "x" });
-    expect(gestureAxes(m.rightDrag, { zoom: "x", pan: "xy" })).toEqual({ kind: "box", axes: "x" });
+    expect(gestureAxes(m.rightDrag, { zoom: "y", pan: "x" })).toEqual({ kind: "pan", axes: "x" });
+    expect(gestureAxes(m.leftDrag, { zoom: "x", pan: "xy" })).toEqual({ kind: "box", axes: "x" });
     const mine = resolvePlotMouse(checkPlotMouse({ wheel: "zoomY", leftDrag: "panXY" }));
     expect(mine.wheel).toBe("zoomY");
     expect(mine.ctrlWheel).toBe("zoomY");

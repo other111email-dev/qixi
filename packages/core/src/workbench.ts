@@ -8,8 +8,8 @@ import { checkPlot, type PlotData } from "./plot.ts";
 import { type AgentTableData, checkAgentTable } from "./table-sources.ts";
 
 /** "settings" (D0295): the Settings window at a section; "features" (its old name) is read as settings at Add-ons. */
-export type TabKind = "pdf" | "browser" | "table" | "plot" | "whiteboard" | "settings";
-export const TAB_KINDS: TabKind[] = ["pdf", "browser", "table", "plot", "whiteboard", "settings"];
+export type TabKind = "pdf" | "browser" | "table" | "plot" | "whiteboard" | "settings" | "3d";
+export const TAB_KINDS: TabKind[] = ["pdf", "browser", "table", "plot", "whiteboard", "settings", "3d"];
 /** Settings' sections an agent may open (Zhinü D0295; a tool without one shows its first). */
 /** "kb": the knowledge base section ("workspace" before D0467, still opens it). */
 export const SETTINGS_SECTIONS = ["addons", "agents-ask", "chat", "parts-policy", "hotkeys", "display", "companion", "kb", "usage"] as const;
@@ -31,6 +31,8 @@ export interface TabRequest {
    * operating point, `run` or the latest), "data" (an agent's own table in `rows`).
    */
   table?: TableName;
+  /** table "bom": another cell than the open one (Qixi Q0115), by its id. */
+  cell?: string;
   /** Datasheet tables: the part number of the reading. */
   mpn?: string;
   /** table "data": an agent's table (checked: ≤ 60 columns, ≤ 5000 rows). */
@@ -91,6 +93,8 @@ export function checkTabRequest(raw: unknown): TabRequest {
     if (!TABLE_NAMES.includes(r.table as TableName)) throw new Error(`table must be one of ${TABLE_NAMES.map((t) => `"${t}"`).join(", ")}`);
     out.table = r.table;
   }
+  if (r.cell !== undefined) out.cell = String(r.cell).slice(0, 200);
+  if (r.tab === "3d" && !out.cell) throw new Error("tab \"3d\" needs the cell to show (cell: its id)");
   if (r.mpn !== undefined) out.mpn = String(r.mpn).slice(0, 80);
   if (r.rows !== undefined) out.rows = checkAgentTable(r.rows);
 
@@ -214,7 +218,7 @@ export function checkExplodeRequest(raw: unknown): ExplodeRequest {
 }
 
 /**
- * Settings kept in each browser, not by the server (batch 29 f3, Zhinü D0498): the theme and the key strip. An agent
+ * Settings kept in each browser, not by the server (batch 29 f3, Zhinü D0498): the theme, the key strip and the view cube. An agent
  * changes them with `view.setLocal`; every window of the person it acts for gets a `local` event, in Zhinü and Niulang,
  * and applies it as if the person had picked it on the Settings page. Additive in zhinu/v4 (an optional method and
  * event: an older page ignores the event, and the agent hears `delivered: 0`).
@@ -224,12 +228,16 @@ export interface LocalSetting {
   theme?: "system" | "light" | "dark";
   /** Show (true) or hide (false) the key strip under the schematic, the layout and the 3D view. */
   keyStrip?: boolean;
+  /** Show the 3D views' view cube, for each kind of screen (batch 50 item 16): each window applies both, and shows its own kind's. */
+  viewCube?: { phone?: boolean; computer?: boolean };
+  /** Times of day with 12 or 24 hours, or as the browser's language has them. */
+  clock?: "auto" | "12" | "24";
 }
 
 /** Check a `view.setLocal` request from an untrusted client; throws a plain message. */
 export function checkLocalSetting(raw: unknown): LocalSetting {
   const r = raw as Partial<LocalSetting> | null;
-  if (!r || typeof r !== "object") throw new Error("view.setLocal needs theme and/or keyStrip");
+  if (!r || typeof r !== "object") throw new Error("view.setLocal needs theme, keyStrip, clock and/or viewCube");
   const out: LocalSetting = {};
   if (r.theme !== undefined) {
     if (!["system", "light", "dark"].includes(r.theme as string)) throw new Error('theme is "system", "light" or "dark"');
@@ -239,6 +247,74 @@ export function checkLocalSetting(raw: unknown): LocalSetting {
     if (typeof r.keyStrip !== "boolean") throw new Error("keyStrip is true (shown) or false (hidden)");
     out.keyStrip = r.keyStrip;
   }
-  if (!Object.keys(out).length) throw new Error("view.setLocal needs theme and/or keyStrip");
+  if (r.clock !== undefined) {
+    if (!["auto", "12", "24"].includes(r.clock as string)) throw new Error('clock is "auto", "12" or "24"');
+    out.clock = r.clock;
+  }
+  if (r.viewCube !== undefined) {
+    const v = r.viewCube as Record<string, unknown> | null;
+    if (!v || typeof v !== "object" || !Object.keys(v).length || Object.entries(v).some(([k, on]) => (k !== "phone" && k !== "computer") || typeof on !== "boolean")) throw new Error("viewCube is { phone and/or computer: true (shown) or false (hidden) }");
+    out.viewCube = { ...(v.phone !== undefined ? { phone: v.phone as boolean } : {}), ...(v.computer !== undefined ? { computer: v.computer as boolean } : {}) };
+  }
+  if (!Object.keys(out).length) throw new Error("view.setLocal needs theme, keyStrip, clock and/or viewCube");
   return out;
+}
+
+/**
+ * Pointing at a control of the page itself by the name it has there (Qixi Q0127): a button, a menu, a field. An agent asks with
+ * `view.point`; each page of the person it acts for gets a `point` event, looks for it, rings it and answers what it found with
+ * `view.pointed`. It only points: nothing is pressed. Additive in zhinu/v6: an older page doesn't answer, and the agent hears that.
+ */
+export interface PointRequest {
+  /** The name on it, or the one a screen reader says: "Files", "Simulate". */
+  control?: string;
+  /** Which window it is in, by its title; "bar" for the bar. */
+  window?: string;
+  /** A few words shown beside it. */
+  text?: string;
+  /** Take the ring away. */
+  clear?: true;
+}
+/** What one page found. */
+export interface PointAnswer {
+  /** The name of what is ringed now, and where it is. */
+  found?: { name: string; where?: string; /** No room for the words beside it, which are never left out: so no ring. */ covered?: boolean };
+  /** What was opened or brought forward to show it. */
+  opened?: string;
+  /** Others of that name, which aren't ringed: where. */
+  others?: string[];
+  /** Nothing fits: the names that are there, and the open windows. */
+  there?: string[];
+  windows?: string[];
+  /** Of those, the ones that are tabs of one window (Zhinü D0595), each window's in one list, the tab in front first. */
+  tabs?: string[][];
+  /** A ring was there and is gone (`clear`). */
+  cleared?: boolean;
+  /** The page is in a tab behind another one, or its window is down. */
+  hidden?: boolean;
+  app: "zhinu" | "niulang";
+  phone?: boolean;
+}
+
+/** Check a `view.point` request from an untrusted client; throws a plain message. */
+export function checkPoint(raw: unknown): PointRequest {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  if (r["clear"] === true) return { clear: true };
+  const say = (k: string, most: number) => (typeof r[k] === "string" ? (r[k] as string).trim().slice(0, most) : "");
+  const control = say("control", 100), window = say("window", 100), text = say("text", 160);
+  if (!control) throw new Error("view.point needs control: the name of a button, menu or field as the person sees it");
+  return { control, ...(window ? { window } : {}), ...(text ? { text } : {}) };
+}
+const names = (v: unknown, most: number): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, most).map((x) => x.slice(0, 100)) : []);
+/** A page's answer, held to its shape: it goes into an agent's words. */
+export function checkPointAnswer(raw: unknown): PointAnswer {
+  const r = (raw ?? {}) as Partial<Record<keyof PointAnswer, unknown>>, f = r.found as { name?: unknown; where?: unknown; covered?: unknown } | undefined;
+  const [name, where, opened] = names([f?.name ?? "", f?.where ?? "", r.opened ?? ""], 3) as [string, string, string];
+  return {
+    app: r.app === "niulang" ? "niulang" : "zhinu",
+    ...(name ? { found: { name, ...(where ? { where } : {}), ...(f?.covered === true ? { covered: true } : {}) } } : {}), ...(opened ? { opened } : {}),
+    ...(r.others ? { others: names(r.others, 10) } : {}), ...(r.there ? { there: names(r.there, 80) } : {}), ...(r.windows ? { windows: names(r.windows, 30) } : {}),
+    ...(Array.isArray(r.tabs) ? { tabs: r.tabs.slice(0, 15).map((t) => names(t, 15)).filter((t) => t.length > 1) } : {}),
+    ...(r.cleared === true ? { cleared: true } : {}), ...(r.hidden === true ? { hidden: true } : {}), ...(r.phone === true ? { phone: true } : {}),
+  };
 }

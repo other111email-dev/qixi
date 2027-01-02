@@ -31,7 +31,7 @@ describe("designators (ref_des.cpp CheckAnnotation)", async () => {
   const lib = { libId: "Device:R", power: "none", pins: [{ number: "1", name: "~", type: "passive", at: { x: 0, y: 3.81 }, angle: 270, length: 1.27, hidden: false, nameSize: 1.27, numberSize: 1.27, unit: 0, bodyStyle: 0 }], graphics: [], fields: {}, pinNames: { offset: 0, hidden: false }, pinNumbersHidden: false } as never;
   const sym = (uuid: string, reference: string, value = "1k") => ({ uuid, libId: "Device:R", at: { x: 0, y: 0 }, rotation: 0, mirror: null, unit: 1, bodyStyle: 1, fields: { Reference: reference, Value: value }, fieldStyles: {}, inBom: true, onBoard: true, dnp: false, fieldsAutoplaced: false, annotations: [{ path: "/root", reference, unit: 1 }] });
   const project = (symbols: ReturnType<typeof sym>[]) => ({
-    schemaVersion: 30, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "r.kicad_sch": { file: "r.kicad_sch", uuid: "root", libSymbols: { "Device:R": lib }, symbols, wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   }) as never;
   it("reports the same designator on two parts", () => {
@@ -51,7 +51,7 @@ describe("pins that join without a wire (D0163)", async () => {
   const GND = { libId: "power:GND", power: "global", pins: [{ ...pin("1", 0, 270), type: "power_in", hidden: true }], graphics: [], fields: {}, pinNames: { offset: 0, hidden: true }, pinNumbersHidden: true, unitCount: 1 } as never;
   const sym = (uuid: string, reference: string, y: number, libId = "Device:R") => ({ uuid, libId, at: { x: 0, y }, rotation: 0, mirror: null, unit: 1, bodyStyle: 1, fields: { Reference: reference, Value: "1k" }, fieldStyles: {}, inBom: true, onBoard: true, dnp: false, fieldsAutoplaced: false, annotations: [{ path: "/root", reference, unit: 1 }] });
   const project = (symbols: ReturnType<typeof sym>[], wires: { a: { x: number; y: number }; b: { x: number; y: number } }[] = []) => ({
-    schemaVersion: 30, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "r.kicad_sch": { file: "r.kicad_sch", uuid: "root", libSymbols: { "Device:R": R, "power:GND": GND }, symbols, wires, junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   }) as never;
   const touch = (p: never) => runErc(p).filter((x) => x.rule === "pin_touch" || x.rule === "same_position").map((x) => `${x.severity}: ${x.message}`);

@@ -1,6 +1,6 @@
 /** The dock layout kept per cell (batch 36 q2, D0520): what is saved and what comes back. */
 import { describe, expect, it } from "vitest";
-import { layoutToRestore, mergeDockLayouts, restorableLayout, savableLayout, saveLayoutPatch } from "./dock-memory.ts";
+import { assemblyWindows, layoutToRestore, mergeDockLayouts, restorableLayout, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
 
 const leaf = (id: string, views: string[], activeView = views[0]) => ({ type: "leaf", data: { id, views, activeView }, size: 300 });
 const panel = (id: string, contentComponent: string, params?: Record<string, unknown>) => ({ id, contentComponent, ...(params ? { params } : {}) });
@@ -32,6 +32,25 @@ describe("savableLayout", () => {
   });
 });
 
+describe("a layout window that showed the assembly (Q0099)", () => {
+  const w = (id: string, cell?: string) => ({ id, ...(cell ? { params: { cell } } : {}) });
+  it("is the 3D window now, where the cell has a breadboard and no PCB", () => {
+    const windows = [w("schematic-1"), w("board"), w("board-x", "a"), w("board-y", "b")];
+    expect(assemblyWindows(windows, "a", ["schematic", "breadboard"])).toEqual(["board", "board-x"]);
+    expect(assemblyWindows(windows, "a", ["schematic", "breadboard", "layout"])).toEqual([]);
+    expect(assemblyWindows(windows, "a", ["schematic", "assembly"])).toEqual([]);
+    expect(assemblyWindows([...windows, w("view")], "a", ["breadboard"])).toEqual([]);
+  });
+  it("only in an arrangement saved before that: one saved now says so, and nothing else in it changes", () => {
+    const old = { zhinu: { a: { at: "2026-12-13T10:00:00.000Z", layout: { grid: {} } } } };
+    expect(savedBefore(old, "a")).toBe(true);
+    expect(savedBefore(old, "b")).toBe(false);
+    const now = mergeDockLayouts(old, saveLayoutPatch("a", { grid: {} }, "2026-12-27T10:00:00Z"));
+    expect(savedBefore(now, "a")).toBe(false);
+    expect(layoutToRestore(now, "a", new Set())).toEqual(layoutToRestore(old, "a", new Set()));
+  });
+});
+
 describe("restorableLayout", () => {
   it("leaves out window kinds this page doesn't have, and their empty rows; keeps View only and Layers", () => {
     const r = restorableLayout(savableLayout(layout), new Set(["explorer", "schematic", "board"]))!;
@@ -54,6 +73,26 @@ describe("restorableLayout", () => {
     const kids = (r["grid"] as { root: { data: { data: { views: string[]; activeView: string } }[] } }).root.data;
     expect(kids).toHaveLength(1);
     expect(kids[0]!.data).toMatchObject({ views: ["schematic-1"], activeView: "schematic-1" });
+  });
+});
+
+describe("windows as tabs of one another (D0595)", () => {
+  const known = new Set(["explorer", "schematic", "board", "chat"]);
+  const mixed = {
+    grid: { root: { type: "branch", data: [leaf("g1", ["explorer"]), leaf("g2", ["schematic-1", "chat", "board-x"], "chat")], size: 800 }, width: 1200, height: 800, orientation: "HORIZONTAL" },
+    panels: { ...layout.panels, chat: { ...panel("chat", "chat", { hand: true }), title: "Chat" } },
+    activeGroup: "g2",
+  };
+  it("come back as they were: which are together, their order and the one in front", () => {
+    const back = restorableLayout(savableLayout(mixed), known)!;
+    const kids = (back["grid"] as { root: { data: { data: { views: string[]; activeView: string } }[] } }).root.data;
+    expect(kids.map((k) => k.data.views)).toEqual([["explorer"], ["schematic-1", "chat", "board-x"]]);
+    expect(kids[1]!.data.activeView).toBe("chat");
+    expect((back["panels"] as Record<string, { params?: unknown }>)["chat"]!.params).toEqual({ hand: true });
+  });
+  it("an arrangement saved before it, one view a window, comes back the same", () => {
+    const back = restorableLayout(savableLayout(layout), new Set([...known, "lab"]))!;
+    expect(JSON.stringify(back["grid"])).toBe(JSON.stringify(savableLayout(layout)!["grid"]));
   });
 });
 
@@ -83,7 +122,7 @@ describe("mergeDockLayouts", () => {
     const a = mergeDockLayouts(undefined, saveLayoutPatch("a", { grid: {} }, "2026-12-13T10:00:00Z"));
     const ab = mergeDockLayouts(a, saveLayoutPatch("b", { grid: {} }, "2026-12-13T11:00:00Z"));
     expect(Object.keys(ab["zhinu"]!).sort()).toEqual(["a", "b"]);
-    expect(mergeDockLayouts(ab, { zhinu: { a: null } })["zhinu"]).toEqual({ b: { at: "2026-12-13T11:00:00.000Z", layout: { grid: {} } } });
+    expect(mergeDockLayouts(ab, { zhinu: { a: null } })["zhinu"]).toEqual({ b: { at: "2026-12-13T11:00:00.000Z", layout: { grid: {}, layoutIsPcb: true } } });
     expect(mergeDockLayouts(ab, { zhinu: { a: { at: "nope", layout: { grid: {} } } } })).toBe(ab); // a bad patch changes nothing
   });
 });

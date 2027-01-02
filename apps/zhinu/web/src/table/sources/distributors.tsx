@@ -13,6 +13,7 @@ import {
   bestOffer, datasheetTarget, designParts, filterForPart, LIFECYCLE_LABEL, partFit, partTarget, targetLabel, matchesQuery, mergeResults, PART_SEARCH_SCHEMA_VERSION, type PartProviderInfo, type PartResult,
   type JlcListStatus, type PartSearchResponse, partQuery, partSearchTable, partsTable, sourceLabel, type DataTable, type TableAction, unitPriceAt, usePartCommand, usePartFields,
 } from "@zhinu/core";
+import { clockTime } from "@qixi/workbench";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useZhinu } from "../../context.tsx";
 import { can } from "../../role.ts";
@@ -144,7 +145,7 @@ export function DistributorsSource(p: OpenTab) {
       top={
         <>
           <form className="wb-bar" onSubmit={(e) => { e.preventDefault(); void search(query, qty); }}>
-            <input className="parts-query" value={query} onChange={(e) => setQuery(e.target.value)} onPaste={(e) => { const u = productLinkIn(e.clipboardData.getData("text")); if (u) (e.preventDefault(), setLink(u)); }} placeholder="Part number or description, e.g. LM358DR or 10k 0603" aria-label="Search parts" />
+            <input data-kept className="parts-query" value={query} onChange={(e) => setQuery(e.target.value)} onPaste={(e) => { const u = productLinkIn(e.clipboardData.getData("text")); if (u) (e.preventDefault(), setLink(u)); }} placeholder="Part number or description, e.g. LM358DR or 10k 0603" aria-label="Search parts" />
             <label className="muted">Qty <input type="number" min={1} value={qty} onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))} aria-label="Quantity" style={{ width: "5em" }} /></label>
             <button type="submit" className="primary" disabled={busy || !query.trim()}>{busy ? "Searching…" : "Search"}</button>
             <button type="button" className="mini" disabled={busy || !query.trim() || !client} onClick={() => void search(query, qty, true)} title="Search only this computer: parts you looked at or used before, this cell, your libraries">Offline</button>
@@ -239,7 +240,7 @@ function Details({ r, qty, onPage }: { r: PartResult; qty: number; onPage(url: s
       <div className="muted parts-params">
         {r.lifecycleText && r.lifecycleText !== LIFECYCLE_LABEL[r.lifecycle] ? <span>Lifecycle: {r.lifecycleText} · </span> : null}
         {r.parameters.map((x) => `${x.name}: ${x.value}`).join(" · ")}
-        <div>From {r.sources.map(sourceLabel).join(", ")}, fetched {new Date(r.fetchedAt).toLocaleString()}.{r.usedBy?.length ? ` Used by ${r.usedBy.join(", ")}.` : ""}</div>
+        <div>From {r.sources.map(sourceLabel).join(", ")}, fetched {clockTime(r.fetchedAt)}.{r.usedBy?.length ? ` Used by ${r.usedBy.join(", ")}.` : ""}</div>
       </div>
     </div>
   );

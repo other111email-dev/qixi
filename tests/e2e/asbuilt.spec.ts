@@ -23,7 +23,7 @@ test("scanning a serial opens its record and draws its bodge wire and value chan
   const tag = Date.now().toString(36).slice(-5).toUpperCase();
   const [known, unknown] = [`SB-${tag}1`, `SB-${tag}9`];
   const name = `sensorboard-${tag.toLowerCase()}`;
-  const d = await s.call("cell.importNetlist", { name, text: part("U3", "MCU") + part("R12", "10k") + part("R5", "10k") + net("SENSE", "U3-7", "R5-2") + net("PULL", "R12-1", "R5-1") + net("GND", "R12-2", "U3-1") });
+  const d = await s.call("cell.importNetlist", { another: true, name, text: part("U3", "MCU") + part("R12", "10k") + part("R5", "10k") + net("SENSE", "U3-7", "R5-2") + net("PULL", "R12-1", "R5-1") + net("GND", "R12-2", "U3-1") });
   await s.call("units.create", { type: "board", serial: known, item: `projects/${name}/${name}/hardware` });
   await s.call("units.log", { serial: known, event: { kind: "rework", action: "wire", from: "U3.7", to: "R12.1", text: "pull-up path" } });
   await s.call("units.log", { serial: known, event: { kind: "rework", action: "value", ref: "R5", value: "4k7", text: "erratum 3" } });
@@ -47,7 +47,7 @@ test("scanning a serial opens its record and draws its bodge wire and value chan
   await expect(legend).not.toContainText("not on this sheet");
   // The chat answers /unit with its record (no Units window, D0148), the same rework listed.
   const chat = page.locator(".chat");
-  await expect(chat.locator(".msg-user").last()).toHaveText(`/unit ${known}`);
+  await expect(chat.locator(".msg-user .said-words").last()).toHaveText(`/unit ${known}`);
   const answer = chat.locator(".msg-ai:not(.chat-welcome)").last();
   await expect(answer).toContainText("Rework in effect (2)");
   await expect(answer).toContainText("wire U3.7 → R12.1: pull-up path");

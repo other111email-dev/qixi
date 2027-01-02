@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WORKER_PROTOCOL } from "@zhinu/core";
 import { afterAll, describe, expect, it } from "vitest";
-import { JobError, JobRunner } from "./jobs.ts";
+import { JobError, JobRunner, PersonWork, workFor } from "./jobs.ts";
 
 const node = process.execPath;
 const dir = mkdtempSync(join(tmpdir(), "qixi-jobs-"));
@@ -82,6 +82,17 @@ describe("one-shot jobs", () => {
     expect(r.cancel(job.id)).toBe(false);
   });
 
+  it("what an answer in a room began ends with it, and nothing of anybody else's (Q0572)", async () => {
+    const r = fresh(), mine = new PersonWork("Ben", "p-ben"), long = { kind: "test", label: "sweep", command: node, args: ["-e", "setInterval(() => {}, 1000)"] };
+    const its = workFor(mine, () => r.run(long)), other = workFor(new PersonWork("Ben", "p-ben"), () => r.run(long));
+    await until(() => !!r.get(its.id)?.pid && !!r.get(other.id)?.pid);
+    r.endWork(mine, "the end of the answer that began it");
+    expect(((await its.done.catch((e: unknown) => e)) as Error).message).toBe("sweep was stopped by the end of the answer that began it");
+    expect(r.get(other.id)?.state).toBe("running");
+    r.cancel(other.id);
+    await other.done.catch(() => undefined);
+  });
+
   it("a timeout and a crash are errors too", async () => {
     const r = fresh();
     const slow = r.run({ kind: "test", label: "slow", command: node, args: ["-e", "setInterval(() => {}, 1000)"], timeoutMs: 200 });
@@ -130,6 +141,8 @@ describe("workers", () => {
     await new Promise((res) => setTimeout(res, 100));
     r.cancel(stuck.id, "Ben");
     await expect(stuck.done).rejects.toMatchObject({ reason: "cancelled" });
+    expect(r.workerInfo()[0]!.state).toBe("stopped"); // on purpose: not said to have crashed
+    expect(r.workerInfo()[0]!.lastError).toBeUndefined();
     await expect(w.request("echo", 3).done).resolves.toEqual({ got: 3 });
     expect(w.pid).not.toBe(first);
 
@@ -148,6 +161,45 @@ describe("workers", () => {
     // And comes back for the next request.
     await expect(w.request("echo", 4).done).resolves.toEqual({ got: 4 });
     expect(r.workerInfo()[0]?.state).toBe("ready");
+  });
+
+  it("one at a time: stopping one, or one that crashes it, leaves the others waiting, and they go on in a new worker (D0551)", async () => {
+    const r = fresh();
+    const w = r.worker({ name: "touch", kind: "touchup", command: node, args: [WORKER], cancelGraceMs: 200, oneAtATime: true });
+    const stuck = w.request("stuck"), dropped = w.request("echo", "dropped"), next = w.request("echo", "next"), boom = w.request("boom"), last = w.request("echo", "last");
+    const [a, b, c] = [expect(stuck.done).rejects.toMatchObject({ reason: "cancelled" }), expect(dropped.done).rejects.toMatchObject({ reason: "cancelled" }), expect(boom.done).rejects.toMatchObject({ reason: "crashed" })];
+    await until(() => r.workerInfo()[0]?.state === "ready");
+    const first = w.pid;
+    // One that waits is stopped at once, and the running one isn't disturbed.
+    r.cancel(dropped.id, "Ben");
+    await b;
+    await new Promise((res) => setTimeout(res, 300));
+    expect(w.pid).toBe(first);
+    r.cancel(stuck.id, "Ben");
+    await a;
+    await expect(next.done).resolves.toEqual({ got: "next" });
+    await c;
+    await expect(last.done).resolves.toEqual({ got: "last" });
+    expect(w.pid).not.toBe(first);
+    expect(w.busy).toBe(false);
+
+    // One that takes too long is ended too, and the next one goes on.
+    const long = w.request("stuck", undefined, { timeoutMs: 300 }), after = w.request("echo", 5);
+    await expect(long.done).rejects.toMatchObject({ reason: "timeout" });
+    await expect(after.done).resolves.toEqual({ got: 5 });
+
+    // The server stopping ends them all.
+    const p = w.request("stuck"), q = w.request("echo", 6), ends = [expect(p.done).rejects.toBeInstanceOf(JobError), expect(q.done).rejects.toBeInstanceOf(JobError)];
+    await new Promise((res) => setTimeout(res, 100));
+    r.close();
+    await Promise.all(ends);
+  });
+
+  it("one at a time: a worker that can't start fails each request, it doesn't hang", async () => {
+    const r = fresh();
+    const w = r.worker({ name: "none", kind: "touchup", command: node, args: [join(dir, "not-there.mjs")], oneAtATime: true });
+    const both = [w.request("echo", 1), w.request("echo", 2)];
+    for (const j of both) await expect(j.done).rejects.toMatchObject({ reason: "crashed" });
   });
 
   it("closeIfIdle stops an idle worker but never one that is working (batch 41 s3, Q0055); it starts again on the next request", async () => {

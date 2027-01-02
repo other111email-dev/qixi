@@ -3,9 +3,14 @@
  * its own sheet, camera and selection. The view in front (views.ts) plays
  * walkthroughs and answers agents.
  */
+import { useCellVisit } from "./cell-renames.ts";
 import { drawUnfitted, useCellRows } from "./cell-rows.ts";
 import { isAutoNetName, shownNotes, unfittedRefs } from "@zhinu/core";
-import { EdgeMarker, ElsewhereLine, narrowWindow, registerCommands, usePlaybackFrame } from "@qixi/workbench";
+import { GuideLine, useCellGuide } from "./guide.tsx";
+import { GUIDE_ID, partDoubt, REAL_ID } from "@zhinu/core";
+import { RealLine, useReal } from "./make-real.tsx";
+import { type PlacePick, placePick } from "./place-pick.ts";
+import { cellName, EdgeMarker, ElsewhereLine, narrowWindow, openWelcome, paletteAt, phoneLayout, PhoneRows, touchOnly, usePhoneLayout, registerCommands, usePlaybackFrame, WalkthroughCard } from "@qixi/workbench";
 import { bundleMarks, designHash, expandBundles, hasBundles, isRunStale, type LibSymbol, resolveTarget, runsOf, stubFixAll } from "@zhinu/core";
 import { openTab } from "./workbench/tabs.ts";
 import { openKnowledgePage, wikiPageOf } from "./knowledge-link.ts";
@@ -16,7 +21,9 @@ import { openWindows, useWindowCell } from "./cell-scope.tsx";
 import type { SearchItem } from "./cell-search.ts";
 import { findPills, markMenu, markTarget, usePills } from "./find-pills.ts";
 import { focusNetlistNet } from "./table/netlist-focus.ts";
-import { WindowBar } from "./WindowBar.tsx";
+import { CellPill, FindField, WindowBar, type WindowBarProps } from "./WindowBar.tsx";
+import { type PhoneAction, SchematicPhoneMenu } from "./SchematicPhoneMenu.tsx";
+import { useUndoable } from "./UndoRedo.tsx";
 import { boardViewer } from "./board/api.ts";
 import { buildScene, explodeCount, type ExplodeSpec, libSymbolPrims, type Prim, PROBE_BLACK, type SheetBoxInfo } from "@zhinu/render";
 import { ProposalCard } from "./ProposalCard.tsx";
@@ -28,6 +35,7 @@ import { isPinPick, schematicSelection } from "./board-link.ts";
 import { AsBuiltLegend, ReworkMenu, reworkTargetAt, useAsBuilt } from "./AsBuiltLayer.tsx";
 import { drawAsBuilt, placeMarks } from "./asbuilt-draw.ts";
 import { asBuiltStore } from "./unit/asbuilt.ts";
+import { CellExampleNews } from "./cell-example-news.tsx";
 import { useZhinu } from "./context.tsx";
 import { makeInkKnowledge, moveNote, NoteEditor, NoteGhost, noteAt, NotesLayerChip, noteToInk, removeNote, type ToScreen, useNotesLayer } from "./SheetNotes.tsx";
 import { LOCAL_PREFIX } from "./local.ts";
@@ -47,12 +55,12 @@ import { askTargetsAt, refOfItem } from "./ask-targets.ts";
 import { centreOf, colorFor, type DrawOverlay, drawOverlays, hasNote, innerNetAt, locate, noteAnchor, tintKeys } from "./overlays.ts";
 import { useSettings } from "./settings.ts";
 import { useFrontView, views } from "./views.ts";
-import { KeyStrip } from "@qixi/workbench";
+import { KeyStrip, usePointerOut } from "@qixi/workbench";
 import type { PersonHere } from "@zhinu/core";
-import { PeopleLayer, usePointerOut } from "./people.tsx";
+import { PeopleLayer } from "./people.tsx";
 import { type AreaSelect, type LiveLayer, Viewer, type ViewerHandle } from "./Viewer.tsx";
 import { drawInk, type InkMapping, inkIn } from "@qixi/workbench";
-import { drawMode, useDrawing, useDrawTarget } from "@qixi/workbench";
+import { drawMode, talkInk, talkPoints, useDrawing, useDrawTarget } from "@qixi/workbench";
 import { designTarget } from "@qixi/workbench";
 import { drawStroke } from "@qixi/workbench";
 import { SheetBlocks, useSheetBlocks } from "./sketch/SheetBlocks.tsx";
@@ -98,6 +106,13 @@ interface ExplodeForm {
  * a 2026 laptop. FITTED: ~3 s and ~200 MB, where it starts to feel stuck.
  */
 const EXPLODE_WARN_PARTS = 20000;
+
+/** A window with nothing open: how to start. What makes a cell is a link, for whoever may (Add a cell…'s own ways). */
+function NoCell() {
+  const z = useZhinu();
+  if (!can(z.src.client, "edit_design")) return <>No cell is open. Click “No cell open” above to open one.</>;
+  return <>No cell is open. Click “No cell open” above to open one, <button type="button" className="link in-text" onClick={() => z.askNewDesign({ open: true })}>add your own</button> or <button type="button" className="link in-text" onClick={() => z.askNewDesign({ way: "example" })}>start from an example</button>. New here? <button type="button" className="link in-text" onClick={openWelcome}>Show me round</button>.</>;
+}
 
 export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewOnly = false, setViewOnly }: Props) {
   // The view in front plays walkthroughs and answers agents (views.ts).
@@ -157,9 +172,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   useEffect(() => setInnerNet(undefined), [path, explode]);
 
   // A different design: back to its root sheet, nothing selected (not on first show: keep the sheet asked for).
-  const shownDesign = useRef<string | undefined>(undefined);
+  const shownDesign = useRef<string | undefined>(undefined), visit = useCellVisit(src.designId);
   useEffect(() => {
-    const key = `${src.designId}|${project?.name ?? ""}`;
+    const key = `${visit}|${project?.name ?? ""}`; // its new id alone (Qixi Q0084) isn't another design
     if (shownDesign.current !== undefined && shownDesign.current !== key) {
       setPath(undefined);
       setSelection([]);
@@ -183,7 +198,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
 
   // Sheet notes (Qixi Q0026, m3; Q0028, batch 34 c1): the layer, the note edited in place, the note being dragged.
   const [notesOn, setNotesOn] = useNotesLayer();
-  const [editingNote, setEditingNote] = useState<string>();
+  // Usually one: a second is opened beside one whose words were refused, or wait for their answer (batch 47 item 7).
+  const [editingNotes, setEditingNotes] = useState<readonly string[]>([]);
+  const editNote = (id: string) => setEditingNotes((l) => (l.includes(id) ? l : [...l, id]));
   const [noteDrag, setNoteDrag] = useState<{ id: string; dx: number; dy: number }>();
   // Parts shown with their contacts (D0508, Show contacts): drawn in KiCad's form, a view of the stored sheet only.
   // In View only (b14, D0513), Show contacts / Expand change only this window's drawing: `localExpanded` overrides the
@@ -293,7 +310,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     views.setViewOnly(panelId, viewOnly);
   }, [viewOnly, panelId]);
 
-  const walkthrough = primary && z.playing && project ? project.walkthroughs[z.playing.id] : undefined;
+  const { example, guide } = useCellGuide(primary ? src.client : undefined, src.designId, project);
+  const real = useReal(primary ? src.client : undefined, src.designId, project, z.playing?.id === REAL_ID);
+  const walkthrough = primary && z.playing && project ? (z.playing.id === GUIDE_ID ? guide?.walkthrough : z.playing.id === REAL_ID ? real?.walkthrough : project.walkthroughs[z.playing.id]) : undefined;
   const step = walkthrough?.steps[z.playing!.step];
 
   // The system level (D0120): blocks whose board changed, the way back from a board, nets lit across layers.
@@ -862,6 +881,17 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     [boxes, settings.defaultSections],
   );
 
+  // Speaking meanwhile (Q0530): what a box or a lasso chose is said by these names.
+  useEffect(() => {
+    if (!talkInk.active || !scene || !project) return;
+    const doc = project.sheets[scene.file];
+    talkPoints.selected([...new Set(selection.flatMap((x) => {
+      if (x.kind === "symbol") return doc?.symbols.find((y) => y.uuid === x.id)?.annotations.find((a) => a.path === scene.path)?.reference ?? [];
+      const net = x.kind === "wire" || x.kind === "label" ? netlist?.itemNets.get(`${scene.path}|${x.id}`) : undefined;
+      return net ? [`net ${net}`] : [];
+    }))]);
+  }, [selection]);
+
   // The chat's /why follows the selection of the view in front (D0086, D0137): one part, or the net of one wire or label.
   useEffect(() => {
     if (!primary || !scene) return;
@@ -1000,6 +1030,11 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     signalPointing({ source: id, doc: canvas.ownerDocument, items });
   }, [view, project?.overlays, scene, netlist, boxes, drawnBoxes, step, walkthrough, primary, kHighlight, z.features]);
   useEffect(() => () => signalPointing({ source: pointSource.current, items: [] }), []);
+  const editValue = () => {
+    if (selected?.kind !== "symbol") return;
+    setOpen((o) => new Set([...o, "fields"]));
+    setEditValueKey((k) => k + 1);
+  };
   const editor = useEditor({
     ...(project ? { project } : {}),
     ...(scene ? { scene } : {}),
@@ -1020,11 +1055,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     pxPerMm: view?.scale ?? 1,
     bounded: z.prefs.page === "bounded",
     notify: (text) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text })),
-    editValue: () => {
-      if (selected?.kind !== "symbol") return;
-      setOpen((o) => new Set([...o, "fields"]));
-      setEditValueKey((k) => k + 1);
-    },
+    editValue,
     choosePart: () => setChooser(true),
     askLabel: (labelKind) => setAskLabel({ req: { kind: "label", labelKind }, text: "" }),
     askName: (req) => {
@@ -1056,12 +1087,24 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   // A symbol kept from a datasheet (D0135), or a library cell from the library view (D0216), follows the cursor here until a click places it.
   useEffect(() => {
     const on = (e: Event) => {
-      const d = (e as CustomEvent<{ symbol: LibSymbol; kicad?: string; cell?: PlaceCell }>).detail;
+      if (phoneLayout()) return; // only the window on the page's cell, below
+      const d = (e as CustomEvent<PlacePick>).detail;
       if (d?.symbol) editor.actions.startPlace(d.symbol, d.kicad, d.cell);
     };
     window.addEventListener("zhinu-place", on);
     return () => window.removeEventListener("zhinu-place", on);
   }, [editor.actions]);
+  // On a phone App gives it to the one window that is seen, which takes it once its cell is there.
+  const placeReady = !!project && !!scene && src.designId === cell;
+  useEffect(() => {
+    if (!placeReady || !panelId) return;
+    const take = () => {
+      const d = placePick.take(panelId);
+      if (d) editor.actions.startPlace(d.symbol, d.kicad, d.cell);
+    };
+    take();
+    return placePick.subscribe(take);
+  }, [placeReady, panelId, editor.actions]);
   // Keys go to the schematic view the person last clicked in, from any window (app-keys.ts).
   const keysNow = useRef({ editor, chooser, askLabel, explodeForm });
   keysNow.current = { editor, chooser, askLabel, explodeForm };
@@ -1194,7 +1237,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     const n = noteUnder(e);
     if (!n) return;
     e.stopPropagation();
-    setEditingNote(n.id);
+    editNote(n.id);
   };
   const removeOverlay = (uuid: string) =>
     void src.client?.call("dispatch", { commands: { type: "overlay.remove", args: { uuid } } as never, why: "removed a note" }).then(() => toast(`Removed. ${keysOf("undo")} brings it back.`), (e: Error) => toast(e.message));
@@ -1203,7 +1246,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   const sheetMenuItems = (): MenuItem[] => {
     if (!project) return [];
     const out: MenuItem[] = [];
-    const walks = Object.values(project.walkthroughs);
+    const walks = [...(guide ? [guide.walkthrough] : []), ...Object.values(project.walkthroughs)];
     for (const w of walks.slice(0, 6)) out.push({ label: `Play walkthrough ▸ ${w.title}`, run: () => z.setPlaying({ id: w.uuid, step: 0 }) });
     if (walks.length > 6) out.push({ label: `${walks.length - 6} more walkthroughs: /play in the chat`, run: () => runInChat("/play") });
     const ovs = Object.values(project.overlays) as Overlay[];
@@ -1218,6 +1261,8 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     }
     return out;
   };
+  const chosen = selected?.kind === "symbol" && project ? Object.values(project.sheets).flatMap((d) => d.symbols).find((x) => x.uuid === selected.id) : undefined;
+  const recheck = chosen && partDoubt(project!, chosen, chosen.annotations.map((a) => a.reference).join(", ") || "This part");
   const editField = (name: string, value: string) => {
     if (selected?.kind !== "symbol" || !src.client) return;
     void src.client.call("dispatch", { commands: { type: "symbol.setField", args: { uuid: selected.id, name, value } } }).catch((e: Error) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: e.message })));
@@ -1385,58 +1430,91 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
       : undefined,
   );
 
+  const phone = usePhoneLayout(), undoable = useUndoable(src.client, phone && editor.canEdit, project);
   /** The window's white row: the cell + page pill (a search when clicked), find with pills (d7, d17; D0470). */
   const findTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const bar = (
-    <WindowBar
-      panelId={panelId}
-      kind="schematic"
-      cell={cell}
-      {...(scene && src.designId === cell ? { path: scene.path } : {})}
-      onPick={(it: SearchItem) => {
-        if (it.group === "all") addToWorkspace(it.cell);
-        if (it.cell === cell && src.designId === cell) return void (it.path && setPath(it.path));
-        pendingPath.current = it.path;
-        win?.setCell(it.cell);
-      }}
-      onShow={(a) => {
-        // The window's find: the person asked to go there (Q0044), so the view goes.
-        showAnchor.current?.(a, [], true);
-        // The layout follows when it shows this cell (the front cell's board loads on demand, D0197).
-        findTimers.current.forEach(clearTimeout);
-        findTimers.current = [];
-        if (project && src.client && (boardViewer.get().designId === src.designId || win?.main === src.designId)) showFindOnBoard(project, a, src.designId, src.client, findTimers.current);
-      }}
-      // The dock makes the window active itself on a press inside it; calling setActive here as well re-rendered the row under
-      // the pointer and the click was lost (the row is in the window since D0470, not in its tab).
-      onActivate={() => (views.activate(panelId), openWindows.focus(panelId))}
-      actions={win?.actions ?? []}
-      searchFirst={win?.cell === ""}
-    >
-      {cell && setViewOnly && (
-        <button type="button" className={`chip${viewOnly ? " on" : ""}`} aria-pressed={viewOnly} onClick={() => setViewOnly(!viewOnly)}
-          title={viewOnly ? "View only: the editing tools are off in this window. Click to edit again" : "Take the editing tools off in this window (a guard against slips; other windows and the agent can still edit)"}>View only</button>
-      )}
-      {cell && project && <NotesLayerChip on={notesOn} set={setNotesOn} count={shownNotes(project).length} />}
-    </WindowBar>
+  const barProps: WindowBarProps = {
+    panelId,
+    kind: "schematic",
+    cell,
+    ...(scene && src.designId === cell ? { path: scene.path } : {}),
+    onPick: (it: SearchItem) => {
+      if (it.group === "all") addToWorkspace(it.cell);
+      if (it.cell === cell && src.designId === cell) return void (it.path && setPath(it.path));
+      pendingPath.current = it.path;
+      win?.setCell(it.cell);
+    },
+    onShow: (a) => {
+      // The window's find: the person asked to go there (Q0044), so the view goes.
+      showAnchor.current?.(a, [], true);
+      // The layout follows when it shows this cell (the front cell's board loads on demand, D0197).
+      findTimers.current.forEach(clearTimeout);
+      findTimers.current = [];
+      if (project && src.client && (boardViewer.get().designId === src.designId || win?.main === src.designId)) showFindOnBoard(project, a, src.designId, src.client, findTimers.current);
+    },
+    // The dock makes the window active itself on a press inside it; calling setActive here as well re-rendered the row under
+    // the pointer and the click was lost (the row is in the window since D0470, not in its tab).
+    onActivate: () => (views.activate(panelId), openWindows.focus(panelId)),
+    actions: win?.actions ?? [],
+    searchFirst: win?.cell === "",
+  };
+  const viewOnlyChip = cell && setViewOnly && (
+    <button type="button" className={`chip${viewOnly ? " on" : ""}`} aria-pressed={viewOnly} onClick={() => setViewOnly(!viewOnly)}
+      title={viewOnly ? "View only: the editing tools are off in this window. Click to edit again" : "Take the editing tools off in this window (a guard against slips; other windows and the agent can still edit)"}>View only</button>
   );
+  const notesChip = cell && project && <NotesLayerChip on={notesOn} set={setNotesOn} count={shownNotes(project).length} />;
+  const bar = <WindowBar {...barProps}>{viewOnlyChip}{notesChip}</WindowBar>;
   const addToWorkspace = (id: string) => {
-    const now = z.prefs.workspace?.zhinu ?? [];
-    if (!now.includes(id)) z.setPrefs({ workspace: { zhinu: [...now, id] } });
+    const now = z.prefs.workspace?.cells ?? [];
+    if (!now.includes(id)) z.setPrefs({ workspace: { cells: [...now, id] } });
   };
 
   if (win?.cell === "") return <div className="schematic">{bar}<div className="panel-empty win-empty">Type in the cell search to open a cell or one of its pages here: its name, initials and a number (pb1), or “page 2”.</div></div>;
-  if (!project) return <div className="schematic">{bar}{src.mode === "offline" && !src.designId.startsWith(LOCAL_PREFIX) ? <NotConnected /> : <div className="panel-empty">{src.status || "Loading…"}</div>}</div>;
+  if (!project) return <div className="schematic">{bar}{src.mode === "offline" && !src.designId.startsWith(LOCAL_PREFIX) ? <NotConnected /> : <div className="panel-empty" data-ink-taps>{src.status || (src.mode === "live" && !src.designId ? <NoCell /> : "Loading…")}</div>}</div>;
 
   // On a phone the card of what's selected covers the lower third of the sheet: away while a tool is in hand (D0050).
+  const hand = editor.mode.kind;
+  const picking = hand === "select" || hand === "move";
   const cardAway = narrowWindow() && editor.mode.kind !== "select" && editor.mode.kind !== "move";
+  // On a phone, in the menu behind the bar's second button (D0555).
+  const shownCell = src.designs.find((d) => d.id === cell), cellNamed = shownCell ? cellName(shownCell).name : cell || undefined;
+  const toolWord = hand === "wire" ? "Wire" : hand === "label" ? "Label" : hand === "place" ? "Add part" : "Select";
+  const pickedRef = picking && info?.kind === "symbol" ? info.title : undefined;
+  const drawTools = [
+    { word: "Select", title: "Select", on: picking, run: editor.actions.cancel },
+    { word: "Wire", title: "Draw wire", on: hand === "wire", run: editor.actions.wire },
+    { word: "Label", title: "Name a net", on: hand === "label", run: () => setAskLabel({ req: { kind: "label", labelKind: "local" }, text: "" }) },
+    { word: "Add part", title: "Add part", on: hand === "place", run: () => setChooser(true) },
+  ];
+  const turns = selected?.kind === "symbol" || selected?.kind === "label" || hand === "place";
+  const pickedActions: PhoneAction[] = [
+    ...(info?.kind === "symbol" ? [{ word: "Value", title: `${info.title}'s value and other fields`, run: editValue }] : []),
+    ...(turns ? [{ word: "Rotate", title: "Rotate", run: editor.actions.rotate, again: true }, { word: "Mirror ↔", title: "Mirror horizontally", run: editor.actions.mirrorH, again: true }, { word: "Mirror ↕", title: "Mirror vertically", run: editor.actions.mirrorV, again: true }] : []),
+    ...(selection.length ? [{ word: "Delete", title: "Delete", run: editor.actions.remove }] : []),
+    ...(picking && selection.length ? [{ word: "Let go", title: "Pick nothing", run: () => select(undefined) }] : []),
+  ];
   return (
     <div className="schematic" ref={root} data-path={scene?.path ?? ""} data-cell={cell} data-exploded={scene?.exploded?.map((e) => e.path).join(" ") ?? ""} data-inner-tint={[...new Set([...tint.keys()].filter((k) => k.startsWith("/")).map((k) => k.slice(0, k.indexOf("|"))))].join(" ")}>
-      {bar}
-      {z.has("system") && <SystemBar sv={sv} selectedNets={selectedNets} />}
+      {phone && cell ? (
+        <SchematicPhoneMenu
+          panelId={panelId}
+          cellId={cell}
+          about={cellNamed}
+          onActivate={barProps.onActivate!}
+          tool={toolWord}
+          picked={pickedRef}
+          edit={editor.canEdit ? { tools: drawTools, picked: pickedActions, undoRedo: { canUndo: undoable.undo, canRedo: undoable.redo, undo: editor.actions.undo, redo: editor.actions.redo } } : undefined}
+          cell={<CellPill {...barProps} />}
+          viewOnly={viewOnlyChip}
+          notes={notesChip}
+          find={<FindField {...barProps} />}
+          fit={() => viewer.current?.fit()}
+        />
+      ) : bar}
+      {z.has("system") && <PhoneRows order={1}><SystemBar sv={sv} selectedNets={selectedNets} /></PhoneRows>}
 
       <main className="main" onPointerDownCapture={notePointerDown} onDoubleClickCapture={noteDoubleClick}>
-        {editor.canEdit && (z.prefs.toolbar ?? touchScreen) && (
+        {!phone && editor.canEdit && (z.prefs.toolbar ?? touchScreen) && (
           <div className="edit-tools floating" role="toolbar" aria-label="Edit">
             <button className={editor.mode.kind === "select" || editor.mode.kind === "move" ? "on" : ""} onClick={editor.actions.cancel} title="Select (Esc)">Select</button>
             <button className={editor.mode.kind === "wire" ? "on" : ""} onClick={editor.actions.wire} title="Draw wire (W)">Wire</button>
@@ -1459,7 +1537,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
           const b = sv.blocks.find((x) => x.uuid === blockMenu.uuid);
           if (!b) return null;
           return createPortal(
-            <div className="ctx-menu" role="menu" aria-label={`Block ${b.ref}`} style={{ left: blockMenu.x, top: blockMenu.y }}>
+            <div className="ctx-menu" data-palette={paletteAt(root.current)} role="menu" aria-label={`Block ${b.ref}`} style={{ left: blockMenu.x, top: blockMenu.y }}>
               <div className="menu-label">{b.ref} · {b.item}</div>
               <button role="menuitem" title={`Open ${b.ref}'s cell (Back returns here)`} onClick={() => (setBlockMenu(undefined), void openCell(z, b.uuid, sv.sn, netsToLight()))}>Open cell</button>
               {bundleParts && bundleParts.uuids.includes(b.uuid) && (viewOnly || !contactsLocal) && (() => {
@@ -1478,6 +1556,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
         {symMenu && root.current && createPortal(
           <form
             className="ctx-menu"
+            data-palette={paletteAt(root.current)}
             role="menu"
             aria-label={`Part ${symMenu.ref}`}
             style={{ left: symMenu.x, top: symMenu.y }}
@@ -1630,7 +1709,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
               const sheetNote = notesOn && project ? noteAt(project, scene.file, at) : undefined;
               if (sheetNote && mayAnnotate && !viewOnly) {
                 items.push(
-                  { label: "Edit", run: () => setEditingNote(sheetNote.id) },
+                  { label: "Edit", run: () => editNote(sheetNote.id) },
                   { label: "Hide from the sheet", run: () => void src.client?.call("dispatch", { commands: { type: "note.place", args: { id: sheetNote.id, place: null } } as never }).then(() => toast("Hidden: it stays in the knowledge."), (e: Error) => toast(e.message)) },
                 );
                 if (sheetNote.kind === "note" && sheetNote.holder === "node") items.push({ label: "Back to ink", run: () => noteToInk(src.client, sheetNote) }, { label: "Remove", run: () => removeNote(src.client, sheetNote) });
@@ -1691,13 +1770,14 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             onClose={() => setShowing(undefined)}
           />
         )}
+        {example && !elsewhere && <CellExampleNews />}
         {elsewhere && <ElsewhereLine label={elsewhere.label} where={`sheet ${z.sheetName(elsewhere.path)}`} onGo={() => (elsewhere.go(), setElsewhere(undefined))} onClose={() => setElsewhere(undefined)} />}
         {units && ab.serial && <AsBuiltLegend placed={new Set(placedAb.map((x) => x.mark.id))} />}
         {/* Sheet notes (Q0028): the note edited in place, the note being dragged. */}
-        {editingNote && project && view && (() => {
-          const n = shownNotes(project).find((x) => x.id === editingNote);
-          return n ? <NoteEditor key={n.id} note={n} toScreen={noteToScreen} pxPerMm={view.scale} client={src.client} onClose={() => setEditingNote(undefined)} /> : null;
-        })()}
+        {project && view && editingNotes.map((id) => {
+          const n = shownNotes(project).find((x) => x.id === id);
+          return n ? <NoteEditor key={n.id} note={n} toScreen={noteToScreen} pxPerMm={view.scale} client={src.client} onClose={() => setEditingNotes((l) => l.filter((x) => x !== id))} /> : null;
+        })}
         {noteDrag && project && view && (() => {
           const n = shownNotes(project).find((x) => x.id === noteDrag.id);
           return n ? <NoteGhost note={n} dx={noteDrag.dx} dy={noteDrag.dy} toScreen={noteToScreen} pxPerMm={view.scale} /> : null;
@@ -1740,6 +1820,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
         {explodeForm && root.current && createPortal(
           <form
             className="ctx-menu explode-form"
+            data-palette={paletteAt(root.current)}
             role="dialog"
             aria-label={`Sub-sheet ${explodeForm.name}`}
             style={{ left: Math.max(4, Math.min(explodeForm.x, (root.current.ownerDocument.defaultView?.innerWidth ?? 1200) - 270)), top: Math.max(4, Math.min(explodeForm.y, (root.current.ownerDocument.defaultView?.innerHeight ?? 800) - 150)) }}
@@ -1866,9 +1947,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
           <PartChooser
             project={project}
             client={src.client}
-            onPick={(sym, kicad) => {
+            onPick={(sym, kicad, cell) => {
               setChooser(false);
-              editor.actions.startPlace(sym, kicad);
+              editor.actions.startPlace(sym, kicad, cell);
             }}
             {...(z.has("system") ? { onBlock: (item: string, name: string) => {
               setChooser(false);
@@ -1924,26 +2005,19 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             {...(cell ? { cell } : {})}
             {...(info.kind === "symbol" ? { onShowSource: showInSource } : {})}
             {...(info.kind === "symbol" && editor.canEdit ? { onEditField: editField, editValueKey } : {})}
+            {...(recheck ? { recheck } : {})}
           />
         )}
         {walkthrough && step && (
-          <div className="walk reading-surface" role="dialog" aria-label="Walkthrough">
-            <div className="walk-head">
-              <strong>{walkthrough.title}</strong>
-              <span className="walk-count">Step {z.playing!.step + 1} of {walkthrough.steps.length}</span>
-              <button className="close" onClick={() => z.setPlaying(undefined)} aria-label="Close walkthrough">×</button>
-            </div>
-            {step.title && <div className="walk-title">{step.title}</div>}
-            <p>{step.text}</p>
-            <div className="walk-nav">
-              <button disabled={z.playing!.step === 0} onClick={() => z.setPlaying({ id: walkthrough.uuid, step: z.playing!.step - 1 })}>← Back</button>
-              <span className="walk-by">{z.authorOf(walkthrough.uuid) ? `by ${actorLabel(z.authorOf(walkthrough.uuid)!)}` : ""}</span>
-              <button disabled={z.playing!.step === walkthrough.steps.length - 1} onClick={() => z.setPlaying({ id: walkthrough.uuid, step: z.playing!.step + 1 })}>Next →</button>
-            </div>
-          </div>
+          <WalkthroughCard title={walkthrough.title} step={z.playing!.step} steps={walkthrough.steps.length} words={step}
+            {...(z.authorOf(walkthrough.uuid) ? { by: actorLabel(z.authorOf(walkthrough.uuid)!) } : {})}
+            {...(guide && walkthrough === guide.walkthrough ? { credit: "comes with Qixi", note: <GuideLine of={guide} step={z.playing!.step} onStep={(k) => z.setPlaying({ id: GUIDE_ID, step: k })} /> } : {})}
+            {...(real && walkthrough === real.walkthrough ? { credit: "read from this cell's files", note: <RealLine of={real} step={z.playing!.step} onStep={(k) => z.setPlaying({ id: REAL_ID, step: k })} /> } : {})}
+            onStep={(k) => z.setPlaying({ id: walkthrough.uuid, step: k })} onClose={() => z.setPlaying(undefined)} />
         )}
       </main>
-      {primary && <KeyStrip situation="schematic" label="Schematic" />}
+      {/* Its keys say nothing to a finger, and its words are in the tools above it (Q0126). */}
+      {primary && !(phone && touchOnly()) && <KeyStrip situation="schematic" label="Schematic" />}
     </div>
   );
 }

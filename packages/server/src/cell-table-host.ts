@@ -5,13 +5,15 @@
  * netlist) read the config view through these. A config's note (why it exists) is a node of the config view's
  * knowledge, `views/config/knowledge/knowledge.jsonl`, about `config:<cell id>/<config>` (Q0013).
  */
+import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
-import { type Actor, applyRow, cellTableText, checkCellTable, type ConfigUse, emptyTable, type CellRowsTable, type CellTableInfo, type Methods, parseCellTable, type Project, pickRow, removeRow, schematicRefs, setRow, type SimModelEntry } from "@zhinu/core";
+import { type Actor, type AppliedRow, applyRow, cellTableText, checkCellTable, type ConfigUse, effectiveRow, emptyTable, keepGivenFor, type CellRowsTable, type CellTableInfo, type Methods, parseCellTable, type Project, pickRow, removeRow, schematicRefs, setRow, type SimModelEntry } from "@zhinu/core";
 import { cellOfDesignDir, cellPaths, CONFIG_VIEW, knowledgeFileOf, shortNodeId, TESTBENCHES_DIR, testbenchTests } from "@zhinu/kb";
-import { isInside, cellFrontMatter, cellIndex, findCellByRef, isLibraryPartId, moveCell, openKb, readCellTableText, readKnowledgeDir, writeCellTableText, writeNode } from "@zhinu/kb-host";
+import { type CellEntry, isInside, cellFrontMatter, cellIndex, cellToWrite, resolveCell, isLibraryPartId, moveCell, openKb, readCellTableText, readKnowledgeDir, writeCellTableText, writeNode } from "@zhinu/kb-host";
 import { loadDesignAt, resolveDesignDir } from "@zhinu/kb-zhinu";
+import { madeBy } from "./whose.ts";
 import { writeCellMeta } from "./workspace.ts";
-import { loadModels } from "./sim/models.ts";
+import { modelsFor } from "./shared-library/versions.ts";
 
 type TableMethod = "cell.table" | "cell.setRow" | "cell.removeRow" | "cell.move" | "cell.configUses";
 type Handlers = { [M in TableMethod]: (params: Methods[M]["params"], client: { actor: Actor }) => Promise<Methods[M]["result"]> | Methods[M]["result"] };
@@ -20,10 +22,14 @@ export interface CellTableHost {
   workspace(): string | undefined;
   /** The open design's folder (absolute), if one is open and in the knowledge base. */
   openDesignDir(): string | undefined;
+  /** The open design's id, in the knowledge base or not (a KiCad demo, a test design). */
+  openId(): string | undefined;
   /** The open design's live state. */
   state(): Project | undefined;
   /** Write every open design's pending changes (before its folder moves: open designs find their folder by name). */
   flush(): void;
+  /** A cell's folder moved: its open copy goes with it (Qixi Q0084). */
+  moved(from: string, to: string): void;
   /** Files changed on disk (the explorer, the cell list). */
   changed(paths: string[]): void;
 }
@@ -50,14 +56,26 @@ export function configNotes(kb: string, cellId: string, cellDir: string): NonNul
   return out;
 }
 
+/** The open cell's folder, if what is open is in the knowledge base. */
+function openCellOf(h: CellTableHost, kb: string): string | undefined {
+  const open = h.openDesignDir();
+  return open ? cellOfDesignDir(relative(kb, open).replace(/\\/g, "/")) : undefined;
+}
+
+/** Which cell a name is, for core's rule; the cells are read when first asked for. */
+const cellsIn = (kb: string) => {
+  let index: CellEntry[] | undefined;
+  return (name: string) => resolveCell(kb, name, (index ??= cellIndex(kb)))?.dir;
+};
+
 /** The cell a request names (`cell`), or the open one. */
 function cellOf(h: CellTableHost, cell: string | undefined): { kb: string; id: string; dir: string; project?: Project } {
   const kb = h.workspace();
   if (!kb) throw new Error("Cell tables need a knowledge base; this server has none");
-  const open = h.openDesignDir();
-  const openCell = open ? cellOfDesignDir(relative(kb, open).replace(/\\/g, "/")) : undefined;
-  const c = cell ? findCellByRef(kb, cell) : openCell ? findCellByRef(kb, openCell) : undefined;
-  if (!c) throw new Error(cell ? `No cell "${cell}" in this knowledge base` : "No cell is open: name one with `cell`");
+  const openCell = openCellOf(h, kb);
+  const named = cell || openCell;
+  if (!named) throw new Error("No cell is open: name one with `cell`");
+  const c = cellToWrite(kb, named);
   const project = c.dir === openCell ? h.state() : loadDesignAt(kb, resolveDesignDir(kb, c.dir));
   return { kb, id: c.id, dir: c.dir, ...(project ? { project } : {}) };
 }
@@ -78,7 +96,7 @@ function info(kb: string, id: string, dir: string, table: CellRowsTable | undefi
  * The open design as a config of its cell builds it (none asked and no configs: as it is). `models`: the model
  * entries, so each part's model is picked by the config's rule (the simulation, Q0021).
  */
-export function projectForRow(kb: string | undefined, designDir: string | undefined, state: Project, row: string | undefined, opts: { dropUnfitted?: boolean; models?: Pick<SimModelEntry, "doc" | "text">[] } = {}): { project: Project; row?: string; simulation?: true; applied: string[]; uses?: ConfigUse[]; warnings?: string[] } {
+export function projectForRow(kb: string | undefined, designDir: string | undefined, state: Project, row: string | undefined, opts: { dropUnfitted?: boolean; models?: Pick<SimModelEntry, "doc" | "text">[] } = {}): { project: Project; row?: string; /** The parts the row leaves unfitted. */ notFitted?: string[]; simulation?: true; applied: string[]; uses?: ConfigUse[]; warnings?: string[]; /** What to check before ordering, in words. */ checks?: string[]; /** All that `applyRow` says: what each changed part is ordered as. */ by?: AppliedRow } {
   if (!kb || !designDir) {
     if (row) throw new Error("Rows come from the cell's table, in a knowledge base; this design has none");
     return { project: state, applied: [] };
@@ -93,8 +111,8 @@ export function projectForRow(kb: string | undefined, designDir: string | undefi
     return { project: state, applied: [] };
   }
   if (row && !table) throw new Error(`This cell has no configs (${cell}/views/config/), so no config "${row}"`);
-  const r = applyRow(state, table, row, opts);
-  return { project: r.project, ...(r.row ? { row: r.row.row } : {}), ...(r.row?.kind === "simulation" ? { simulation: true as const } : {}), applied: r.applied, ...(r.uses.length ? { uses: r.uses } : {}), ...(r.warnings.length ? { warnings: r.warnings } : {}) };
+  const r = applyRow(state, table, row, { ...opts, cellOf: cellsIn(kb) });
+  return { project: r.project, ...(r.row ? { row: r.row.row } : {}), ...(r.row?.notFitted?.length ? { notFitted: r.row.notFitted } : {}), ...(r.row?.kind === "simulation" ? { simulation: true as const } : {}), applied: r.applied, ...(r.uses.length ? { uses: r.uses } : {}), ...(r.warnings.length ? { warnings: r.warnings } : {}), ...(r.checks.length ? { checks: r.checks } : {}), ...(r.row ? { by: r } : {}) };
 }
 
 export function cellTableHandlers(h: CellTableHost): Handlers {
@@ -108,6 +126,10 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
   };
   return {
     "cell.table": ({ cell }) => {
+      // A KiCad demo or a test design is open: it has no folder in the knowledge base, so no configs. An answer, not a
+      // failure: the page asks at every open, and "Report a problem" offered that failure as the last error (batch 46).
+      const open = h.openId();
+      if (!cell && open && h.workspace() && !openCellOf(h, h.workspace()!)) return { cell: open, dir: "", table: null, findings: [] };
       const c = cellOf(h, cell);
       try {
         return info(c.kb, c.id, c.dir, readTable(c.kb, c.dir), c.project);
@@ -116,14 +138,19 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
         return { cell: c.id, dir: c.dir, table: null, findings: [{ level: "error" as const, message: (e as Error).message }] };
       }
     },
-    "cell.setRow": async ({ cell, row, options, default: makeDefault, note }, client) => {
+    "cell.setRow": async ({ cell, row, options, default: makeDefault, note, confirm }, client) => {
       const c = cellOf(h, cell);
       if (!row?.row || typeof row.row !== "string") throw new Error("A config needs its name (`row`)");
-      let t = readTable(c.kb, c.dir) ?? emptyTable();
+      const before = readTable(c.kb, c.dir);
+      let t = before ?? emptyTable();
       if (options) t = { ...t, options };
       t = setRow(t, row);
       if (makeDefault) t = { ...t, default: row.row };
-      const res = write(c.kb, c.id, c.dir, t, c.project);
+      const cellAt = cellsIn(c.kb);
+      const who = client.actor, vouch = { by: who.kind === "human" ? who.id : who.model, kind: who.kind === "human" ? "person" as const : "agent" as const, at: new Date().toISOString() };
+      t = keepGivenFor(c.project, before, t, row.row, { cellOf: cellAt, given: vouch, ...(confirm?.length ? { checked: { refs: confirm, ...vouch } } : {}) });
+      const checks = c.project && effectiveRow(t, row.row).kind !== "simulation" ? applyRow(c.project, t, row.row, { cellOf: cellAt }).checks : [];
+      const res = { ...write(c.kb, c.id, c.dir, t, c.project), ...(checks.length ? { checks } : {}) };
       if (!note?.trim()) return res;
       // Why this config (Q0021): a node of the config view's knowledge, through the knowledge base engine (provenance, D0111).
       const path = configKnowledgePath(c.dir);
@@ -147,20 +174,18 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
       const state = h.state();
       if (!state) throw new Error("Open a cell first");
       const kb = h.workspace();
-      const r = projectForRow(kb, h.openDesignDir(), state, config, { dropUnfitted: true, models: loadModels(kb) });
+      const r = projectForRow(kb, h.openDesignDir(), state, config, { dropUnfitted: true, models: modelsFor(kb, state) });
       return { ...(r.row ? { config: r.row } : {}), uses: r.uses ?? [], warnings: r.warnings ?? [] };
     },
     "cell.move": ({ cell, project, library, folder, testbenchFor, dryRun }, client) => {
       const kb = h.workspace();
       if (!kb) throw new Error("Moving cells needs a knowledge base; this server has none");
-      const c = findCellByRef(kb, cell);
-      if (!c) throw new Error(`No cell "${cell}" in this knowledge base`);
+      const c = cellToWrite(kb, cell);
       if (!library && (folder !== undefined || testbenchFor !== undefined)) throw new Error("folder and testbenchFor are for a move into a library");
       if (!library && !project) throw new Error("Say where to: project or library");
       // A bench into libraries/testbenches/ (Qixi Q0045; no longer beside its part, D0514 point 4 superseded): the part
       // must be a library part; it becomes the bench's first tests: entry.
-      const part = testbenchFor !== undefined ? findCellByRef(kb, testbenchFor) : undefined;
-      if (testbenchFor !== undefined && !part) throw new Error(`No cell "${testbenchFor}" to be a testbench for`);
+      const part = testbenchFor !== undefined ? cellToWrite(kb, testbenchFor) : undefined;
       if (part && part.dir === c.dir) throw new Error("A cell can't be its own testbench");
       if (part && library !== TESTBENCHES_DIR) throw new Error(`A testbench goes into libraries/${TESTBENCHES_DIR}/ (library "${TESTBENCHES_DIR}"), not beside its part: every cell of a library of parts must be placeable (Qixi Q0045)`);
       if (part && !isLibraryPartId(kb, part.id)) throw new Error(`${part.id} isn't a library part: a bench in libraries/${TESTBENCHES_DIR}/ tests only library parts (give fits: in its README for project cells, or keep the bench in a project)`);
@@ -170,14 +195,14 @@ export function cellTableHandlers(h: CellTableHost): Handlers {
       if (!dryRun) h.flush();
       // A renamed cell keeps its id: one without a README id has its folder name as id, so write that down first, or
       // links, bindings and testbench_for naming it would break (batch 34 review, chain B #2).
-      if (!dryRun && folder !== undefined && folder !== c.folder) writeCellMeta(join(kb, c.dir), { id: c.id });
-      const by = client.actor.kind === "agent" ? client.actor.model : client.actor.id;
-      const r = moveCell(kb, c.dir, project ?? "", { by, ...(dryRun ? { dryRun } : {}), ...(library ? { library } : {}), ...(folder !== undefined ? { folder } : {}), ...(part ? { testbench: true } : {}) });
+      if (!dryRun && ((folder !== undefined && folder !== c.folder) || !existsSync(join(kb, c.dir, "README.md")))) writeCellMeta(join(kb, c.dir), { id: c.id });
+      const r = moveCell(kb, c.dir, project ?? "", { ...madeBy(client.actor), ...(dryRun ? { dryRun } : {}), ...(library ? { library } : {}), ...(folder !== undefined ? { folder } : {}), ...(part ? { testbench: true } : {}) });
       if (part) {
         const had = testbenchTests(cellFrontMatter(kb, dryRun ? c.dir : r.to));
         if (!dryRun) writeCellMeta(join(kb, r.to), { testbench_for: undefined, tests: [...new Set([part.id, ...had])] });
         r.notes.push(`${dryRun ? "would say" : "says"} tests: ${part.id} (a bench of ${part.dir}; never placed as a part)`);
       }
+      if (!dryRun) h.moved(r.from, r.to);
       if (!dryRun) h.changed([r.from, r.to, ...r.rewritten]);
       return r;
     },

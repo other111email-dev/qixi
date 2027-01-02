@@ -29,7 +29,8 @@ export function PinCard({ pins, onClose, onKnowledge, onPart, onNet, pinKeyOf, o
   const client = z.src.client;
   const one = pins.length === 1 ? pins[0] : undefined;
   const [ds, setDs] = useState<DatasheetDoc>();
-  const mpn = one?.mpn ?? "";
+  // Without a part number its Value may still name the part ("LM358"), enough to look for a datasheet.
+  const mpn = one?.mpn || one?.value || "";
   useEffect(() => {
     setDs(undefined);
     if (!client || !mpn) return;

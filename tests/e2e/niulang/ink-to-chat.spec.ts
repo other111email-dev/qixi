@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { showWorkspace } from "./workspace.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 const RPC = `ws://localhost:${PORT}/rpc`;
@@ -40,7 +41,7 @@ test("a message from item B carries only B's line, drawn just before Send, folde
     const chat = page.locator(".nl-chat");
     await chat.locator(".chat-model").click();
     const form = page.getByRole("form", { name: "Model settings" });
-    await form.getByPlaceholder("e.g. qwen3-coder:30b").fill("scripted");
+    await form.getByPlaceholder("e.g. qwen3:8b").fill("scripted");
     await form.getByPlaceholder("http://localhost:11434/v1").fill(url);
     await form.getByRole("button", { name: "Save" }).click();
     await expect(chat.locator(".chat-model")).toHaveText("scripted"); // the model sits under the box (D0444)
@@ -95,7 +96,7 @@ test("a message from item B carries only B's line, drawn just before Send, folde
     await stroke({ x: mid.x - 60, y: mid.y - 40 }, { x: mid.x + 60, y: mid.y + 40 });
     // No wait for the store: the stroke is still on its way (the 18:39 case).
     const box = page.getByRole("textbox", { name: "Message" });
-    await box.fill("show me this measurement from vertex to vertex");
+    await box.fill(ask("show me this measurement from vertex to vertex"));
     await box.press("Enter");
 
     const mine = chat.locator(".msg-user").last();
@@ -112,7 +113,11 @@ test("a message from item B carries only B's line, drawn just before Send, folde
     await expect(rows.first().locator("img")).toHaveCount(1);
     await expect(rows.first()).not.toContainText("Raw strokes");
     await expect(chat.locator(".msg-ai").last()).toContainText("Seen.", { timeout: 30_000 });
-    const sent = asked.at(-1)!;
+    // The person's own part, after Qixi's note (Q0091): the note says what B is made of, and A is a part of it.
+    const [note, sent, ...more] = asked.at(-1)!.split("[End of Qixi's note]") as [string, string, ...string[]];
+    expect(more).toEqual([]);
+    expect(note).not.toContain("Shown to you with this message");
+    expect(note).not.toContain("Raw strokes");
     expect(sent).toContain("ECC83 board in the bad enclosure");
     expect(sent).not.toContain("ECC83 enclosure (bad)");
     expect(sent).not.toContain("whiteboard");
@@ -120,7 +125,7 @@ test("a message from item B carries only B's line, drawn just before Send, folde
     expect(sent).not.toContain("Part of one drawing");
 
     // The next message carries nothing (that line went already).
-    await box.fill("and the other side?");
+    await box.fill(ask("and the other side?"));
     await box.press("Enter");
     await expect(chat.locator(".msg-user").last()).toContainText("and the other side?");
     await expect(chat.locator(".msg-user").last().locator("details.chat-ink-fold")).toHaveCount(0);

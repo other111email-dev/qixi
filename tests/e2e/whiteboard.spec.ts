@@ -8,6 +8,8 @@
  *   in blocks.spec.ts, D0174); its selected region places the board; The board's whiteboard is on the tab's menu.
  * Screenshots go to ZHINU_E2E_SHOTS when set (the overnight report's pictures).
  */
+import { ask } from "./ask.ts";
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { createServer, type Server } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
 import { openWhiteboards } from "./open-window.ts";
@@ -30,9 +32,9 @@ async function open(page: Page, design: string) {
   await page.goto(`/?design=${encodeURIComponent(design)}`);
   await expect(page.locator(".conn-live")).toBeVisible();
   const watcher = await connectSession(RPC, ben, WebSocket as never);
-  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toBe(design);
+  await expect.poll(async () => (await watcher.call("state.get", {}))?.designId, { timeout: 15_000 }).toMatch(cellIdRe(design));
   watcher.close();
-  await expect(page.locator(`.app[data-design="${design}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", design)}`)).toBeVisible({ timeout: 15_000 });
 }
 
 /** A fresh copy of a fixture, so what earlier specs did to the shared fixture (they run in one server) can't change this one (as in proposals.spec.ts). */
@@ -64,7 +66,9 @@ function scriptedModel(): Promise<{ url: string; server: Server; asked: string[]
       asked.push(user);
       const m = user.match(/circle line (\d+) of (\S+)/i);
       const message =
-        last.role === "user" && m
+        last.role === "user" && m // sketch isn't among the tools a request carries: loaded first (Q0091)
+          ? { role: "assistant", content: null, tool_calls: [{ id: "call-0", type: "function", function: { name: "find_tools", arguments: '{"names":["sketch"]}' } }] }
+          : m && last.role === "tool" && /^(Already l|L)oaded: /.test(String(last.content))
           ? { role: "assistant", content: null, tool_calls: [{ id: "call-1", type: "function", function: { name: "sketch", arguments: JSON.stringify({ place: "file", file: m[2], shapes: [{ kind: "ellipse", lines: [Number(m[1]), Number(m[1])] }], title: `line ${m[1]}` }) } }] }
           : { role: "assistant", content: last.role === "tool" ? `Circled it: ${String(last.content).split("\n")[0]}` : "I only know how to circle lines." };
       res.setHeader("content-type", "application/json");
@@ -86,11 +90,13 @@ test('in the chat, "circle line 2 of sims/tran-5ms.cir" opens the file there and
     // The design is saved a moment later; the agent reads the file from the design's folder.
     await expect.poll(() => c.call("files.read", { root: "design", path: "sims/tran-5ms.cir" }).then((r) => r.text, () => ""), { timeout: 15_000 }).toContain(".include");
     await c.call("chat.configure", { config: { provider: "openai-compatible", model: "scripted", baseUrl: model.url } });
+    // The open page hears of the new AI a moment later; until then an @ calls nobody.
+    await expect(page.locator(".chat-model").first()).not.toHaveText(/^(…|Choose an AI)$/);
     const box = page.getByRole("textbox", { name: "Message" });
-    await box.fill("circle line 2 of sims/tran-5ms.cir");
+    await box.fill(ask("circle line 2 of sims/tran-5ms.cir"));
     await box.press("Enter");
     // The file opens at that line, highlighted, with the agent's ellipse round it.
-    const mark = page.locator(".code-line.code-mark");
+    const mark = page.locator(".cm-line.code-mark");
     await expect(mark).toHaveCount(1, { timeout: 20_000 });
     await expect(mark).toContainText(".include ../circuit.cir");
     await expect.poll(async () => Object.values((await state(c)).overlays).filter((o) => o.ink?.space.type === "file").map((o) => o.anchor), { timeout: 10_000 }).toEqual([expect.objectContaining({ type: "file", line: 2 })]);

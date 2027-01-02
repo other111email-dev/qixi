@@ -104,6 +104,7 @@ export function localSession(name: string, project: Project, sources: Map<string
     "cells.list": () => [],
     "state.get": () => ({ designId, project: engine.state, seq: engine.log.at(-1)?.seq ?? 0 }),
     "query.history": () => [...saved, ...batchTransactions(engine.unsaved, engine.state, saved.length + 1)],
+    "query.undoable": () => engine.undoable(actor),
     "source.get": ({ file }) => {
       const text = sources.get(file);
       if (text === undefined) throw new Error(`No KiCad source for ${file}`);
@@ -141,6 +142,8 @@ export function localSession(name: string, project: Project, sources: Map<string
       return { sketch: k.id, placed: plan.parts.length, unplaced: plan.unplaced.length, text: describePlacement(plan) };
     },
     "presence.list": () => [],
+    // Settings are the browser's own here (context.tsx has written them by now): saved, nothing to say (batch 47 item 7).
+    "prefs.set": () => ({}),
   };
 
   let closedResolve!: () => void;

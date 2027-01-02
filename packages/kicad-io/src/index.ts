@@ -1,3 +1,4 @@
+/** Not here, so that nobody loads the readers of fab files who doesn't need them: `@zhinu/kicad-io/board-files` (D0071). */
 export * from "./sexpr.ts";
 export * from "./schematic.ts";
 export * from "./netlist.ts";
@@ -11,7 +12,6 @@ export * from "./edif.ts";
 export * from "./pads-logic.ts";
 export { importOrcad, orcadVersion } from "./orcad.ts";
 export * from "./pcb.ts";
-export * from "./board-files.ts";
 export * from "./pcb-writer.ts";
 export * from "./layout-pcb.ts";
 export * from "./layout-rules-writer.ts";

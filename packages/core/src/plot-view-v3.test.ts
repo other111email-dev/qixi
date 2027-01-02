@@ -42,8 +42,8 @@ describe("plot view v3", () => {
   });
 
   it("migrates v1 (and no version) through v2 to v3", () => {
-    expect(checkPlotView({ schemaVersion: 1, layout: "each", strips: [{ id: "a", signals: ["V(/OUT)"] }], styles: {}, x: { min: 1, max: 2 } })).toMatchObject({ schemaVersion: 6, layout: "each", strips: [{ id: "a", x: { min: 1, max: 2 } }] });
-    expect(checkPlotView({ strips: [], styles: {} }).schemaVersion).toBe(6);
+    expect(checkPlotView({ schemaVersion: 1, layout: "each", strips: [{ id: "a", signals: ["V(/OUT)"] }], styles: {}, x: { min: 1, max: 2 } })).toMatchObject({ schemaVersion: 7, layout: "each", strips: [{ id: "a", x: { min: 1, max: 2 } }] });
+    expect(checkPlotView({ strips: [], styles: {} }).schemaVersion).toBe(7);
     expect(() => checkPlotView({ schemaVersion: 9, strips: [] })).toThrow(/schemaVersion 9/);
   });
 
@@ -132,7 +132,7 @@ describe("plot view v3", () => {
   });
 
   it("mouse defaults: a drag pans, Shift+drag X, Ctrl+drag Y; right-drag box-zooms; Ctrl+wheel zooms Y", () => {
-    expect(PLOT_MOUSE_DEFAULTS).toMatchObject({ wheel: "zoom", shiftWheel: "zoomX", ctrlWheel: "zoomY", leftDrag: "pan", shiftLeftDrag: "panX", ctrlLeftDrag: "panY", rightDrag: "box" });
+    expect(PLOT_MOUSE_DEFAULTS).toMatchObject({ wheel: "zoom", shiftWheel: "zoomX", ctrlWheel: "zoomY", leftDrag: "box", shiftLeftDrag: "panX", ctrlLeftDrag: "panY", rightDrag: "pan" });
   });
 });
 

@@ -24,6 +24,8 @@ import {
   cellFilePath,
   cellReadmePath,
   infoKey,
+  shapePad,
+  turnedBy,
   newCellNode,
   makeDriver,
   movedBetween,
@@ -41,13 +43,13 @@ import type { NiulangData } from "./kb.ts";
 import { readStep } from "./step.ts";
 import { boardView } from "./board.ts";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { recordWrite } from "@zhinu/kb-host";
-import { newItemDir } from "./project.ts";
-import { type Nested, placesKept, standing } from "./nested.ts";
+import { cellsOfName, recordWrite } from "@zhinu/kb-host";
+import { idForName, newNamedDir, projectFor } from "./project.ts";
+import { limitDriven, type Nested, placesKept, standing } from "./nested.ts";
 import { readDriveLimits, storeDriveLimits } from "./drive-limits.ts";
 import { removeNodes } from "./view-store.ts";
 
-export type AssemblyMethod = "assembly.create" | "assembly.add" | "assembly.remove" | "assembly.supplied" | "assembly.mirror" | "drive";
+export type AssemblyMethod = "assembly.create" | "assembly.add" | "assembly.remove" | "assembly.supplied" | "assembly.mirror" | "assembly.place" | "assembly.shape" | "drive";
 type AssemblyHandlers = { [M in AssemblyMethod]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
 
 export interface AssemblyContext {
@@ -66,6 +68,8 @@ export interface AssemblyContext {
   mateEdit(p: Methods["mate.edit"]["params"]): Promise<MateAnswer>;
   /** An opposite hand's bodies are features like any other (Niulang 0240). */
   featureAdd(p: Methods["feature.add"]["params"]): Promise<Methods["feature.add"]["result"]>;
+  /** A shape put into a world says in the assembly's Motion whether it stands still (Niulang 0270); absent: that add-on is off. */
+  motionSet?(p: Methods["motion.set"]["params"]): Promise<unknown>;
   /** Before writing a file outside `write` (undo keeps its bytes, Niulang D0107, D0117); `created`: it is new, made just now. */
   touch(rel: string, created?: boolean): void;
 }
@@ -253,11 +257,14 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
     return { v, d, asm, item };
   }
 
-  return {
+  const handlers: AssemblyHandlers = {
     async "assembly.create"({ title, id: idIn, parts, project, by }) {
       if (!title?.trim()) throw new Error("an assembly needs a title");
       const { data: d } = await ctx.open();
-      const id = idIn?.trim() || slug(title);
+      // Only a title: a new assembly is meant, never a view added to somebody's cell of that name (Qixi Q0101).
+      const into = projectFor(d, { ...(project ? { project } : {}), parts: (parts ?? []).flatMap((p) => (p.item ? [partOf(d, p.item).value.id] : [])) });
+      let id = idIn?.trim() || idForName(ctx.root, d, title, slug(title), into, "assembly");
+      const found = d.items.has(id) ? {} : cellsOfName(ctx.root, title, { project: into, as: "assembly" }), also = found.also ?? found.there;
       // An existing cell with no assembly view yet (Niulang 0229: a library cell whose bodies move, or that comes with
       // other parts) gets one in its own folder; any other taken id is refused.
       const existing = d.items.get(id);
@@ -288,12 +295,17 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       // A new project folder made for it goes with it on undo (Niulang D0117): its README (the project node, Qixi
       // Q0005; `_project.json` before kbSchemaVersion 6) is a file this made.
       const projectsBefore = new Set(existsSync(join(ctx.root, "projects")) ? readdirSync(join(ctx.root, "projects")) : []);
-      const dir = newItemDir(ctx.root, d, id, { ...(project ? { project } : {}), title: title.trim(), parts: rows.map((r) => r.it.value.id), by });
+      const made = newNamedDir(ctx.root, d, id, { ...(project ? { project } : {}), title: title.trim(), parts: rows.map((r) => r.it.value.id), by, as: "assembly" }), { dir } = made;
+      id = made.id;
       const folder = /^projects\/([^/]+)\//.exec(dir)?.[1];
       if (folder && !projectsBefore.has(folder)) for (const f of ["README.md", "_project.json"]) if (existsSync(join(ctx.root, "projects", folder, f))) ctx.touch(`projects/${folder}/${f}`, true);
       const asm = Assembly.parse({ id: `asm-${id}`, kind: "assembly", schemaVersion: 1, instances });
-      await writeAsm(cellFilePath(dir, "assembly.json"), asm, by, { path: cellReadmePath(dir), node: newCellNode({ id, title: title.trim() }) });
-      return answer(id, instances, { instances: [], mates: [] }, "Made");
+      try {
+        await writeAsm(cellFilePath(dir, "assembly.json"), asm, by, { path: cellReadmePath(dir), node: newCellNode({ id, title: title.trim() }) });
+      } finally {
+        made.end();
+      }
+      return { ...(await answer(id, instances, { instances: [], mates: [] }, "Made")), ...(also ? { also } : {}) };
     },
     async "assembly.add"({ assembly, item, qty, body, supplied, by }) {
       const { v, d, asm } = await loaded(assembly);
@@ -381,7 +393,7 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
           {
             const project = /^projects\/([^/]+)\//.exec(it.dir)?.[1];
             for (const b of old ? bodies.filter((x) => old.lacks.includes(x.value.id)) : bodies) {
-              const made = await ctx.featureAdd({ item, itemTitle: `${it.value.title}, opposite hand`, ...(project ? { project } : {}), newBody: true, feature: { feature: "boolean", title: `Copy of ${b.value.title}`, operation: "join", bodies: [b.value.id] }, by });
+              const made = await ctx.featureAdd({ item, itemTitle: `${it.value.title}, opposite hand`, named: true, ...(project ? { project } : {}), newBody: true, feature: { feature: "boolean", title: `Copy of ${b.value.title}`, operation: "join", bodies: [b.value.id] }, by });
               const done = await ctx.featureAdd({ item, body: made.body.id, feature: { feature: "direct", op: "mirror-body", faces: [], params: { plane: { origin: [0, 0, 0], normal: m } } }, by });
               const bad = done.features.find((f) => f.status.status === "failed");
               if (bad) throw new Error(`${i.alias}'s opposite hand couldn't be built: ${bad.status.error}`);
@@ -400,6 +412,33 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       const a = await answer(v.item.id, [], { instances: [], mates: [] }, "Mirrored in");
       const placed = added.map((p) => ({ instance: p.id, alias: p.alias, item: p.item, at: p.transform.translate }));
       return { ...a, placed, text: `${a.text} ${added.map((p) => p.alias).join(", ")} placed across ${across}. ${[...new Set(said)].join(". ")}. Nothing holds ${added.length > 1 ? "them" : "it"} yet: mate ${added.length > 1 ? "them" : "it"} if the parts move.` };
+    },
+    async "assembly.place"({ assembly, instance, at, turn, by }) {
+      const { v, asm } = await loaded(assembly), s = instance.trim().toLowerCase();
+      const hit = asm.value.instances.find((i) => i.id === instance || i.alias.toLowerCase() === s);
+      if (!hit) throw new Error(`no instance "${instance}" in ${v.item.title} (instances: ${asm.value.instances.map((i) => `${i.id} (${i.alias})`).join(", ") || "none"})`);
+      const transform: Transform = { translate: at ?? hit.transform.translate, rotate: turn ? turnedBy(turn) : hit.transform.rotate };
+      await writeAsm(asm.file, { ...asm.value, instances: asm.value.instances.map((i) => (i.id === hit.id ? { ...i, transform } : i)) }, by);
+      return answer(v.item.id, [{ ...hit, transform }], { instances: [], mates: [] }, "Moved in");
+    },
+    async "assembly.shape"({ assembly, create, project, shape, title, at, turn, grams, friction, from, by }) {
+      const pad = shapePad(shape), name = title?.trim() || pad.title;
+      if (grams !== undefined && !(grams > 0)) throw new Error("a loose shape's mass is above 0 g");
+      const { data: before } = await ctx.open(), named = assembly.trim().toLowerCase();
+      if (create && !before.assemblies.has(assembly) && ![...before.assemblies.keys()].some((k) => before.items.get(k)?.value.title.toLowerCase() === named)) await handlers["assembly.create"]({ title: assembly, parts: [], ...(project ? { project } : {}), by });
+      const { v, item: cell } = await loaded(assembly), folder = /^projects\/([^/]+)\//.exec(cell.dir)?.[1];
+      const { data: d } = await ctx.open();
+      // A part of its own beside the assembly; its name may be another's (three boxes).
+      const base = `${slug(v.item.id)}-${slug(name)}`;
+      let id = base;
+      for (let k = 2; d.items.has(id); k++) id = `${base}-${k}`;
+      const made = await ctx.featureAdd({ item: id, itemTitle: name, named: true, ...(folder ? { project: folder } : {}), feature: { feature: "pad", title: pad.title, sketch: pad.sketch, length: pad.length }, by } as never);
+      const now = await loaded(v.item.id), [inst] = await placeNew(now.d, now.asm.value.instances, made.item, 1);
+      const put = { ...inst!, transform: { translate: at ?? inst!.transform.translate, rotate: turnedBy(turn ?? [0, 0, 0]) } };
+      await writeAsm(now.asm.file, { ...now.asm.value, instances: [...now.asm.value.instances, put] }, by);
+      if (ctx.motionSet) await ctx.motionSet({ item: v.item.id, ...(grams === undefined ? { hold: [put.id] } : { mass: { part: put.id, grams, ...(from ? { from } : {}) } }), ...(friction !== undefined ? { surface: { part: put.id, friction, ...(from ? { from } : {}) } } : {}), by });
+      else if (grams !== undefined || friction !== undefined) throw new Error(`${name} is placed, but its mass and friction belong to the add-on Motion, which is off`);
+      return answer(v.item.id, [put], { instances: [], mates: [] }, "Added to");
     },
     async "assembly.remove"({ assembly, instance, by }) {
       const { v, d, asm } = await loaded(assembly);
@@ -431,8 +470,8 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       const given = { ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}) };
       const probe = makeDriver(view, mates, target, given);
       const joint = infoKey(probe.info);
-      let lim: { min?: number; max?: number } = { ...readDriveLimits(ctx.root, v._dir)[joint], ...given };
-      if ((min !== undefined || max !== undefined) && by) lim = await storeDriveLimits(ctx, v._dir, v.item.id, joint, given, { min: probe.info.min, max: probe.info.max }, by);
+      let lim: { min?: number; max?: number } = { ...(readDriveLimits(ctx.root, v._dir)[joint] ?? limitDriven(nested, probe)), ...given };
+      if ((min !== undefined || max !== undefined) && by) lim = await storeDriveLimits(ctx, v._dir, v.item.id, joint, given, { min: probe.info.min, max: probe.info.max, ...limitDriven(nested, probe), ...given }, by);
       const out = (s: ReturnType<typeof sweepDrive>, extra = ""): DriveAnswer => ({
         drive: s.info,
         frames: s.frames.map((f) => ({ value: f.value, transforms: f.transforms, holds: f.holds, misses: f.misses, ms: f.ms })),
@@ -470,4 +509,5 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       return out(sweepDrive(view, mates, target, { ...lim, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}), ...(steps !== undefined ? { steps } : {}) }));
     },
   };
+  return handlers;
 }

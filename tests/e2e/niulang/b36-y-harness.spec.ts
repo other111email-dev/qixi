@@ -31,7 +31,7 @@ function yCable(): Project {
   const symbols = conns.map(([ref, n], i) => ({ uuid: `u-${ref}`, libId: `Connector_Generic:Conn_01x0${n.length}`, at: { x: i * 50, y: 0 }, rotation: 0, mirror: null, unit: 1, bodyStyle: 1, fields: { Reference: ref, Value: "Conn" }, fieldStyles: {}, inBom: true, onBoard: true, dnp: false, fieldsAutoplaced: false, annotations: [{ path: "/root", reference: ref, unit: 1 }] }));
   const labels = conns.flatMap(([ref, n], i) => n.map((net, k) => ({ uuid: `l-${ref}-${k}`, kind: "local", text: net, at: { x: i * 50, y: -k * 10 }, angle: 0, size: 1.27 })));
   return {
-    schemaVersion: 30, name: "y-demo-harness", rootFile: "y.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "y-demo-harness", rootFile: "y.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "y.kicad_sch": { file: "y.kicad_sch", uuid: "root", libSymbols, symbols, labels, wires: [], junctions: [], noConnects: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as unknown as Project;
 }

@@ -12,13 +12,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  type AutorouteResult, type Layout, refillOps, netRouteRules, type NetMap, type PlaceOp, planRoute, readSes, resolveRules, type RouteItem, routeItems, type RuleInputs, type RuleSet, runDrc, unrouteOps, writeDsn, applyPlaceOps,
+  type AutorouteResult, type Layout, refillOps, netRouteRules, type NetMap, type PlaceOp, planRoute, readSes, resolveRules, type RouteItem, routeItems, type RuleInputs, type RuleSet, runDrc, unrouteOps, writeDsn, applyPlaceOps, isPlane, topCell,
 } from "@zhinu/board";
 import type { Actor, AutorouteSummary, Methods } from "@zhinu/core";
 import { type DrcEnv, drcLayout, drcRuleInputs } from "./drc-host.ts";
 import type { JobRunner } from "./jobs.ts";
 import type { LayoutEditor } from "./layout-edit.ts";
 import { exportsDirOf } from "./cell-views.ts";
+import { poursFilled } from "./pour-state.ts";
 import { relKey } from "@zhinu/kb-host";
 
 export const ROUTE_WORKER = fileURLToPath(new URL("./route-worker.ts", import.meta.url));
@@ -59,15 +60,24 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
     cache = { key, db, inputs, rules: resolveRules(db, inputs), maps: new Map() };
     return cache;
   };
-  const worker = () => d.jobs().worker({ name: "router", kind: "autoroute", command: process.execPath, args: ["--no-warnings", ROUTE_WORKER], cancelGraceMs: 3000 });
+  const worker = () => d.jobs().worker({ name: "router", kind: "autoroute", oneAtATime: true, command: process.execPath, args: ["--no-warnings", ROUTE_WORKER], cancelGraceMs: 3000 });
+
+  /** A route takes minutes: it is proposed on the cell it was made for, or not at all. Its own layout may change meanwhile (D0318). */
+  const sameCell = (now: ReturnType<LayoutEditor["pin"]>) => {
+    if (now()?.cell) throw new Error("Another cell is open now: the route wasn't proposed. Route again in the cell it was for");
+  };
 
   /** The ops as a proposal, with our DRC on the result (so the person sees whether it's clean before keeping it). */
   const propose = (c: Cached, ops: PlaceOp[], actor: Actor, why: string, stack = false) => {
-    if (!ops.length) return { drc: undefined, proposal: undefined, kept: false, replaced: undefined, note: undefined };
+    if (!ops.length) return { drc: undefined, proposal: undefined, kept: false, replaced: undefined, note: undefined, pours: "" };
     const p = { by: who(actor), origin: actor.kind === "human" ? "human" as const : "ai" as const, at: new Date().toISOString() };
     // Planes and filled pours refilled round the new copper, as part of the proposal (D0323).
-    ops = [...ops, ...refillOps(c.db, ops, c.rules, (db, o) => applyPlaceOps(db, o, p).db)];
-    const after = applyPlaceOps(c.db, ops, p).db;
+    const refill = refillOps(c.db, ops, c.rules, (db, o) => applyPlaceOps(db, o, p, { rules: c.rules }).db);
+    ops = [...ops, ...refill.ops];
+    const after = applyPlaceOps(c.db, ops, p, { rules: c.rules }).db;
+    // Kept as it is, the board has these fills: current, unless something else changes before.
+    const zones = topCell(after).zones ?? [], was = topCell(c.db).zones ?? [];
+    if (!refill.failed.length) poursFilled(d.env().designId, after, zones.flatMap((z, i) => (!z.keepout && z.net && (z.outline?.length ?? 0) >= 3 && (was[i]?.fills.length || isPlane(after, z)) ? [i] : [])));
     const rep = runDrc(after, c.rules);
     const errors = rep.findings.filter((f) => f.severity === "error");
     const byCheck: Record<string, number> = {};
@@ -76,7 +86,7 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
     const r = d.layout.proposeWhole(ops, actor, why, { stack });
     // The editor's words on replacing or stacking on pending routes of the same nets (D0318).
     const note = r.text.split("\n").find((l) => /^It (replaces|stacks on)/.test(l));
-    return { proposal: r.proposal, kept: !!r.kept, replaced: r.replaced, note, drc: { errors: errors.length, unconnected: rep.counts.unconnected_items ?? 0, byCheck } };
+    return { proposal: r.proposal, kept: !!r.kept, replaced: r.replaced, note, pours: refill.failed.join("\n"), drc: { errors: errors.length, unconnected: rep.counts.unconnected_items ?? 0, byCheck } };
   };
 
   return {
@@ -91,19 +101,21 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
       return planRoute(c.db, c.rules, { net, layer, from, to, ...(width ? { width } : {}) }, { items: c.items, maps: c.maps });
     },
     "layout.route.autoroute": async ({ nets, unroute, rounds, layers, pitch, why, stack, widths }, client) => {
-      const c = await current();
+      const now = d.layout.pin(), c = await current();
       const pre = unroute ? unrouteOps(c.db, nets) : [];
       const start = pre.length ? applyPlaceOps(c.db, pre, { by: who(client.actor), origin: "human", at: new Date().toISOString() }).db : c.db;
       const job = worker().request<AutorouteResult>("autoroute", { db: start, inputs: c.inputs, options: { ...(nets ? { nets } : {}), ...(rounds ? { rounds } : {}), ...(layers ? { layers } : {}), ...(pitch ? { pitch } : {}), ...(widths ? { widths } : {}) } }, { by: who(client.actor), label: `autoroute ${nets?.length ? nets.join(", ") : "the board"}`, timeoutMs: 30 * 60_000 });
       const r = await job.done;
+      sameCell(now);
       const ops = [...pre, ...r.ops];
       const tracks = r.ops.filter((o) => o.op === "add_shape").length, vias = r.ops.length - tracks;
       const reason = why ?? `autorouter (D0282): ${r.routed} net${r.routed === 1 ? "" : "s"} routed${r.failed.length ? `, ${r.failed.length} not` : ""}${pre.length ? `, after taking ${pre.length} old tracks and vias off` : ""}`;
-      const { proposal, kept, drc, replaced, note } = r.ops.length ? propose(c, ops, client.actor, reason, !!stack) : { proposal: undefined, kept: false, drc: undefined, replaced: undefined, note: undefined };
+      const { proposal, kept, drc, replaced, note, pours } = r.ops.length ? propose(c, ops, client.actor, reason, !!stack) : { proposal: undefined, kept: false, drc: undefined, replaced: undefined, note: undefined, pours: "" };
       const text = [
         r.text,
         kept ? "Kept as made (Agent changes: Auto): AI-made, unverified until a person checks it; layout_undo takes it back." : proposal ? `Proposed as one change (${proposal}): Ctrl+Enter keeps it, Ctrl+⌫ drops it; or decide_placement / layout.decide.` : "Nothing to propose.",
         note ?? "",
+        pours,
         drc ? `Our DRC on the board with it: ${drc.errors} error${drc.errors === 1 ? "" : "s"}${drc.errors ? ` (${Object.entries(drc.byCheck).map(([k, v]) => `${k} ${v}`).join(", ")})` : ""}, ${drc.unconnected} unconnected.` : "",
       ].filter(Boolean).join("\n");
       return { ...(proposal ? { proposal } : {}), ...(kept ? { kept } : {}), ...(replaced?.length ? { replaced } : {}), routed: r.routed, failed: r.failed, unrouted: r.unrouted, tracks, vias, stopped: r.stopped, ms: r.ms, ...(drc ? { drc } : {}), text };
@@ -134,13 +146,13 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
       const pre = unroute ? unrouteOps(c.db) : [];
       const start = pre.length ? applyPlaceOps(c.db, pre, { by: who(client.actor), origin: "human", at: new Date().toISOString() }).db : c.db;
       const s = readSes(ses, start);
-      const { proposal, kept, drc } = s.ops.length ? propose(c, [...pre, ...s.ops], client.actor, why ?? `Specctra session${path ? ` ${basename(path)}` : ""} (D0284)`) : { proposal: undefined, kept: false, drc: undefined };
-      return { ...(proposal ? { proposal } : {}), warnings: s.warnings, text: `${s.text}${kept ? " Kept (Auto)." : proposal ? ` Proposed (${proposal}): keep or drop it in the layout view.` : ""}${drc ? ` Our DRC with it: ${drc.errors} errors, ${drc.unconnected} unconnected.` : ""}` };
+      const { proposal, kept, drc, pours } = s.ops.length ? propose(c, [...pre, ...s.ops], client.actor, why ?? `Specctra session${path ? ` ${basename(path)}` : ""} (D0284)`) : { proposal: undefined, kept: false, drc: undefined, pours: "" };
+      return { ...(proposal ? { proposal } : {}), warnings: s.warnings, text: `${s.text}${kept ? " Kept (Auto)." : proposal ? ` Proposed (${proposal}): keep or drop it in the layout view.` : ""}${drc ? ` Our DRC with it: ${drc.errors} errors, ${drc.unconnected} unconnected.` : ""}${pours ? `\n${pours}` : ""}` };
     },
     "layout.route.freeroute": async ({ passes, unroute }, client) => {
       const fr = process.env["ZHINU_FREEROUTING"];
       if (!fr) throw new Error("Freerouting isn't set up: set ZHINU_FREEROUTING to its jar (java -jar) or launcher. It isn't installed on this machine (Freerouting 2.x needs Java 21 or later). Zhinü's own autorouter works without it (/ Autoroute).");
-      const c = await current();
+      const now = d.layout.pin(), c = await current();
       const folder = d.folder();
       if (!folder) throw new Error("No knowledge base folder to write the DSN into");
       const out = exportsDirOf(folder, "layout");
@@ -152,10 +164,11 @@ export function routeHandlers(d: RouteHostDeps): Handlers {
       const [cmd, args] = fr.endsWith(".jar") ? ["java", ["-jar", fr]] : [fr, [] as string[]];
       const job = d.jobs().run({ kind: "freerouting", label: "Freerouting", by: who(client.actor), command: cmd, args: [...args, "-de", dsn, "-do", ses, "-mp", String(passes ?? 20)], cwd: out, timeoutMs: 30 * 60_000 });
       const res = await job.done;
+      sameCell(now);
       if (!existsSync(ses)) throw new Error(`Freerouting wrote no session (exit ${res.code}): ${res.stderr.split("\n").filter(Boolean).slice(-4).join(" · ")}`);
       const s = readSes(readFileSync(ses, "utf8"), start);
-      const { proposal, kept, drc } = s.ops.length ? propose(c, [...pre, ...s.ops], client.actor, `Freerouting (session ${basename(ses)}, D0284)`) : { proposal: undefined, kept: false, drc: undefined };
-      return { ...(proposal ? { proposal } : {}), warnings: s.warnings, text: `Freerouting: ${s.text}${kept ? " Kept (Auto)." : proposal ? ` Proposed (${proposal}).` : ""}${drc ? ` Our DRC with it: ${drc.errors} errors, ${drc.unconnected} unconnected.` : ""}` };
+      const { proposal, kept, drc, pours } = s.ops.length ? propose(c, [...pre, ...s.ops], client.actor, `Freerouting (session ${basename(ses)}, D0284)`) : { proposal: undefined, kept: false, drc: undefined, pours: "" };
+      return { ...(proposal ? { proposal } : {}), warnings: s.warnings, text: `Freerouting: ${s.text}${kept ? " Kept (Auto)." : proposal ? ` Proposed (${proposal}).` : ""}${drc ? ` Our DRC with it: ${drc.errors} errors, ${drc.unconnected} unconnected.` : ""}${pours ? `\n${pours}` : ""}` };
     },
   };
 }

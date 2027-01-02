@@ -19,11 +19,11 @@ import type { Board, Footprint, Model3d, Point, Side } from "@zhinu/board";
 import { boardModelMatrix, type SessionClient } from "@zhinu/core";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import * as THREE from "three";
-import { anchorPoint, useViewer, drawMarkers, drawPadRings, resolveHighlight, type BoardAnchor, type BoardPick, type OverlayView } from "./api.ts";
+import { anchorPoint, useViewer, drawMarkers, drawPadRings, resolveHighlight, type BoardAnchor, type BoardPick, type OverlayView, type PointedAt } from "./api.ts";
 import { frameBox, useBoardMarkers, type ViewHandle } from "./Board2D.tsx";
 import { boardBounds, hitTest, type Hit } from "./geometry.ts";
-import { boardObjects, createScene, disposeGroup, fitCamera, stepMeshes, type Scene3D } from "./scene3d.ts";
-import { chosenModels, loadModel, type ModelsState } from "./models3d.ts";
+import { boardObjects, createScene, disposeGroup, fitCamera, stepMeshes, type Scene3D, webglAvailable } from "./scene3d.ts";
+import { chosenModels, loadModel, modelKey, type ModelsState } from "./models3d.ts";
 import { matchStep, readStepOrMesh, stepParts, type StepMatch } from "./step.ts";
 
 interface Props {
@@ -45,7 +45,13 @@ interface Props {
   ref?: Ref<ViewHandle>;
 }
 
-export function Board3D({ board, side, highlight, background, highlightColor, useStep, onHover, onPick, onStep, client, onModels, ref }: Props) {
+/** Without WebGL it says so: a scene that can't start would take the whole page with it. */
+export function Board3D(p: Props) {
+  const [gl] = useState(webglAvailable);
+  return gl ? <Drawn {...p} /> : <div className="muted libview-empty" data-state="nogl">3D needs WebGL, which is off in this browser. The 2D view still works.</div>;
+}
+
+function Drawn({ board, side, highlight, background, highlightColor, useStep, onHover, onPick, onStep, client, onModels, ref }: Props) {
   const viewer = useViewer();
   const host = useRef<HTMLDivElement>(null);
   const glCanvas = useRef<HTMLCanvasElement>(null);
@@ -85,6 +91,8 @@ export function Board3D({ board, side, highlight, background, highlightColor, us
     const ro = new ResizeObserver(() => t.resize(host.current!.clientWidth, host.current!.clientHeight));
     ro.observe(host.current!);
     three.current = t;
+    // Another person's pointer moved (Q0584): only what is drawn over the 3D picture, not the picture.
+    const unrepaint = viewer.registerRepaint(drawOverlay);
     const unproject = viewer.registerProjector({
       active: () => !!host.current?.isConnected && host.current.offsetParent !== null,
       screenOf: (a: BoardAnchor) => {
@@ -96,6 +104,8 @@ export function Board3D({ board, side, highlight, background, highlightColor, us
     });
     return () => {
       unproject();
+      unrepaint();
+      viewer.emitPointer(undefined);
       ro.disconnect();
       t.dispose();
       three.current = null;
@@ -147,13 +157,13 @@ export function Board3D({ board, side, highlight, background, highlightColor, us
     const t = three.current;
     // Parts the view draws: not DNP, and with a model or a box (a flat test point has neither).
     const drawn = board.footprints.filter((f) => !f.dnp && (modelsOf(f).length || objects.parts.has(f.refdes)));
-    const state: ModelsState = { parts: drawn.length, shown: 0, reading: 0, files: 0, noModel: [], missing: [], readMs: 0 };
+    const state: ModelsState = { parts: drawn.length, shown: 0, reading: 0, files: 0, noModel: [], drawn: 0, missing: [], readMs: 0 };
     const group = new THREE.Group();
     group.name = "part-models";
     const users = new Map<string, Footprint[]>();
     for (const f of drawn) {
       if (!modelsOf(f).length || !client) state.noModel.push(f.refdes);
-      else for (const m of modelsOf(f)) users.set(m.path, [...(users.get(m.path) ?? []), f]);
+      else for (const m of modelsOf(f)) users.set(modelKey(m.path, f.value), [...(users.get(modelKey(m.path, f.value)) ?? []), f]);
     }
     if (!client) state.noModel = drawn.map((f) => f.refdes);
     // Which of a part's paths are settled, and whether any of them showed.
@@ -188,7 +198,7 @@ export function Board3D({ board, side, highlight, background, highlightColor, us
             state.readMs += r.ms;
             const template = stepMeshes(r.result);
             for (const f of fps) {
-              for (const m of modelsOf(f).filter((x) => x.path === path)) {
+              for (const m of modelsOf(f).filter((x) => modelKey(x.path, f.value) === path)) {
                 const inst = template.clone(true);
                 inst.traverse((o) => {
                   if (!(o instanceof THREE.Mesh)) return;
@@ -203,6 +213,7 @@ export function Board3D({ board, side, highlight, background, highlightColor, us
               if (!shown.has(f.refdes)) {
                 shown.add(f.refdes);
                 state.shown++;
+                if (r.drawn) state.drawn++;
                 const box = objects.parts.get(f.refdes);
                 if (box) box.visible = false;
               }
@@ -325,10 +336,10 @@ export function Board3D({ board, side, highlight, background, highlightColor, us
   // Redraw the overlay when markers, overlays or highlights change.
   useEffect(() => three.current?.render(), [markers, overlays, highlight, highlightColor]);
 
-  /** What the ray under a screen point hits. */
-  const hitAt = (clientX: number, clientY: number): Hit | { net: string } | undefined => {
+  /** What the ray under a screen point hits, and where (for the other people's screens, Q0584): beside the board, in its plane. */
+  const lookAt = (clientX: number, clientY: number): { hit?: Hit | { net: string } | undefined; at?: PointedAt } => {
     const t = three.current;
-    if (!t) return undefined;
+    if (!t) return {};
     const r = glCanvas.current!.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
     const ray = new THREE.Raycaster();
@@ -339,20 +350,26 @@ export function Board3D({ board, side, highlight, background, highlightColor, us
       targets.push(objects.boxes);
       if (partModels) targets.push(partModels.group);
     }
+    let at: PointedAt | undefined;
     for (const hit of ray.intersectObjects(targets, true)) {
       if (!hit.object.visible) continue;
+      at ??= { x: hit.point.x, y: -hit.point.y, z: hit.point.z };
       const face = hit.object.userData.face as Side | undefined;
       if (face) {
         // Board face: the same hit test as the 2D view.
         const p = { x: hit.point.x, y: -hit.point.y };
         const h = hitTest(board, p, face, 0.2);
-        if (h) return h;
+        if (h) return { hit: h, at };
         continue;
       }
-      if (hit.object.userData.refdes) return { refdes: hit.object.userData.refdes as string };
+      if (hit.object.userData.refdes) return { hit: { refdes: hit.object.userData.refdes as string }, at };
       // An unmatched STEP part: look through it to the board.
     }
-    return undefined;
+    if (!at) {
+      const z = (Math.sign(t.camera.position.z) || 1) * (board.thickness / 2), p = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -z), new THREE.Vector3());
+      if (p) at = { x: p.x, y: -p.y, z };
+    }
+    return at ? { at } : {};
   };
 
   const down = useRef<{ x: number; y: number } | undefined>(undefined);
@@ -363,10 +380,16 @@ export function Board3D({ board, side, highlight, background, highlightColor, us
         className="board-canvas"
         // Never the browser's menu (batch 30 e1, D0499): OrbitControls cancels it only while it is on.
         onContextMenu={(e) => e.preventDefault()}
-        onPointerDown={(e) => (down.current = { x: e.clientX, y: e.clientY })}
+        onPointerDown={(e) => {
+          down.current = { x: e.clientX, y: e.clientY };
+          // A finger has no hover: where it is put down is where it points.
+          if (e.pointerType === "touch" && e.isPrimary) viewer.emitPointer(lookAt(e.clientX, e.clientY).at);
+        }}
+        onPointerLeave={() => viewer.emitPointer(undefined)}
         onPointerMove={(e) => {
           if (e.buttons) return;
-          const h = hitAt(e.clientX, e.clientY);
+          const { hit: h, at } = lookAt(e.clientX, e.clientY);
+          viewer.emitPointer(at);
           live.current.hover = h;
           onHover(h);
         }}
@@ -374,7 +397,7 @@ export function Board3D({ board, side, highlight, background, highlightColor, us
           const d = down.current;
           down.current = undefined;
           if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
-          const h = hitAt(e.clientX, e.clientY);
+          const h = lookAt(e.clientX, e.clientY).hit;
           onPick(h && "refdes" in h ? h : undefined);
         }}
         onDoubleClick={() => fit()}
@@ -418,8 +441,8 @@ function partsIn3d(boxes: Map<string, THREE.Mesh>, models: THREE.Group) {
 
 /** Board mm → overlay px, through the 3D camera. */
 function overlayView(camera: THREE.PerspectiveCamera, board: Board, side: Side, w: number, h: number): OverlayView {
-  const project = (p: Point, s: Side = side) => {
-    const v = new THREE.Vector3(p.x, -p.y, (s === "top" ? 1 : -1) * (board.thickness / 2 + 0.02)).project(camera);
+  const project = (p: Point, s: Side = side, z = (s === "top" ? 1 : -1) * (board.thickness / 2 + 0.02)) => {
+    const v = new THREE.Vector3(p.x, -p.y, z).project(camera);
     if (v.z > 1 || v.z < -1) return undefined;
     return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h };
   };

@@ -1,9 +1,9 @@
 /**
  * Every view is its own window (D0079): opening the board, the session map
- * and a second sheet tiles them, one panel per window, never as tabs; each
+ * and a second sheet tiles them, one panel per window; each
  * window's bar has worded buttons (Pop out, Maximise, Close; no Float, D0168),
  * a popped-out window docks back with its zoom (Dock, or closing its window),
- * and dropping one window on another doesn't make tabs.
+ * and one dropped on another's bar is a tab there, out again with Own window (D0595; the rest in b60-window-tabs.spec.ts).
  */
 import { existsSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
@@ -28,7 +28,7 @@ test("views open as their own tiled windows with worded buttons", async ({ page 
   await page.setViewportSize({ width: 1920, height: 900 });
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
 
   await openBoardViewer(page);
   await hoverClick(page.getByRole("button", { name: "Settings", exact: true }));
@@ -51,11 +51,11 @@ test("views open as their own tiled windows with worded buttons", async ({ page 
   await hoverClick(map.getByRole("button", { name: "Maximise" }));
   await expect(map.getByRole("button", { name: "Maximise" })).toHaveText("Maximise");
 
-  // Dropping a window on another's middle or title bar doesn't stack them as tabs.
+  // Dropped on another's title bar a window is a tab there (D0595), and Own window takes it out again.
   const target = page.locator(".dv-groupview", { has: page.locator(".schematic") }).first();
-  const box = (await target.boundingBox())!;
-  await windowOf(page, "Settings").locator(".dv-tab").dragTo(target, { targetPosition: { x: box.width / 2, y: box.height / 2 } });
-  await windowOf(page, "Settings").locator(".dv-tab").dragTo(target.locator(".dv-tabs-and-actions-container"));
+  await windowOf(page, "Settings").locator(".dv-tab").dragTo(target.locator(".dv-tab"));
+  await expect(windowOf(page, "Settings").locator(".dv-tab")).toHaveCount(2);
+  await hoverClick(windowOf(page, "Settings").getByRole("button", { name: "Own window" }));
   for (const g of await page.locator(".dv-groupview").all()) await expect(g.locator(".dv-tab")).toHaveCount(1);
 
   // Close takes the window away.
@@ -67,7 +67,7 @@ test("views open as their own tiled windows with worded buttons", async ({ page 
 test("a popped-out schematic docks back with its zoom: by Dock, and by closing its window (D0168)", async ({ page }) => {
   await page.goto("/?design=fixture/rc_filter");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const scaleOf = async (c: Locator) => (JSON.parse((await c.getAttribute("data-view")) ?? "{}") as { scale?: number }).scale ?? 0;
   const windows = await page.locator(".dv-groupview").count();
   for (const how of ["Dock", "close the window"] as const) {
@@ -88,7 +88,8 @@ test("a popped-out schematic docks back with its zoom: by Dock, and by closing i
     await pop.mouse.wheel(0, -500);
     await expect.poll(() => scaleOf(canvas)).toBeGreaterThan(before * 1.5);
     const zoomed = await scaleOf(canvas);
-    if (how === "Dock") await pop.getByRole("button", { name: "Dock", exact: true }).click();
+    // Dock closes this very window, now and then before Playwright has counted the click as done; that it closed is asked next.
+    if (how === "Dock") await pop.getByRole("button", { name: "Dock", exact: true }).click().catch((e: Error) => { if (!/has been closed/.test(e.message)) throw e; });
     else await pop.close({ runBeforeUnload: true }); // the window's own ×
     await expect.poll(() => pop.isClosed()).toBe(true);
     const back = page.locator("canvas.viewer");
@@ -103,7 +104,7 @@ test("schematic sheets share a window as tabs, or tile into their own windows (D
   test.skip(!existsSync("/usr/share/kicad/demos/complex_hierarchy"), "KiCad demos not installed");
   await page.goto("/?design=demo/complex_hierarchy");
   await expect(page.locator(".conn-live")).toBeVisible();
-  await expect(page.locator('.app[data-design="demo/complex_hierarchy"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="demo/complex_hierarchy"], [data-design="complex_hierarchy"])')).toBeVisible({ timeout: 15_000 });
   const schematicWindows = page.locator(".dv-groupview", { has: page.locator(".schematic") });
   await expect(schematicWindows).toHaveCount(1);
 
@@ -138,7 +139,7 @@ test("schematic sheets share a window as tabs, or tile into their own windows (D
 test("the files window keeps its width when others open and close; a divider drag changes it", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 850 });
   await page.goto("/?design=fixture/rc_filter");
-  await expect(page.locator('.app[data-design="fixture/rc_filter"]')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.app:is([data-design="fixture/rc_filter"], [data-design="rc_filter"])')).toBeVisible({ timeout: 15_000 });
   const files = windowOf(page, "Files");
   await expect(files).toBeVisible();
   const width = async () => Math.round((await files.boundingBox())!.width);

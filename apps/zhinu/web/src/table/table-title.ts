@@ -14,6 +14,8 @@ export function tableTitleOf(r: OpenTab): string {
       return `${r.mpn} characteristics`;
     case "readings":
       return r.query ? `Readings: ${r.query}` : "Lab readings";
+    case "bom":
+      return r.cell ? `BOM & configs: ${r.cell}` : TABLE_SOURCES.bom;
     case undefined:
       return isDesignBom(fileIdOf(r)) ? "BOM & configs" : nameOf(r) || "Table";
     default:

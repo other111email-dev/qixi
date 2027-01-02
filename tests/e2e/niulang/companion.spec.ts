@@ -10,6 +10,7 @@
 import { createServer, type Server } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 const RPC = `ws://localhost:${PORT}/rpc`;
@@ -124,12 +125,12 @@ test("Niulang companion: the ox comes in during a chat agent turn and leaves aft
     const chat = page.locator(".nl-chat");
     await chat.locator(".chat-model").click();
     const form = page.getByRole("form", { name: "Model settings" });
-    await form.getByPlaceholder("e.g. qwen3-coder:30b").fill("slow");
+    await form.getByPlaceholder("e.g. qwen3:8b").fill("slow");
     await form.getByPlaceholder("http://localhost:11434/v1").fill(model.url);
     await form.getByRole("button", { name: "Save" }).click();
     await expect(chat.locator(".chat-model")).toHaveText("slow"); // the model sits under the box (D0444)
     const box = page.getByRole("textbox", { name: "Message" });
-    await box.fill("think about the enclosure for a bit");
+    await box.fill(ask("think about the enclosure for a bit"));
     await box.press("Enter");
     const ox = page.locator(".companion-helper");
     await expect(ox).toBeVisible({ timeout: 4000 });
@@ -170,11 +171,11 @@ test("Niulang companion: on the dark theme the ox has a light outline", async ({
     const chat = page.locator(".nl-chat");
     await chat.locator(".chat-model").click();
     const form = page.getByRole("form", { name: "Model settings" });
-    await form.getByPlaceholder("e.g. qwen3-coder:30b").fill("slow");
+    await form.getByPlaceholder("e.g. qwen3:8b").fill("slow");
     await form.getByPlaceholder("http://localhost:11434/v1").fill(model.url);
     await form.getByRole("button", { name: "Save" }).click();
     const box = page.getByRole("textbox", { name: "Message" });
-    await box.fill("think about the lid for a bit");
+    await box.fill(ask("think about the lid for a bit"));
     await box.press("Enter");
     const ox = page.locator(".companion-helper");
     await expect(ox).toBeVisible({ timeout: 4000 });

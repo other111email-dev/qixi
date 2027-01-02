@@ -8,6 +8,7 @@
  * (talk-ink.ts, D0165), and per place the ink's plain-code description, a picture cropped round it, and on a
  * 3D view the raw strokes with their camera (so Niulang's agent can call niulang_draw_read straight away).
  * Without such ink, release works as before (the app's own words path: Zhinü's spoken commands, a message).
+ * What was tapped, dragged or circled meanwhile (talk-points.ts, Q0530) goes into the words the same way, without a picture.
  * The person can turn auto-send off (Settings → Chat and models, pref `talkSend: "review"`): the words then
  * go into the input and the ink waits as attachments, to read first and send with Enter.
  *
@@ -17,6 +18,7 @@
 import type { ChatAttachment, InkSpace, SpokenWord, Stroke } from "@zhinu/core";
 import { drawMode } from "../ink/draw-mode.ts";
 import { alignTalk, talkInk, type TimedStroke } from "./talk-ink.ts";
+import { talkPoints } from "./talk-points.ts";
 
 /** The person's ink the chat hasn't seen, ready to go: one attachment per place; `commit()` marks it seen. */
 export interface InkForChat {
@@ -55,59 +57,68 @@ export type TalkRelease =
   | { kind: "nothing" }
   /** Words only: the app's words path, as before (Zhinü: a spoken command or a message). */
   | { kind: "words"; text: string }
-  /** Send one message now: the words with chips, the ink attached. */
-  | { kind: "send"; text: string; refs: unknown[]; ink: InkForChat }
+  /** Send one message now: the words with chips, the ink (if any) attached. `plain`: the words without what was only pointed at. */
+  | { kind: "send"; text: string; refs: unknown[]; ink?: InkForChat; plain?: string }
   /** Put the words with chips into the input (and the ink, if any, as attachments) for the person to send. */
-  | { kind: "review"; text: string; refs: unknown[]; ink?: InkForChat };
+  | { kind: "review"; text: string; refs: unknown[]; ink?: InkForChat; plain?: string };
 
 /**
  * The decision on release, plain code (unit-tested): `text`/`words` as transcribed, `strokes` drawn while
  * talking (talkInk.end()), `ink` the unseen ink to go, `auto` the person's setting (default on).
  */
 export function planRelease(o: { text: string; words?: SpokenWord[] | undefined; strokes: TimedStroke[]; ink?: InkForChat | undefined; auto: boolean }): TalkRelease {
-  const said = o.strokes.length ? alignTalk(o.text, o.words, o.strokes) : o.text.trim();
-  const refs = o.strokes.flatMap((s) => (s.ref !== undefined ? [s.ref] : []));
+  const drawn = o.strokes.filter((s) => !s.point), plain = o.text.trim();
+  // Pointing says nothing by itself: without words or a drawing it was just a tap.
+  const strokes = plain || drawn.length ? o.strokes : [];
+  const said = strokes.length ? alignTalk(o.text, o.words, strokes) : plain;
+  const refs = strokes.flatMap((s) => (s.ref !== undefined ? [s.ref] : []));
+  // Nothing drawn, so a spoken command ("undo") is still one: the app looks at the words alone.
+  const alone = strokes.length && !drawn.length ? { plain } : {};
   if (!o.ink) {
     if (!said) return { kind: "nothing" };
     // Strokes but no picture to send (a board sketch, or the ink layer isn't there): chips into the input, as D0165.
-    return o.strokes.length ? { kind: "review", text: said, refs } : { kind: "words", text: said };
+    if (drawn.length) return { kind: "review", text: said, refs };
+    return strokes.length ? { kind: o.auto ? "send" : "review", text: said, refs, ...alone } : { kind: "words", text: said };
   }
   // Ink with nothing said and nothing drawn while talking (a tap of the key): leave the ink waiting, send nothing.
   if (!said) return { kind: "review", text: "", refs, ink: o.ink };
-  return o.auto ? { kind: "send", text: said, refs, ink: o.ink } : { kind: "review", text: said, refs, ink: o.ink };
+  return { kind: o.auto ? "send" : "review", text: said, refs, ink: o.ink, ...alone };
 }
 
 /** Is auto-send on for this person (pref `talkSend`, default "auto"). */
 export const talkAutoSend = (prefs: { talkSend?: "auto" | "review" } | undefined) => prefs?.talkSend !== "review";
 
-/** Push-to-talk starts: strokes drawn from now on are timed for chips (when Draw is on). */
+/** Push-to-talk starts: what is drawn or pointed at from now on is timed for chips. */
 export async function beginTalk(start: () => Promise<void>): Promise<void> {
-  if (drawMode.on) talkInk.begin();
+  talkInk.begin();
+  talkPoints.begin();
   try {
     await start();
     talkInk.zero();
   } catch (e) {
+    talkPoints.end();
     talkInk.end();
     throw e;
   }
 }
 
 /**
- * Push-to-talk released: the words (with word times when strokes were drawn), the strokes, and the unseen
+ * Push-to-talk released: the words (with word times when something was drawn or pointed at), the strokes, and the unseen
  * ink of this visit, decided by `planRelease`. Ink is looked for only when strokes were drawn while talking
  * or Draw is on, so talking about something else after a drawing doesn't drag old ink along.
  */
 export async function finishTalk(stop: (words: boolean) => Promise<{ text: string; words?: SpokenWord[] }>, o: { auto: boolean }): Promise<TalkRelease> {
-  const drawing = talkInk.active;
+  talkPoints.end();
+  const drawing = talkInk.any || drawMode.on, mine = talkInk.release();
   let heard: { text: string; words?: SpokenWord[] };
   try {
     heard = await stop(drawing);
   } catch (e) {
-    talkInk.end();
+    mine();
     throw e;
   }
-  const strokes = talkInk.end();
-  const ink = strokes.length || drawMode.on ? await inkToChat.collect({ since: PAGE_START }) : undefined;
+  const strokes = mine();
+  const ink = strokes.some((s) => !s.point) || drawMode.on ? await inkToChat.collect({ since: PAGE_START }) : undefined;
   return planRelease({ text: heard.text, words: heard.words, strokes, ink, auto: o.auto });
 }
 
@@ -115,7 +126,7 @@ export async function finishTalk(stop: (words: boolean) => Promise<{ text: strin
 export interface TalkChat {
   attachInk(list: ChatAttachment[]): void;
   /** Send a message now; `refs` the chips in it stand for (Zhinü's reference chips). */
-  send(text: string, refs: unknown[]): Promise<void> | undefined;
+  send(text: string, refs: unknown[]): Promise<unknown> | undefined;
   /** Words (with chips) into the input; `refs` the chips stand for (Zhinü's reference chips). */
   review(text: string, refs: unknown[]): void;
   /** The words path for words alone. */

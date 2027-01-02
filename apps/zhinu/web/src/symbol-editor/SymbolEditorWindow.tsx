@@ -16,10 +16,12 @@
  */
 import { type CellPin, cellSymbolFromPins, historyOf, type LibSymbol, matchCellPins, PartKind, type SymbolHistory, librariesOf, GENERIC_LIBRARY, type LibraryInfo } from "@zhinu/core";
 import { darkTheme, lightTheme } from "@zhinu/render";
+import { useStayWhile } from "@qixi/workbench/reconnect";
 import { useEffect, useRef, useState } from "react";
 import { useZhinu } from "../context.tsx";
 import { openLibrary } from "../library-open.ts";
-import { blankSymbol, SymbolEditor } from "../SymbolEditor.tsx";
+import { SymbolEditor } from "../SymbolEditor.tsx";
+import { blankSymbol } from "./drawn.ts";
 import { askInChat } from "../ask-about.tsx";
 
 export { type SymbolEditorRequest, openSymbolEditor } from "./open.ts";
@@ -56,6 +58,7 @@ function CellSymbolWindow({ req }: { req: SymbolEditorRequest }) {
   const [state, setState] = useState<"loading" | "saved" | "saving" | "unsaved" | "error">("loading");
   const [msg, setMsg] = useState("");
   const lastSaved = useRef<LibSymbol | undefined>(undefined);
+  useStayWhile(!!hist && state !== "saved" && state !== "loading");
 
   useEffect(() => {
     if (!client) return;
@@ -156,6 +159,7 @@ function LibrarySymbolWindow({ req }: { req: SymbolEditorRequest }) {
   const [checks, setChecks] = useState<Check[]>([]);
   const [parts, setParts] = useState<{ uuid: string; reference: string }[]>([]);
   const [saved, setSaved] = useState(false);
+  useStayWhile(hist.past.length > 0 && !saved);
   const [msg, setMsg] = useState("");
 
   useEffect(() => {
@@ -241,7 +245,7 @@ function LibrarySymbolWindow({ req }: { req: SymbolEditorRequest }) {
     try {
       const r = await client.call("libraries.updateParts", { library, cell: cell.trim() });
       const gone = r.updated.filter((u) => u.removed.length);
-      toast(`Updated ${r.updated.map((u) => u.reference).join(", ")} from ${library}:${cell}${gone.length ? `; pins gone: ${gone.map((u) => `${u.reference} ${u.removed.join(", ")}`).join("; ")} (their wires are left unconnected)` : ""}. Undo puts them back.`);
+      toast(`Updated ${r.updated.map((u) => u.reference).join(", ")} from ${library}:${cell}${gone.length ? `; pins gone: ${gone.map((u) => `${u.reference} ${u.removed.join(", ")}`).join("; ")} (their wires are left unconnected)` : ""}. ${r.notes ? `${r.notes.join(" ")} ` : ""}Undo puts them back.`);
       setSaved(false);
     } catch (e) {
       setMsg((e as Error).message);

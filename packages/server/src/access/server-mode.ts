@@ -16,10 +16,14 @@
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { severalKbs } from "../several.ts";
+import { type Operator, operatorOf } from "./operator.ts";
 
 export interface ServerLimits {
   /** Simulations of one person going on at once (a run with many points counts as one, its points take turns). */
   simulations: number;
+  /** Programs of one person running live at once (D0532). The computer's own number, over everyone, is in code/runs.ts. */
+  liveRuns: number;
   /** The largest message one may send, in bytes. */
   uploadBytes: number;
   /** Open connections of one person: a page has one, and one more for each of its windows on another cell. */
@@ -28,12 +32,16 @@ export interface ServerLimits {
   dayBytes?: number;
   /** Space on the knowledge base's disk that stays free. Undefined: what a backup needs (limits.ts). */
   freeBytes?: number;
+  /** What a knowledge base may take on the disk, on a server with several (Q0119), the shared one aside. Undefined: no limit. */
+  kbBytes?: number;
 }
 
 const MIB = 1024 * 1024;
 export const DEFAULT_LIMITS: ServerLimits = {
   // One ngspice fills one core. With one each, the next person's still gets a turn; the owner raises it for a bigger machine.
   simulations: 1,
+  // The same: a live run fills up to one core for as long as it plays.
+  liveRuns: 1,
   // The largest file Qixi reads back of those an editor's calls write: a cell's ink, 16 MiB (cell-ink-files.ts). A
   // whiteboard is at most 8 MiB, its largest picture 8 MB as sent.
   uploadBytes: 16 * MIB,
@@ -47,6 +55,10 @@ export interface ServerMode {
   /** Its Host as browsers send it: "qixi.example.com", with the port when it isn't 443. */
   host: string;
   limits: ServerLimits;
+  /** Who runs it, for its page /privacy (Q0410). Undefined: nobody has said. */
+  operator?: Operator;
+  /** QIXI_RULES=later: whoever runs it hasn't read /terms and /privacy yet, so nobody is shown them, or asked to say OK to the rules (Q0420). */
+  rulesLater?: true;
 }
 
 type Env = Record<string, string | undefined>;
@@ -79,10 +91,12 @@ function publicAddress(url: string | undefined): { origin: string; host: string 
 
 const LIMITS = {
   QIXI_LIMIT_SIMULATIONS: ["simulations", 1],
+  QIXI_LIMIT_LIVE_RUNS: ["liveRuns", 1],
   QIXI_LIMIT_UPLOAD_MB: ["uploadBytes", MIB],
   QIXI_LIMIT_CONNECTIONS: ["connections", 1],
   QIXI_LIMIT_DAY_MB: ["dayBytes", MIB],
   QIXI_LIMIT_FREE_MB: ["freeBytes", MIB],
+  QIXI_LIMIT_KB_MB: ["kbBytes", MIB],
 } as const satisfies Record<string, [keyof ServerLimits, number]>;
 
 function real(path: string): string {
@@ -133,9 +147,15 @@ export function serverMode(env: Env = process.env, o: { program?: string; uid?: 
     if (!/^[1-9]\d{0,8}$/.test(v)) wrong.push(`${name} is a whole number from 1 up, not "${v}"`);
     else limits[key] = Number(v) * unit;
   }
+  if (!severalKbs(env)) delete limits.kbBytes; // the only one is as large as the disk lets it
   const known = new Set<string>(Object.keys(LIMITS));
   for (const name of Object.keys(env)) if (name.startsWith("QIXI_LIMIT_") && !known.has(name)) wrong.push(`${name} isn't a limit Qixi has (there are ${[...known].join(", ")})`);
 
+  const { operator, wrong: unclear } = operatorOf(env);
+  wrong.push(...unclear);
+  const rules = env["QIXI_RULES"] ?? "";
+  if (rules !== "" && rules !== "later") wrong.push(`QIXI_RULES is "later" or not set, not "${rules}"`);
+  if (rules === "later" && operator) wrong.push("QIXI_RULES=later goes without QIXI_OPERATOR: who runs the server is said on the pages that it holds back");
   if (wrong.length || typeof address === "string") throw new Error(`Qixi can't start as a server (QIXI_SERVER=1):\n${wrong.map((w) => `  - ${w}`).join("\n")}`);
-  return { ...address, limits };
+  return { ...address, limits, ...(operator ? { operator } : {}), ...(rules === "later" ? { rulesLater: true as const } : {}) };
 }

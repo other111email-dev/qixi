@@ -13,18 +13,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { constraintLabel, DIMENSIONAL, ellipsePoint, splineControl, splinePoint, type ExternalSource, type Sketch, type SketchAnswer, type SketchConstraint, type SketchOp, type SketchSupport, solveSketch, type SolveReport, sketchPoints, sourceWords, type Vec2 } from "@niulang/core";
 import { fitView, freedomOf, okView, type SketchView, sketchLines3d } from "./sketch-view.ts";
+import { partBlocked } from "./sketch-part.tsx";
+import { useFlatPointers } from "./people-pointers.tsx";
 import { useNiulang } from "./state.tsx";
-import { type CommandDef, currentSituation, openHotkeyIndex, registerCommands, setSituation } from "@qixi/workbench";
-import { pickEdgesFor, toolState, useTools } from "./tools.tsx";
-
-export const SKETCH_PANEL_EVENT = "niulang-panel";
-/** Ask the app to put a window beside the 3D view, so both show (detail: the window's id; Niulang D0125). */
-export const BESIDE_VIEW_EVENT = "niulang-beside-view";
-
-/** Open the sketch window for a sketch (a new id makes one on `support` when the first thing is drawn). */
-export function openSketch(p: { sketch: string; item: string; support?: SketchSupport; title?: string }) {
-  window.dispatchEvent(new CustomEvent(SKETCH_PANEL_EVENT, { detail: { id: `sketch:${p.sketch}`, params: p } }));
-}
+import { askBeforeClose, type CommandDef, currentSituation, openHotkeyIndex, registerCommands, setSituation } from "@qixi/workbench";
+import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
+import { edgeForIs, pickEdgesFor, toolState, useTools } from "./tools.tsx";
 
 type Tool = "select" | "line" | "box" | "circle" | "arc" | "point" | "dimension" | "ellipse" | "text" | "slot" | "polygon" | "trim" | "extend" | "fillet" | "chamfer";
 // Batch 20 item B (Niulang D0161): E ellipse, W words (text), T trim, X extend, R round (fillet), H chamfer; with a
@@ -59,6 +53,7 @@ const PX_SNAP = 8;
 
 export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose }: { sketch: string; item: string; support?: SketchSupport; title?: string; onTitle(t: string): void; onClose(): void }) {
   const s = useNiulang();
+  const others = useFlatPointers(`sketch:${item}/${id}`);
   const [answer, setAnswer] = useState<SketchAnswer>();
   const [preview, setPreview] = useState<Sketch>();
   const [tool, setTool] = useState<Tool>("select");
@@ -89,23 +84,43 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
   const [loads, setLoads] = useState(0);
   useEffect(() => {
     let live = true;
-    s.client.call("niulang.sketch.get", { sketch: id }).then((a) => { if (!live) return; setAnswer(a); onTitle(`Sketch · ${a.sketch.title}`); setLoads((n) => n + 1); }, () => onTitle(`Sketch · ${title ?? "new"}`));
+    const asked = edits.current.asked;
+    s.client.call("niulang.sketch.get", { sketch: id }).then((a) => { if (!live) return; if (asked === edits.current.asked) setAnswer(a); else setRev((n) => n + 1); onTitle(`Sketch · ${a.sketch.title}`); setLoads((n) => n + 1); }, () => onTitle(`Sketch · ${title ?? "new"}`));
     return () => { live = false; };
   }, [id]);
 
   // An outside change (an agent constraining this sketch, another window, the CLI: niulang-live's `rev`, Niulang
   // D0052) reads it again, as Items' badges do. Not while a point is dragged; no refit, so the view stays put.
-  const seenRev = useRef(s.rev);
+  // Any change in its own part's folder counts, whether or not a 3D window shows the part.
+  const [rev, setRev] = useState(0);
+  const dir = useRef<string>(undefined);
+  dir.current = s.items.find((i) => i.id === item)?.dir;
+  useEffect(() => s.client.on("kbChanged", (c) => {
+    const d = dir.current;
+    if (d === undefined || d === "" || c.paths.some((p) => p === d || p.startsWith(`${d}/`))) setRev((n) => n + 1);
+  }), [s.client]);
+  const seenRev = useRef(rev);
+  const missed = useRef(false);
+  // A reading asked for before an edit can come after that edit's own answer (reads have a thread of their own): it would
+  // take away what was just drawn, and a click on it did nothing until the next reading (batch 51). So it isn't shown,
+  // and the sketch is read again once no edit is on its way.
+  const edits = useRef({ asked: 0, open: 0 });
   useEffect(() => {
-    if (s.rev === seenRev.current) return;
-    seenRev.current = s.rev;
-    if (drag.current) return;
+    if (rev === seenRev.current) return;
+    seenRev.current = rev;
+    if (drag.current || edits.current.open) { missed.current = true; return; } // read when the mouse is let go, or the edit has answered
     let live = true;
+    const asked = edits.current.asked;
     // The re-read keeps what this window's own pad said ("volume …"): the pad's kbChanged can arrive after its answer,
     // and the server's usedBy has no result, so the line went back to "pads this sketch" (batch 15, seen in sketch-free).
-    s.client.call("niulang.sketch.get", { sketch: id }).then((a) => { if (live && !drag.current) { setAnswer((prev) => keepResults(prev, a)); setPreview(undefined); } }, () => undefined);
+    s.client.call("niulang.sketch.get", { sketch: id }).then((a) => {
+      if (!live) return;
+      if (drag.current || edits.current.open) { missed.current = true; return; }
+      if (asked !== edits.current.asked) return setRev((n) => n + 1);
+      setAnswer((prev) => keepResults(prev, a)); setPreview(undefined);
+    }, () => undefined);
     return () => { live = false; };
-  }, [s.rev, id]);
+  }, [rev, id]);
 
   useEffect(() => {
     const el = box.current;
@@ -149,14 +164,19 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     if (!v || !sk) return;
     v.setSketchLines(id, sketchLines3d(sk.plane, sk.elements, report, sk.external));
   }, [sk, report, s.viewer.current]);
-  useEffect(() => () => s.viewer.current?.setSketchLines(id, undefined), [id]);
+  // Taken off the view it was drawn in, also when that window goes to another part.
+  const drawnIn = s.viewer.current;
+  useEffect(() => () => drawnIn?.setSketchLines(id, undefined), [id, drawnIn]);
 
   /** Send ops; the answer replaces what is shown. */
   async function edit(ops: SketchOp[], label = "Solving…") {
     setError(undefined);
     drewHere.current = true;
     const fresh = !answer;
+    edits.current.asked++; edits.current.open++;
     const r = await s.run(label, () => s.client.call("niulang.sketch.edit", { sketch: id, ops, ...(fresh ? { item, ...(support ? { support } : {}), ...(title ? { title } : {}) } : {}) }));
+    edits.current.open--;
+    if (missed.current && !edits.current.open && !drag.current) { missed.current = false; setRev((n) => n + 1); }
     setPreview(undefined);
     if (!r) return undefined;
     setAnswer(r);
@@ -369,7 +389,7 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); if (proposed.length) void edit([{ op: "accept", constraints: proposed.map((c) => c.id) }]); return; }
     if ((e.ctrlKey || e.metaKey) && e.key === "Backspace") { e.preventDefault(); if (proposed.length) void edit([{ op: "remove", ids: proposed.map((c) => c.id) }]); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === "Escape") { e.preventDefault(); if (toolState().edgeFor?.sketch === id) pickEdgesFor(undefined, id); else if (ask) setAsk(undefined); else if (clicks.length) setClicks([]); else if (tool !== "select") setTool("select"); else if (sel.length) setSel([]); else onClose(); return; }
+    if (e.key === "Escape") { e.preventDefault(); if (edgeForIs(toolState().edgeFor, item, id)) pickEdgesFor(undefined, { item, sketch: id }); else if (ask) setAsk(undefined); else if (clicks.length) setClicks([]); else if (tool !== "select") setTool("select"); else if (sel.length) setSel([]); else onClose(); return; }
     if (e.key === "Enter") { e.preventDefault(); if (tool !== "select" || clicks.length) { setClicks([]); setTool("select"); } else onClose(); return; }
     // `?`: the hotkey index, the sketcher's tools and constraints first (the canvas keeps plain keys, data-own-keys).
     if (e.key === "?") { e.preventDefault(); openHotkeyIndex(); return; }
@@ -451,6 +471,7 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
 
   function onMove(e: React.MouseEvent) {
     const [px, py] = local(e);
+    others.point(toSk(px, py));
     if (pan.current) { userView.current = true; setView((v) => ({ ...v, cx: pan.current!.cx - (px - pan.current!.x) / v.scale, cy: pan.current!.cy + (py - pan.current!.y) / v.scale })); return; }
     if (drag.current && sk && answer) {
       drag.current.moved = true;
@@ -464,7 +485,9 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     pan.current = undefined;
     const d = drag.current;
     drag.current = undefined;
-    if (d?.moved) { const [px, py] = local(e); void edit([{ op: "drag", point: d.point, to: toSk(px, py) }], "Moving…"); }
+    const moved = d?.moved ? (() => { const [px, py] = local(e); return edit([{ op: "drag", point: d.point, to: toSk(px, py) }], "Moving…"); })() : undefined;
+    // Changed elsewhere while the point was held: read now, or the window keeps showing the sketch from before.
+    if (missed.current) { missed.current = false; void Promise.resolve(moved).then(() => setRev((n) => n + 1)); }
   }
 
   function onWheel(e: React.WheelEvent) {
@@ -478,6 +501,11 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
   // The pad this sketch already makes: its users can be anything made from it (a loft, a sweep, a pocket).
   const madeOf = (kind: "pad" | "pocket") => answer?.usedBy.map((u) => Object.values(s.trees).flatMap((t) => t.features).find((f) => f.feature.id === u.feature)?.feature).find((f) => f?.feature === kind);
   const padOf = madeOf("pad"), pocketOf = madeOf("pocket");
+  // Without the part read, a pad already made isn't known, and a second one would be added.
+  const blocked = partBlocked(s, item);
+  // From the click until the part is read again: a second click would add a second pad.
+  const [making, setMaking] = useState(false);
+  const make = async (f: () => Promise<void>) => { if (blocked || making) return; setMaking(true); try { await f(); } finally { setMaking(false); } };
 
   async function pocket() {
     const len = Number(padLen);
@@ -485,7 +513,7 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     const r = await s.run("Cutting…", () => pocketOf ? s.call("feature.edit", { feature: pocketOf.id, set: { type: "length", length: len } }) : s.call("feature.add", { item, feature: { feature: "pocket", sketch: answer.sketch.id, length: len } }));
     if (!r) return;
     const row = r.features.find((f) => f.feature.id === r.changed[0]);
-    if (row) setAnswer({ ...answer, usedBy: [...answer.usedBy.filter((u) => u.feature !== row.feature.id), { feature: row.feature.id, title: row.feature.title, ...(row.status.error ? { error: row.status.error } : { result: `volume ${r.tree.result?.volume?.toFixed(3) ?? "?"} mm³` }) }] });
+    if (row) setAnswer((a) => ({ ...(a ?? answer), usedBy: [...(a ?? answer).usedBy.filter((u) => u.feature !== row.feature.id), { feature: row.feature.id, title: row.feature.title, ...(row.status.error ? { error: row.status.error } : { result: `volume ${r.tree.result?.volume?.toFixed(3) ?? "?"} mm³` }) }] }));
     await s.loadItems();
     await s.reload(item);
   }
@@ -494,12 +522,20 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     const len = Number(padLen);
     if (!answer || !(len > 0)) return setError("Pad: give a length in mm");
     const user = padOf;
-    const r = await s.run("Padding…", () => s.call("pad", user ? { item, feature: user.id, sketch: answer.sketch, length: len } : { item, sketch: answer.sketch, length: len }));
+    // By its id: everything drawn here is saved already, and the copy in this window can be older than what is saved.
+    const r = await s.run("Padding…", () => s.call("pad", { item, ...(user ? { feature: user.id } : {}), sketch: answer.sketch.id, length: len }));
     if (!r) return;
-    setAnswer({ ...answer, usedBy: [{ feature: r.feature.id, title: r.feature.title, result: `volume ${r.props.volume.toFixed(3)} mm³, ${r.props.faces} faces` }] });
+    setAnswer((a) => ({ ...(a ?? answer), usedBy: [{ feature: r.feature.id, title: r.feature.title, result: `volume ${r.props.volume.toFixed(3)} mm³, ${r.props.faces} faces` }] }));
     await s.loadItems();
-    if (s.selected === item) await s.reload(item); else s.open(item);
+    await s.reload(item);
+    // No 3D window shows the part: Niulang's page opens it there, Zhinü's stays on its cell (sketch-part.tsx).
+    if (s.slot.index < 0) s.open(item);
   }
+
+  // What is typed or half drawn here isn't in the sketch yet: closing the window asks.
+  const half = useRef<string>(undefined);
+  half.current = ask || askText ? "What you typed in the sketch" : clicks.length ? "A shape half drawn in the sketch" : undefined;
+  useEffect(() => askBeforeClose(`sketch:${id}`, () => !half.current || (box.current?.ownerDocument.defaultView ?? window).confirm(`${half.current} isn't in it yet. Close the window and lose it?`)), [id]);
 
   const status = report?.status;
   const badge = !report ? "" : status === "fully" ? "Fully constrained" : status === "under" ? `${report.dof} free` : status === "over" ? "Over-constrained" : "Doesn't solve";
@@ -515,13 +551,14 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     <div className="nl-sketch" data-testid="sketcher">
       <div className="nl-sketch-main">
         <div ref={box} className="nl-sketch-canvas" tabIndex={0} data-own-keys onKeyDown={onKey} aria-label={`Sketch on ${onWhat}: ${TOOL_WORDS[tool]}. ${TOOL_HELP[tool]}`}>
-          <svg ref={svg} width={size.w} height={size.h} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => setCursor(undefined)} onWheel={onWheel} onContextMenu={(e) => e.preventDefault()} data-scale={view.scale} data-cx={view.cx} data-cy={view.cy}>
+          <svg ref={svg} width={size.w} height={size.h} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { setCursor(undefined); others.point(undefined); }} onWheel={onWheel} onContextMenu={(e) => e.preventDefault()} data-scale={view.scale} data-cx={view.cx} data-cy={view.cy}>
             <Grid view={view} size={size} toPx={toPx} />
             {sk && <Geometry sk={sk} toPx={toPx} lit={lit} conflicts={conflicts} scale={view.scale} report={preview ? undefined : report} />}
             {sk && <Dimensions sk={sk} toPx={toPx} lit={lit} conflicts={conflicts} onEdit={(c) => setAsk({ words: constraintLabel(c), value: c.expr ?? fmt(c.value ?? 0), expr: true, make: (v) => [{ op: "set", constraint: c.id, value: v }] })} />}
             {points.map((p) => { const [x, y] = toPx(p.at); return <circle key={p.ref} cx={x} cy={y} r={sel.includes(p.ref) ? 4.5 : 2.6} className={`nl-sk-pt ${p.element === "origin" ? "full" : freedomOf(preview ? undefined : report, p.element)}${sel.includes(p.ref) ? " sel" : ""}`} data-ref={p.ref} />; })}
             <Rubber tool={tool} clicks={clicks} cursor={cursor} toPx={toPx} />
           </svg>
+          {others.layer((p) => { const [x, y] = toPx(p); return { x, y }; })}
           <div className="nl-sketch-hud" role="status" aria-live="polite">
             <span data-testid="sketch-status">{report ? `Sketch: ${report.text}` : "Sketch: nothing drawn yet. Press L, B, C or A and click."}</span>
             {report && <span>{status === "fully" || status === "under" ? "solver ✓" : "solver ✕"}</span>}
@@ -573,8 +610,8 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
             {sel.some((x) => sk?.elements.some((el) => el.id === x)) && ([["o", "Offset"], ["m", "Mirror"], ["n", "Pattern"]] as const).map(([k, w]) => (
               <button key={k} type="button" className="chip" data-tool={w.toLowerCase()} onClick={() => selectionTool(k, sel.filter((x) => sk?.elements.some((el) => el.id === x)))}>{w} <kbd>{k.toUpperCase()}</kbd></button>
             ))}
-            {s.model?.kind === "item" && s.model.id === item && (
-              <button type="button" className={`chip${t3.edgeFor?.sketch === id ? " on" : ""}`} data-tool="edge" onClick={() => sideRef.current?.()} title="Click edges of the part in the 3D view: each is projected into this sketch (a circle at an angle as an ellipse) and follows the body">Edge from 3D <kbd>G</kbd></button>
+            {s.model?.kind === "item" && s.model.id === item && s.slot.index >= 0 && (
+              <button type="button" className={`chip${edgeForIs(t3.edgeFor, item, id) ? " on" : ""}`} data-tool="edge" onClick={() => sideRef.current?.()} title="Click edges of the part in the 3D view: each is projected into this sketch (a circle at an angle as an ellipse) and follows the body">Edge from 3D <kbd>G</kbd></button>
             )}
             <button type="button" className="chip" onClick={() => openHotkeyIndex()} title="Every key and constraint, by its words: the selection gets the one you pick">Constrain… <kbd>?</kbd></button>
             <button type="button" className="chip" onClick={onClose}>Finish <kbd>Enter</kbd></button>
@@ -628,8 +665,9 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
         <div className="nl-actions">
           <input className="field-input" size={4} value={padLen} onChange={(e) => setPadLen(e.target.value)} aria-label="Pad length (mm)" /> mm
           <button type="button" className={`chip${cutIn ? " on" : ""}`} aria-pressed={cutIn} title="Cut the sketch into the part (a pocket), instead of padding it" onClick={() => setCutIn(!cutIn)}>Cut</button>
-          <button type="button" className="primary" disabled={!answer || status === "over" || status === "failed" || !!s.busy} onClick={() => void (cutIn ? pocket() : pad())}>{cutIn ? (pocketOf ? "Cut again" : "Cut in") : padOf ? "Pad again" : "Pad"}</button>
+          <button type="button" className="primary" disabled={!answer || status === "over" || status === "failed" || !!s.busy || !!blocked || making} onClick={() => void make(cutIn ? pocket : pad)}>{cutIn ? (pocketOf ? "Cut again" : "Cut in") : padOf ? "Pad again" : "Pad"}</button>
         </div>
+        {blocked && <p className="muted nl-small" data-testid="sketch-part-blocked">{blocked}</p>}
         {answer?.usedBy.map((u) => <p key={u.feature} className="muted nl-small" data-testid="sketch-pad">{u.title}: {u.error ?? u.result ?? "pads this sketch"}</p>)}
         {error && <p className="nl-error nl-small" role="alert">{error}</p>}
       </aside>
@@ -748,23 +786,23 @@ function ExternalSection({ sk, item, sketchId, lit, onUse, onRemove, onSelect, p
       setOthers(got.filter((x): x is NonNullable<typeof x> => !!x));
     }, () => setOthers([]));
   };
-  const faces = s.refs.filter((r) => !r.ref.lost).map((r) => r.ref); // the open part's named faces
+  const faces = partBlocked(s, item) ? [] : s.refs.filter((r) => !r.ref.lost).map((r) => r.ref); // the sketch's own part's named faces
   const title = (id: string) => others?.find((o) => o.id === id)?.title;
   // Body edges picked by clicking them in the 3D view (Niulang D0125), as FreeCAD's External geometry tool picks
   // edges in its 3D view: it stays on, each click adds one, Esc ends (FITTED: FreeCAD's behaviour as used, its source,
   // Sketcher's `CmdSketcherExternal`, not read in this session). Only when this sketch's part is open in the view.
   const t = useTools();
-  const picking = t.edgeFor?.sketch === sketchId;
-  const partOpen = s.model?.kind === "item" && s.model.id === item;
+  const picking = edgeForIs(t.edgeFor, item, sketchId);
+  const partOpen = s.model?.kind === "item" && s.model.id === item && s.slot.index >= 0;
   const [took, setTook] = useState<string>();
   const use = useRef(onUse);
   use.current = onUse;
-  useEffect(() => () => pickEdgesFor(undefined, sketchId), [sketchId]);
-  useEffect(() => { if (!partOpen) pickEdgesFor(undefined, sketchId); }, [partOpen, sketchId]);
+  useEffect(() => () => pickEdgesFor(undefined, { item, sketch: sketchId }), [item, sketchId]);
+  useEffect(() => { if (!partOpen) pickEdgesFor(undefined, { item, sketch: sketchId }); }, [partOpen, item, sketchId]);
   const togglePick = () => {
     setTook(undefined);
     if (!picking) window.dispatchEvent(new CustomEvent(BESIDE_VIEW_EVENT, { detail: `sketch:${sketchId}` }));
-    pickEdgesFor(picking ? undefined : { sketch: sketchId, take: (edge, words) => { setTook(words); use.current({ kind: "edge", edge }); } }, sketchId);
+    pickEdgesFor(picking ? undefined : { item, sketch: sketchId, take: (edge, words) => { setTook(words); use.current({ kind: "edge", edge }); } }, { item, sketch: sketchId });
   };
   // G in the sketch toggles the same picking (Niulang D0161: the key strip's "Edge from 3D").
   if (pickRef) pickRef.current = partOpen ? togglePick : undefined;
@@ -910,66 +948,9 @@ function freeWords(r: SolveReport): string {
 
 // ── the list in Items ────────────────────────────────────────────────────────
 
-/** An item's sketches with their status in words, and "Sketch on …" (Items window, under the pad form). */
 /** A sketch read again, with the results this window's pads gave for the same features kept. */
 function keepResults(prev: SketchAnswer | undefined, next: SketchAnswer): SketchAnswer {
   const had = new Map((prev?.usedBy ?? []).filter((u) => u.result).map((u) => [u.feature, u.result!] as const));
   if (!had.size) return next;
   return { ...next, usedBy: next.usedBy.map((u) => (u.result || u.error || !had.has(u.feature) ? u : { ...u, result: had.get(u.feature)! })) };
-}
-
-export function SketchList({ filter = "", rows: showRows = true, onRows }: { filter?: string; rows?: boolean; onRows?(rows: { id: string; title: string; text: string; status: string; dof: number }[]): void }) {
-  const s = useNiulang();
-  const item = s.items.find((i) => i.id === s.selected && i.cellKind === "mechanical");
-  const [rows, setRows] = useState<{ id: string; title: string; text: string; status: string; dof: number }[]>([]);
-  const [open, setOpen] = useState(false);
-  const [newItem, setNewItem] = useState("");
-  // A datum plane (Niulang D0151): the chosen plane or face turned and moved; empty = as it is.
-  const [angle, setAngle] = useState("");
-  const [about, setAbout] = useState<"x" | "y">("x");
-  const [offset, setOffset] = useState("");
-  useEffect(() => {
-    if (!item) { onRows?.([]); return setRows([]); }
-    let live = true;
-    s.call("sketch.list", { item: item.id }).then((r) => { if (live) { setRows(r); onRows?.(r); } }, () => undefined);
-    return () => { live = false; };
-    // `s.rev`: an outside change to the item (an agent constraining a sketch, Niulang D0052) reads the badges again.
-  }, [item?.id, s.loaded, s.model, s.rev]);
-  const face = s.focusRef ? s.refs.find((r) => r.ref.id === s.focusRef && r.ref.geometry.type === "plane")?.ref : undefined;
-  const start = (sup0: SketchSupport) => {
-    const a = Number(angle), o = Number(offset);
-    const sup: SketchSupport = { ...sup0, ...(angle.trim() && a ? { angle: a, about } : {}), ...(offset.trim() && o ? { offset: o } : {}) };
-    const target = item?.id ?? (newItem.trim() || "new-part");
-    const n = rows.length + 1;
-    openSketch({ sketch: `${target}-sketch-${n}${Date.now().toString(36).slice(-3)}`, item: target, support: sup, title: `Sketch ${n}` });
-    setOpen(false);
-  };
-  return (
-    <div className="nl-sketches" aria-label="Sketches">
-      {showRows && rows.filter((r) => !filter || `${r.title} ${r.id}`.toLowerCase().includes(filter)).map((r) => (
-        <button key={r.id} type="button" className="nl-sk-item" onClick={() => openSketch({ sketch: r.id, item: item!.id })} title={r.text}>
-          <span className="ic sk">✎</span> {r.title} <span className={`badge ${r.status === "fully" ? "good" : r.status === "under" ? "warn" : "bad"}`}>{r.status === "fully" ? "fully constrained" : r.status === "under" ? `${r.dof} free` : "over"}</span>
-        </button>
-      ))}
-      {!open ? (
-        <button type="button" className="mini" onClick={() => setOpen(true)} title="Draw a sketch with constraints on a datum plane or the picked face">New sketch…</button>
-      ) : (
-        <div className="nl-chips" role="group" aria-label="Sketch on">
-          {!item && <input className="field-input" placeholder="Part id (new part)" value={newItem} onChange={(e) => setNewItem(e.target.value)} aria-label="Part for the sketch" />}
-          <span className="muted nl-small">Sketch on</span>
-          <span className="nl-small" title="A datum plane: the plane or face below turned by an angle about its own x or y axis, then moved along its normal (leave empty for the plane as it is)">
-            <input className="field-input nl-num" type="number" placeholder="0" value={angle} onChange={(e) => setAngle(e.target.value)} aria-label="Datum angle (°)" />° about
-            <select value={about} onChange={(e) => setAbout(e.target.value as "x" | "y")} aria-label="Turned about">
-              <option value="x">x</option>
-              <option value="y">y</option>
-            </select>
-            , out <input className="field-input nl-num" type="number" placeholder="0" value={offset} onChange={(e) => setOffset(e.target.value)} aria-label="Datum offset (mm)" /> mm
-          </span>
-          {(["XY", "XZ", "YZ"] as const).map((p) => <button key={p} type="button" className="chip" onClick={() => start({ kind: "datum", plane: p })}>{p} plane</button>)}
-          {face && <button type="button" className="chip" onClick={() => start({ kind: "face", ref: face.id })}>{face.name}</button>}
-          <button type="button" className="mini" onClick={() => setOpen(false)}>×</button>
-        </div>
-      )}
-    </div>
-  );
 }

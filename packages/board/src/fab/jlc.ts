@@ -48,7 +48,8 @@ export interface RotationRule {
 /**
  * Families with a known fixed difference. FITTED: cross-checked with Fabrication-Toolkit's
  * transformations.csv (2026-11-22) where it has the family; not yet checked on a JLC order.
- * First match wins; more specific patterns come first.
+ * First match wins; more specific patterns come first. Every alternative must be how a KiCad name begins
+ * (tested against KiCad's library): until 2027-01-01 `CP_EIA_` stood here, which is none, so no tantalum was turned.
  */
 export const JLC_ROTATIONS: readonly RotationRule[] = [
   { pattern: /^SOP-(4|18)_/, degrees: 0, family: "SOP-4 / SOP-18 (optocouplers): same as KiCad" },
@@ -57,8 +58,15 @@ export const JLC_ROTATIONS: readonly RotationRule[] = [
   { pattern: /^(LQFP|TQFP)-/, degrees: 270, family: "LQFP / TQFP" },
   { pattern: /^(DFN|UDFN|USON|VSON|TDSON)-/, degrees: 270, family: "DFN / SON" },
   { pattern: /^QFN-/i, degrees: 90, family: "QFN" },
-  { pattern: /^(CP_Elec|C_Elec|CP_EIA)_/, degrees: 180, family: "SMD electrolytic / tantalum (polarised)" },
+  { pattern: /^(CP_Elec|C_Elec)_|^CP_EIA-/, degrees: 180, family: "SMD electrolytic / tantalum" },
 ];
+
+/**
+ * Diodes, LEDs, electrolytics and tantalums, by KiCad's footprint or the designator. Turned wrong they are destroyed, and
+ * all that is known of JLC's turns is FITTED, "none" too, so each is pointed at. (C_Elec is KiCad's name for non-polar ones.)
+ */
+const polarised = (libId: string, refdes: string) =>
+  /^(Diode_|LED_|Capacitor_Tantalum)[^:]*:|(^|:)(CP_|D_|LED_)/.test(libId) || /(^|\/)(D|LED|CR)\d+[^/]*$/i.test(refdes);
 
 /** Fields read for the LCSC / JLC part number, best first (names used by JLC's sample, the KiCad JLC plugins and D0101's `LCSC`). */
 export const LCSC_FIELDS = ["LCSC", "LCSC Part #", "LCSC Part", "LCSC PN", "LCSC P/N", "LCSC Part No.", "LCSC Part Number", "LCSC_PN", "JLCPCB Part #", "JLCPCB Part", "JLCPCB PN", "JLC", "JLCPCB", "lcsc#"];
@@ -69,9 +77,36 @@ export const POSITION_FIELDS = ["JLC Position Offset", "JLCPCB Position Offset",
 
 const LCSC_RE = /^C\d{1,9}$/i;
 
+/**
+ * **The one place that decides whether JLC gets the parts marked "do not populate"** (batch 49 item 10): no, neither in
+ * the parts list nor in the placement file, in every order, with a config or without; the answer names them. Ben,
+ * 2026-12-25: "let's say yes for now. Might change once we do a real run through together later". Set to `true` to order
+ * and place them unless a caller asks otherwise (`excludeDnp`). It is about the mark only: what a config leaves out is
+ * never ordered.
+ */
+export const JLC_ORDERS_UNFITTED = false;
+
+/**
+ * What is said of a part: `fitted`; `marked` "do not populate"; left out by the chosen `config` (not fitted, or replaced
+ * with none); or marked on the `board` only, while its schematic says it is fitted (the schematic decides: it is ordered).
+ */
+export type JlcFitting = "fitted" | "marked" | "config" | "board";
+/** A part's: what is said of it, or of the cell it is in ("A1" for "A1/R1", D0541), else the board's own mark. */
+export const fittingOf = (fp: Pick<Footprint, "refdes" | "dnp">, said: ReadonlyMap<string, JlcFitting> = new Map()): JlcFitting => {
+  const path = fp.refdes.trim().split("/"), all = path.map((_, k) => said.get(path.slice(0, k + 1).join("/")));
+  return (["config", "marked"] as const).find((f) => all.includes(f)) ?? all.at(-1) ?? (fp.dnp ? "marked" : "fitted");
+};
+
 export interface JlcOptions {
-  /** Leave DNP parts out (default true: they aren't placed). */
+  /** Leave the parts marked "do not populate" out (default: `JLC_ORDERS_UNFITTED`'s rule). */
   excludeDnp?: boolean;
+  /** What the schematics say, by designator; a part not in it goes by the board's own mark. */
+  fittings?: ReadonlyMap<string, JlcFitting>;
+  /**
+   * For the footprints that are a part's own (`Qixi_Parts:…`, the maker's pads, D0556), by id: KiCad's footprint whose pads
+   * stand as theirs do, so its turn holds for them, or why none is known (with KiCad's for the package, if there is one). One that isn't here is said as unknown.
+   */
+  turns?: ReadonlyMap<string, { kicad: string } | { why: string; kicad?: string }>;
   /** Use the board's aux (place / drill) origin instead of the absolute origin. Gerbers must match (default false). */
   auxOrigin?: { x: number; y: number };
 }
@@ -105,7 +140,13 @@ export interface JlcAssembly {
   cplCsv: string;
   /** Placed parts with no LCSC number: JLC can't place them until one is chosen. */
   noLcsc: string[];
-  /** Parts left out, and why. */
+  /** Parts marked "do not populate" that are left out of both files. */
+  unfitted: string[];
+  /** Parts the chosen config leaves out (not fitted, or replaced with none): in neither file. */
+  notInConfig: string[];
+  /** Parts marked on the board but not in the schematic: ordered. */
+  markedOnBoardOnly: string[];
+  /** Other parts left out, and why. */
   skipped: { refdes: string; why: string }[];
   /** Through-hole parts in the CPL (JLC places these by hand, at extra cost, if at all). */
   throughHole: string[];
@@ -124,8 +165,12 @@ const fieldOf = (fp: Footprint, names: readonly string[]): string | undefined =>
 
 /** The LCSC / JLC number on a footprint, if it has a valid one ("C25804"). */
 export function lcscOf(fp: Footprint): string | undefined {
-  const v = fieldOf(fp, LCSC_FIELDS);
-  return v && LCSC_RE.test(v) ? v.toUpperCase() : undefined;
+  // A name with something else in it ("JLC: Basic") doesn't hide the number under the next one.
+  for (const n of LCSC_FIELDS) {
+    const v = fieldOf(fp, [n]);
+    if (v && LCSC_RE.test(v)) return v.toUpperCase();
+  }
+  return undefined;
 }
 
 const fpName = (fp: Footprint) => (fp.libId ?? "").replace(/^[^:]*:/, "");
@@ -178,25 +223,32 @@ export const MAX_DESIGNATORS_PER_LINE = 200;
 
 /** The BOM and CPL for JLC assembly from a parsed board. */
 export function jlcAssembly(board: Board, options: JlcOptions = {}): JlcAssembly {
-  const excludeDnp = options.excludeDnp ?? true;
+  const excludeDnp = options.excludeDnp ?? !JLC_ORDERS_UNFITTED;
+  const unfitted: string[] = [], notInConfig: string[] = [], markedOnBoardOnly: string[] = [];
   const origin = options.auxOrigin ?? { x: 0, y: 0 };
   const skipped: { refdes: string; why: string }[] = [];
   const warnings: string[] = [];
   const cpl: CplRow[] = [];
   const bomParts: Footprint[] = [];
   const seen = new Map<string, number>();
+  /** Parts whose turn isn't known, by why. */
+  const unturned = new Map<string, string[]>();
+  const polar: string[] = [];
   const fps = [...board.footprints].sort((a, b) => compareRefdes(a.refdes, b.refdes));
   for (const fp of fps) {
     const ref = fp.refdes.trim();
     if (!ref) { skipped.push({ refdes: "(none)", why: "no reference designator" }); continue; }
     seen.set(ref.toUpperCase(), (seen.get(ref.toUpperCase()) ?? 0) + 1);
-    if (excludeDnp && fp.dnp) { skipped.push({ refdes: ref, why: "DNP" }); continue; }
+    const fitting = fittingOf(fp, options.fittings);
+    if (fitting === "config") { notInConfig.push(ref); continue; }
+    if (fitting === "marked" && excludeDnp) { unfitted.push(ref); continue; }
     const placeable = fp.pads.some((p) => p.kind !== "npth");
     // JLC matches BOM and CPL by designator, so a part is in both or in neither.
     if (fp.excludeFromPos) { skipped.push({ refdes: ref, why: "excluded from position files" }); continue; }
     if (!placeable) { skipped.push({ refdes: ref, why: "no pads to solder (mechanical)" }); continue; }
     if (fp.excludeFromBom) { skipped.push({ refdes: ref, why: "excluded from the BOM" }); continue; }
     bomParts.push(fp);
+    if (fitting === "board") markedOnBoardOnly.push(ref);
     const c = padCentre(fp);
     let x = c.x - origin.x, y = c.y - origin.y;
     // Own position correction (part frame), "x,y" mm.
@@ -212,7 +264,10 @@ export function jlcAssembly(board: Board, options: JlcOptions = {}): JlcAssembly
     if (own !== undefined && Number.isFinite(Number(own))) {
       if (Number(own)) correction = { degrees: Number(own), from: "the part's own rotation offset field" };
     } else {
-      const rule = rotationRule(fpName(fp));
+      const turn: { kicad: string } | { why: string; kicad?: string } | undefined = fp.libId?.startsWith("Qixi_Parts:") ? (options.turns?.get(fp.libId) ?? { why: "KiCad's footprint for the package isn't known here" }) : undefined;
+      if (turn && "why" in turn) unturned.set(turn.why, [...(unturned.get(turn.why) ?? []), ref]);
+      if (polarised((turn ? turn.kicad : fp.libId) ?? "", ref)) polar.push(ref);
+      const rule = turn ? ("why" in turn ? undefined : rotationRule(turn.kicad.replace(/^[^:]*:/, ""))) : rotationRule(fpName(fp));
       if (rule?.degrees) correction = { degrees: rule.degrees, from: `${rule.family} (FITTED)` };
     }
     cpl.push({
@@ -221,6 +276,8 @@ export function jlcAssembly(board: Board, options: JlcOptions = {}): JlcAssembly
       ...(correction ? { correction } : {}),
     });
   }
+  if (polar.length) warnings.push(`${polar.join(", ")}: polarised, and JLC doesn't publish which way round it takes them: a part turned wrong is destroyed. Check each one's polarity in JLC's placement preview before paying`);
+  for (const [why, refs] of unturned) warnings.push(`${refs.join(", ")}: ${why}, so no turn is known for JLC: check how ${refs.length > 1 ? "they stand" : "it stands"} in JLC's placement preview`);
   for (const [ref, n] of seen) if (n > 1) warnings.push(`${ref} is used by ${n} footprints; JLC needs each designator once (letter case doesn't count)`);
 
   // BOM: one line per (value, footprint, LCSC number), designators in natural order, ≤ 200 per line.
@@ -248,7 +305,7 @@ export function jlcAssembly(board: Board, options: JlcOptions = {}): JlcAssembly
 
   const bomCsv = [csvLine(["Comment", "Designator", "Footprint", "JLCPCB Part #"]), ...bom.map((l) => csvLine([l.comment, l.designators.join(","), l.footprint, l.lcsc]))].join("\r\n") + "\r\n";
   const cplCsv = [csvLine(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"]), ...cpl.map((r) => csvLine([r.designator, mm(r.x), mm(r.y), r.layer, deg(r.rotation)]))].join("\r\n") + "\r\n";
-  return { formatVersion: JLC_FORMAT_VERSION, bom, cpl, bomCsv, cplCsv, noLcsc, skipped, throughHole, warnings };
+  return { formatVersion: JLC_FORMAT_VERSION, bom, cpl, bomCsv, cplCsv, noLcsc, unfitted, notInConfig, markedOnBoardOnly, skipped, throughHole, warnings };
 }
 
 /** A short plain-text report of what was written and what to check at JLC. */
@@ -264,6 +321,9 @@ export function jlcReportText(a: JlcAssembly): string {
   }
   if (a.cpl.some((r) => r.layer === "B")) lines.push("Bottom-side parts: JLC rotation is 180° − KiCad's (FITTED); check them in the preview too.");
   if (a.throughHole.length) lines.push(`Through-hole parts in the CPL (hand-soldered at JLC, extra cost): ${a.throughHole.join(", ")}`);
+  if (a.unfitted.length) lines.push(`Marked "do not populate", so neither ordered nor placed: ${a.unfitted.join(", ")}`);
+  if (a.notInConfig.length) lines.push(`Left out by the config (not fitted in it, or replaced with none): ${a.notInConfig.join(", ")}`);
+  if (a.markedOnBoardOnly.length) lines.push(`Marked "do not populate" on the board, not in the schematic: ordered: ${a.markedOnBoardOnly.join(", ")}`);
   if (a.skipped.length) lines.push(`Left out: ${a.skipped.map((s) => `${s.refdes} (${s.why})`).join(", ")}`);
   for (const w of a.warnings) lines.push(`warning: ${w}`);
   return lines.join("\n");

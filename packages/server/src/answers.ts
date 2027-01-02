@@ -11,6 +11,7 @@ import {
   type Actor, ANSWER_CACHE_DIR, type AnswerContext, type AnswersMethods, type AnswerTemplateNode, type AnswerText, answerTemplates, computeNetlist, type DiagnosisContext, type Engine, type FaultLibrary,
   fmeaAtStage, groundNet, hashOf, maskForTranslation, matchQuestion, type PastCase, QUESTION_LOG_FILE, type QuestionLogLine, type RenderedAnswer, renderAnswer, type RenderInputs, resolveChains, findStage,
   type LiveProbe, type ResolvedChain, type ResolvedStage, slugOf, templateVerification, unmaskTranslation,
+  withoutAsk,
 } from "@zhinu/core";
 import { placeOf } from "./workspace.ts";
 import { probeLiveValue } from "./probe-live.ts";
@@ -44,9 +45,10 @@ function writeAtomic(file: string, text: string) {
 
 /** A model's answer as the template's words: the JSON object in it. */
 export function parseTranslation(text: string): Partial<AnswerText> {
-  const m = /\{[\s\S]*\}/.exec(text);
-  if (!m) throw new Error("The model's answer has no JSON object");
-  const o = JSON.parse(m[0]) as Record<string, unknown>;
+  const from = text.indexOf("{"), to = text.lastIndexOf("}");
+  const json = from >= 0 && to > from ? text.slice(from, to + 1) : undefined;
+  if (!json) throw new Error("The model's answer has no JSON object");
+  const o = JSON.parse(json) as Record<string, unknown>;
   const out: Partial<AnswerText> = {};
   for (const k of ["question", "intro", "step", "causes", "outro"] as const) if (typeof o[k] === "string") out[k] = o[k] as string;
   return out;
@@ -93,7 +95,7 @@ export function answersHandlers(host: AnswersHost): Handlers {
     try {
       got = await host.translate(masked, lang);
     } catch (e) {
-      return { words: { lang: t.lang, text: t.template, from: "template", reviewed: true }, note: `No ${lang} words for this template (${e instanceof Error ? e.message : String(e)}): answered in ${t.lang}.` };
+      return { words: { lang: t.lang, text: t.template, from: "template", reviewed: true }, note: `No ${lang} words for this template (${e instanceof Error ? withoutAsk(e.message) : String(e)}): answered in ${t.lang}.` };
     }
     const back = unmaskTranslation(masked, got.words, numbers);
     if (!back.text) return { words: { lang: t.lang, text: t.template, from: "template", reviewed: true }, note: `The ${lang} translation by ${got.model} was refused (${back.problems.join("; ")}): answered in ${t.lang}.` };

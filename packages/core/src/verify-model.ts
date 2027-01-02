@@ -56,7 +56,7 @@ export function verifyCandidates(project: Project, verifier: string, opts: { tar
       skipped.push({ id: it.id, why: `${verifier} made or last changed it; another model or a person checks it` });
       continue;
     }
-    const mine = verdictsOf(p.verification).filter((v) => v.kind === "model" && v.by === verifier);
+    const mine = verdictsOf(p.verification).filter((v) => v.kind === "model" && v.by === verifier && !v.said);
     if (mine.length && !p.verification.stale) {
       if (wanted?.length) skipped.push({ id: it.id, why: `${verifier} already gave a verdict` });
       continue;
@@ -127,13 +127,14 @@ export const VERIFY_SYSTEM = "You check statements about an electronic circuit f
 
 /** The model's answer → its verdict, or why it can't be read. */
 export function parseVerdict(text: string): { verdict: "verified" | "disputed"; note: string } | { error: string } {
-  const m = text.match(/\{[\s\S]*\}/);
-  if (!m) return { error: `no JSON in the answer: ${text.slice(0, 200)}` };
+  const from = text.indexOf("{"), to = text.lastIndexOf("}");
+  const json = from >= 0 && to > from ? text.slice(from, to + 1) : undefined;
+  if (!json) return { error: `no JSON in the answer: ${text.slice(0, 200)}` };
   let o: unknown;
   try {
-    o = JSON.parse(m[0]);
+    o = JSON.parse(json);
   } catch {
-    return { error: `the answer's JSON doesn't read: ${m[0].slice(0, 200)}` };
+    return { error: `the answer's JSON doesn't read: ${json.slice(0, 200)}` };
   }
   const v = (o as { verdict?: unknown }).verdict;
   const note = String((o as { note?: unknown }).note ?? "").trim();

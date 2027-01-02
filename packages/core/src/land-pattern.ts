@@ -154,7 +154,7 @@ export interface GeneratedFootprint {
 
 // ---------- Small helpers ----------
 
-const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
+export const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
 /** Python's round(x / base) · base: half to even (as the generator rounds). */
 export function roundBase(v: number, base: number): number {
   const q = r4(v / base);
@@ -162,7 +162,7 @@ export function roundBase(v: number, base: number): number {
   const n = Math.abs(d - 0.5) < 1e-9 ? (f % 2 === 0 ? f : f + 1) : Math.round(q);
   return r4(n * base);
 }
-const outward = (v: number, grid = 0.01) => r4((v < 0 ? Math.floor(r4(v / grid)) : Math.ceil(r4(v / grid))) * grid);
+export const outward = (v: number, grid = 0.01) => r4((v < 0 ? Math.floor(r4(v / grid)) : Math.ceil(r4(v / grid))) * grid);
 
 interface Tol { min: number; nom: number; max: number; tol: number; from: { symbol: string; id?: string; ref?: LandRef }[] }
 const tolOf = (d: PackageDim): Tol => {
@@ -338,10 +338,10 @@ function landRow(land: LandDim[], ep: boolean): { row?: { Z: number; G: number; 
 // ---------- Geometry ----------
 
 interface Box { x0: number; y0: number; x1: number; y1: number }
-const padBox = (p: LandPad, grow = 0): Box => ({ x0: p.x - p.w / 2 - grow, y0: p.y - p.h / 2 - grow, x1: p.x + p.w / 2 + grow, y1: p.y + p.h / 2 + grow });
+export const padBox = (p: Pick<LandPad, "x" | "y" | "w" | "h">, grow = 0): Box => ({ x0: p.x - p.w / 2 - grow, y0: p.y - p.h / 2 - grow, x1: p.x + p.w / 2 + grow, y1: p.y + p.h / 2 + grow });
 
 /** The parts of an axis-aligned segment that stay clear of every box. */
-function clip(a: { x: number; y: number }, b: { x: number; y: number }, boxes: Box[], minLen = 0.1): [{ x: number; y: number }, { x: number; y: number }][] {
+export function clip(a: { x: number; y: number }, b: { x: number; y: number }, boxes: Box[], minLen = 0.1): [{ x: number; y: number }, { x: number; y: number }][] {
   const horiz = a.y === b.y;
   const lo = horiz ? Math.min(a.x, b.x) : Math.min(a.y, b.y), hi = horiz ? Math.max(a.x, b.x) : Math.max(a.y, b.y);
   const blocked: [number, number][] = [];
@@ -363,11 +363,17 @@ function clip(a: { x: number; y: number }, b: { x: number; y: number }, boxes: B
   return free.filter(([s, e]) => e - s >= minLen).map(([s, e]) => (horiz ? [{ x: r4(s), y: a.y }, { x: r4(e), y: a.y }] : [{ x: a.x, y: r4(s) }, { x: a.x, y: r4(e) }]));
 }
 
-const rratio = (w: number, h: number) => r4(Math.min(0.25, 0.25 / Math.min(w, h)));
+export const rratio = (w: number, h: number) => r4(Math.min(0.25, 0.25 / Math.min(w, h)));
+
+/** Paste of an exposed pad: a 2 × 2 grid at about 65 % of the pad (FITTED to KiCad's QFN-24 EP2.6: four openings). */
+export function exposedPaste(epX: number, epY: number): LandPad[] {
+  const gap = 0.2, pw = r4(Math.sqrt(0.65) * (epX - gap) / 2), ph = r4(Math.sqrt(0.65) * (epY - gap) / 2);
+  return [-1, 1].flatMap((sx) => [-1, 1].map((sy): LandPad => ({ number: "", x: r4(sx * epX / 4 + sx * gap / 4), y: r4(sy * epY / 4 + sy * gap / 4), w: pw, h: ph, shape: "roundrect", rratio: rratio(pw, ph), layers: ["F.Paste"] })));
+}
 
 // ---------- The generator ----------
 
-const SILK_W = 0.12, FAB_W = 0.1, CRT_W = 0.05, SILK_OFF = 0.11, SILK_PAD = 0.2;
+export const SILK_W = 0.12, FAB_W = 0.1, CRT_W = 0.05, SILK_OFF = 0.11, SILK_PAD = 0.2;
 
 /** Footprint name: the part number and package, KiCad-style ("ZL3301_SOT-23-5"). */
 export const landName = (input: Pick<LandInput, "mpn" | "package" | "name">) => (input.name ?? [input.mpn, input.package].filter(Boolean).join("_")).replace(/[^\w.+-]+/g, "_");
@@ -449,10 +455,7 @@ export function generateLandPattern(input: LandInput): GeneratedFootprint {
   if (layout.ep && epX !== undefined) {
     const n = String(++num);
     pads.push({ number: n, x: 0, y: 0, w: r4(epX), h: r4(epY!), shape: "rect", layers: ["F.Cu", "F.Mask"], heatsink: true });
-    // Paste in a 2 × 2 grid at about 65 % of the pad (FITTED to KiCad's QFN-24 EP2.6: four openings).
-    const gap = 0.2;
-    const pw = r4(Math.sqrt(0.65) * (epX - gap) / 2), ph = r4(Math.sqrt(0.65) * (epY! - gap) / 2);
-    for (const sx of [-1, 1]) for (const sy of [-1, 1]) paste.push({ number: "", x: r4(sx * epX / 4 + sx * gap / 4), y: r4(sy * epY! / 4 + sy * gap / 4), w: pw, h: ph, shape: "roundrect", rratio: rratio(pw, ph), layers: ["F.Paste"] });
+    paste.push(...exposedPaste(epX, epY!));
     trace.push({ what: "exposed pad: width", value: r4(epX), how: land?.epX !== undefined ? "datasheet land pattern" : "dimension", from: land?.epX !== undefined ? land.epFrom ?? [] : roles.epX?.from ?? [] });
     trace.push({ what: "exposed pad: height", value: r4(epY!), how: land?.epY !== undefined ? "datasheet land pattern" : "dimension", from: land?.epY !== undefined ? land.epFrom ?? [] : roles.epY?.from ?? [] });
   }

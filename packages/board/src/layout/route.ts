@@ -38,6 +38,7 @@
 import { collectDrcItems, copperPieces, type DrcItem } from "./drc.ts";
 import type { Layout, LayoutVia, NmPoint } from "./model.ts";
 import { topCell } from "./model.ts";
+import { expandBlocks } from "./blocks.ts";
 import { applyPlaceOps, type PlaceOp } from "./placement.ts";
 import { planeFanout, planeNets, planeOnlyLayers } from "./planes.ts";
 import { acuteAt, padAnchors, postures } from "./joins.ts";
@@ -239,7 +240,8 @@ export interface RouteItem {
 }
 
 /** The layout's routing items: DRC's flattened copper + holes + edges, keep-out zones, connectivity pieces. */
-export function routeItems(db: Layout): RouteItem[] {
+export function routeItems(dbIn: Layout): RouteItem[] {
+  const db = expandBlocks(dbIn); // its keep-outs too (D0541)
   const drc = collectDrcItems(db);
   const { pieceOf } = copperPieces(db, drc);
   const out: RouteItem[] = [];
@@ -1216,7 +1218,7 @@ export function trackEndsOffAnchors(db: Layout, tolerance = 2): string[] {
 
 /**
  * Take every track (purpose "track") and via off the given nets (or all): "unroute", so the autorouter can
- * start from the placement alone. Ops for layout.edit, last first (via indices stay valid).
+ * start from the placement alone; stitching vias stay (D0551: they join pours, they are no route). Ops for layout.edit, last first (via indices stay valid).
  */
 export function unrouteOps(db: Layout, nets?: string[]): PlaceOp[] {
   const top = topCell(db);
@@ -1224,6 +1226,6 @@ export function unrouteOps(db: Layout, nets?: string[]): PlaceOp[] {
   const ops: PlaceOp[] = [];
   // By index, last first (imported tracks have no ids): remove_shape_at.
   top.shapes.map((s, i) => ({ s, i })).filter(({ s }) => s.purpose === "track" && on(s.net)).reverse().forEach(({ i }) => ops.push({ op: "command", command: { op: "remove_shape_at", cell: top.name, index: i } }));
-  (top.vias ?? []).map((v, i) => ({ v, i })).filter(({ v }) => on(v.net)).reverse().forEach(({ i }) => ops.push({ op: "remove_via", index: i }));
+  (top.vias ?? []).map((v, i) => ({ v, i })).filter(({ v }) => on(v.net) && !v.stitch).reverse().forEach(({ i }) => ops.push({ op: "remove_via", index: i }));
   return ops;
 }

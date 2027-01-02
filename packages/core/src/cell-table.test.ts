@@ -24,7 +24,7 @@ const two = (libId: string, ref: string): LibSymbol => ({
 });
 function board(): Project {
   const p = {
-    schemaVersion: 30, name: "amp", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "amp", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { [SHEET]: { file: SHEET, uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as unknown as Project;
   const e = new Engine(p, host());
@@ -64,7 +64,7 @@ describe("cell table (Q0007)", () => {
     expect(t2.rows.map((r) => [r.row, r.partNumber])).toEqual([["full", "AMP-F2"], ["low-cost", "AMP-L"]]);
     expect(removeRow(t2, "full").rows.map((r) => r.row)).toEqual(["low-cost"]);
     expect(() => parseCellTable("{oops")).toThrow(/line 1/);
-    expect(() => parseCellTable(`{"schemaVersion":9}`)).toThrow(/schemaVersion 9/);
+    expect(() => parseCellTable(`{"schemaVersion":9}`)).toThrow(/newer Qixi \(format 9;/);
   });
 
   it("a board with rows full and low-cost gives two BOMs and two netlists", () => {
@@ -218,4 +218,8 @@ describe("cell table (Q0007)", () => {
     // Over a Build base (or none), build is still the default and left out.
     expect(cellTableText(t)).toContain(`{"config":"c"}`);
   });
+});
+
+it("a config file of a newer Qixi is refused in plain words", () => {
+  expect(() => parseCellTable('{"kind":"config","schemaVersion":99}\n{"config":"v"}\n', "config.jsonl")).toThrow(/^config\.jsonl was written by a newer Qixi \(format 99; this one reads up to \d+\): update this one$/);
 });

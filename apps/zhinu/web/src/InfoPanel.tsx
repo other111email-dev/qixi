@@ -11,6 +11,7 @@
  * completely desolate where becomes unintuitive to use. aim for the sweet spot".
  */
 import { type Subject, KICAD_LIBRARY, datasheetTarget, factHeadline, GENERIC_LIBRARY, librariesOf, netCardTitle, type FootprintCheck, INFO_SECTIONS, type InfoSection, type Project, type ResolvedFact, shortId, systemBlocks, writeKnowledge, knowledgeFileOf, splitKnowledgeText } from "@zhinu/core";
+import { lazyPanel } from "@qixi/workbench";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { askInChat, type ChatRef } from "./ask-about.tsx";
 import { inspected } from "./inspect.ts";
@@ -20,13 +21,18 @@ import { FootprintChooser } from "./FootprintChooser.tsx";
 import { openKnowledgePage, wikiPageOfInfo } from "./knowledge-link.ts";
 import { categoryOfPart, libraryActions } from "./library-actions.tsx";
 import { openLibrary } from "./library-open.ts";
+import { useSharedVersion } from "./shared-versions.ts";
 import { runInChat } from "./chat-queue.ts";
 import { useZhinu } from "./context.tsx";
-import { SimPartModel } from "./sim/SimPartModel.tsx";
 import { SystemInspector } from "./SystemInspector.tsx";
 import { PoweredNet } from "./PoweredNet.tsx";
 import type { Settings } from "./settings.ts";
 import { openDatasheet as openDatasheetTarget, openTab } from "./workbench/tabs.ts";
+
+/** A part's simulation model (stand-ins, firmware, Verilog): its code loads when the section first opens. */
+const SimPartModel = lazyPanel(() => import("./sim/SimPartModel.tsx"), "SimPartModel");
+/** The resistance, inductance and capacitance of a net on the layout (D0535, add-on). */
+const ParasiticsCard = lazyPanel(() => import("./ParasiticsCard.tsx"), "ParasiticsCard", null);
 
 export interface Info {
   kind: "symbol" | "net" | "sheet" | "other";
@@ -40,6 +46,8 @@ export interface Info {
   ids: string[];
   /** A net's card: the net as KiCad names it ("/IN"), so the title can be its short name (D0502). */
   net?: string;
+  /** A cell's layout placed as a block on the open layout (D0541): it needs no footprint. */
+  block?: boolean;
   /** Its page in the Knowledge wiki when it isn't the part's or the net's (e.g. a pour's net on the layout). */
   wikiPage?: string;
 }
@@ -60,6 +68,8 @@ interface Props {
   onShowSource?(where: "kicad" | "zhinu"): void;
   /** Editing allowed: fields become editable (Library and Reference stay read-only). */
   onEditField?(name: string, value: string): void;
+  /** Its order numbers that were given for another value (D0557), and the sentence that says so. */
+  recheck?: { fields: readonly string[]; text: string };
   /** Changes when the person asks to edit the value (V): focus it. */
   editValueKey?: number;
   /** Out-of-date facts it has or inherits (D0086): counted on the status line, listed short on click (D0229). */
@@ -158,28 +168,49 @@ function dotted(items: ReactNode[]): ReactNode[] {
 }
 
 /** A field value that can be edited; saved on Enter or when leaving the box. */
-function FieldInput({ name, value, onSave, focusKey }: { name: string; value: string; onSave(v: string): void; focusKey?: number }) {
+function FieldInput({ name, value, onSave, focusKey, recheck }: { name: string; value: string; onSave(v: string): void; focusKey?: number; /** Enter saves it unchanged too: an order number that was looked up and is right (D0557). */ recheck?: boolean }) {
   const [v, setV] = useState(value);
   const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => setV(value), [value]);
+  // What is being typed stays when the answer to the edit before (or someone else's) arrives; `sent`: saved, not heard back yet.
+  const typing = useRef(false), sent = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    sent.current = undefined;
+    if (!typing.current) setV(value);
+  }, [value]);
   useEffect(() => {
     if (focusKey) {
       ref.current?.focus();
       ref.current?.select();
     }
   }, [focusKey]);
-  const save = () => v !== value && onSave(v);
+  // Escape's own blur comes before the old value is drawn again: without this it saved what was typed.
+  const dropped = useRef(false);
+  const changed = v !== value || (sent.current !== undefined && sent.current !== v);
+  const save = () => {
+    typing.current = false;
+    if (dropped.current) return void (dropped.current = false);
+    if (!changed) return;
+    sent.current = v;
+    onSave(v);
+  };
   return (
     <input
       ref={ref}
       className="field-input"
       value={v}
       aria-label={name}
-      onChange={(e) => setV(e.target.value)}
+      onChange={(e) => {
+        typing.current = true;
+        setV(e.target.value);
+      }}
       onBlur={save}
       onKeyDown={(e) => {
-        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        if (e.key === "Enter") {
+          if (recheck && !changed) onSave(v);
+          (e.target as HTMLInputElement).blur();
+        }
         if (e.key === "Escape") {
+          dropped.current = true;
           setV(value);
           (e.target as HTMLInputElement).blur();
         }
@@ -188,7 +219,7 @@ function FieldInput({ name, value, onSave, focusKey }: { name: string; value: st
   );
 }
 
-export function InfoPanel({ info, project, cell, open, onToggle, onClose, settings, onSettings, onShowSource, onEditField, editValueKey, staleFacts = [], ask: askRef, askSubject, children, label }: Props) {
+export function InfoPanel({ info, project, cell, open, onToggle, onClose, settings, onSettings, onShowSource, onEditField, recheck, editValueKey, staleFacts = [], ask: askRef, askSubject, children, label }: Props) {
   const [config, setConfig] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [systemOpen, setSystemOpen] = useState(false);
@@ -199,6 +230,8 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
   const z = useZhinu();
   const partId = info.kind === "symbol" ? info.ids[0] : undefined;
   const isPart = info.kind === "symbol" && !info.title.startsWith("#");
+  const from = partId ? librariesOf(project).bindings[partId] : undefined;
+  const version = useSharedVersion(z.src.client, project, from?.library, from?.cell);
   // Footprint (D0176): the pad ↔ pin check of this part, and the chooser.
   const [fpOpen, setFpOpen] = useState(false);
   const [fpRow, setFpRow] = useState<FootprintCheck>();
@@ -250,11 +283,12 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
 
   // One status line, only when something needs doing; each item does it.
   const status: ReactNode[] = [];
-  if (fpPart && client && fpRow && !fpRow.footprint) status.push(<button key="fp" className="link" onClick={() => setFpOpen(true)} title="Choose a footprint: KiCad's libraries, filtered by this symbol">No footprint</button>);
+  if (fpPart && client && fpRow && !fpRow.footprint && !info.block) status.push(<button key="fp" className="link" onClick={() => setFpOpen(true)} title="Choose a footprint: KiCad's libraries, filtered by this symbol">No footprint</button>);
   // A generic part (D0206 rule 7): bind it to a real one in the library view (batch 7 A).
   const binding = partId ? librariesOf(project).bindings[partId] : undefined;
   // A part never placed from a library gets its way to bind from the library link (no status: imported designs would show it on every part).
   if (isPart && client && binding?.library === GENERIC_LIBRARY) status.push(<button key="bind" className="link" onClick={() => openLibraryPart(project, partId, info.title, info.fields, true)} title="Choose a real part for it in the library view: its footprint, MPN and LCSC number come from there; place and wires stay (D0214)">Generic part: bind to a real one</button>);
+  if (version && version.uses < version.newest) status.push(<button key="version" className={`link${version.mistake ? " fp-warn" : ""}`} onClick={() => openLibraryPart(project, partId, info.title, info.fields)} title={`This cell uses version ${version.uses}; see what version ${version.newest} changes`}>{version.mistake ? "Known mistake" : "Newer version"}</button>);
   if (staleCount) status.push(<button key="stale" className="link" aria-expanded={staleOpen} onClick={() => setStaleOpen((o) => !o)} title="Facts it has or inherits whose basis changed: what changed, and Still right / Retire for each (D0229)">{staleCount} out of date</button>);
 
   // What belongs to the part rather than to this R1: its library part, footprint, datasheet, model.
@@ -295,6 +329,7 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
         <div key={l} className="muted info-line">{l}</div>
       ))}
       {info.kind === "net" && <PoweredNet project={project} net={info.title.replace(/^net /, "")} />}
+      {info.kind === "net" && z.has("parasitics") && <ParasiticsCard net={info.net ?? info.title.replace(/^net /, "")} />}
       {status.length > 0 && <div className="info-line info-status" role="status">{dotted(status)}</div>}
       {staleOpen && staleCount > 0 && <StaleList facts={staleFacts} project={project} />}
       {children}
@@ -338,13 +373,14 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
 
       {open.has("fields") && info.fields.length > 0 && (
         <section>
+          {recheck && <div className="fp-warn">{recheck.text}</div>}
           <dl>
             {fields.map(([k, v]) => (
               <div key={k}>
                 <dt>{k}</dt>
                 <dd>
                   {onEditField && k !== "Library" ? (
-                    <FieldInput name={k} value={v} onSave={(nv) => onEditField(k, nv)} {...(k === "Value" && editValueKey ? { focusKey: editValueKey } : {})} />
+                    <FieldInput key={info.ids[0]} name={k} value={v} onSave={(nv) => onEditField(k, nv)} {...(recheck?.fields.includes(k) ? { recheck: true } : {})} {...(k === "Value" && editValueKey ? { focusKey: editValueKey } : {})} />
                   ) : (
                     v || "—"
                   )}

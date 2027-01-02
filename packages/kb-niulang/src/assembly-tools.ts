@@ -6,6 +6,7 @@
  */
 import type { DriveAnswer } from "@niulang/core";
 import { z } from "zod";
+import { alsoText } from "@zhinu/core";
 import type { NiulangTool } from "./tools.ts";
 
 const ASM = z.string().describe("The assembly: its cell id, assembly id or title. niulang_cells lists them.");
@@ -24,13 +25,17 @@ export function formatDrive(a: DriveAnswer): string {
   return lines.join("\n");
 }
 
+const V3 = z.tuple([z.number(), z.number(), z.number()]);
 export const ASSEMBLY_TOOLS: NiulangTool[] = [
   {
     name: "niulang_assembly_create",
     method: "assembly.create",
-    description: "Make an assembly from parts (they must exist: make them first with niulang_pad or niulang_feature_add on a new cell id). Each part is placed beside the ones before it, never on top; then mate them where they go (niulang_mate_propose, niulang_mate_add). Shows in Niulang's Items at once. A bought part with several bodies that move, or that comes with other parts (Niulang 0229: the solenoid with its plunger and its PHR-2 plug): give id = its existing cell (a library cell id works), list its own bodies as {body} (each where it was modelled) and the parts it comes with as {item, supplied: true} (no line of the parts list).",
+    description: "Make an assembly from parts (they must exist: make them first with niulang_pad or niulang_feature_add on a new cell id). Each part is placed beside the ones before it, never on top; then mate them where they go (niulang_mate_propose, niulang_mate_add). Shows in Niulang's Items at once. A bought part with several bodies that move, or that comes with other parts (Niulang 0229: the solenoid with its plunger and its PHR-2 plug): give id = its existing cell (a library cell id works), list its own bodies as {body} (each where it was modelled) and the parts it comes with as {item, supplied: true} (no line of the parts list). What is a cell of its own (Q0067): what one would buy, make or count on its own; so parts made separately are each a cell and the assembly's cell holds only the assembly, while a bought part that moves inside (a potentiometer, a servo) is one cell with several bodies. A quick sketch may keep everything in one cell.",
     input: { title: z.string().describe("The assembly's name, e.g. 'Hinge'"), id: z.string().optional().describe("Cell id (lowercase, dashes); default from the title. An existing cell with no assembly view yet (e.g. a library cell) gets one in its own folder"), parts: z.array(z.object({ item: PART.optional(), qty: z.number().int().positive().optional(), body: z.string().optional().describe("One of the cell's own bodies (id or title), when id names an existing cell"), supplied: z.boolean().optional().describe("Supplied with the cell (comes inside the bought part): no line of the parts list") })).describe("The parts, each with how many (default 1)"), project: z.string().optional().describe("The project folder it goes in; default the project its parts share, else its own") },
-    run: async ({ title, id, parts, project }, call) => (await call("assembly.create", { title: String(title), ...(id ? { id: String(id) } : {}), ...(project ? { project: String(project) } : {}), parts: (parts as { item?: string; qty?: number; body?: string; supplied?: boolean }[]).map((p) => ({ ...(p.item ? { item: String(p.item) } : {}), ...(p.qty ? { qty: Number(p.qty) } : {}), ...(p.body ? { body: String(p.body) } : {}), ...(p.supplied ? { supplied: true } : {}) })) })).text,
+    run: async ({ title, id, parts, project }, call) => {
+      const r = await call("assembly.create", { title: String(title), ...(id ? { id: String(id) } : {}), ...(project ? { project: String(project) } : {}), parts: (parts as { item?: string; qty?: number; body?: string; supplied?: boolean }[]).map((p) => ({ ...(p.item ? { item: String(p.item) } : {}), ...(p.qty ? { qty: Number(p.qty) } : {}), ...(p.body ? { body: String(p.body) } : {}), ...(p.supplied ? { supplied: true } : {}) })) });
+      return r.text + alsoText(r);
+    },
   },
   {
     name: "niulang_assembly_add",
@@ -45,6 +50,25 @@ export const ASSEMBLY_TOOLS: NiulangTool[] = [
     description: "Mark a part in an assembly as supplied with the cell (it comes inside the bought part, like the plug on a solenoid's leads: no line of the parts list), or not (supplied false: bought on its own). By instance id or alias, or a cell id (all its instances). Niulang 0229.",
     input: { assembly: ASM, instance: z.string(), supplied: z.boolean() },
     run: async ({ assembly, instance, supplied }, call) => (await call("assembly.supplied", { assembly: String(assembly), instance: String(instance), supplied: !!supplied })).text,
+  },
+  {
+    name: "niulang_assembly_place",
+    method: "assembly.place",
+    description: "Put a placed part where you say (Niulang 0270): its zero at `at` (assembly mm), turned about the fixed x, y, z axes (°). Use mates for parts that belong together; this is for things that just stand somewhere, such as the ramps and boxes of a world.",
+    input: { assembly: ASM, instance: z.string().describe("Instance id or alias"), at: V3.optional(), turn: V3.optional().describe("°, about fixed x, then y, then z") },
+    run: async (a, call) => (await call("assembly.place", a as never)).text,
+  },
+  {
+    name: "niulang_assembly_shape",
+    method: "assembly.shape",
+    description: "Put a simple shape into an assembly in one call (Niulang 0270): a box, ramp, wall or cylinder, made as an ordinary part, placed, and set in the assembly's Motion as held still, or loose when it has grams. For a world a car drives in: create: true makes the assembly, then add ramps and boxes, then its floor with niulang_motion_setup. A shape's zero is the middle of its underside; a ramp rises along +x. Never invent a mass or friction: ask or give the source in from; without friction things slide freely.",
+    input: {
+      assembly: ASM, create: z.boolean().optional().describe("Make the assembly, with this title, if it isn't there"), project: z.string().optional(),
+      shape: z.discriminatedUnion("type", [z.object({ type: z.enum(["box", "ramp"]), size: V3.describe("mm along x, along y, up") }), z.object({ type: z.literal("wall"), length: z.number(), height: z.number(), thick: z.number() }), z.object({ type: z.literal("cylinder"), radius: z.number(), height: z.number() })]),
+      title: z.string().optional(), at: V3.optional().describe("Assembly mm; absent: beside the others"), turn: V3.optional().describe("°, about fixed x, then y, then z"),
+      grams: z.number().optional().describe("Loose, with this mass; absent: it stands still"), friction: z.number().optional(), from: z.string().optional().describe("Where mass and friction come from"),
+    },
+    run: async (a, call) => (await call("assembly.shape", a as never)).text,
   },
   {
     name: "niulang_assembly_mirror",

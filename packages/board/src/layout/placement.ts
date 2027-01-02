@@ -33,9 +33,12 @@
 import { z } from "zod";
 import { applyLayoutCommand, type LayoutCommand, type LayoutProvenance } from "./commands.ts";
 import { followCommands, followingTracks, followSummary } from "./drag.ts";
-import type { RuleSet } from "./rules.ts";
+import { resolveRules, type RuleSet } from "./rules.ts";
+import { syncTeardrops } from "./teardrops.ts";
 import { instanceXform, kiround, rotateExact } from "./geometry.ts";
-import { type Cell, type CellPad, type Geom, Instance, type Layout, LayoutShape, LayoutVia, LayoutZone, NmPoint, type TechLayer, type Technology, topCell } from "./model.ts";
+import { blockCannotFlip, blockOf, expandBlocks } from "./blocks.ts";
+import { flippedFootprint, flipPlaced } from "./flip.ts";
+import { type Cell, type CellPad, type Geom, Instance, type Layout, LayoutShape, LayoutVia, LayoutZone, NmPoint, topCell } from "./model.ts";
 
 /**
  * Where the sender had each part when it picked them up (Zhinü D0524): what someone else moved meanwhile goes back there
@@ -168,6 +171,11 @@ export function cellBox(db: Layout, cell: Cell, opts: { courtyard?: boolean } = 
   for (const s of cell.shapes) for (const c of corners(geomBox(s.geom))) b = grow(b, c);
   for (const p of cell.pads ?? []) for (const c of corners(padBox(p))) b = grow(b, c);
   for (const i of cell.instances) for (const c of corners(instanceBox(db, i, opts, depth + 1))) b = grow(b, c);
+  // A block's cell (D0541) has vias and pours too; a footprint's box stays as it was.
+  if (cell.vias) {
+    for (const v of cell.vias) for (const c of corners({ x0: v.at.x - v.diameter / 2, y0: v.at.y - v.diameter / 2, x1: v.at.x + v.diameter / 2, y1: v.at.y + v.diameter / 2 })) b = grow(b, c);
+    for (const z of cell.zones ?? []) for (const p of z.outline ?? []) b = grow(b, p);
+  }
   return b;
 }
 
@@ -328,6 +336,7 @@ function labelRoles(i: Instance): { ref?: number; value?: number } {
 /** The pads' boxes (board nm) of every footprint, and every visible footprint text's box, except those `skip` names. */
 function obstacles(db: Layout, skip: (name: string, index: number) => boolean): { pads: Box[]; texts: Box[] } {
   const pads: Box[] = [], texts: Box[] = [];
+  db = expandBlocks(db);
   for (const i of topCell(db).instances) {
     const cell = db.cells.find((c) => c.name === i.cell);
     const t = instanceXform(i);
@@ -367,87 +376,31 @@ export function misplacedLabels(db: Layout, names?: string[]): { name: string; i
   return out;
 }
 
-// ---- Flip ---------------------------------------------------------------------------------------
-
-/** A layer's pair on the other side (LSET::FlipStandardLayers); unchanged when it has none. */
-export function flipLayer(tech: Technology, id: string): string {
-  const has = (x: string) => tech.layers.some((l) => l.id === x);
-  const fb = /^([FB])\.(.+)$/.exec(id);
-  if (fb) {
-    const other = `${fb[1] === "F" ? "B" : "F"}.${fb[2]}`;
-    if (has(other)) return other;
-  }
-  const inner = /^In(\d+)\.Cu$/.exec(id);
-  if (inner) {
-    const n = tech.layers.filter((l) => /^In\d+\.Cu$/.test(l.id)).length;
-    // FlipStandardLayers reverses the inner layers only with ≥ 4 copper layers (≥ 2 inner).
-    if (n >= 2) return `In${n + 1 - Number(inner[1])}.Cu`;
-    return id;
-  }
-  // Other naming: the layer of the same role on the other side, if there is exactly one.
-  const l = tech.layers.find((x) => x.id === id);
-  if (l?.side) {
-    const pair = tech.layers.filter((x: TechLayer) => x.role === l.role && x.side && x.side !== l.side);
-    if (pair.length === 1) return pair[0]!.id;
-  }
-  return id;
-}
-
-const flipY = (p: NmPoint): NmPoint => ({ x: p.x, y: -p.y + 0 });
-function flipGeom(g: Geom): Geom {
-  switch (g.type) {
-    case "path":
-      return { ...g, points: g.points.map(flipY) };
-    case "arc":
-      return { ...g, start: flipY(g.start), mid: flipY(g.mid), end: flipY(g.end) };
-    case "circle":
-      return { ...g, center: flipY(g.center) };
-    case "polygon":
-      return { ...g, points: g.points.map(flipY), ...(g.holes ? { holes: g.holes.map((h) => h.map(flipY)) } : {}) };
-    case "text":
-      return { ...g, at: flipY(g.at), rotation: normalize180(-(g.rotation ?? 0)), mirrored: !g.mirrored };
-  }
-}
-
-/** A cell mirrored about its x axis (y → −y) with every layer on its pair: the same footprint on the other side. */
-export function flippedCell(tech: Technology, cell: Cell, name: string): Cell {
-  const out: Cell = {
-    ...cell,
-    name,
-    shapes: cell.shapes.map((s) => ({ ...s, layer: flipLayer(tech, s.layer), geom: flipGeom(s.geom) })),
-    instances: cell.instances.map((i) => ({ ...i, at: flipY(i.at), rotation: normalize180(-(i.rotation ?? 0)), mirror: !i.mirror })),
-  };
-  if (cell.pads)
-    out.pads = cell.pads.map((p) => ({
-      ...p,
-      at: flipY(p.at),
-      rotation: normalize180(-(p.rotation ?? 0)),
-      layers: p.layers.map((l) => flipLayer(tech, l)),
-      ...(p.otherLayers ? { otherLayers: p.otherLayers.map((l) => flipLayer(tech, l)) } : {}),
-      ...(p.outline ? { outline: p.outline.map(flipY) } : {}),
-    }));
-  return out;
-}
-
-const FLIP = "~flip";
-/** Key order doesn't matter, nor −0. */
-const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).filter(([, y]) => y !== undefined).sort(([a], [b]) => a.localeCompare(b))) : x === 0 ? 0 : x));
-const sameCell = (a: Cell, b: Cell) => canon({ ...a, name: "" }) === canon({ ...b, name: "" });
-
 // ---- Applying ops -------------------------------------------------------------------------------
 
 /**
  * Apply placement ops in order; throws (nothing changed) if any one doesn't fit: a missing name, a
  * locked instance (unless `force`), a flip on an IC. The result's `inverse` undoes them all.
  */
-export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenance, opts: { force?: boolean; /** The project's rules for a drag's clearance check (default: the layout's own, resolveRules). */ rules?: RuleSet } = {}): PlaceResult {
-  let db = db0;
+export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenance, opts: { force?: boolean; /** The design check's rules, for a drag's clearance check and for teardrops made again (default: the layout's own, resolveRules); a function is asked only when they are needed. */ rules?: RuleSet | ((db: Layout) => RuleSet) } = {}): PlaceResult {
+  let db = db0, known: RuleSet | undefined;
+  const rules = (): RuleSet => (known ??= typeof opts.rules === "function" ? opts.rules(db) : (opts.rules ?? resolveRules(db)));
   const commands: LayoutCommand[] = [], inverse: LayoutCommand[] = [], text: string[] = [], shapeIds: string[] = [];
+  // Teardrops and stitching vias come by the hundred: told as one line each (D0551).
+  const many = { dropsOn: 0, dropsOff: 0, viasOn: 0, viasOff: 0 };
+  const tallied = (c: LayoutCommand): boolean => {
+    const cell = "cell" in c && typeof c.cell === "string" ? db.cells.find((x) => x.name === c.cell) : undefined;
+    if (c.op === "add_zone" && c.zone.teardrop) return !!++many.dropsOn;
+    if (c.op === "remove_zone" && cell?.zones?.[c.index]?.teardrop) return !!++many.dropsOff;
+    if (c.op === "add_vias") return (many.viasOn += c.vias.length), true;
+    if (c.op === "remove_vias") return (many.viasOff += c.indices.length), true;
+    return false;
+  };
   const run = (c: LayoutCommand) => {
     const r = applyLayoutCommand(db, c, prov);
     db = r.db;
     commands.push(c);
-    inverse.unshift(r.inverse);
+    inverse.push(r.inverse);
     if (r.shapeId) shapeIds.push(r.shapeId);
   };
   const cellOf = (name?: string): Cell => {
@@ -458,6 +411,8 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
   const inst = (cell: Cell, name: string, moving = true): Instance => {
     const found = cell.instances.filter((i) => i.name === name);
     if (!found.length) {
+      const b = blockOf(db, name);
+      if (b) throw new Error(`${name} is inside ${b.name}, the layout of ${b.block!.name}: change it there, then update it here`);
       const near = cell.instances.filter((i) => i.name.toLowerCase() === name.toLowerCase()).map((i) => i.name);
       throw new Error(`No part "${name}" on ${cell.name === db.top ? "the board" : `cell "${cell.name}"`}${near.length ? ` (did you mean ${near.join(", ")}?)` : ""}`);
     }
@@ -490,13 +445,17 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
     }
     if (op.op === "command") {
       const before = db.technology;
-      run(op.command);
+      // A zone set whole is the one with its id (a teardrop taken off in between moves the places in the list, D0551).
+      const c = op.command;
+      const at = c.op === "set_zone" && c.zone.id ? (cellOf(c.cell).zones ?? []).findIndex((x) => x.id === c.zone.id) : -1;
+      const quiet = tallied(c);
+      run(c.op === "set_zone" && at >= 0 ? { ...c, index: at } : c);
       if (op.command.op === "set_technology") {
         const cu = (t: typeof before) => t.layers.filter((l) => l.role === "conductor").length;
         const added = db.technology.layers.filter((l) => l.role === "conductor" && !before.layers.some((x) => x.id === l.id)).map((l) => l.id);
         const removed = before.layers.filter((l) => l.role === "conductor" && !db.technology.layers.some((x) => x.id === l.id)).map((l) => l.id);
         text.push(`Technology ${before.name} → ${db.technology.name} (${cu(before)} → ${cu(db.technology)} copper layers${added.length ? `; added ${added.join(", ")}, empty` : ""}${removed.length ? `; removed ${removed.join(", ")}` : ""}).`);
-      } else text.push(`Did ${op.command.op}.`);
+      } else if (!quiet) text.push(`Did ${op.command.op}.`);
       continue;
     }
     const cell = cellOf(op.cell);
@@ -516,7 +475,7 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
         const list = op.names.map((n) => inst(cell, n));
         // Tracks are the top cell's: work them out on the pads where they are now, then move the parts.
         // The reshaped pieces are checked for clearance (s5): a breach goes in the history line, the drop goes through.
-        const follow = cname === db.top ? followingTracks(db, op.names, op.by, shapeMoved, opts.rules) : [];
+        const follow = cname === db.top ? followingTracks(db, op.names, op.by, shapeMoved, opts.rules ? rules() : undefined) : [];
         for (const i of list) run({ op: "move_instance", cell: cname, name: i.name, at: { x: i.at.x + op.by.x, y: i.at.y + op.by.y } });
         for (const c of followCommands(cname, follow)) run(c);
         const { bent, whole, gone, clashes } = followSummary(follow);
@@ -545,37 +504,32 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
         const list = op.names.map((n) => inst(cell, n));
         const about = list.length === 1 ? list[0]!.at : centre(unionBox(list.map((i) => instanceBox(db, i)))!);
         for (const i of list) {
-          const src = cellOf(i.cell);
-          // The mirrored cell: the original if this one is a flip of it, else "<cell>~flip" (made once, shared).
-          let target = src.name.endsWith(FLIP) ? src.name.slice(0, -FLIP.length) : `${src.name}${FLIP}`;
-          const made = flippedCell(db.technology, src, target);
-          const have = db.cells.find((c) => c.name === target);
-          if (have && !sameCell(have, made)) {
-            let k = 2;
-            while (db.cells.some((c) => c.name === `${target}${k}` && !sameCell(c, made))) k++;
-            target = `${target}${k}`;
-          }
-          if (!db.cells.some((c) => c.name === target)) run({ op: "add_cell", cell: { ...made, name: target } });
           // KiCad flips each item about the same centre: the anchor's y mirrors about it.
-          const nat = { x: i.at.x, y: kiround(2 * about.y - i.at.y) };
-          const next: Instance = { ...i, cell: target, at: nat, rotation: normalize180(-(i.rotation ?? 0)) };
-          if (i.pcb) {
-            const side = i.pcb.side === "top" ? "bottom" : "top";
-            next.pcb = {
-              ...i.pcb,
-              side,
-              // Texts are in board coordinates: mirrored about the same centre (y → 2·c − y), turned −θ, reflected.
-              labels: i.pcb.labels.map((s) => ({ ...s, layer: flipLayer(db.technology, s.layer), geom: moveGeom(flipGeom(s.geom), (p) => ({ x: p.x, y: kiround(p.y + 2 * about.y) })) })),
-            };
+          const next: Instance = { ...i, at: { x: i.at.x, y: kiround(2 * about.y - i.at.y) }, rotation: normalize180(-(i.rotation ?? 0)) };
+          if (i.block) {
+            // A cell's layout goes over as one (D0541): `mirror` says it is on the other side; blocks.ts turns what is in it.
+            const why = blockCannotFlip(db, i);
+            if (why) throw new Error(`${i.name} (the layout of ${i.block.name}) can't go on the other side: ${why}`);
+            next.mirror = !i.mirror;
+          } else {
+            const { cell: target, add } = flippedFootprint(db.technology, db.cells, cellOf(i.cell));
+            if (add) run({ op: "add_cell", cell: target });
+            next.cell = target.name;
+            if (i.pcb) {
+              // Texts are in board coordinates: mirrored about the same centre (y → 2·c − y).
+              const pcb = flipPlaced(db.technology, i.pcb);
+              next.pcb = { ...pcb, labels: pcb.labels.map((s) => ({ ...s, geom: moveGeom(s.geom, (p) => ({ x: p.x, y: kiround(p.y + 2 * about.y) })) })) };
+            }
           }
           run({ op: "set_instance", cell: cname, name: i.name, instance: next });
         }
-        text.push(`Flipped ${op.names.join(", ")} to the ${list[0]!.pcb?.side === "bottom" ? "top" : "bottom"} side.`);
+        text.push(`Flipped ${op.names.join(", ")} to the ${list[0]!.pcb?.side === "bottom" || (list[0]!.block && list[0]!.mirror) ? "top" : "bottom"} side.`);
         break;
       }
       case "mirror": {
         for (const n of op.names) {
           const i = inst(cell, n);
+          if (i.block) throw new Error(`${n} is the layout of ${i.block.name}: flip it to put it on the other side`);
           run({ op: "move_instance", cell: cname, name: n, at: i.at, mirror: !i.mirror });
         }
         text.push(`Mirrored ${op.names.join(", ")}.`);
@@ -742,7 +696,16 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
         break;
     }
   }
-  return { db, commands, inverse, text, shapeIds };
+  const list = (on: number, off: number, what: string) => {
+    if (on || off) text.push(`${what}: ${[on ? `${on} put on` : "", off ? `${off} taken off` : ""].filter(Boolean).join(", ")}.`);
+  };
+  list(many.dropsOn, many.dropsOff, "Teardrops");
+  list(many.viasOn, many.viasOff, "Stitching vias");
+  // Teardrops follow what they sit on (D0551), in this same step.
+  const synced = syncTeardrops(db0, db, () => ((known = undefined), rules()));
+  for (const c of synced.ops) run(c);
+  if (synced.text) text.push(synced.text);
+  return { db, commands, inverse: inverse.reverse(), text, shapeIds };
 }
 
 /** Undo or redo a batch: apply its commands in order (they're checked again). */
@@ -752,9 +715,9 @@ export function applyCommands(db0: Layout, commands: LayoutCommand[], prov: Layo
   for (const c of commands) {
     const r = applyLayoutCommand(db, c, prov);
     db = r.db;
-    inverse.unshift(r.inverse);
+    inverse.push(r.inverse);
   }
-  return { db, inverse };
+  return { db, inverse: inverse.reverse() };
 }
 
 export function moveGeom(g: Geom, t: (p: NmPoint) => NmPoint): Geom {
@@ -785,8 +748,9 @@ export function boxGeom(a: NmPoint, b: NmPoint): Extract<Geom, { type: "polygon"
 /** Where an instance is, in words: for agents and the info pane. */
 export function describeInstance(db: Layout, inst: Instance): string {
   const b = instanceBox(db, inst);
-  const parts = [`${inst.name} (${inst.cell}${inst.pcb?.value ? `, ${inst.pcb.value}` : ""})`, `at ${at(inst.at)}`, `${normalize180(inst.rotation ?? 0)}°`];
+  const parts = [inst.block ? `${inst.name} (the layout of ${inst.block.name}, one block)` : `${inst.name} (${inst.cell}${inst.pcb?.value ? `, ${inst.pcb.value}` : ""})`, `at ${at(inst.at)}`, `${normalize180(inst.rotation ?? 0)}°`];
   if (inst.pcb) parts.push(`${inst.pcb.side} side`);
+  else if (inst.block) parts.push(inst.mirror ? "bottom" : "top");
   else if (inst.mirror) parts.push("mirrored");
   if (inst.locked) parts.push("locked");
   if (b) parts.push(`box ${mm(kiround(b.x1 - b.x0))} × ${mm(kiround(b.y1 - b.y0))} mm`);

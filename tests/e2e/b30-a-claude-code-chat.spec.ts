@@ -5,10 +5,12 @@
  * accept edits / auto / plan, auto by default) and lists an "Always for this folder" answer, which stops later prompts
  * for that folder and can be removed. Screenshots for the batch report go to tests/e2e/shots/batch-30/A-shots/.
  */
+import { byCell, cellIdRe } from "./cell-id.ts";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type ChatConfig, connectSession, type Prefs, type SessionClient } from "@zhinu/core";
 import { addonsOn } from "./features.ts";
+import { ask } from "./ask.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const SHOTS = join(import.meta.dirname, "shots/batch-30/A-shots");
@@ -26,7 +28,7 @@ async function designChats(): Promise<{ id: string }[]> {
   const w = await connectSession(RPC, { kind: "human", id: "Ben" }, WebSocket as never);
   try {
     await w.call("cell.open", { id: DESIGN });
-    return (await w.call("chat.list", { chatIndex: 4 })).chats.filter((ch) => ch.cells?.some((x) => x.id === DESIGN)).map((ch) => ({ id: ch.id }));
+    return (await w.call("chat.list", { chatIndex: 4 })).chats.filter((ch) => ch.cells?.some((x) => !!x.id && cellIdRe(DESIGN).test(x.id))).map((ch) => ({ id: ch.id }));
   } finally {
     w.close();
   }
@@ -40,6 +42,7 @@ test.beforeEach(async () => {
   beforeAlways = (await c.call("agents.always", {})).map(ruleKey);
   beforeChats = new Set((await designChats()).map((x) => x.id));
   await c.call("chat.configure", { config: { provider: "claude-code", model: "claude-opus-5-5" } });
+  await c.call("safety.ai.ok", { id: "anthropic", name: "Anthropic" }); // said long ago (Q0420)
 });
 // Leave the shared e2e server as found: later specs (copy-text, two-designs) expect rc_filter's chat empty.
 test.afterEach(async ({ page }) => {
@@ -59,14 +62,14 @@ async function send(page: Page, text: string) {
   // Enter sends only once the last answer has ended (while answering it waits for Ctrl+Enter to queue).
   await expect(page.locator(".chat .chat-ring.running")).toHaveCount(0, { timeout: 30_000 });
   const box = page.getByLabel("Message");
-  await box.fill(text);
+  await box.fill(ask(text));
   await box.press("Enter");
 }
 
 test("a Bash request is a card in the chat; the map says 1 waiting; Always for this folder is listed in Settings → Agents and stops later prompts", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto(`/?design=${DESIGN}`);
-  await expect(page.locator(`.app[data-design="${DESIGN}"]`)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(`.app${byCell("data-design", DESIGN)}`)).toBeVisible({ timeout: 15_000 });
   const chat = page.locator(".chat");
 
   await send(page, 'ask Bash {"command":"git status"}');
@@ -76,8 +79,38 @@ test("a Bash request is a card in the chat; the map says 1 waiting; Always for t
   for (const b of ["Allow", "Allow for this chat", "Deny"]) await expect(card.getByRole("button", { name: b, exact: true })).toBeVisible();
   // A command isn't in a folder: no "Always for this folder" for Bash (Q0015 review fix 1).
   await expect(card.getByRole("button", { name: "Always for this folder", exact: true })).toHaveCount(0);
-  // The chat's own Claude Code menu, beside Design changes: the two "auto"s say which they are.
-  await expect(chat.getByRole("button", { name: "Claude Code mode" })).toHaveText(/Claude Code: Auto/);
+  // Claude Code's mode is in the panel that opens from the model's name (Q0087), not in the line under the box, which
+  // names it only while this chat lets more through than new chats do.
+  const line = chat.locator(".chat-line");
+  await expect(line).not.toContainText("Claude Code:");
+  await chat.locator(".chat-model").click();
+  const mode = chat.getByRole("combobox", { name: "Claude Code mode" });
+  await expect(mode).toHaveValue("auto");
+  await mode.selectOption("acceptEdits");
+  await expect(line).toContainText("Claude Code: Accept edits");
+  // Only for Claude Code: another provider in the form has no such setting.
+  const provider = chat.getByRole("combobox", { name: "Provider" });
+  await provider.selectOption("anthropic");
+  await expect(mode).toHaveCount(0);
+  await provider.selectOption("claude-code");
+  await mode.selectOption("manual");
+  await expect(line).not.toContainText("Claude Code:");
+  await mode.selectOption("auto");
+  await expect(line).not.toContainText("Claude Code:");
+  // The line is right whatever changed the mode: the person's usual mode, and the session map (Q0087).
+  await c.call("prefs.set", { prefs: { claudeCodeMode: "manual" } });
+  await expect(line).toContainText("Claude Code: Auto");
+  if (addonsOn("session-map")) {
+    const window = (await c.call("session.map", {})).nodes.find((n) => n.id === "agent:chat")!.chats![0]!.window;
+    await c.call("chat.agent", { mode: "manual", window });
+    await expect(line).not.toContainText("Claude Code:");
+    await c.call("chat.agent", { mode: "auto", window });
+    await expect(line).toContainText("Claude Code: Auto");
+  }
+  await c.call("prefs.set", { prefs: { claudeCodeMode: "auto" } });
+  await expect(line).not.toContainText("Claude Code:");
+  if (shoot) await chat.screenshot({ path: join(SHOTS, "mode-in-model-panel.png") });
+  await chat.locator(".chat-model").click();
   await expect(chat.getByRole("button", { name: "Design changes" })).toHaveText(/Design changes:/);
   if (shoot) await chat.screenshot({ path: join(SHOTS, "card.png") });
 

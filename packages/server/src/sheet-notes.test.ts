@@ -25,7 +25,7 @@ const TEXT = `(text "DNP on the 5 V build" (exclude_from_sim no) (at 50.8 30.48 
 /** A KiCad-imported page as v29 saved it: its text in schematic.jsonl and the KiCad copy's pass-through. */
 function page(): Project {
   return {
-    schemaVersion: 30, name: "amp", rootFile: "amp.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "amp", rootFile: "amp.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "amp.kicad_sch": {
       file: "amp.kicad_sch", uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, paper: { x: 297, y: 210 },
       notes: [
@@ -43,7 +43,7 @@ function oldKb() {
   put(kb, "_kb/kb.json", JSON.stringify({ format: "zhinu-kb", kbSchemaVersion: 12, name: "T", kbV12Steps: ["cell-ink", "comments-knowledge"] }));
   const view = join(kb, "projects/amp/amp/views/schematic");
   const files = saveProject(page());
-  files["schematic.jsonl"] = files["schematic.jsonl"]!.replace('"schemaVersion":30', '"schemaVersion":29');
+  files["schematic.jsonl"] = files["schematic.jsonl"]!.replace('"schemaVersion":31', '"schemaVersion":29');
   for (const [k, v] of Object.entries(files)) {
     mkdirSync(dirname(placeOf(view, k)), { recursive: true });
     writeFileSync(placeOf(view, k), v);
@@ -129,7 +129,7 @@ describe("kbSchemaVersion 13: export picks in two cells aren't duplicate ids (ba
     s2.uuid = "root-2";
     s2.kicad!.passthrough = [TEXT.replace("11111111-2222-4333-8444-555555555555", "21111111-2222-4333-8444-555555555555")];
     const files = saveProject(p2);
-    files["schematic.jsonl"] = files["schematic.jsonl"]!.replace('"schemaVersion":30', '"schemaVersion":29');
+    files["schematic.jsonl"] = files["schematic.jsonl"]!.replace('"schemaVersion":31', '"schemaVersion":29');
     for (const [k, v] of Object.entries(files)) put(kb, placeOf("projects/amp/amp-2/views/schematic", k), v);
     migrateKbV13(kb, { now: "2026-12-12T02:00:00.000Z" });
     for (const c of ["amp", "amp-2"]) {

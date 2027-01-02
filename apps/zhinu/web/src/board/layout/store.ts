@@ -156,13 +156,20 @@ export const liveDrag: { value: Map<string, Instance> | undefined } = { value: u
  */
 export const liveTracks: { value: FollowingTrack[] | undefined } = { value: undefined };
 
-/** The card's picks that still exist in a new revision (e6, D0492): vias and the pour by index, the pad with its part. */
+/** Where the picked items are in the new list: by id, since teardrops and stitching come and go in it (D0551); by place without one. */
+function movedTo(was: readonly { id?: string | undefined }[] | undefined, now: readonly { id?: string | undefined }[] | undefined, picks: readonly number[]): number[] {
+  return picks.flatMap((k) => {
+    const id = was?.[k]?.id, i = id ? (now ?? []).findIndex((x) => x.id === id) : k;
+    return i >= 0 && i < (now?.length ?? 0) ? [i] : [];
+  });
+}
+/** The card's picks that still exist in a new revision (e6, D0492): vias and the pour, the pad with its part. */
 function keptPicks(was: EditorState, s: LayoutState): Pick<EditorState, "vias" | "zone" | "pad"> {
   if (was.designId !== s.designId || !s.layout) return { vias: [], zone: undefined, pad: undefined };
   const top = topCell(s.layout);
-  const nv = top.vias?.length ?? 0, nz = top.zones?.length ?? 0;
+  const old = was.layout ? topCell(was.layout) : undefined;
   const pad = was.pad && was.selected.includes(was.pad.slice(0, was.pad.lastIndexOf("."))) && top.instances.some((i) => i.name === was.pad!.slice(0, was.pad!.lastIndexOf("."))) ? was.pad : undefined;
-  return { vias: (was.vias ?? []).filter((k) => k < nv), zone: was.zone !== undefined && was.zone < nz ? was.zone : undefined, pad };
+  return { vias: movedTo(old?.vias, top.vias, was.vias ?? []), zone: was.zone === undefined ? undefined : movedTo(old?.zones, top.zones, [was.zone])[0], pad };
 }
 
 /** Fetch the layout and show its board in the store's window (projected here: no second round trip for the board). */
@@ -176,6 +183,9 @@ export function loadLayout(client: SessionClient, store: EditorStore = current):
     const active = !s.layout ? undefined : (was.active && s.layout.technology.layers.some((x) => x.id === was.active) ? was.active : layerRows(s.layout).find((x) => x.role === "conductor")?.id);
     const names = new Set(s.layout ? topCell(s.layout).instances.map((i) => i.name) : []);
     st.set({ designId: s.designId, layout: s.layout, proposals: s.proposals, rev: s.rev, undo: s.undo, redo: s.redo, active, selected: was.designId === s.designId ? was.selected.filter((n) => names.has(n)) : [], texts: was.designId === s.designId ? (was.texts ?? []).filter((t) => names.has(t.slice(0, t.lastIndexOf("#")))) : [], shapes: was.designId === s.designId ? was.shapes : [], ...keptPicks(was, s), preview: undefined });
+    // Opening it says when a pour's copper is old or missing (batch 47): fab files are refused until it is refilled.
+    // So does a cell's layout placed here that has changed since (D0541); the fab files carry the same words.
+    if ((s.flips || s.pours || s.cellsOld) && was.designId !== s.designId) st.set({ note: [s.flips, s.pours, s.cellsOld].filter(Boolean).join(" ") });
     if (s.layout) st.viewer.openBoard(boardOf(s.layout, st), { reveal: false, designId: s.designId, from: "layout" });
   }).finally(() => (st.loading = undefined));
   return st.loading;
@@ -211,7 +221,7 @@ export async function edit(client: SessionClient | undefined, ops: PlaceOp[], wh
 }
 
 /** Any other layout call with the same error handling. */
-export async function call<M extends "layout.undo" | "layout.redo" | "layout.autoplace" | "layout.decide" | "layout.placeBySchematic" | "layout.start" | "layout.exportKicad" | "layout.setTechnology">(client: SessionClient | undefined, method: M, params: Parameters<SessionClient["call"]>[1] & object): Promise<string | undefined> {
+export async function call<M extends "layout.undo" | "layout.redo" | "layout.autoplace" | "layout.decide" | "layout.placeBySchematic" | "layout.placeCells" | "layout.updateCells" | "layout.start" | "layout.exportKicad" | "layout.setTechnology">(client: SessionClient | undefined, method: M, params: Parameters<SessionClient["call"]>[1] & object): Promise<string | undefined> {
   if (!client) return undefined;
   const editor = current;
   editor.set({ busy: true });

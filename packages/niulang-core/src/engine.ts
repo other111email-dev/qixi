@@ -20,6 +20,7 @@ import type { EdgePick, StepResult } from "./features.ts";
 import type { ExternalGeometry, Sketch, SketchPlane } from "./sketch.ts";
 import type { Edge2, FlatEdge, FlatSection, SheetPiece } from "./sheet-metal.ts";
 import type { RouteSegment } from "./route.ts";
+import type { FramePiece } from "./frame.ts";
 
 /** Bumped when a message below changes shape (Zhinü D0013); a worker says which it speaks in `info`. */
 export const ENGINE_PROTOCOL_VERSION = 13; // 13: `build`'s lofts to a point, along guides and leaving square; sweeps along several sketches or points, twisting, growing or following a guide; pads and pockets `onto` a curved face; thickens of a loose surface, both ways or as an offset surface; trims that `extend` (Niulang 0241; batch 43 n10); 12: `build`'s pads and pockets to the next or a chosen face and tapered, whole-body direct edits and patterns, planes and axes by picked faces and edges, a boolean join that starts a body, failures that name the edge or face (Niulang 0240; batch 43 n9); 11: `hlr` views take `cuts` (section planes, broken-out pockets) and answer `faces`, the cut material to hatch (Niulang 0245; batch 43 n3); 10: `flatPattern` takes `body` + `sections` (cut-outs made after the sheet features unfolded from the finished body, Niulang D0207; batch 22 item L); 9: `build` takes `sheet` steps and `flatPattern` (sheet metal, Niulang D0185, D0186; batch 21 item G); 8: `hlr` (hidden-line views for drawings, Niulang D0174; batch 20 item E, renumbered at the merge); 7: `mass` (centre of mass, inertia) and `faceOutline` (a flat face's edges, for DXF) (Niulang D0166, D0167); 6: `build` timings and its prefix cache, `forget` (Niulang D0113; "4" on niulang-speed's branch, renumbered at the batch-16 merge); 5: body edges in sketches: `build` takes `project` (EdgeProjection) and answers `sketches` (re-solved pad/pocket sketches) and `projected`; a pad/pocket step's prism takes every region of its sketch (Niulang D0093, D0095; "4" on sketch-regions' branch, renumbered at the batch-16 merge); 4: `load` (a STEP as a shape) and `overlap` (where placed shapes overlap: BRepAlgoAPI_Common volume, BRepExtrema distance; Niulang D0090); 2: `build` (a body's features in order, Niulang D0031, D0034); 3: `imported` and `direct` steps (D0049)
@@ -232,6 +233,15 @@ export interface OverlapAnswer {
 }
 
 /** An engine as callers see it: one async call per message. */
+/** Why the native engine, though there, isn't used, in words for the person (batch 44 E, Niulang 0239). */
+export interface EngineProblem {
+  kind: "outdated" | "not-started" | "stopped";
+  /** What is wrong and what it means for them. */
+  text: string;
+  /** What to do about it. */
+  fix: string;
+}
+
 export interface Engine {
   /**
    * `onProgress`: what a long call is doing (batch 33 c4: a build says which feature, and which copy of a pattern), as
@@ -242,6 +252,13 @@ export interface Engine {
   close(): void;
   /** Stop it only if no call is running; true when stopped (Qixi Q0055: Niulang's helpers stop after a long idle). */
   closeIfIdle?(): boolean;
+  /**
+   * Whether the native engine can be used, asking it if nobody has yet (never starts the WebAssembly one); undefined
+   * when it can, or when there is none here or it is turned off (nothing is wrong then).
+   */
+  checkNative?(): Promise<EngineProblem | undefined>;
+  /** The same as known now, without asking. */
+  nativeProblem?(): EngineProblem | undefined;
 }
 
 /**
@@ -338,6 +355,12 @@ export type BuildStep = { id: string; skip?: "suppressed" | "rolled-back" | "pen
    * `error`: the feature couldn't be laid out (in words); the step fails with it.
    */
   | { op: "sheet"; pieces: SheetPiece[]; error?: string }
+  /**
+   * A frame's bars (batch 44 n4, Niulang 0254; frame.ts lays them out): each a solid of its own, side by side in the
+   * body, faces `ref-<id>-side-<bar>-<face>`. A body with a frame may be several solids. Only the WebAssembly engine has it
+   * (a build with a step the native one doesn't know goes to it, index.ts), so the protocol is unchanged.
+   */
+  | { op: "frame"; pieces: FramePiece[]; error?: string }
   | { op: "chamfer"; edges: EdgePick[]; chamferType: "equal" | "two-distances" | "distance-angle"; size: number; size2?: number; angle?: number; flip?: boolean }
   /** A STEP's solids as one (its text, not a path: the engine has no files); `names` found on it by geometry (D0049). */
   | { op: "imported"; step: string; names?: Record<string, FaceFingerprint[]> }

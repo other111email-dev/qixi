@@ -22,7 +22,8 @@ import type { Draft } from "immer";
 import { z } from "zod";
 import { CommandError, type CommandDef } from "./engine.ts";
 import { applyTransform, pointKey, symbolTransform } from "./geometry.ts";
-import { defaultLibraries, PartBinding } from "./library-stack.ts";
+import { defaultLibraries, keepPartFootprint, numbersVouched, PartBinding } from "./library-stack.ts";
+import { PartFootprint } from "./part-footprint.ts";
 import { LibSymbol, type Point, type Project, type SheetDoc, type SymbolInstance } from "./model.ts";
 import { actorLabel } from "./provenance.ts";
 
@@ -95,6 +96,8 @@ export const BindPartArgs = z.object({
    * had is kept as it was.
    */
   binding: PartBinding.omit({ by: true, at: true }).optional(),
+  /** The maker's footprint, kept with the design (D0556). */
+  footprint: PartFootprint.optional(),
 });
 export type BindPartArgs = z.output<typeof BindPartArgs>;
 
@@ -183,6 +186,7 @@ function swapPart(d: Draft<Project>, a: BindPartArgs, ctx: Parameters<CommandDef
     return;
   }
   d.libraries ??= defaultLibraries();
+  if (a.footprint) keepPartFootprint(d.libraries, a.footprint);
   const old = d.libraries.bindings[a.uuid];
   const from = a.binding.from ?? (old && (old.library !== a.binding.library || old.cell !== a.binding.cell) ? { library: old.library, cell: old.cell, ...(old.package ? { package: old.package } : {}) } : old?.from);
   d.libraries.bindings[a.uuid] = {
@@ -192,6 +196,7 @@ function swapPart(d: Draft<Project>, a: BindPartArgs, ctx: Parameters<CommandDef
     by: actorLabel(ctx.actor),
     at: ctx.now,
   };
+  numbersVouched(d.libraries, a.uuid, a.binding.gave);
   ctx.touched(a.uuid);
 }
 
@@ -267,7 +272,7 @@ export interface BindMethods {
    * real part numbers its pins differently. `check: true` only says what would change.
    */
   "part.bind": {
-    params: { part: string; library: string; cell: string; package?: string; parameters?: Record<string, string>; pinMap?: Record<string, string>; why?: string; check?: boolean };
+    params: { part: string; library: string; cell: string; package?: string; parameters?: Record<string, string>; pinMap?: Record<string, string>; why?: string; check?: boolean; /** Whose pads (D0556): the maker's where the cell has them complete (default), or KiCad's. */ footprint?: "maker" | "kicad" };
     result: BindResult;
   };
 }

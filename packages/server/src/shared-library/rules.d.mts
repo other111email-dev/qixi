@@ -25,3 +25,5 @@ export function checkLibrary(entries: LibraryEntry[]): CheckedLibrary;
 export function frontMatter(text: string): { fm: Record<string, unknown>; body: string };
 /** What is unsafe or not allowed in SPICE text, a check's bench or (`model`) a part's model; undefined: nothing found. */
 export function spiceProblem(text: string, opts?: { model?: boolean }): string | undefined;
+/** What a model's recorded results are for: its text, its entry and its checks. */
+export function modelHash(doc: unknown, text: string): string;
