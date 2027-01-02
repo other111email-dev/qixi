@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { nextPart, viewSamples as view } from "./run-view.ts";
 
+declare const performance: { now(): number };
 const viewSamples = (...a: Parameters<typeof view>) => view(...a).at;
 
 const N = 200_000, x = Array.from({ length: N }, (_, i) => i * 1e-6), y = x.map((t) => Math.sin(t * 300));

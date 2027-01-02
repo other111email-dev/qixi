@@ -11,6 +11,8 @@ import { type Actor, connectSession } from "@zhinu/core";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
+/** Who opens windows for the person: what the page obeys. */
+const agent: Actor = { kind: "agent", id: "plot-e2e", model: "test-model", provider: "playwright (not an AI)", onBehalfOf: "Ben" };
 const SIGNALS = 94;
 /** The longest the page may stand still: about what a person begins to notice as a hitch. */
 const STILL_MS = 200;
@@ -51,7 +53,7 @@ const longest = async (page: Page, what: string) => {
 
 test("a run of 58 MB opens alone and beside another without the page standing still @perf", async ({ page }) => {
   test.setTimeout(240_000);
-  const c = await connectSession(RPC, ben, WebSocket as never);
+  const c = await connectSession(RPC, ben, WebSocket as never), bot = await connectSession(RPC, agent, WebSocket as never);
   await c.call("cell.open", { id: "fixture/sim_rc" });
   const { kb } = await c.call("files.openPlaces", {});
   const runs = "projects/big-runs/divider/views/simulation/runs", at = (n: number) => `${runs}/2027-01-01_10-0${n}-00/points/1/tran/out.raw`;
@@ -64,15 +66,15 @@ test("a run of 58 MB opens alone and beside another without the page standing st
     await expect(page.locator(".dv-groupview").first()).toBeVisible();
     const plot = page.locator(".plot-panel");
     const open = async (n: number) => {
-      await c.call("view.openTab", { tab: "plot", kbFile: at(n), title: `Run ${n}` });
+      await bot.call("view.openTab", { tab: "plot", kbFile: at(n), title: `Run ${n}` });
       await expect(plot).toHaveCount(1);
       await expect(plot).not.toHaveAttribute("data-traces", "0", { timeout: 60_000 });
       await expect(plot.locator(".plot-chip.loading")).toHaveCount(0, { timeout: 60_000 });
       await expect(plot.locator(".uplot").first()).toBeVisible();
     };
     // The window's own code and a first drawing are not what is measured.
-    await c.call("view.openTab", { tab: "plot", title: "First", data: { schemaVersion: 1, x: { name: "time", unit: "s", values: [0, 1] }, traces: [{ name: "V(/a)", unit: "V", y: [0, 1] }] } });
-    await expect(plot.locator(".uplot")).toBeVisible();
+    await bot.call("view.openTab", { tab: "plot", title: "First", data: { schemaVersion: 1, x: { name: "time", unit: "s", values: [0, 1] }, traces: [{ name: "V(/a)", unit: "V", y: [0, 1] }] } });
+    await expect(plot.locator(".uplot")).toBeVisible({ timeout: 30_000 });
     await page.locator(".dv-tab", { hasText: "First" }).getByRole("button").first().click();
     await expect(plot).toHaveCount(0);
     await page.waitForTimeout(1000);
@@ -102,7 +104,7 @@ test("a run of 58 MB opens alone and beside another without the page standing st
     // The smaller one, with the big one added to it and two of its signals ticked.
     await open(1);
     const small = await longest(page, "11 MB alone");
-    await c.call("view.plot", { title: "Run 1", ops: [{ op: "source.add", source: { id: "big", kind: "raw", ref: `disk:workspace:${at(2)}`, label: "the big one" } }] });
+    await bot.call("view.plot", { title: "Run 1", ops: [{ op: "source.add", source: { id: "big", kind: "raw", ref: `disk:workspace:${at(2)}`, label: "the big one" } }] });
     await expect(tree.getByRole("button", { name: "Collapse the big one" })).toBeVisible();
     await expect(tree.getByRole("checkbox", { name: "big:V(/n1)", exact: true })).toBeVisible({ timeout: 60_000 });
     const added = await longest(page, "58 MB added");
@@ -116,13 +118,14 @@ test("a run of 58 MB opens alone and beside another without the page standing st
     for (const [what, ms] of Object.entries({ alone, tick, zoom, small, added, both, zoomBoth })) expect.soft(ms, `${what}: the longest the page stood still`).toBeLessThan(STILL_MS);
   } finally {
     c.close();
+    bot.close();
     rmSync(join(kb, "projects/big-runs"), { recursive: true, force: true });
   }
 });
 
 test("a run of 200,000 points added to another: a pulse of one sample is seen zoomed out, every sample zoomed in", async ({ page }) => {
   test.setTimeout(120_000);
-  const c = await connectSession(RPC, ben, WebSocket as never);
+  const c = await connectSession(RPC, ben, WebSocket as never), bot = await connectSession(RPC, agent, WebSocket as never);
   await c.call("cell.open", { id: "fixture/sim_rc" });
   const { kb } = await c.call("files.openPlaces", {});
   const at = (n: number) => `projects/long-runs/divider/views/simulation/runs/2027-01-01_11-0${n}-00/points/1/tran/out.raw`;
@@ -141,9 +144,9 @@ test("a run of 200,000 points added to another: a pulse of one sample is seen zo
     await expect(page.locator(".conn-live")).toBeVisible();
     await expect(page.locator(".dv-groupview").first()).toBeVisible();
     const plot = page.locator(".plot-panel");
-    await c.call("view.openTab", { tab: "plot", kbFile: at(1), title: "Short" });
+    await bot.call("view.openTab", { tab: "plot", kbFile: at(1), title: "Short" });
     await expect(plot.locator(".uplot").first()).toBeVisible({ timeout: 30_000 });
-    await c.call("view.plot", { title: "Short", ops: [{ op: "source.add", source: { id: "long", kind: "raw", ref: `disk:workspace:${at(2)}`, label: "the long one" } }] });
+    await bot.call("view.plot", { title: "Short", ops: [{ op: "source.add", source: { id: "long", kind: "raw", ref: `disk:workspace:${at(2)}`, label: "the long one" } }] });
     await plot.getByRole("tree", { name: "Signals" }).getByRole("checkbox", { name: "long:V(/a)", exact: true }).check();
     await expect(plot.locator('.plot-chip[data-signal="long:V(/a)"]:not(.loading)')).toBeVisible({ timeout: 30_000 });
     /** What the chart holds of the long run's signal between two times. */
@@ -156,14 +159,15 @@ test("a run of 200,000 points added to another: a pulse of one sample is seen zo
     expect((await held(0, 1)).n).toBeLessThan(5000);
     const from = 123_000 * STEP, to = 124_000 * STEP;
     expect((await held(from, to)).n).toBeLessThan(100);
-    await c.call("view.plot", { title: "Short", ops: [{ op: "zoom", x: { min: from, max: to } }] });
+    await bot.call("view.plot", { title: "Short", ops: [{ op: "zoom", x: { min: from, max: to } }] });
     await expect.poll(async () => (await held(from, to)).n, { timeout: 15_000 }).toBeGreaterThanOrEqual(999);
     expect((await held(from, to)).at).toBeCloseTo(PULSE * STEP, 12);
     // Back out: still there.
-    await c.call("view.plot", { title: "Short", ops: [{ op: "zoom", x: null, y: null }] });
+    await bot.call("view.plot", { title: "Short", ops: [{ op: "zoom", x: null, y: null }] });
     await expect.poll(async () => (await held(0, 1)).at).toBeCloseTo(PULSE * STEP, 12);
   } finally {
     c.close();
+    bot.close();
     rmSync(join(kb, "projects/long-runs"), { recursive: true, force: true });
   }
 });

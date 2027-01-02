@@ -43,6 +43,8 @@ function isBinary(bytes: Uint8Array): boolean {
 /** An ngspice raw file, ASCII or binary (several plots possible). */
 export const parseRawBytes = (bytes: Uint8Array): RawPlot[] => (isBinary(bytes) ? readBinary(bytes, latin1) : parseRaw(latin1(bytes)));
 
+declare const TextDecoder: new () => { decode(bytes: Uint8Array): string };
+
 /**
  * What a run of Qixi's own left (D0587): binary since then, text before and from scripts. As `parseRaw` does, a run that
  * was stopped has the points that are there, and `said` hears what was left out (RAW_MAX).
