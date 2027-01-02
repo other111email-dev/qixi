@@ -290,7 +290,7 @@ Cited in code as Q0001. 179 records.
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 495 records.
+Cited in code as D0001 (or Zhinü D0001). 496 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -787,6 +787,7 @@ Cited in code as D0001 (or Zhinü D0001). 495 records.
 - **D0585** Swapping a placed part keeps its value, takes every unit and leaves wires straight — proposed
 - **D0586** Highlight net: a button that lights a whole net and joins its pieces with curved lines — proposed
 - **D0587** A run opens by its names, and only the signals shown are sent — proposed
+- **D0597** Agents find, change and delete what is drawn on a board, turn texts, and say how a via is covered — proposed
 
 ### Niulang (mechanical CAD)
 
