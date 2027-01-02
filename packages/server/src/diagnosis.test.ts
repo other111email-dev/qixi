@@ -44,7 +44,7 @@ it("walks a bring-up into a diagnosis, measures through the approval queue, and 
     text: part("J1", "Conn") + part("U1", "AMS1117-3.3") + part("C2", "10u") + part("Y1", "8MHz Crystal") + part("U2", "MCU") + part("R1", "10k")
       + net("+5V", "J1-1", "U1-3") + net("+3V3", "U1-2", "C2-1", "U2-1", "R1-1") + net("GND", "J1-2", "U1-1", "C2-2", "U2-2") + net("NRST", "R1-2", "U2-3") + net("XIN", "Y1-1", "U2-4") + net("XOUT", "Y1-2", "U2-5"),
   });
-  const item = "projects/regboard/regboard/views/schematic"; // the design: the cell's schematic view (Qixi Q0008)
+  const item = "projects/regboard.cell/views/schematic"; // the design: the cell's schematic view (Qixi Q0008)
   await s.call("units.create", { type: "board", serial: "RB-1", item });
   await s.call("units.create", { type: "board", serial: "RB-2", item });
 
@@ -119,7 +119,7 @@ it("walks a bring-up into a diagnosis, measures through the approval queue, and 
   const unit = await s.call("units.get", { serial: "RB-1" });
   expect(unit.timeline.filter((e) => e.kind === "link").map((e) => (e as { rel: string }).rel)).toEqual(["bringup", "diagnosis"]);
   expect(unit.timeline.some((e) => e.kind === "reading" && e.target === "+3V3" && e.instrument?.model === "34465A")).toBe(true);
-  expect(unitHome(WS, "RB-1")).toBe("projects/regboard/regboard/production/units/RB-1"); // a unit lives with its cell (v6)
+  expect(unitHome(WS, "RB-1")).toBe("projects/regboard.cell/production/units/RB-1"); // a unit lives with its cell (v6)
   const stored = JSON.parse(readFileSync(join(WS, unitHome(WS, "RB-1")!, "diagnoses", `${dx.diagnosis.id}.json`), "utf8"));
   expect(stored.kind).toBe("diagnosis");
   expect(stored.observations.find((o: { observable: { type: string } }) => o.observable.type === "dc_voltage").by).toBe("Ben");
@@ -192,7 +192,7 @@ it("a library from faults.generate: a failed bring-up step is ranked against the
     text: part("J1", "Conn") + part("U1", "AMS1117-3.3") + part("C2", "10u") + part("Y1", "8MHz Crystal") + part("U2", "MCU") + part("R1", "10k")
       + net("+5V", "J1-1", "U1-3") + net("+3V3", "U1-2", "C2-1", "U2-1", "R1-1") + net("GND", "J1-2", "U1-1", "C2-2", "U2-2") + net("NRST", "R1-2", "U2-3") + net("XIN", "Y1-1", "U2-4") + net("XOUT", "Y1-2", "U2-5"),
   });
-  const item = "projects/genboard/genboard/views/schematic";
+  const item = "projects/genboard.cell/views/schematic";
   await s.call("units.create", { type: "board", serial: "GB-1", item });
   const gen = await s.call("faults.generate", { ngspice: false });
   expect(gen.rows).toBeGreaterThan(20);
@@ -217,7 +217,7 @@ it("a library from faults.generate: a failed bring-up step is ranked against the
 
 const sameMomentBoard = async (s: Awaited<ReturnType<typeof connectSession>>, name: string, serial: string) => {
   await s.call("cell.importNetlist", { another: true, name, text: part("J1", "Conn") + part("U1", "AMS1117-3.3") + part("C2", "10u") + net("+5V", "J1-1", "U1-3") + net("+3V3", "U1-2", "C2-1") + net("GND", "J1-2", "U1-1", "C2-2") });
-  await s.call("units.create", { type: "board", serial, item: `projects/${name}/${name}/views/schematic` });
+  await s.call("units.create", { type: "board", serial, item: `projects/${name}.cell/views/schematic` });
 };
 
 it("bring-up runs and results sent at the same moment from one window are all kept", async () => {

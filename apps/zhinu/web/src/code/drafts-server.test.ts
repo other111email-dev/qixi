@@ -47,7 +47,7 @@ it("the save stands, the agent's change is a conflict, and the next save doesn't
     expect(draftOf(place.key)!.hash).toBe(left.hash);
     expect(draftOf(place.key)!.hash).not.toBe(now.hash);
     await expect(save(place.key)).rejects.toThrow(/was changed since you read it/);
-    expect(readFileSync(join(tmp[0]!, "projects/knob-dimmer/knob-dimmer/views/code", program, file), "utf8")).toBe(`// agent\n${mine}`);
+    expect(readFileSync(join(tmp[0]!, "projects/knob-dimmer.cell/views/code", program, file), "utf8")).toBe(`// agent\n${mine}`);
   } finally {
     me.close();
     bot.close();

@@ -51,7 +51,7 @@ beforeAll(async () => {
   const { c } = await page("Ben", "owner");
   first = (await c.call("examples.add", { id: PROGRAM })).designId;
   // A second cell with a program: the example once more, the first no longer known as one.
-  const readme = join(KB, "projects", PROGRAM, PROGRAM, "README.md");
+  const readme = join(KB, "projects", `${PROGRAM}.cell`, "README.md");
   writeFileSync(readme, readFileSync(readme, "utf8").replace(/^example: .*\n/m, ""));
   second = (await c.call("examples.add", { id: PROGRAM })).designId;
   expect(second).not.toBe(first);

@@ -128,7 +128,8 @@ test("an older copy of an example says so once, in both apps: the new one comes 
   const c = await session();
   const { designId: old } = await c.call("examples.add", { id: "knob-dimmer" });
   await c.call("examples.add", { id: "box-with-pins" });
-  const readme = (cell: string) => join(dir, "kb/projects", cell, cell, "README.md");
+  // The one of several parts has a folder of its own (Qixi Q0577).
+  const readme = (cell: string) => join(dir, "kb/projects", cell === "box-with-pins" ? cell : "", `${cell}.cell`, "README.md");
   for (const cell of ["knob-dimmer", "box-with-pins"]) writeFileSync(readme(cell), readFileSync(readme(cell), "utf8").replace(/^exampleVersion: .*$/m, "exampleVersion: 0.5"));
   const line = page.getByTestId("example-news");
 

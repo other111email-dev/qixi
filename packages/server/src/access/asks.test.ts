@@ -237,7 +237,7 @@ describe("a page that is of no use any more", () => {
     let to = "";
     const part = () => ({ textContent: "", disabled: false, onclick: undefined as (() => unknown) | undefined });
     const parts: Record<string, ReturnType<typeof part>> = {}, get = (k: string) => (parts[k] ??= part());
-    const run = new Function("document", "location", "history", "sessionStorage", "fetch", "addEventListener", /<script nonce[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!);
+    const run = new Function("document", "location", "history", "sessionStorage", "fetch", "addEventListener", /<script[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!);
     const link = { remove: () => (gone = true) };
     let gone = false;
     run({ getElementById: get, querySelector: (k: string) => (k !== "main > a" ? get(k) : gone || !html.includes("<a href") ? null : link), addEventListener: () => undefined }, { origin: ORIGIN, replace: (x: string) => (to = x) }, { replaceState: () => undefined }, { getItem: () => null, removeItem: () => undefined }, async () => ({ status, json: async () => body }), () => undefined);
@@ -362,7 +362,7 @@ describe("the page that waits (point 12)", () => {
     const parts: Record<string, ReturnType<typeof part>> = {}, get = (k: string) => (parts[k] ??= part());
     const on: Record<string, () => unknown> = {}, asked: object[] = [], went: string[] = [];
     const doc = { getElementById: get, querySelector: get, hidden: false, addEventListener: (k: string, f: () => unknown) => (on[k] = f) };
-    new Function("document", "location", "history", "sessionStorage", "fetch", "setTimeout", "clearTimeout", "Date", "addEventListener", /<script nonce[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!)(
+    new Function("document", "location", "history", "sessionStorage", "fetch", "setTimeout", "clearTimeout", "Date", "addEventListener", /<script[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!)(
       doc, { origin: ORIGIN, replace: (x: string) => went.push(x), assign: (x: string) => went.push(x) }, { replaceState: () => undefined }, { getItem: () => null, removeItem: () => undefined },
       async (_: string, o: { body: string }) => {
         const body = JSON.parse(o.body) as { waiting?: true };
@@ -431,8 +431,8 @@ describe("the page that waits (point 12)", () => {
     expect([p.get("h1").textContent, p.get("p").textContent, p.get("next").textContent, p.get("on").textContent]).toEqual(["The server admin said no", "why", "", "Back to Qixi"]);
     await p.pass(3600_000);
     expect(p.asked).toHaveLength(1);
-    expect(waitsPage().replace(/<script nonce[\s\S]*<\/script>/, "")).toMatch(/After their yes, sign in with Google here again/);
-    expect(waitsPage().replace(/<script nonce[\s\S]*<\/script>/, "")).not.toMatch(/by itself/);
+    expect(waitsPage().replace(/<script[\s\S]*<\/script>/, "")).toMatch(/After their yes, sign in with Google here again/);
+    expect(waitsPage().replace(/<script[\s\S]*<\/script>/, "")).not.toMatch(/by itself/);
   });
 });
 

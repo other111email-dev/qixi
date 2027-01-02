@@ -21,7 +21,7 @@
  *
  * Portable (D0019).
  */
-import type { GeneratedFootprint, LandHole, LandPad } from "@zhinu/core";
+import type { GeneratedFootprint, LandPad } from "@zhinu/core";
 import { L, printSExpr, S, type SList } from "./sexpr.ts";
 
 const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
@@ -40,7 +40,7 @@ const stroke = (w: number) => L("stroke", L("width", w), L("type", "solid"));
 const font = (size: number) => L("effects", L("font", L("size", size, size), L("thickness", r4(size * 0.15))));
 
 /** What the file needs of a footprint: a generated one (D0242), or one a design carries (D0556). */
-export type WritableFootprint = Pick<GeneratedFootprint, "name" | "description" | "tags" | "pads" | "paste" | "lines" | "polys" | "courtyard" | "text" | "datasheet"> & { /** Holes without copper. */ holes?: LandHole[] | undefined };
+export type WritableFootprint = Pick<GeneratedFootprint, "name" | "description" | "tags" | "pads" | "paste" | "lines" | "polys" | "courtyard" | "text" | "datasheet">;
 
 /** The `.kicad_mod` text of a generated footprint. */
 export function writeFootprint(fp: WritableFootprint, opts: { generatorVersion?: string } = {}): string {
@@ -66,18 +66,14 @@ export function writeFootprint(fp: WritableFootprint, opts: { generatorVersion?:
   const c = fp.courtyard;
   items.push(L("fp_rect", L("start", c.x0, c.y0), L("end", c.x1, c.y1), stroke(0.05), L("fill", "no"), L("layer", S("F.CrtYd")), L("uuid", seed("courtyard"))));
   items.push(L("fp_text", "user", S("${REFERENCE}"), L("at", 0, 0, 0), L("layer", S("F.Fab")), L("uuid", seed("fabref")), font(fp.text.fabSize)));
-  const pad = (p: LandPad, k: number) => L("pad", S(p.number), p.drill ? "thru_hole" : "smd", p.shape,
+  const pad = (p: LandPad, k: number) => L("pad", S(p.number), "smd", p.shape,
     L("at", r4(p.x), r4(p.y)), L("size", r4(p.w), r4(p.h)),
-    p.drill ? (p.drill.w === p.drill.h ? L("drill", r4(p.drill.w)) : L("drill", "oval", r4(p.drill.w), r4(p.drill.h))) : undefined,
     p.heatsink ? L("property", "pad_prop_heatsink") : undefined,
     L("layers", ...p.layers.map((x) => S(x))),
-    p.drill ? L("remove_unused_layers", "no") : undefined,
     p.shape === "roundrect" ? L("roundrect_rratio", p.rratio ?? 0.25) : undefined,
     p.heatsink ? L("zone_connect", 2) : undefined,
     L("uuid", seed(`pad${k}`)));
   // Paste openings first (KiCad sorts pads by number; "" before "1"), then the numbered pads.
-  // Holes without copper as KiCad's own footprints have them: the pad as large as the hole.
-  (fp.holes ?? []).forEach((h, k) => items.push(L("pad", S(""), "np_thru_hole", "circle", L("at", r4(h.x), r4(h.y)), L("size", r4(h.d), r4(h.d)), L("drill", r4(h.d)), L("layers", S("*.Cu"), S("*.Mask")), L("uuid", seed(`hole${k}`)))));
   fp.paste.forEach((p, k) => items.push(pad(p, 1000 + k)));
   fp.pads.forEach((p, k) => items.push(pad(p, k)));
   items.push(L("embedded_fonts", "no"));

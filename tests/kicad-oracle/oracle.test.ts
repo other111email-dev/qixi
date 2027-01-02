@@ -860,7 +860,7 @@ describe.skipIf(!hasKicadCli)("netlists from other tools become schematics with 
       for (const [format, text] of Object.entries(texts)) {
         const data = parseNetlist(text);
         expect(data.format, format).toBe(format);
-        const empty = { schemaVersion: 32, name: "imported", rootFile: "imported.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+        const empty = { schemaVersion: 31, name: "imported", rootFile: "imported.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
           sheets: { "imported.kicad_sch": { file: "imported.kicad_sch", uuid: "00000000-0000-4000-8000-000000000001", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } } } as unknown as Project;
         const e = new Engine(empty, { now: () => "2026-11-13T00:00:00Z", newId: () => crypto.randomUUID() });
         e.dispatch({ kind: "human", id: "test" }, netlistCommands(data, "imported.kicad_sch"));

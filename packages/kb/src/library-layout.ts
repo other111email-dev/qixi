@@ -28,6 +28,7 @@
  */
 import { parseFrontMatter } from "./write.ts";
 import { frontMatterText } from "./cell-paths.ts";
+import { listedViewFolders } from "./view-kinds.ts";
 import { datasheetRecordsText, emptyHeader, FAMILY_CSV, familyFromRecords, familyHasContent, type FamilyJson, familyToRecords, familyVariantNames, ORDERING_CSV, parseDatasheetRecords, readmeFieldsFromHeader } from "./datasheet-records.ts";
 
 export const LIBRARY_V5 = 5;
@@ -149,7 +150,7 @@ const readmeBody = (title: string, description: string) => `# ${title}\n${descri
 const descriptionOf = (body: string) => body.replace(/^\s*#[^\n]*\n?/, "").trim();
 
 /** Cell fields that are its identity (README front matter); the rest goes to its views, knowledge and table. */
-const IDENTITY = ["id", "implements", "source", "keywords", "categories", "datasheet", "datasheetFile", "sourcing", "board", "plugsInto", "testbench_for", "tests", "fits", "slot", "formerPaths", "proposal", "revision", "revisions", "provenance"];
+const IDENTITY = ["id", "implements", "source", "keywords", "datasheet", "datasheetFile", "sourcing", "board", "plugsInto", "testbench_for", "tests", "fits", "slot", "formerPaths", "proposal", "revision", "revisions", "provenance"];
 
 /** One cell's JSON (as library format v4 stored it) → the files of its folder. */
 export function libraryCellToFiles(library: string, cell: Obj): LibraryFileMap {
@@ -190,6 +191,20 @@ export function libraryCellToFiles(library: string, cell: Obj): LibraryFileMap {
     for (const [rel, text] of Object.entries(files)) out[`${f.dir}/views/datasheet/${rel}`] = text;
   }
   return out;
+}
+
+/**
+ * A library cell's views, as its windows list them (Qixi Q0598): the folders it has, `folders` as read from the disk, or
+ * for a cell that isn't in a folder (built in, KiCad's) those its files would be written to. A mechanical part's symbol
+ * file holds no drawing: as an empty folder, no view. Nor is there a Datasheet in a cell without a folder that names no
+ * datasheet (a generic resistor): what would be written there is its inputs' rules.
+ */
+export function libraryCellViews(library: string, cell: Obj, folders?: readonly string[]): string[] {
+  const at = `${libraryCellFiles(String(cell.name)).dir}/views/`;
+  const have = folders ?? Object.keys(libraryCellToFiles(library, cell)).filter((f) => f.startsWith(at)).map((f) => f.slice(at.length).split("/")[0]!);
+  const s = (cell.symbol ?? {}) as { pins?: unknown[]; graphics?: unknown[] }, drawn = !!s.pins?.length || !!s.graphics?.length;
+  const sheet = !!folders || !!cell.datasheet || !!cell.datasheetFile;
+  return listedViewFolders(have.filter((f) => (f !== "symbol" || drawn || !(cell.views as Obj | undefined)?.model3d) && (f !== "datasheet" || sheet)));
 }
 
 /** Who wrote a library cell's family records: the library format, from the cell (its revisions say who changed it). */
@@ -263,8 +278,8 @@ export function libraryCellFromFiles(files: LibraryFileMap, dir: string): Obj | 
 }
 
 /** A library's README (v5). */
-export function libraryReadmeText(meta: { name: string; title?: string; description?: string; id?: string; owner?: string; version?: string; pin?: unknown; schemaVersion?: number }): string {
-  const fm: Obj = { format: "zhinu-library", schemaVersion: meta.schemaVersion ?? LIBRARY_V5, id: meta.id ?? `library-${meta.name}`.toLowerCase(), kind: "library", name: meta.name, title: meta.title ?? "", ...(meta.owner ? { owner: meta.owner } : {}), ...(meta.version ? { version: meta.version } : {}), ...(meta.pin ? { pin: meta.pin } : {}) };
+export function libraryReadmeText(meta: { name: string; title?: string; description?: string; id?: string; owner?: string; version?: string; pin?: unknown; tagFields?: unknown; schemaVersion?: number }): string {
+  const fm: Obj = { format: "zhinu-library", schemaVersion: meta.schemaVersion ?? LIBRARY_V5, id: meta.id ?? `library-${meta.name}`.toLowerCase(), kind: "library", name: meta.name, title: meta.title ?? "", ...(meta.owner ? { owner: meta.owner } : {}), ...(meta.version ? { version: meta.version } : {}), ...(meta.pin ? { pin: meta.pin } : {}), ...(meta.tagFields ? { tagFields: meta.tagFields } : {}) };
   return frontMatterText(fm, readmeBody(meta.title || meta.name, meta.description ?? ""));
 }
 

@@ -1,0 +1,44 @@
+{
+  "byPackage": {
+    "SOIC-8": {
+      "footprint": "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
+    }
+  },
+  "generator": {
+    "id": "zhinu.ipc7351b",
+    "version": 1,
+    "settings": {
+      "packages": {
+        "SOIC-8": {
+          "maker": {
+            "page": 13,
+            "land": {
+              "Z": 7,
+              "G": 4,
+              "Y": 1.52,
+              "X": 0.6,
+              "P": 1.27
+            },
+            "leads": {
+              "rows": 4
+            },
+            "body": {
+              "L": [
+                3.8,
+                4
+              ],
+              "W": [
+                4.8,
+                5
+              ],
+              "over": [
+                5.8,
+                6.2
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

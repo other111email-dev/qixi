@@ -44,7 +44,7 @@ const toolCtx = (c: Awaited<ReturnType<typeof connect>>): ToolContext => ({ call
 const PH2 = "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical";
 const PH3 = "Connector_JST:JST_PH_B3B-PH-K_1x03_P2.00mm_Vertical";
 const TO220 = "Package_TO_SOT_THT:TO-220-3_Vertical";
-const fpFile = (cell: string) => join(WS, "libraries/parts", cell, "views/layout/footprint.json");
+const fpFile = (cell: string) => join(WS, "libraries/parts", `${cell}.cell`, "views/layout/footprint.json");
 
 beforeAll(async () => {
   const http = await serve(0, { fixtures: FIX });
@@ -108,10 +108,10 @@ describe("an off-board part's footprint is never deleted (D0515)", () => {
     expect(r.cell.revisions.at(-1)?.note).toMatch(/Qixi trash/);
     expect(r.cell.plugsInto?.mate).toEqual({ library: "parts", cell: "MU-HDR-2" });
     expect(existsSync(fpFile("MU-SOL"))).toBe(false);
-    const entry = listTrash(WS).find((e) => e.paths.includes("libraries/parts/MU-SOL/views/layout/footprint.json"))!;
+    const entry = listTrash(WS).find((e) => e.paths.includes("libraries/parts/MU-SOL.cell/views/layout/footprint.json"))!;
     expect(entry).toBeTruthy();
     expect(entry.why).toMatch(/parts:MU-SOL went off the board/);
-    expect(readFileSync(join(WS, "_kb/local/trash", entry.id, "files/libraries/parts/MU-SOL/views/layout/footprint.json"), "utf8")).toBe(before);
+    expect(readFileSync(join(WS, "_kb/local/trash", entry.id, "files/libraries/parts/MU-SOL.cell/views/layout/footprint.json"), "utf8")).toBe(before);
     // No new cell was made for it.
     expect((await a.call("libraries.cells", { library: "parts" })).cells.map((c) => c.name)).not.toContain("JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical");
     // Restore puts the file back where it was.
@@ -138,7 +138,7 @@ describe("an off-board part's footprint is never deleted (D0515)", () => {
     // The person chose: the trash. It goes there, restorable; the part is off the board.
     const r = await a.call("libraries.editCell", { library: "parts", cell: "MU-REG", board: "off", offBoardFootprint: "trash" });
     expect(r.footprint).toMatchObject({ outcome: "trash" });
-    expect(listTrash(WS).some((e) => e.paths.includes("libraries/parts/MU-REG/views/layout/footprint.json"))).toBe(true);
+    expect(listTrash(WS).some((e) => e.paths.includes("libraries/parts/MU-REG.cell/views/layout/footprint.json"))).toBe(true);
     // An agent passed the choice: the answer and the revision note say so (batch 35 review E #5).
     expect(r.footprint!.note).toMatch(/chosen by the agent claude-opus-5-5 via anthropic \(r1-agent\), offBoardFootprint "trash", not by a person/);
     expect(r.cell.revisions.at(-1)?.note).toMatch(/chosen by the agent .*not by a person/);
@@ -181,7 +181,7 @@ describe("an off-board part's footprint is never deleted (D0515)", () => {
     const r = await a.call("libraries.addPart", { library: "parts", name: "MU-FAN-B", pins: [{ name: "+" }, { name: "-" }], footprint: "Connector_Molex:Molex_KK-254_AE-6410-02A_1x02_P2.54mm_Vertical", board: "off" });
     expect(r.footprint).toMatchObject({ outcome: "duplicate" });
     expect(r.cell.plugsInto?.mate).toEqual({ library: "parts", cell: "Molex_KK-254_AE-6410-02A_1x02_P2.54mm_Vertical" });
-    expect(existsSync(join(WS, "libraries/parts/Molex_KK-254_AE-6410-02A_1x02_P2.54mm_Vertical-2"))).toBe(false);
+    expect(existsSync(join(WS, "libraries/parts/Molex_KK-254_AE-6410-02A_1x02_P2.54mm_Vertical-2.cell"))).toBe(false);
     a.close();
   });
 
@@ -189,10 +189,10 @@ describe("an off-board part's footprint is never deleted (D0515)", () => {
     const b = await connect(ben);
     const name = "Molex_KK-254_AE-6410-02A_1x02_P2.54mm_Vertical";
     expect((await b.call("libraries.decide", { library: "parts", cell: name, keep: false })).dropped).toBe(true);
-    expect(existsSync(join(WS, "libraries/parts", name))).toBe(false);
-    const entry = listTrash(WS).find((e) => e.paths.includes(`libraries/parts/${name}`))!;
+    expect(existsSync(join(WS, "libraries/parts", `${name}.cell`))).toBe(false);
+    const entry = listTrash(WS).find((e) => e.paths.includes(`libraries/parts/${name}.cell`))!;
     expect(entry.why).toMatch(/dropped the proposed library cell/);
-    expect(existsSync(join(WS, "_kb/local/trash", entry.id, "files/libraries/parts", name, "views/layout/footprint.json"))).toBe(true);
+    expect(existsSync(join(WS, "_kb/local/trash", entry.id, "files/libraries/parts", `${name}.cell`, "views/layout/footprint.json"))).toBe(true);
     b.close();
   });
 });

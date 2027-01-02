@@ -270,7 +270,7 @@ it("a swapped part never joins two nets: a wire ends at the old place only where
   for (const [next, straight] of [[swapped, false], [taller, true]] as const) {
     let n = 0;
     const sheet = { file: "r", uuid: "root", libSymbols: {}, symbols: [], labels: [], wires: [], junctions: [{ x: 10.16, y: 10.16 }], noConnects: [{ x: 12.7, y: 10.16 }], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } };
-    const project = { schemaVersion: 32, name: "t", rootFile: "r", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {}, sheets: { r: sheet } };
+    const project = { schemaVersion: 31, name: "t", rootFile: "r", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {}, sheets: { r: sheet } };
     const e = new Engine(project as never, { now: () => "2027-01-01T00:00:00Z", newId: () => `id-${++n}` } as never);
     e.dispatch(ben, { type: "symbol.place", args: { sheet: "r", libSymbol: op, at: { x: 101.6, y: 101.6 }, reference: "U1", fields: {} } } as never);
     const sym = e.state.sheets["r"]!.symbols[0]!;

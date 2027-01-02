@@ -17,7 +17,7 @@ const RPC = `ws://localhost:${PORT}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
 const root = () => readFileSync(join(tmpdir(), `niulang-e2e-root-${PORT}`), "utf8").trim();
 const ASM = "ecc83-in-enclosure";
-const CABLE = "projects/ecc83-pp/e2e-power-lead";
+const CABLE = "projects/ecc83-pp/e2e-power-lead.cell";
 
 /** A cable cell: two 2-pin connectors, J1.n wired to J2.n by net labels (vin, gnd). */
 function cableProject(): Project {
@@ -26,7 +26,7 @@ function cableProject(): Project {
   const symbols = ["J1", "J2"].map((ref, i) => ({ uuid: `u-${ref}`, libId, at: { x: i * 20, y: 0 }, rotation: 0, mirror: null, unit: 1, bodyStyle: 1, fields: { Reference: ref, Value: "Conn" }, fieldStyles: {}, inBom: true, onBoard: true, dnp: false, fieldsAutoplaced: false, annotations: [{ path: "/root", reference: ref, unit: 1 }] }));
   const labels = ["J1", "J2"].flatMap((ref, i) => ["vin", "gnd"].map((net, k) => ({ uuid: `l-${ref}-${k}`, kind: "local", text: net, at: { x: i * 20, y: -k * 10 }, angle: 0, size: 1.27 })));
   return {
-    schemaVersion: 32, name: "e2e-power-lead", rootFile: "w.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "e2e-power-lead", rootFile: "w.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "w.kicad_sch": { file: "w.kicad_sch", uuid: "root", libSymbols: { [libId]: lib }, symbols, labels, wires: [], junctions: [], noConnects: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as unknown as Project;
 }

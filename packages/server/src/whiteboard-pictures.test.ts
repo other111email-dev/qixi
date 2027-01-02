@@ -156,7 +156,7 @@ describe("pictures on whiteboards (D0161)", () => {
     const c = await connectSession(url, ben, WebSocket as never);
     await c.call("cell.open", { id: "fixture/rc_filter" });
     await c.call("cell.export", {});
-    const dir = join(process.env.ZHINU_KB!, "projects", "rc_filter", "rc_filter", "views", "schematic"); // the design folder (Qixi Q0008)
+    const dir = join(process.env.ZHINU_KB!, "projects", "rc_filter.cell", "views", "schematic"); // the design folder (Qixi Q0008)
     mkdirSync(join(dir, "photos"), { recursive: true });
     writeFileSync(join(dir, "photos", "board.png"), Buffer.from(png(400, 200), "base64"));
     writeFileSync(join(dir, "photos", "notes.txt"), "not a picture");

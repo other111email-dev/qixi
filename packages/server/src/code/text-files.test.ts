@@ -25,7 +25,7 @@ process.env.ZHINU_LIVE_RUNS = "3";
 const FIX = join(import.meta.dirname, "../../../../fixtures");
 const ben: Actor = { kind: "human", id: "Ben" };
 const bot: Actor = { kind: "agent", id: "bot", model: "test-model", provider: "none", onBehalfOf: "Ben" };
-const REL = "projects/knob-dimmer/knob-dimmer", cell = join(kb, REL), P = "knob-dimmer", INO = "knob-dimmer.ino";
+const REL = "projects/knob-dimmer.cell", cell = join(kb, REL), P = "knob-dimmer", INO = "knob-dimmer.ino";
 
 let c: SessionClient, agent: SessionClient, close: () => void, port = 0;
 const join2 = async (who: Actor) => {
@@ -365,7 +365,7 @@ describe("on a server where people sign in", () => {
     await mei.call("code.write", { program: P, files: { [INO]: `${ino.text}\n` }, fileHashes: { [INO]: ino.hash } });
     expect((await vi2.call("code.read", { program: P, file: INO })).readOnly).toMatch(/not change them/);
     writeFileSync(join(kb, "..", "x.txt"), "out\n");
-    for (const path of ["_kb/ownership.md", "_kb/kb.json", "../x.txt", `${REL}/../../../_kb/ownership.md`]) {
+    for (const path of ["_kb/ownership.md", "_kb/kb.json", "../x.txt", `${REL}/../../_kb/ownership.md`]) {
       expect(await why(mei.call("files.text", { root: "kb", path })), path).not.toBe("");
       expect(await why(mei.call("files.write", { root: "kb", path, text: "x", baseHash: textHash(readFileSync(join(kb, path.startsWith("..") ? `../${path.slice(3)}` : path))) })), path).toMatch(/open that cell first|for the server admin only|Not allowed|inside|outside|isn't|can't|No file/);
     }
@@ -376,7 +376,7 @@ describe("on a server where people sign in", () => {
   });
 
   it("a library cell's program and notes are the owner's (review 15, 9)", async () => {
-    const lib = "libraries/ours/dimmer-block", dir = join(kb, lib);
+    const lib = "libraries/ours/dimmer-block.cell", dir = join(kb, lib);
     cpSync(cell, dir, { recursive: true });
     writeFileSync(join(dir, "README.md"), readFileSync(join(dir, "README.md"), "utf8").replace(/^id: .*$/m, "id: dimmer-block"));
     const owner = await page("Ben", "owner"), cells = await owner.call("cells.list", {}), id = cells.find((d) => d.folders?.some((f) => f.split(/[\\/]/).join("/").includes(lib)))!.id;

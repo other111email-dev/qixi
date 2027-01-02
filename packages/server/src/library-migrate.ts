@@ -92,9 +92,7 @@ export function upgradeLibraryFolder(kb: string, rel: string, opts: { check?: bo
       }
     }
     const { "README.md": readme, ...rest } = next;
-    // Only files a step changed: writing one as it was still sorts a datasheet's records, and then an installed shared
-    // part no longer has the text it came with and counts as edited here (shared-library/plan.ts), so it gets no updates.
-    writeLibraryFolderFiles(dir, Object.fromEntries(Object.entries(rest).filter(([p, text]) => p !== "library.json" && !p.startsWith("cells/") && text !== files[p])));
+    writeLibraryFolderFiles(dir, Object.fromEntries(Object.entries(rest).filter(([p]) => p !== "library.json" && !p.startsWith("cells/"))));
     writeLibraryFolderFiles(dir, { "README.md": readme! });
     const moved = moveOldFiles(kb, rel, name);
     const backup = [copied, moved].filter(Boolean).join(", ") || undefined;

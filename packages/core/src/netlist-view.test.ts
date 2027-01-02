@@ -17,7 +17,7 @@ const pin = (number: string, y: number) => ({ number, name: "~", type: "passive"
 const sym = (libId: string): LibSymbol => ({ libId, fields: { Reference: "A", Value: "x" }, power: "none", unitCount: 1, pinNames: { offset: 0, hidden: false }, pinNumbersHidden: false, pins: [pin("1", 3.81), pin("2", -3.81)], graphics: [] });
 function cell(): Engine {
   const p = {
-    schemaVersion: 32, name: "sys", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "sys", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { [SHEET]: { file: SHEET, uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as unknown as Project;
   return new Engine(p, host());

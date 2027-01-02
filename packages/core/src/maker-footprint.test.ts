@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import { Engine } from "./engine.ts";
 import { genericLibrary } from "./generic-library.ts";
-import { standAlike } from "./footprint-compare.ts";
 import { footprintLandInput, footprintSource } from "./cell-output.ts";
 import { LibraryCell, placeCell } from "./library.ts";
 import { makerFootprint, type MakerResult } from "./maker-footprint.ts";
@@ -121,29 +120,6 @@ describe("the maker's pads (D0556)", () => {
     const ep = at({ page: 1, body: { L: 2, W: 2 }, land: { C: 2, Y: 0.6, X: 0.3, X2: 0.9, Y2: 1.6 }, leads: { rows: 1, ep: true } });
     expect(ep.notes).toEqual([expect.stringContaining("four solder paste openings by Qixi's rule"), expect.stringMatching(/^Pad 3 has no pin/)]);
     expect(placeCell({ name: "fam" }, LibraryCell.parse({ ...c, views: cell(entry).views })).footprintNotes).toEqual(whole.notes);
-  });
-
-  it("slots and holes: a USB-C socket (TYPE-C-31-M-12, Korean Hroparts Elec, drawing A of 2020-12-08)", () => {
-    const entry = {"page": 1, "pads": [{"number": "A1", "x": -3.2, "y": -3.675, "w": 0.6, "h": 1.14}, {"number": "B12", "x": -3.2, "y": -3.675, "w": 0.6, "h": 1.14}, {"number": "A4", "x": -2.4, "y": -3.675, "w": 0.6, "h": 1.14}, {"number": "B9", "x": -2.4, "y": -3.675, "w": 0.6, "h": 1.14}, {"number": "B8", "x": -1.75, "y": -3.675, "w": 0.3, "h": 1.14}, {"number": "A5", "x": -1.25, "y": -3.675, "w": 0.3, "h": 1.14}, {"number": "B7", "x": -0.75, "y": -3.675, "w": 0.3, "h": 1.14}, {"number": "A6", "x": -0.25, "y": -3.675, "w": 0.3, "h": 1.14}, {"number": "A7", "x": 0.25, "y": -3.675, "w": 0.3, "h": 1.14}, {"number": "B6", "x": 0.75, "y": -3.675, "w": 0.3, "h": 1.14}, {"number": "A8", "x": 1.25, "y": -3.675, "w": 0.3, "h": 1.14}, {"number": "B5", "x": 1.75, "y": -3.675, "w": 0.3, "h": 1.14}, {"number": "B4", "x": 2.4, "y": -3.675, "w": 0.6, "h": 1.14}, {"number": "A9", "x": 2.4, "y": -3.675, "w": 0.6, "h": 1.14}, {"number": "B1", "x": 3.2, "y": -3.675, "w": 0.6, "h": 1.14}, {"number": "A12", "x": 3.2, "y": -3.675, "w": 0.6, "h": 1.14}, {"number": "S1", "x": -4.325, "y": -3.105, "w": 1.1, "h": 2.2, "slot": {"w": 0.6, "h": 1.7}}, {"number": "S1", "x": 4.325, "y": -3.105, "w": 1.1, "h": 2.2, "slot": {"w": 0.6, "h": 1.7}}, {"number": "S1", "x": -4.325, "y": 1.075, "w": 1.1, "h": 1.9, "slot": {"w": 0.6, "h": 1.4}}, {"number": "S1", "x": 4.325, "y": 1.075, "w": 1.1, "h": 1.9, "slot": {"w": 0.6, "h": 1.4}}], "holes": [{"x": -2.89, "y": -2.605, "d": 0.6}, {"x": 2.89, "y": -2.605, "d": 0.6}], "differs": "0.25 mm of copper around the shell slots (the maker draws 0.15), for JLCPCB's limits", "body": {"L": 8.94, "W": 7.35}};
-    const numbers = [...new Set(entry.pads.map((p) => p.number))];
-    const at = (maker: unknown) => makerFootprint("fam", LibraryCell.parse({ ...cell(maker), symbol: { ...IC.symbol, pins: numbers.map((number) => ({ ...IC.symbol.pins[0]!, number, name: "~" })) } }), "SOD-123FL");
-    const no = (over: object) => { const r = at({ ...entry, ...over }); return r.asked ? r.why : "not asked"; };
-    const r = ok(at(entry)), front = r.footprint.pads.filter((p) => p.number === "S1" && p.y > 0);
-    expect(front).toEqual([-4.325, 4.325].map((x) => ({ number: "S1", x, y: 1.075, w: 1.1, h: 1.9, shape: "oval", layers: ["*.Cu", "*.Mask"], drill: { w: 0.6, h: 1.4 } })));
-    expect(r.footprint.holes).toEqual([{ x: -2.89, y: -2.605, d: 0.6 }, { x: 2.89, y: -2.605, d: 0.6 }]);
-    // Said, since it isn't the maker's: in the notes and in the footprint's own description.
-    expect(r.notes).toEqual([expect.stringMatching(/^Not as the maker draws it: 0\.25 mm/)]);
-    expect(r.footprint.description).toMatch(/but 0\.25 mm of copper/);
-    // Silkscreen stays clear of the slots' copper.
-    for (const l of r.footprint.lines) for (const p of front) expect(Math.abs(l.a.x - p.x) < p.w / 2 && Math.min(l.a.y, l.b.y) < p.y + p.h / 2 && Math.max(l.a.y, l.b.y) > p.y - p.h / 2).toBe(false);
-    // Shared pads don't hide which way round it stands; a mirrored one and one turned by half don't pass.
-    const pads = r.footprint.pads, turned = (x: number, y: number) => pads.map((p) => ({ ...p, x: x * p.x, y: y * p.y }));
-    expect([standAlike(pads, turned(1, 1.05)), standAlike(pads, turned(-1, 1)), standAlike(pads, turned(-1, -1))]).toEqual([true, false, false]);
-    const slot = (w: number, h: number) => entry.pads.map((p) => (p.number === "S1" ? { ...p, slot: { w, h } } : p));
-    expect(no({ pads: slot(1.1, 1.4) })).toBe("the hole in pad S1 leaves no copper around it");
-    expect(no({ holes: [{ x: -2.89, y: -2.9, d: 0.6 }] })).toMatch(/^the hole at -2\.89, -2\.9 is 0 mm from pad A1$/);
-    // Two contacts share a pad only when it is the same pad.
-    expect(no({ pads: entry.pads.map((p) => (p.number === "B12" ? { ...p, x: -3.1 } : p)) })).toBe("pads A1 and B12 are 0 mm apart");
   });
 
   it("placing takes the maker's, or KiCad's when asked for or when the maker's aren't complete", () => {

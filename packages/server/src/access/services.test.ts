@@ -526,7 +526,7 @@ describe("the page", () => {
     const el = () => ({ textContent: "", hidden: false, disabled: false, focus: () => undefined, onclick: undefined as (() => void) | undefined });
     const parts: Record<string, ReturnType<typeof el>> = {};
     const location = { hash: "", pathname: "/sign-in", search, origin: ORIGIN, replace: (x: string) => (to = x) };
-    const run = new Function("document", "location", "history", "sessionStorage", "addEventListener", "fetch", /<script nonce[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!);
+    const run = new Function("document", "location", "history", "sessionStorage", "addEventListener", "fetch", /<script[^>]*>([\s\S]*)<\/script>/.exec(html)![1]!);
     run({ getElementById: (id: string) => (parts[id] ??= el()), querySelectorAll: () => [] }, location, { replaceState: () => undefined }, { getItem: () => wanted, removeItem: () => undefined }, () => undefined, undefined);
     return to;
   };
@@ -744,7 +744,7 @@ describe("the phone's app, with the phone's own browser", () => {
     expect(there.leaked(r.body + code)).toEqual([]);
   });
   it("every browser gets the address that only our app is given, Apple's too: there any app could claim the plain one", async () => {
-    const body = appLeavesPage("", { of: ORIGIN, pass: "a-B_9" }), script = /<script nonce[^>]*>([\s\S]*)<\/script>/.exec(body)![1]!, at = `://signed-in/?of=${encodeURIComponent(ORIGIN)}&pass=a-B_9`;
+    const body = appLeavesPage("", { of: ORIGIN, pass: "a-B_9" }), script = /<script[^>]*>([\s\S]*)<\/script>/.exec(body)![1]!, at = `://signed-in/?of=${encodeURIComponent(ORIGIN)}&pass=a-B_9`;
     const goes = (userAgent: string) => {
       const went: string[] = [], b = { onclick: () => {}, click: () => b.onclick() };
       new Function("document", "history", "sessionStorage", "location", "navigator", script)({ getElementById: () => b }, { replaceState: () => {} }, { removeItem: () => {} }, { assign: (x: string) => went.push(x) }, { userAgent });

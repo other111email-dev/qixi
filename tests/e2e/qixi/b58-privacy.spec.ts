@@ -53,6 +53,7 @@ test("signed in: from Your account", async () => {
   await p.goto(q!.invite("Mei", "editor"));
   await p.getByRole("button", { name: "Sign in as Mei" }).click();
   // The rules first (Q0590): b60-agree.spec.ts.
+  await p.getByRole("region", { name: "The rules" }).evaluate((b) => b.scrollTo(0, b.scrollHeight));
   await p.getByRole("button", { name: "Agree" }).click();
   await expect(p.locator(".conn-live").first()).toBeAttached({ timeout: 90_000 });
   await p.getByRole("button", { name: "Settings", exact: true }).click();

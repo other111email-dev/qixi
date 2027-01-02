@@ -34,7 +34,7 @@ export function dividerProject(values: { R1?: string; R2?: string } = {}): Proje
     ["TP1", "Connector:TestPoint", "TP", ["VREF"]],
   ];
   return {
-    schemaVersion: 32, name: "divider", rootFile: "divider.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "divider", rootFile: "divider.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       "divider.kicad_sch": {
         file: "divider.kicad_sch", uuid: "root",

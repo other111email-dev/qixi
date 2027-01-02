@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, useContext } from "react";
 import { type BodyTreeView, type Interface, type NamedRef } from "@niulang/core";
 import { safetyOf, useViewCubeShown, boxText, TOGETHER, JustAdd, openAccount, ownerPicks, aiName, askBeforeClose, noteHint, CHOOSE, noAiWords, looksOnly, ModelSettingsForm, CameraCapture, Chat, isOwner, lazyPanel, PhoneRows, useChatAi, useNoSpeech, typingIn, Explorer, type FileEntry, KB_ROOT_NAME, kbRootDetail, type InkStore, Markdown, MicButton, useClearTalk, PanelInkTarget, type SlashCommand, touchScreen, useTalkKey, useVoice, voiceFailed, useWebcam, Whiteboard, type WhiteboardStore, beginTalk, createTalkInsert, deliverRelease, finishTalk, talkAutoSend } from "@qixi/workbench";
 import { said } from "@zhinu/core/words";
-import { isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
+import { cellNameOf, isJsonlFile, jsonlToMarkdown, type SessionClient, showCombo, type VoiceStatus, type SpokenWord } from "@zhinu/core";
 import { useKeymap } from "./keys.tsx";
 import { useAddons } from "./use-addons.ts";
 import { chatStore, niulangChatHost, niulangCommands, niulangChatInk } from "./chat.ts";
@@ -46,7 +46,8 @@ import { camTick, type CamTick, useCamTick, useValue } from "./view-stores.ts";
 import { PointersIn3d } from "./people-pointers.tsx";
 import { type Highlight, type MarkerSpec, Viewer, type ViewerCamera } from "@qixi/view3d/viewer";
 import { makeHighlights } from "./make-open.ts";
-import { onBreadboard } from "./workspace-rows.ts";
+import { openInZhinu } from "./other-app.ts";
+import { onBreadboard, opensHere } from "./workspace-rows.ts";
 import { useFirstPicture } from "./wired/first-picture.ts";
 import { useSlicer } from "./slicer-open.ts";
 // The breadboard and its run on the 3D view (Niulang 0257): loads when a window first shows one.
@@ -912,6 +913,11 @@ export function ExplorerPanel() {
             return;
           }
           showPanel(`file:${f.path}`, { path: f.path });
+        }}
+        onOpenCell={(at) => {
+          const item = now.current.items.find((i) => i.dir === at);
+          if (item && opensHere(item)) return void (now.current.open(item.id), showPanel("view"));
+          void openInZhinu((m, p) => now.current.client.call(m as never, p as never) as Promise<unknown>, item ?? { dir: at, title: cellNameOf(at) }, now.current.setError);
         }}
       />
   ), [files, dir]);

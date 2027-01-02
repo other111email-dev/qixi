@@ -90,8 +90,8 @@ describe("stand-ins and the model library (no ngspice needed)", () => {
     expect(r.model.usable).toBe(false);
     expect(r.model.status).toMatch(/not validated/);
     // Q0020: no cell has the part number, so a new cell in the own library holds it, as its `agent` entry.
-    const side = join(WS, "libraries/parts/1N4148/views/models/agent/entry.json");
-    expect(existsSync(join(WS, "libraries/parts/1N4148/views/models/agent/agent.lib"))).toBe(true);
+    const side = join(WS, "libraries/parts/1N4148.cell/views/models/agent/entry.json");
+    expect(existsSync(join(WS, "libraries/parts/1N4148.cell/views/models/agent/agent.lib"))).toBe(true);
     expect(existsSync(join(WS, SIM_MODELS_DIR))).toBe(false);
     expect(r.message).toMatch(/new cell libraries\/parts\/1N4148/);
     const doc = JSON.parse(readFileSync(side, "utf8"));
@@ -229,7 +229,7 @@ describe.skipIf(!ngspice.available)(`model checks with ${ngspice.version ?? "ngs
     expect(w).toMatch(/FITTED \(not from the datasheet\): is, n/);
     expect(w).toMatch(/now the default/);
     expect(await run("sim_model_list", { part: "1N914" })).toMatch(/model:parts-1n914:agent: 1N914, subckt D1N4148Z\(a k\): checks pass, default, unverified/);
-    expect(await run("sim_model_list", { cell: "parts-1n914" })).toMatch(/Cell parts-1n914 \(libraries\/parts\/1N914\): 1 model entry: agent \(default\) \[electrical, spice, agent, validated\]/);
+    expect(await run("sim_model_list", { cell: "parts-1n914" })).toMatch(/Cell parts-1n914 \(libraries\/parts\/1N914\.cell\): 1 model entry: agent \(default\) \[electrical, spice, agent, validated\]/);
     expect(await run("sim_model_validate", { id: "1N914", make_default: false })).toMatch(/✓ vf \(forward voltage, V\)/);
     c.close();
   });

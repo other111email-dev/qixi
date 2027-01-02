@@ -20,7 +20,7 @@
  * engine. v1 and v2 connections get the full project as before.
  */
 import type { RealStep } from "./make-real.ts";
-import type { Board, BoardKey, DrcReport, DrcWaiver, LvsReport, ReadReport } from "@zhinu/board";
+import type { Board, BoardKey, DrcReport, DrcWaiver, LvsReport } from "@zhinu/board";
 import type { LayoutReview } from "./layout-review.ts";
 import type { Patch } from "immer";
 import type { CommandCall, DispatchResult } from "./engine.ts";
@@ -203,6 +203,10 @@ export interface ProjectInfo {
   /** The item it is about (its board or top assembly), by folder name. */
   main?: string;
   items: string[];
+  /** Its cells' folders from the knowledge base's top, in the order of `items`: a cell may be in folders of one's own (Qixi Q0577; optional and additive). */
+  dirs?: string[];
+  /** A cell that stands by itself under projects/: `folder` is the cell's own (Q0577; optional and additive). */
+  lone?: true;
   /** Its cells' ids, in the order of `items` (Qixi Q0084; optional and additive). */
   cells?: string[];
   /** Where people sign in (Q0074; optional and additive): who made it, if known. */
@@ -1189,8 +1193,8 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
       library?: { basic: string[]; preferred: string[]; extended: string[]; unknown: string[]; noStock: string[] };
     };
   };
-  /** Review the design's routed board against its knowledge (D0095); `show` (default) replaces the "layout-review" overlays with the findings, attributed to the caller. `reading` (D0596): also whether a person can read the board (names by their parts, rows in line), in the text and as `reading`; never as overlays. */
-  "layout.review": { params: { show?: boolean; reading?: boolean }; result: { review: LayoutReview; text: string; overlays: number; reading?: ReadReport } };
+  /** Review the design's routed board against its knowledge (D0095); `show` (default) replaces the "layout-review" overlays with the findings, attributed to the caller. */
+  "layout.review": { params: { show?: boolean }; result: { review: LayoutReview; text: string; overlays: number } };
   /**
    * Expand a schematic sketch's blocks into sub-circuits by plain code (block templates, D0133), one
    * proposal change per block. A person's request runs as Zhinü's own builder for them. `pace` (ms)

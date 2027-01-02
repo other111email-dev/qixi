@@ -16,7 +16,6 @@ import { writeKnowledgeFile } from "@zhinu/kb";
 import { FMEA_KIND, fmeaId, hasJudgement } from "./fmea.ts";
 import { fmeaCommands, foldFaultNote } from "./fmea-commands.ts";
 import { autoplaceFields } from "./autoplace.ts";
-import { showTexts } from "./shown-texts.ts";
 import { powerNamesToMove } from "./text-clear.ts";
 import { applyPatches, current, type Draft, enablePatches, type Patch, produceWithPatches } from "immer";
 import { z } from "zod";
@@ -260,7 +259,7 @@ function replaceFields(draft: Draft<Project>, s: Draft<Project>["sheets"][string
 
 /** Edits after which a power symbol's net name may have to step aside (D0584): drawing and moving, never an import. */
 const MAKES_ROOM: ReadonlySet<string> = new Set([
-  "symbol.place", "libraries.place", "symbol.move", "symbol.transform", "symbol.rotate", "symbol.mirror", "symbol.autoplaceFields", "symbol.showTexts",
+  "symbol.place", "libraries.place", "symbol.move", "symbol.transform", "symbol.rotate", "symbol.mirror", "symbol.autoplaceFields",
   "objects.move", "objects.drag", "objects.rotate", "wire.add", "bus.add", "busEntry.add", "bus.unfold", "label.add", "label.move", "label.transform", "sheet.add",
 ]);
 /** Part of the same step, so one undo takes both back; the symbol isn't marked as changed by this person (only its text stepped aside). */
@@ -920,27 +919,6 @@ export const commands = {
       ctx.touched(a.uuid);
     },
   } satisfies CommandDef<{ uuid: string; name: string; at: Point; partAt?: Point | undefined }>,
-
-  /**
-   * Show or hide texts of parts on the sheet (D0600): any field they carry ("Value", "Footprint", "MPN", the person's
-   * own). A part without the field is left as it is; what a field says never changes.
-   */
-  "symbol.showTexts": {
-    args: z.object({ uuids: z.array(Uuid).min(1), show: z.record(z.string().min(1).max(100), z.boolean()) }),
-    apply(d, a, ctx) {
-      const want = new Set(a.uuids), found = new Set<string>();
-      for (const doc of Object.values(d.sheets)) for (const s of doc.symbols) {
-        if (!want.has(s.uuid)) continue;
-        found.add(s.uuid);
-        const next = JSON.parse(JSON.stringify(current(s))) as SymbolInstance;
-        if (!showTexts(next, current(doc).libSymbols[s.libId] as LibSymbol | undefined, a.show)) continue;
-        s.fieldStyles = next.fieldStyles;
-        ctx.touched(s.uuid);
-      }
-      const gone = a.uuids.find((u) => !found.has(u));
-      if (gone) throw new CommandError(`No part ${gone}`);
-    },
-  } satisfies CommandDef<{ uuids: string[]; show: Record<string, boolean> }>,
 
   /**
    * Show a part's connector pins as their contacts on this sheet, or one square each again (D0508: Show contacts /

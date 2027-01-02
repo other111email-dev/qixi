@@ -285,14 +285,14 @@ Cited in code as Q0001. 181 records.
 - **Q0580** The class JLC gives a part (Basic, Preferred, Extended) is data of each part number and a filter in the Library window; the JLC library is a flat list of cells — accepted
 - **Q0583** The datasheet view aims to hold every fact of the maker's datasheet, and lists each page, table and figure as taken or not taken, with why — accepted
 - **Q0584** People on one cell see each other's pointers in every drawing and 3D window, on the same spot of the thing itself — proposed
+- **Q0585** How .cell folders, free project folders and the two public libraries are built (knowledge base schema 22) — proposed
 - **Q0590** What is deleted in a private knowledge base on a server is erased after 30 days; the privacy page and the rules are short, from 13 on, agreed to once at the first sign-in, and Setup and GitHub say "at your own risk" — proposed
 - **Q0591** Drawings, what was pointed at, and pictures reach one's own agent with the words — proposed
-- **Q0592** Agents write down what they design, by themselves and without a word about it — proposed
-- **Q0599** The sign-in page and the rules at the first sign-in have the night of qixi.app behind them, and the rules are one page without a lock — proposed
+- **Q0598** The views shown of a cell are the folders it has, and one list says what they are called — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 500 records.
+Cited in code as D0001 (or Zhinü D0001). 495 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -789,11 +789,6 @@ Cited in code as D0001 (or Zhinü D0001). 500 records.
 - **D0585** Swapping a placed part keeps its value, takes every unit and leaves wires straight — proposed
 - **D0586** Highlight net: a button that lights a whole net and joins its pieces with curved lines — proposed
 - **D0587** A run opens by its names, and only the signals shown are sent — proposed
-- **D0596** review_layout also says where a person can't read the board — proposed
-- **D0597** Agents find, change and delete what is drawn on a board, turn texts, and say how a via is covered — proposed
-- **D0598** An agent simulates in the background; it opens a plot on the person's screen once there is a result to look at, or when asked — proposed
-- **D0599** Every simulation run is compared with the limits in the parts' datasheet records — proposed
-- **D0600** Any text a part carries can be shown or hidden on the schematic, mostly by asking — proposed
 
 ### Niulang (mechanical CAD)
 

@@ -55,8 +55,8 @@ test("sign in by link, invite a viewer, what they get, sign them out", async ({ 
   stranger.on("response", (r) => asked.push(`${r.status()} ${new URL(r.url()).pathname}`));
   await stranger.goto(BASE);
   await expect(stranger.getByRole("heading", { name: "Sign in to Qixi" })).toBeVisible();
-  // The page and its night sky (Q0599), which everybody gets: no bundle, no source files.
-  expect(asked.filter((a) => a.startsWith("200") && !/^200 \/night\/[a-z-]+\.(js|png)$/.test(a))).toEqual([]);
+  // The page alone: no bundle, no source files.
+  expect(asked.filter((a) => a.startsWith("200"))).toEqual([]);
   expect((await stranger.request.get(`${BASE}/src/main.tsx`)).status()).toBe(401);
   await both(stranger, "1-not-signed-in");
 

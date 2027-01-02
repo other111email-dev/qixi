@@ -24,7 +24,7 @@ const agent: Actor = { kind: "agent", id: "chat-1", model: "claude-opus-5-5", pr
 type S = Methods & NiulangSessionMethods;
 const join_ = (url: string, a: Actor) => connectSession<S>(url, a, WebSocket as never);
 const { id: _id, ...plate } = rectangleSketch({ id: "x", width: 40, height: 20, holes: [{ center: [5, 10], diameter: 4 }] });
-const HINGE = "projects/hinge/hinge";
+const HINGE = "projects/hinge/hinge.cell";
 const end = (instance: string, ref: string) => ({ instance, ref });
 
 describe("undo your own: assemblies, mates, keep, limits, notes, measurements, clash settings (D0117)", () => {
@@ -146,9 +146,9 @@ describe("undo your own: assemblies, mates, keep, limits, notes, measurements, c
   it("an intent note, a kept measurement and the clash tolerance are each undone", async () => {
     await b.call("niulang.intent.add", { about: ["plate-a"], kind: "intent", text: "the pin goes through here", words: "pin goes here" });
     // A part's intent is in its 3D view's knowledge (e18: the lowest level that holds it).
-    expect(knowledgeTextAt(join(dir, "projects/plate-a/plate-a/knowledge/knowledge.jsonl")).trim().split("\n").map((l) => JSON.parse(l) as { text?: string }).filter((f) => f.text).map((f) => f.text)).toEqual(["the pin goes through here"]); // Qixi Q0012
+    expect(knowledgeTextAt(join(dir, "projects/plate-a.cell/knowledge/knowledge.jsonl")).trim().split("\n").map((l) => JSON.parse(l) as { text?: string }).filter((f) => f.text).map((f) => f.text)).toEqual(["the pin goes through here"]); // Qixi Q0012
     expect(await b.call("niulang.undo", {})).toMatchObject({ text: "Undid: noted an intent: the pin goes through here (you)" });
-    expect(existsSync(join(dir, "projects/plate-a/plate-a/knowledge/knowledge.jsonl"))).toBe(false);
+    expect(existsSync(join(dir, "projects/plate-a.cell/knowledge/knowledge.jsonl"))).toBe(false);
 
     const m = await b.call("niulang.measure", { item: "plate-a", a: { ref: "Pad 1 side hole1" }, show: true });
     expect(m.kept).toBeDefined();

@@ -205,8 +205,8 @@ const csv = (k: number) => ["time (s),v [V]", ...Array.from({ length: 41 }, (_, 
 test("b15 + b16: F fits after opening with no click; Open… › Cells shows a cell's runs at once, points under ▸, Plot all", async ({ page }) => {
   const cl = await connect();
   const tag = Date.now().toString(36);
-  const cellDir = `projects/b33x2-${tag}/b33x2-runs-${tag}`;
-  const emptyDir = `projects/b33x2-${tag}/b33x2-empty-${tag}`;
+  const cellDir = `projects/b33x2-${tag}/b33x2-runs-${tag}.cell`;
+  const emptyDir = `projects/b33x2-${tag}/b33x2-empty-${tag}.cell`;
   dirs.push(`projects/b33x2-${tag}`);
   put(`${emptyDir}/views/schematic/schematic.jsonl`, "");
   put(`${cellDir}/views/schematic/schematic.jsonl`, "");
@@ -321,7 +321,7 @@ test("b15 + b16: F fits after opening with no click; Open… › Cells shows a c
 test("b15 review: a Plot an agent (or a restored layout) opens takes no focus and no keys", async ({ page }) => {
   await connect();
   const tag = Date.now().toString(36);
-  const cellDir = `projects/b33x2-${tag}/b33x2-agent-${tag}`;
+  const cellDir = `projects/b33x2-${tag}/b33x2-agent-${tag}.cell`;
   dirs.push(`projects/b33x2-${tag}`);
   put(`${cellDir}/views/schematic/schematic.jsonl`, "");
   const run = `${cellDir}/views/simulation/runs/2026-12-01_09-00-00`;

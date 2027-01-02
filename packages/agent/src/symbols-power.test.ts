@@ -31,7 +31,7 @@ const plusRail = (name: string): LibSymbol => ({
 function session(prefs: { symbolStyle?: SymbolStyle } = {}) {
   let n = 0;
   const project: Project = {
-    schemaVersion: 32, name: "t", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { [SHEET]: { file: SHEET, uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as Project;
   const e = new Engine(project, { now: () => "2026-11-27T12:00:00Z", newId: () => `id-${++n}` });

@@ -126,7 +126,7 @@ function deep(levels: number, wide: number): Project {
       sheets: k + 1 < levels ? Array.from({ length: wide }, (_, i) => ({ uuid: `b${k}-${i}`, name: k + 1 === levels - 1 ? `bitcell_${i}` : `level${k + 1}_${i}`, file: `L${k + 1}.kicad_sch`, pins: [], at: { x: i, y: 0 }, size: { x: 1, y: 1 } })) : [],
     };
   }
-  return { schemaVersion: 32, name: "top", rootFile: "L0.kicad_sch", sheets, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {} } as unknown as Project;
+  return { schemaVersion: 31, name: "top", rootFile: "L0.kicad_sch", sheets, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {} } as unknown as Project;
 }
 
 describe("the deep-hierarchy guard (d4, D0469)", () => {

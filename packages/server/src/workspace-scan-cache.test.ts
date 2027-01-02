@@ -30,7 +30,7 @@ function kb(names: string[]) {
 function design(root: string, folder: string, name: string, body = "") {
   const dir = join(root, "projects", folder, folder, "views", "schematic");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "schematic.jsonl"), `${JSON.stringify({ kind: "schematic", schemaVersion: 32, name, root: `${folder}.kicad_sch` })}\n${body}`);
+  writeFileSync(join(dir, "schematic.jsonl"), `${JSON.stringify({ kind: "schematic", schemaVersion: 31, name, root: `${folder}.kicad_sch` })}\n${body}`);
   return dir;
 }
 
@@ -42,6 +42,15 @@ describe("scanWorkspace's kept reads (batch 41 z1)", () => {
     expect(scanCacheSize(root)).toBe(3);
     expect(scanWorkspace(root)).toEqual(first);
     expect(scanCacheSize(root)).toBe(3);
+  });
+
+  it("finds a cell in a folder of one's own, whatever that is called (Qixi Q0577)", () => {
+    const root = kb([]);
+    for (const at of ["projects/robot/board/main.cell", "projects/sim/filter.cell"]) {
+      mkdirSync(join(root, at, "views/schematic"), { recursive: true });
+      writeFileSync(join(root, at, "views/schematic/schematic.jsonl"), `${JSON.stringify({ kind: "schematic", schemaVersion: 31, name: "x", root: "x.kicad_sch" })}\n`);
+    }
+    expect(scanWorkspace(root).map((d) => d.id).sort()).toEqual(["my/filter", "my/main"]);
   });
 
   it("sees a changed design (its name in the header) at the next scan", () => {

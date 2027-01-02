@@ -29,8 +29,7 @@ import type { Board } from "@zhinu/board";
 import { incoming, KB_LOCAL_CELLS, view3dFileFor, type KbIndex, type KbNode, type KbPlugin, legacyViews, type PluginContribution, readCellReadme, VIEWS_DIR } from "@zhinu/kb";
 import { kicadStub, listFiles, type OpenedKb, openKb, readConfig } from "@zhinu/kb-host";
 import { zhinuPlugins } from "@zhinu/kb-zhinu";
-// Only the board reader: the package's index brings the Altium, OrCAD and PADS readers into the read worker too.
-import { importKicadPcb } from "@zhinu/kicad-io/pcb";
+import { importKicadPcb } from "@zhinu/kicad-io";
 
 import { isView3dFile, readNodeMap } from "./view-store.ts";
 import { isKnowledgeFile, KNOWLEDGE_MAP_FILES, readKnowledgeMap } from "./knowledge-file.ts";

@@ -4,9 +4,8 @@
  * `layout.route.*` and `layout.edit` methods (D0004); an agent's tracks are proposals the person keeps or
  * drops (D0041), and the autorouter's result is always a proposal. Registered under the "layout" add-on.
  */
-import { collectDrcItems, poly, type Layout, type NmPoint, type PlaceOp, routeItems, tentingWords, unroutedNets, unrouteOps } from "@zhinu/board";
+import { collectDrcItems, poly, type Layout, type NmPoint, type PlaceOp, routeItems, unroutedNets, unrouteOps } from "@zhinu/board";
 import { z } from "zod";
-import { TENTED, tentedSides } from "./layout-edit-tools.ts";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
 const tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, run: (args: z.infer<z.ZodObject<S>>, ctx: ToolContext) => Promise<string>): ToolDef => ({
@@ -81,15 +80,14 @@ export const ROUTE_TOOLS: ToolDef[] = [
   tool(
     "add_route_via",
     "Put a through via on the open cell's layout at a point (mm), on a net, at the net's via size from the rules. A proposal unless the person lets you edit directly.",
-    { at: z.object({ x: z.number(), y: z.number() }), net: z.string().nullable(), tented: TENTED, why: z.string() },
-    async ({ at: p, net, tented: want, why }, ctx) => {
+    { at: z.object({ x: z.number(), y: z.number() }), net: z.string().nullable(), why: z.string() },
+    async ({ at: p, net, why }, ctx) => {
       const db = await board(ctx);
       const rules = await ctx.call("layout.route.rules", { net });
       if (!rules.via) throw new Error("Vias are for boards and package substrates; on an IC cell draw the cut shape on its via layer");
       const cu = db.technology.layers.filter((l) => l.role === "conductor").sort((x, y) => x.order - y.order).map((l) => l.id);
-      const tented = tentedSides(want, db);
-      const r = await ctx.call("layout.edit", { ops: [{ op: "add_via", via: { at: { x: nm(p.x), y: nm(p.y) }, net, diameter: rules.via.diameter, drill: rules.via.drill, from: cu[0]!, to: cu[cu.length - 1]!, tented } }], why });
-      return `${r.text}\nIt is ${tentingWords(tented)}.${r.proposal ? `\nProposed (${r.proposal}).` : ""}`;
+      const r = await ctx.call("layout.edit", { ops: [{ op: "add_via", via: { at: { x: nm(p.x), y: nm(p.y) }, net, diameter: rules.via.diameter, drill: rules.via.drill, from: cu[0]!, to: cu[cu.length - 1]!, tented: [] } }], why });
+      return `${r.text}${r.proposal ? `\nProposed (${r.proposal}).` : ""}`;
     },
   ),
   tool(

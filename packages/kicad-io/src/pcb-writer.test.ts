@@ -12,7 +12,7 @@ const sym = (uuid: string, ref: string, path: string, fp: string, libId = "Conne
 const sheet = (file: string, uuid: string, symbols: unknown[], sheets: unknown[] = []) => ({ file, uuid, libSymbols: {}, symbols, wires: [], junctions: [], noConnects: [], labels: [], sheets, buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } });
 
 const project = {
-  schemaVersion: 32, name: "t", rootFile: "t.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+  schemaVersion: 31, name: "t", rootFile: "t.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
   sheets: {
     "t.kicad_sch": sheet("t.kicad_sch", "ROOT", [sym("u-j1", "J1", "/ROOT", "Test:TwoPin"), sym("u-j2", "J2", "/ROOT", "")], [{ uuid: "SH", name: "io", file: "io.kicad_sch", pins: [], at: { x: 0, y: 0 }, size: { x: 0, y: 0 } }]),
     "io.kicad_sch": sheet("io.kicad_sch", "IO", [sym("u-p1", "P1", "/ROOT/SH", "Missing:Thing")]),

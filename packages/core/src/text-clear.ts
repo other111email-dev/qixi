@@ -12,7 +12,6 @@ import { type Box, libSymbolBox, overlaps } from "./bounds.ts";
 import { symbolTransform } from "./geometry.ts";
 import type { Point, SheetDoc, SymbolInstance } from "./model.ts";
 import { isPowerFlag } from "./power-nets.ts";
-import { shownText } from "./shown-texts.ts";
 import { BoxGrid } from "./spatial.ts";
 
 export const shrink = (b: Box, d: number): Box => ({ min: { x: b.min.x + d, y: b.min.y + d }, max: { x: b.max.x - d, y: b.max.y - d } });
@@ -70,7 +69,7 @@ const around = (bs: readonly Box[]): Box => ({
 /** A line that only touches a name is in its way too: stricter than the check, which finds one that runs through it. */
 const lineShape = (w: Seg): Shape => ({ box: around([{ min: w.a, max: w.a }, { min: w.b, max: w.b }]), covers: (t) => segmentCrosses(w.a, w.b, shrink(t, -0.1)) });
 const boxShape = (b: Box, by: number): Shape => ({ box: b, covers: (t) => overlaps(shrink(b, by), shrink(t, 0.15)) });
-const textBoxes = (s: SymbolInstance, styles = s.fieldStyles): Box[] => Object.entries(styles).flatMap(([n, f]) => (!f.style.hidden && s.fields[n] ? [fieldBox(s, f, shownText(n, s.fields[n]!))] : []));
+const textBoxes = (s: SymbolInstance, styles = s.fieldStyles): Box[] => Object.entries(styles).flatMap(([n, f]) => (!f.style.hidden && s.fields[n] ? [fieldBox(s, f, s.fields[n]!)] : []));
 /** A part covers a text with its drawing and with its own visible texts. */
 function symbolShape(doc: SheetDoc, s: SymbolInstance): Shape {
   const lib = doc.libSymbols[s.libId];

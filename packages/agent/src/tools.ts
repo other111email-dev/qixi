@@ -5,7 +5,7 @@
  * errors. Every change goes through the session's command API and carries
  * the agent's identity (D0004, D0016, D0024).
  */
-import { type Actor, applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, ercMarkText, readabilityMarkText, readabilityAnchor, noteGroup, checkReadability, fieldBox, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification, alsoText, fileThereWords, type ShownTo, alike, isShown, showable, shownText } from "@zhinu/core";
+import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, ercMarkText, readabilityMarkText, readabilityAnchor, noteGroup, checkReadability, fieldBox, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification, alsoText, fileThereWords, type ShownTo } from "@zhinu/core";
 import { BOARD_DELETE_TOOLS, DELETE_TOOLS } from "./delete-tools.ts";
 import { PROJECT_COPY_TOOLS } from "./project-copy-tools.ts";
 import { z } from "zod";
@@ -33,7 +33,6 @@ import { WORKBENCH_TOOLS } from "./workbench-tools.ts";
 import { CHAT_WINDOW_TOOLS } from "./chat-tools.ts";
 import { KB_TOOLS } from "./kb-tools.ts";
 import { CHAIN_TOOLS } from "./chain-tools.ts";
-import { DOCUMENT_TOOLS, withRole } from "./document-tools.ts";
 import { KNOWLEDGE_NODE_TOOLS, otherNodesText } from "./knowledge-node-tools.ts";
 import { NOTE_TOOLS } from "./note-tools.ts";
 import { SYSTEM_TOOLS } from "./system-tools.ts";
@@ -90,8 +89,6 @@ export interface ToolContext {
    * agent runs inside the server). What the session runs for them goes through `call`, with its checks and limits.
    */
   programs?: boolean;
-  /** Who the agent is, as its changes are recorded; not said: nothing is asked of it afterwards (Qixi Q0592). */
-  me?(): Actor;
 }
 
 /** A picture a tool shows the model (D0308): models that can see get it; the text always says it in words too. */
@@ -165,7 +162,7 @@ async function moveText(ctx: ToolContext, uuid: string, ref: string, text: strin
   if (turn) throw new Error("Give turn in a call of its own: it turns the part, not its text");
   const shown = (x: typeof s) => Object.entries(x.fieldStyles).filter(([n, f]) => !f.style.hidden && x.fields[n]);
   const middle = (x: typeof s, n: string) => {
-    const b = fieldBox(x, x.fieldStyles[n]!, shownText(n, x.fields[n]!));
+    const b = fieldBox(x, x.fieldStyles[n]!, x.fields[n]!);
     return { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2 };
   };
   if (text === "auto") {
@@ -684,7 +681,7 @@ export const TOOLS: ToolDef[] = [
     // The projects too (batch 32 g5), so create_cell can put a task's cells in one.
     const projects = await ctx.call("projects.list", {}).catch(() => [] as ProjectInfo[]);
     const mine = projectOfCell(st?.designId, projects);
-    return [`Open now: ${st?.designId ?? "(none)"}${mine ? ` (project ${mine})` : ""}`, ...list.map((d) => `${d.id}  ${d.label}`), ...(projects.length ? [`Projects: ${projects.map((p) => `${p.folder}${p.title && p.title !== p.folder ? ` (${p.title})` : ""}: ${p.items.join(", ")}`).join("; ")}`] : [])].join("\n");
+    return [`Open now: ${st?.designId ?? "(none)"}${mine && !projects.find((p) => p.folder === mine)?.lone ? ` (project ${mine})` : ""}`, ...list.map((d) => `${d.id}  ${d.label}`), ...(projects.some((p) => !p.lone) ? [`Projects: ${projects.filter((p) => !p.lone).map((p) => `${p.folder}${p.title && p.title !== p.folder ? ` (${p.title})` : ""}: ${p.items.join(", ")}`).join("; ")}`] : [])].join("\n");
   }),
 
   tool("open_cell", "Open a cell to work on: in the user's window you work with, when one has a cell open (their other windows keep their own cells), else for you alone; the answer says which. A cell with only a 3D shape is shown in 3D in the person's window. Use an id from list_cells.", { id: z.string() }, async ({ id }, ctx) => {
@@ -704,7 +701,7 @@ export const TOOLS: ToolDef[] = [
     "Start a new, empty cell (no type: any can hold a schematic, a layout and 3D) and open it in the user's window you work with; the answer says when they don't see it yet. Name it the way the person said. Cells made for one task go in ONE project named for the task (\"Y harness demo\": its boards, cables and system cell), never one project per cell: give `project` on the first cell (an existing project's folder, or a new name), and the same on the next. With no `project` it goes in the open cell's project: only when it belongs to that task; say which project you used. A cell unrelated to the open one gets `project` with a new name. A cell is for everybody: when one in the project has the name this is refused and says whose it is; ask the person whether they mean that one (open_cell) or another name, and never pick a name like amp-2 for them. When you draw its circuit, name every net that carries a signal or a supply by its function (vin, vout, fb, clk, v3v3) with add_label, never left as Net-(…) (D0502).",
     {
       name: z.string(),
-      project: z.string().optional().describe('The project to put it in: an existing project\'s folder (list_cells lists them), or a new project\'s name ("Y harness demo"), made now and shared by later calls with the same name. Leave out to use the open cell\'s project.'),
+      project: z.string().optional().describe('The project to put it in: an existing project\'s folder (list_cells lists them), or a new project\'s name ("Y harness demo"), made now and shared by later calls with the same name; "robot/boards" for a folder in one. Leave out to use the open cell\'s project.'),
       library: z.string().optional().describe("Instead of a project: make it inside this knowledge base library (libraries/<library>/, D0514), e.g. a reusable circuit kept with the parts. A library part's bench: use make_testbench, which names it <part>-tb-<test>"),
     },
     async ({ name, project, library }, ctx) => {
@@ -718,10 +715,10 @@ export const TOOLS: ToolDef[] = [
       const before = await ctx.call("projects.list", {}).catch(() => [] as ProjectInfo[]);
       const st = await ctx.call("state.get", {}).catch(() => undefined);
       const asked = project?.trim();
-      const exact = asked ? before.find((p) => p.folder === asked || p.title === asked)?.folder : undefined;
+      const exact = asked ? before.find((p) => !p.lone && (p.folder === asked || p.title === asked))?.folder : undefined;
       // A new name whose folder slug is an existing project's joins that project (the "next calls with the same name" rule);
       // the answer says so plainly, so an agent that meant a new project notices (batch 32 review, Y finding 1).
-      const bySlug = asked && !exact ? before.find((p) => p.folder === cellFolderName(asked))?.folder : undefined;
+      const bySlug = asked && !exact ? before.find((p) => !p.lone && p.folder === cellFolderName(asked))?.folder : undefined;
       const existing = exact ?? bySlug;
       const openProject = asked ? undefined : projectForNew(st?.designId, before);
       const target = existing ?? asked ?? openProject;
@@ -729,14 +726,14 @@ export const TOOLS: ToolDef[] = [
       await ctx.reload?.();
       const after = await ctx.call("projects.list", {}).catch(() => [] as ProjectInfo[]);
       const inProject = projectOfCell(r.designId, after);
-      const title = after.find((p) => p.folder === inProject)?.title;
+      const made = after.find((p) => p.folder === inProject), title = made?.title;
       const where = !inProject
         ? ""
         : existing || openProject
           ? ` in project ${inProject}${title && title !== inProject ? ` (${title})` : ""}${openProject ? ", the open cell's project" : ""}${bySlug ? `. "${asked}" names the existing project ${bySlug}, so the cell joined it; for a separate project, give a name that differs` : ""}`
           : asked
             ? ` in a new project ${inProject}; give project "${inProject}" to the next cells of this task`
-            : ` in a new project ${inProject} of its own (no cell of theirs was open in a project). For more cells of this task, give project "${inProject}"`;
+            : `, straight under projects/ (no cell of theirs was open in a project). For more cells of one task, give them all one \`project\` name`;
       return `Created${r.shown?.window === false ? "" : " and opened"} "${name}" (${r.designId})${where}. It's empty: place parts with place_part / place_array.${notShown(r.shown, name)}${alsoText(r)}`;
     },
   ),
@@ -2001,57 +1998,6 @@ export const TOOLS: ToolDef[] = [
   ),
 
   tool(
-    "show_texts",
-    'Choose which texts parts show on the schematic: any field they carry (Reference, Value, Footprint, MPN, LCSC, Manufacturer, an internal part number, …). This is how the person sets what the sheet shows: "hide the value on all test points" is parts ["TP*"], hide ["Value"]; "show footprint sizes on the capacitors" is parts ["C*"], show ["Footprint"] (it reads "0402", not the long library name). Only the sheet changes, never what a field says; one undo step. Without show and hide it lists what the parts show and could show.',
-    {
-      parts: z.array(z.string()).min(1).optional().describe('References, "TP*" for all that start so; leave out for every part in the cell'),
-      like: z.string().optional().describe('Instead of parts: every part of the same kind as this one, e.g. "TP1"'),
-      show: z.array(z.string()).default([]), hide: z.array(z.string()).default([]), why: z.string().optional(),
-    },
-    async ({ parts, like, show, hide, why }, ctx) => {
-      const p = await design(ctx);
-      const all = Object.values(p.sheets).flatMap((d) => d.symbols.filter((s) => d.libSymbols[s.libId]?.power === "none"));
-      const refsOf = (s: (typeof all)[number]) => [s.fields["Reference"] ?? "", ...s.annotations.map((a) => a.reference)];
-      if (parts && like) throw new Error("Give parts or like, not both");
-      let chosen = all;
-      if (like) {
-        const one = all.find((s) => refsOf(s).some((r) => r.toLowerCase() === like.toLowerCase()));
-        if (!one) throw new Error(`No part ${like}`);
-        chosen = alike(p, one);
-      } else if (parts) {
-        const hits = (w: string) => {
-          const lead = w.slice(0, -1).toLowerCase();
-          // "C*" is C1, C2…, not CN1: what follows the letters is the number.
-          return all.filter((s) => refsOf(s).some((r) => (w.endsWith("*") ? r.toLowerCase().startsWith(lead) && /^\d/.test(r.slice(lead.length)) : r.toLowerCase() === w.toLowerCase())));
-        };
-        const none = parts.filter((w) => !hits(w).length);
-        if (none.length) throw new Error(`No part ${none.join(", ")}`);
-        chosen = [...new Set(parts.flatMap(hits))];
-      }
-      if (!chosen.length) return "The cell has no parts.";
-      const carried = [...new Set(chosen.flatMap(showable))];
-      const named = (n: string) => {
-        const own = carried.find((c) => c.toLowerCase() === n.toLowerCase());
-        if (!own) throw new Error(`None of these parts has a field "${n}". They have: ${carried.join(", ")}. A new one is set with set_field first`);
-        return own;
-      };
-      const want = Object.fromEntries([...show.map((n) => [named(n), true] as const), ...hide.map((n) => [named(n), false] as const)]);
-      if (show.length + hide.length !== Object.keys(want).length) throw new Error("A text is named twice");
-      const state = (list: typeof chosen) => carried.map((n) => {
-        const has = list.filter((s) => s.fields[n]), on = has.filter((s) => isShown(s, n)).length;
-        return `${n}: ${!on ? "hidden" : on === has.length ? "shown" : `shown on ${on} of ${has.length}`}${has.length < list.length ? ` (${has.length} of ${list.length} parts have it)` : ""}`;
-      }).join("; ");
-      const count = `${chosen.length} part${chosen.length === 1 ? "" : "s"}`;
-      if (!Object.keys(want).length) return `${count}. ${state(chosen)}.`;
-      const to = chosen.filter((s) => Object.entries(want).some(([n, on]) => s.fields[n] && isShown(s, n) !== on));
-      if (!to.length) return `Nothing to change on ${count}: it is so already. ${state(chosen)}.`;
-      await dispatch(ctx, [{ type: "symbol.showTexts", args: { uuids: to.map((s) => s.uuid), show: want } }], why ?? "changed which texts show");
-      const ids = new Set(chosen.map((s) => s.uuid));
-      return `Changed ${to.length} of ${count}. ${state(Object.values((await design(ctx)).sheets).flatMap((d) => d.symbols).filter((s) => ids.has(s.uuid)))}.`;
-    },
-  ),
-
-  tool(
     "move_part",
     "Move a part (its designator and value move with it); or rotate/mirror it in place like KiCad's R / X / Y. Wires don't follow: reconnect afterwards if needed. With `text` only that text moves, its middle to `at`, and the part stays; a power symbol by its #PWR reference.",
     { ref: z.string(), at: z.object({ x: z.number(), y: z.number() }).optional(), text: z.string().optional().describe('"Reference", "Value" or another shown field; "auto" (without at) puts all its texts back beside it'), turn: z.enum(["rotateCCW", "rotateCW", "mirrorX", "mirrorY"]).optional(), why: z.string().optional() },
@@ -2410,7 +2356,6 @@ export const TOOLS: ToolDef[] = [
   ...PART_TOOLS,
   ...LIBRARY_TOOLS,
   ...CIRCUIT_TOOLS,
-  ...DOCUMENT_TOOLS,
   // Library cells edited in place and read as the Library view shows them (D0514, batch 34 k3).
   ...LIBRARY_CELL_TOOLS,
   ...MASK_TOOLS,
@@ -2437,7 +2382,7 @@ export const TOOLS: ToolDef[] = [
   // Single tools of add-ons whose list is otherwise core (D0127).
   const tag = SINGLE_TOOL_MODULES[t.name];
   return tag ? { ...t, ...tag } : t;
-}).map((t) => (t.name === "place_part" || t.name === "place_library_part" ? withRole(t) : t)); // what the part is for, said as it is placed (Qixi Q0592)
+});
 
 /** The tools to offer with these add-ons on (D0127): the core's, and those of add-ons that are on. */
 export function toolsFor(on: ReadonlySet<string>): ToolDef[] {

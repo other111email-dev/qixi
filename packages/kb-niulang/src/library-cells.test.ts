@@ -48,6 +48,9 @@ const ben: Actor = { kind: "human", id: "Ben" };
 type S = Methods & NiulangSessionMethods;
 const sketch = (w: number, h: number) => (({ id: _i, ...s }) => s)(rectangleSketch({ id: "x", width: w, height: h }));
 
+/** A library names a cell's file without the ending of its folder; on the disk it has it (Qixi Q0578). */
+const onDisk = (file: string) => file.replace("/", ".cell/");
+
 describe("bomOf (Niulang 0229)", () => {
   it("leaves out the cell's own bodies and what comes with it; counts the rest by cell", () => {
     const cells: Record<string, { title: string; partNumber?: string }> = { screw: { title: "M3 screw", partNumber: "ISO 4762 M3x8" }, phr: { title: "PHR-T2" } };
@@ -94,7 +97,7 @@ describe("a library cell's 3D and assembly views, through the session", () => {
       const phr = (await b.call("libraries.addPart", { library: "parts", name: "PHR-T2", description: "Made-up 2-pin plug housing (test part)", pins: [{ name: "1" }, { name: "2" }] })).cell;
       await b.call("libraries.addPart", { library: "parts", name: "R-NONE", pins: [{ name: "1" }, { name: "2" }] });
       const ztId = zt.id!, phrId = phr.id!;
-      const ztDir = join(dir, "libraries", "parts", "ZT-01");
+      const ztDir = join(dir, "libraries", "parts", "ZT-01.cell");
 
       // Niulang takes the library cell's id: two bodies in the cell's own 3D view.
       await b.call("niulang.feature.add", { item: ztId, feature: { feature: "pad", title: "Frame", sketch: sketch(20, 12), length: 16 } as never });
@@ -103,7 +106,7 @@ describe("a library cell's 3D and assembly views, through the session", () => {
       await b.call("niulang.feature.add", { item: phrId, feature: { feature: "pad", title: "Housing", sketch: sketch(6, 4.5), length: 6 } as never });
       expect(existsSync(join(ztDir, "views", "3d", "3d.jsonl"))).toBe(true);
       const items = await b.call("niulang.items.list", {});
-      expect(items.find((i) => i.id === ztId)!.dir).toBe("libraries/parts/ZT-01"); // nothing made in a project
+      expect(items.find((i) => i.id === ztId)!.dir).toBe("libraries/parts/ZT-01.cell"); // nothing made in a project
       expect(items.map((i) => i.id)).toEqual(expect.arrayContaining([ztId, phrId]));
       expect(items.some((i) => i.title === "R-NONE")).toBe(false); // no bodies: Zhinü's, not Niulang's
       const ztItem = items.find((i) => i.id === ztId)!;
@@ -146,11 +149,11 @@ describe("a library cell's 3D and assembly views, through the session", () => {
       // In the cell (batch 36 f1, Niulang 0234's rule), never the library's shared models/.
       expect(stored.file).toBe("ZT-01/views/3d/imported/ZT-01-3d.step");
       expect(existsSync(join(dir, "libraries", "parts", "models"))).toBe(false);
-      const step = readFileSync(join(dir, "libraries", "parts", stored.file), "utf8");
+      const step = readFileSync(join(dir, "libraries", "parts", onDisk(stored.file)), "utf8");
       expect(step).toMatch(/^ISO-10303-21/);
       expect((step.match(/PRODUCT\('/g) ?? []).length).toBeGreaterThanOrEqual(3); // frame, plunger, housing
       const out = await b.call("libraries.output", { library: "parts", cell: "ZT-01" });
-      expect(out.model3d).toMatchObject({ source: "stored", file: `libraries/parts/${stored.file}` });
+      expect(out.model3d).toMatchObject({ source: "stored", file: `libraries/parts/${onDisk(stored.file)}` });
       expect(existsSync(join(ztDir, "views", "3d", "3d.jsonl"))).toBe(true);
       expect(existsSync(asmFile)).toBe(true);
       const again = await b.call("niulang.library.add", { item: ztId });
@@ -158,7 +161,7 @@ describe("a library cell's 3D and assembly views, through the session", () => {
       expect(again.text).toMatch(/unchanged/);
       // Another 3D (a colour set): it replaces the first in the cell, the first going to the Qixi trash (restorable).
       const trashOf = (rel: string) => (existsSync(join(dir, "_kb", "local", "trash")) ? readdirSync(join(dir, "_kb", "local", "trash")) : []).filter((n) => existsSync(join(dir, "_kb", "local", "trash", n, "files", rel)));
-      const ztStepRel = `libraries/parts/${stored.file}`;
+      const ztStepRel = `libraries/parts/${onDisk(stored.file)}`;
       const first = readFileSync(join(dir, ztStepRel), "utf8");
       await b.call("niulang.colour.set", { item: ztId, colour: "red" });
       const second = await b.call("niulang.library.add", { item: ztId });
@@ -210,16 +213,16 @@ describe("a library cell's 3D and assembly views, through the session", () => {
       await expect(b.call("models3d.add", { footprint: "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", name: "phr.step", path: exp.file, source: src })).rejects.toThrow(/belongs to its library cell/);
       const rec = await b.call("models3d.add", { cell: phrId, name: "phr.step", path: exp.file, source: src });
       expect(rec).toMatchObject({ reused: false, record: { source: { kind: "niulang-from-datasheet" }, status: "candidate" } });
-      expect(lib().cells["PHR-T2"]!.views.model3d!.stored!.file).toBe(rec.record.file.replace("libraries/parts/", ""));
-      expect(JSON.parse(readFileSync(join(dir, "libraries", "parts", "PHR-T2", "views", "3d", "model3d-source.json"), "utf8"))).toMatchObject({ source: { kind: "niulang-from-datasheet" } });
+      expect(lib().cells["PHR-T2"]!.views.model3d!.stored!.file).toBe(rec.record.file.replace("libraries/parts/", "").replace(".cell/", "/"));
+      expect(JSON.parse(readFileSync(join(dir, "libraries", "parts", "PHR-T2.cell", "views", "3d", "model3d-source.json"), "utf8"))).toMatchObject({ source: { kind: "niulang-from-datasheet" } });
       expect((await b.call("models3d.add", { cell: phrId, name: "phr.step", path: exp.file, source: src })).reused).toBe(true);
       // Niulang 0234 (kbSchemaVersion 16): the STEP lives in the cell, never in the library's shared models/.
-      expect(rec.record.file).toBe("libraries/parts/PHR-T2/views/3d/imported/PHR-T2.step");
+      expect(rec.record.file).toBe("libraries/parts/PHR-T2.cell/views/3d/imported/PHR-T2.step");
       expect(lib().cells["PHR-T2"]!.views.model3d!.stored!.hash).toBe(rec.record.sha256.slice(0, 16));
       // Another STEP for the cell: the earlier one goes to the Qixi trash (restorable), never overwritten.
-      const other = await b.call("models3d.add", { cell: phrId, name: "other.step", path: join(dir, "libraries", "parts", lib().cells["ZT-01"]!.views.model3d!.stored!.file), source: src });
+      const other = await b.call("models3d.add", { cell: phrId, name: "other.step", path: join(dir, "libraries", "parts", onDisk(lib().cells["ZT-01"]!.views.model3d!.stored!.file)), source: src });
       expect(other.record.file).toBe(rec.record.file);
-      const trashed = readdirSync(join(dir, "_kb", "local", "trash")).filter((n) => existsSync(join(dir, "_kb", "local", "trash", n, "files", "libraries", "parts", "PHR-T2", "views", "3d", "imported", "PHR-T2.step")));
+      const trashed = readdirSync(join(dir, "_kb", "local", "trash")).filter((n) => existsSync(join(dir, "_kb", "local", "trash", n, "files", "libraries", "parts", "PHR-T2.cell", "views", "3d", "imported", "PHR-T2.step")));
       expect(trashed).toHaveLength(1);
       expect(readFileSync(join(dir, "_kb", "local", "trash", trashed[0]!, "files", rec.record.file), "utf8")).toBe(readFileSync(exp.file.startsWith("/") ? exp.file : join(dir, exp.file), "utf8"));
       // And back (the test goes on with PHR-T2's own model).
@@ -236,7 +239,7 @@ describe("a library cell's 3D and assembly views, through the session", () => {
       expect(rnone().file).toBe("R-NONE/views/3d/imported/R-NONE-3d.step");
       expect(lib().cells["R-NONE"]!.symbol.pins).toHaveLength(2);
       expect(existsSync(join(dir, "libraries", "parts", "models"))).toBe(false);
-      const rnoneRel = `libraries/parts/${rnone().file}`;
+      const rnoneRel = `libraries/parts/${onDisk(rnone().file)}`;
       const aText = readFileSync(join(dir, rnoneRel), "utf8");
       expect((await b.call("niulang.library.add", { item: boughtA.item, library: "parts", cell: "R-NONE" })).revised).toBe(false);
       const boughtB = await b.call("niulang.step.import", { title: "Bought B", file: "bought-b.step", data: stepData(ztStepRel) });

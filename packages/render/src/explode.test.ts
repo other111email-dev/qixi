@@ -25,7 +25,7 @@ function design(): Project {
     annotations: [{ path: "/root/sa/sb", reference: "R1", unit: 1 }],
   } as SymbolInstance;
   return {
-    schemaVersion: 32, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       "r.kicad_sch": sheet("r.kicad_sch", "root", { sheets: [box("sa", "a.kicad_sch", { x: 50, y: 50 }, { x: 40, y: 30 })] }),
       "a.kicad_sch": sheet("a.kicad_sch", "a", { wires: [{ a: { x: 10, y: 10 }, b: { x: 110, y: 10 }, uuid: "w1" }], sheets: [box("sb", "b.kicad_sch", { x: 20, y: 20 }, { x: 60, y: 40 })] }),

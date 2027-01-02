@@ -5,7 +5,7 @@
  */
 import { said } from "@zhinu/core/words";
 import { onCellRenamed } from "./cell-renames.ts";
-import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, checksLine, configChecks, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, prefsNow, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
+import { cellKeyOf, cellNameOf, effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, checksLine, configChecks, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, prefsNow, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
 import { mergeDockLayouts } from "./dock-memory.ts";
 import { cellRows } from "./cell-rows.ts";
 import { darkTheme, lightTheme, type Theme } from "@zhinu/render";
@@ -564,7 +564,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
         // The cell folder's name: `<cell>/views/schematic` (Qixi Q0008) or `<cell>/hardware` (before).
         // `item` is `<project>/<cell>` (M review fix 1), or the folder name in a file written before.
         const cellPath = designInWorkspace ? cellOfDesignDir(designInWorkspace) : undefined;
-        const ofCell = (item: string) => !!cellPath && (`projects/${item}` === cellPath || item === cellPath.split("/").pop());
+        const ofCell = (item: string) => !!cellPath && (item === cellKeyOf(cellPath) || item === cellNameOf(cellPath));
         const board = f.whiteboard && ofCell(f.whiteboard.item) && project?.sketches[f.whiteboard.id] ? f.whiteboard.id : undefined;
         const mapped = pre && f.path.startsWith(pre) ? withSheet(e, f.path.slice(pre.length)) : board ? { ...e, whiteboard: board } : e;
         out.push(mapped);

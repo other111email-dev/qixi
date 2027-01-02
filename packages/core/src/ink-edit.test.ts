@@ -10,7 +10,7 @@ const agent: Actor = { kind: "agent", id: "chat-1", model: "qwen3-coder-30b", pr
 const other: Actor = { kind: "agent", id: "chat-2", model: "claude-opus-5-5", provider: "anthropic (cloud)" };
 let n = 0;
 const host = () => ({ now: () => "t", newId: () => `id-${++n}` });
-const project = (): Project => ({ schemaVersion: 32, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {}, sheets: {} }) as unknown as Project;
+const project = (): Project => ({ schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {}, sheets: {} }) as unknown as Project;
 const space: InkSpace = { type: "screen" };
 const text = (id: string, words: string): Stroke => ({ id, points: [{ x: 10, y: 10 }], width: 3, color: "red", tool: "pen", shape: "text", text: words, size: 16 });
 const add = (strokes: Stroke[]) => ({ type: "overlay.add", args: { kind: "ink", anchor: { type: "screen", at: { x: 10, y: 10 } }, lifetime: "session", group: "ink", ink: { strokes, space } } });

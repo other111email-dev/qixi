@@ -3,7 +3,6 @@
  * things on the page and finding free space to place parts (D0037). Not exact
  * text metrics: field text is counted as a small box around its anchor.
  */
-import { shownText } from "./shown-texts.ts";
 import { applyTransform, symbolTransform } from "./geometry.ts";
 import type { LibSymbol, Point, SheetDoc, SymbolInstance } from "./model.ts";
 
@@ -59,7 +58,7 @@ export function symbolBox(doc: SheetDoc, s: SymbolInstance): Box {
   let b: Box | undefined = lib ? libSymbolBox(lib, s.at, s.rotation, s.mirror, s.unit) : { min: { ...s.at }, max: { ...s.at } };
   for (const [name, fs] of Object.entries(s.fieldStyles)) {
     if (fs.style.hidden || !s.fields[name]) continue;
-    const w = (shownText(name, s.fields[name]!).length * fs.style.size * 0.8) / 2, h = fs.style.size / 2;
+    const w = (s.fields[name]!.length * fs.style.size * 0.8) / 2, h = fs.style.size / 2;
     b = union(b, { min: { x: fs.at.x - w, y: fs.at.y - h }, max: { x: fs.at.x + w, y: fs.at.y + h } });
   }
   return b!;

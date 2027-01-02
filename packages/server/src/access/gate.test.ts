@@ -82,9 +82,7 @@ describe("sign-in on", () => {
     const page = await c.ask("/", { accept: "text/html" });
     expect(page.status).toBe(401);
     expect(page.body).not.toContain("<title>the app</title>");
-    // The one script it loads is the night's (Q0599), which everybody gets; nothing of the app.
-    expect([...page.body.matchAll(/<script[^>]+src="([^"]*)"/g)].map((m) => m[1])).toEqual(["/night/sky.js"]);
-    expect(page.body).not.toMatch(/\/assets\/|\/src\//);
+    expect(page.body).not.toMatch(/<script[^>]+src|\/assets\/|\/src\//);
     expect(page.headers["content-security-policy"]).toMatch(/default-src 'none'/);
     for (const path of ["/index.html", "/assets/app.js", "/src/main.tsx", "/@fs/etc/passwd", "/@vite/client", "/kb-file/_kb/kb.json", "/rpc", "/%2e%2e/x", "/sign-in/../assets/app.js", "/nothing"]) {
       const r = await c.ask(path);

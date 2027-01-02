@@ -12,7 +12,6 @@
  * Zhinü's own generic parts aren't KiCad's, so they don't follow its spacing: their texts are stacked and snapped on
  * half the grid (25 mil), which brings them close to the part and to each other (D0584).
  */
-import { shownText } from "./shown-texts.ts";
 import { applyTransform, symbolTransform, type Transform } from "./geometry.ts";
 import { GENERIC_KICAD_LIB } from "./library.ts";
 import type { LibSymbol, Point, SymbolInstance, TextStyle } from "./model.ts";
@@ -131,7 +130,7 @@ export function autoplaceFields(lib: LibSymbol, s: SymbolInstance, only?: FieldS
   // computeFBoxSize (dynamic, aligned to grid): the stored angle makes each field read horizontally.
   const angle = t.y1 !== 0 ? 90 : 0;
   const size = (n: string) => s.fieldStyles[n]!.style.size;
-  const fw = Math.max(...fields.map((n) => textW(shownText(n, s.fields[n]!), size(n))));
+  const fw = Math.max(...fields.map((n) => textW(s.fields[n]!, size(n))));
   const fh = fields.reduce((sum, n) => sum + roundN(textH(size(n)), GRID, true), 0);
 
   // getPreferredSides
@@ -189,7 +188,7 @@ export function autoplaceFields(lib: LibSymbol, s: SymbolInstance, only?: FieldS
     if (side.x !== 0) px = roundN(px, GRID, side.x >= 0);
     if (side.y !== 0) py = roundN(py, GRID, side.y >= 0);
     const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
-    out[n] = { at: { x: r4(px), y: r4(py) }, style: { ...st, angle, h: storedH(want, angle, t, textW(shownText(n, s.fields[n]!), st.size)), v: "center" } };
+    out[n] = { at: { x: r4(px), y: r4(py) }, style: { ...st, angle, h: storedH(want, angle, t, textW(s.fields[n]!, st.size)), v: "center" } };
   }
   return out;
 }

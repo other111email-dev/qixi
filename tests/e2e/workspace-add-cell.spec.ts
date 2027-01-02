@@ -119,7 +119,7 @@ test("a project picked before the list of projects arrives stays picked (batch 4
   await form.getByLabel("Project").selectOption({ label: "(none)" });
   release();
   await expect(form.getByLabel("Project").locator('option[value="late-home"]')).toHaveCount(1); // the list is in
-  await expect(form.locator(".add-cell-path")).toHaveText("Saved as projects/late-list/late-list/");
+  await expect(form.locator(".add-cell-path")).toHaveText("Saved as projects/late-list.cell/");
 });
 
 test("d9: Create \"<typed>\"… opens the Add a cell form with the name filled in; Enter creates the cell (into the Workspace only, batch 30 e6); Add a cell… opens it too", async ({ page }) => {
@@ -141,7 +141,7 @@ test("d9: Create \"<typed>\"… opens the Add a cell form with the name filled i
   expect(await form.innerText()).not.toMatch(/\p{Extended_Pictographic}/u);
   // Where it's saved: a slug of the name, as M1 §2 draws it ("projects/ecc83-preamp/tube-preamp/"); the name stays as typed.
   await form.getByLabel("Project").selectOption({ label: "(none)" });
-  await expect(form.locator(".add-cell-path")).toHaveText(`Saved as projects/e2e-form-cell-${tag}/e2e-form-cell-${tag}/`);
+  await expect(form.locator(".add-cell-path")).toHaveText(`Saved as projects/e2e-form-cell-${tag}.cell/`);
   await form.getByLabel("Cell name").press("Enter");
   await expect(form).toHaveCount(0);
   // Made and in the Workspace; nothing opened it (batch 30 e6, D0500).

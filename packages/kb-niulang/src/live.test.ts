@@ -76,8 +76,8 @@ describe("kbChanged: windows hear every change", () => {
     // The demo cube, as the chat made it: a 20 mm square with no constraints (16 free), padded; a hole, pocketed.
     const { id: _a, ...square } = rectangleSketch({ id: "x", title: "Rectangle 20 × 20", width: 20, height: 20, at: [-10, -10] });
     await g.call("niulang.feature.add", { item: "demo-cube", itemTitle: "Demo cube with hole", feature: { feature: "pad", sketch: square, length: 20 }, reason: "a demo part" });
-    const made = await seen.until((x) => x.items.created.includes("projects/demo-cube/demo-cube"));
-    expect(made.paths).toContain("projects/demo-cube/demo-cube/README.md");
+    const made = await seen.until((x) => x.items.created.includes("projects/demo-cube.cell"));
+    expect(made.paths).toContain("projects/demo-cube.cell/README.md");
     expect((await b.call("niulang.items.list", {})).map((i) => i.id)).toContain("demo-cube");
 
     const hole = { title: "Hole", elements: [{ id: "c", type: "circle", center: [0, 0], radius: 3 }], constraints: [] };

@@ -13,15 +13,15 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
-import { TRASH_DAYS, type TrashEntry } from "@zhinu/core";
-import { CHAT_DIR, LIBRARIES_DIR, libraryCellFolder, readCellReadme, TECHNOLOGIES_DIR } from "@zhinu/kb";
+import { LIBRARY_LINKS_FILE, TRASH_DAYS, type TrashEntry } from "@zhinu/core";
+import { bareCellPath, cellNameOf, CHAT_DIR, LIBRARIES_DIR, libraryCellFolder, readCellReadme, TECHNOLOGIES_DIR } from "@zhinu/kb";
 import { type CellEntry, cellIndex, findCellByRef, invalidateCellIndex } from "@zhinu/kb-host";
 import { openZhinuKb } from "@zhinu/kb-zhinu";
 import { readIndex, writeIndex } from "./chat-folder.ts";
 import { namedIn } from "./named-in.ts";
 import { attachmentsIn, hasLines } from "./leave-for-good.ts";
 import { isPastInKb, walk, type Walked } from "./project-copy/files.ts";
-import { collectLinks, noLinks } from "./project-copy/links.ts";
+import { collectLinks, homesOf, listedCells, noLinks } from "./project-copy/links.ts";
 import { SHARED_VERSIONS } from "./shared-library/versions.ts";
 import { inside, TRASH_DIR, TRASH_FORMAT } from "./trash.ts";
 
@@ -68,6 +68,8 @@ function filesBelow(root: string, rel = ""): string[] {
     return e.isDirectory() ? filesBelow(root, p) : [p];
   });
 }
+/** Compared without the ending of a cell's folder: a path, or a deletion, may be from before kbSchemaVersion 22 (Qixi Q0578). */
+const low = (s: string) => bareCellPath(s.toLowerCase());
 /** The ids a page gives itself, read as plain text: two of them where a merge conflict is in it. */
 const idsSaid = (text: string): string[] => [...text.matchAll(/^id: *["']?([^\s"'#]+)/gm)].map((m) => m[1]!);
 /** The ids a cell in the trash has. Undefined: its README can't be read, so nobody knows what it was called. */
@@ -86,7 +88,7 @@ function idsOf(root: string, c: Pick<CellEntry, "dir" | "id">): string[] | undef
   }
 }
 /** Files that Qixi calls so in every project, library or cell: the name alone says nothing about which one is meant. */
-const COMMON = new Set(["readme.md", "agents.md", "claude.md", "schematic.jsonl", "layout.jsonl", "3d.jsonl", "assembly.jsonl", "breadboard.jsonl", "config.jsonl", "datasheet.jsonl", "drawing.jsonl", "model3d.json", "setup.json", "run.json", "circuit.cir", "ordering.csv", "buying.json", "knowledge.jsonl", "library.json", "technology.json", "index.json"]);
+const COMMON = new Set(["readme.md", "agents.md", "claude.md", "schematic.jsonl", "layout.jsonl", "3d.jsonl", "assembly.jsonl", "breadboard.jsonl", "config.jsonl", "datasheet.jsonl", "drawing.jsonl", "model3d.json", "setup.json", "run.json", "circuit.cir", "ordering.csv", "buying.json", "knowledge.jsonl", "library.json", "technology.json", "index.json", LIBRARY_LINKS_FILE]);
 /** The ids that a record gives itself, in a file of its own or a line each. */
 function idsIn(file: string): string[] {
   return readFileSync(file, "utf8").split(/\.jsonl$/i.test(file) ? "\n" : "\0").flatMap((t) => {
@@ -118,6 +120,8 @@ interface Inside {
   views: string[];
   /** The cells here that the entry was taken out of. */
   from: CellEntry[];
+  /** What a library in it listed from another. */
+  listed: Map<string, string>;
 }
 function lookInto(kb: string, e: TrashEntry, here: readonly CellEntry[]): Inside | undefined {
   const old = join(kb, TRASH_DIR, e.id, "files");
@@ -135,8 +139,8 @@ function lookInto(kb: string, e: TrashEntry, here: readonly CellEntry[]): Inside
     return /\.jsonl?$/i.test(f) && !isPastInKb(f) && !COMMON.has(name.toLowerCase()) ? [name.replace(/\.jsonl?$/i, ""), ...idsIn(join(old, f))] : [];
   });
   const broken = loose.some((f) => /^(projects|libraries)\/.*\/README\.md$/i.test(f) && !idsOf(old, { dir: f.slice(0, -"/README.md".length), id: "" }));
-  const called = [...(missing.length ? e.paths.filter((p) => !isView(p) && !cells.some(({ cell }) => inside(cell.dir, p))).map((p) => basename(p)) : []), ...ids].map((n) => n.toLowerCase());
-  return { cells, broken, missing, loose, called, views: missing.length ? e.paths.filter(isView).map(viewOf) : [], from: here.filter((c) => e.paths.some((p) => p !== c.dir && inside(p, c.dir))) };
+  const called = [...(missing.length ? e.paths.filter((p) => !isView(p) && !cells.some(({ cell }) => inside(cell.dir, p))).map((p) => cellNameOf(p)) : []), ...ids].map((n) => n.toLowerCase());
+  return { cells, broken, missing, loose, called, views: missing.length ? e.paths.filter(isView).map(viewOf) : [], from: here.filter((c) => e.paths.some((p) => low(p) !== low(c.dir) && inside(low(p), low(c.dir)))), listed: listedCells(old) };
 }
 
 /** Says of these entries whether something that is here now uses what is in it, or may. Made once for a look: it reads the whole knowledge base. */
@@ -145,10 +149,12 @@ async function usesIn(kb: string, entries: readonly TrashEntry[]): Promise<{ use
   await collectLinks(kb, files, links, dirs);
   const { index } = await openZhinuKb(kb);
   const nodes = Object.values(index.nodes), refs = [...new Set([...links.ids, ...links.paths, ...nodes.flatMap((n) => n.links.flatMap((l) => l.to ?? []))])];
-  const low = (s: string) => s.toLowerCase();
-  const places = new Set(here.map((c) => low(c.dir)));
-  // A library's cells that parts are bound to and that aren't here.
-  const nowhere = [...links.bound.values()].map((b) => low(`${LIBRARIES_DIR}/${b.library}/${libraryCellFolder(b.cell)}`)).filter((p) => !places.has(p));
+  const place = (library: string, cell: string) => low(`${LIBRARIES_DIR}/${library}/${libraryCellFolder(cell)}`);
+  const places = new Set(here.map((c) => low(c.dir))), lists = listedCells(kb);
+  const homes = (b: { library: string; cell: string }, by: Map<string, string>) => homesOf(b, by).map((l) => place(l, b.cell));
+  // A library's cells that parts are bound to, or that another library lists, and that aren't here.
+  const bound = [...links.bound.values(), ...[...lists].map(([k, library]) => ({ library, cell: k.slice(k.indexOf("/") + 1) }))];
+  const nowhere = bound.filter((b) => !homes(b, lists).some((p) => places.has(p)));
   // What pages and records link to, as they write it; and which files have a link that leads nowhere.
   const pages = nodes.flatMap((n) => n.links.flatMap((l) => l.path ?? []));
   const broken = new Set(index.edges.flatMap((e) => (e.via === "link" && e.status === "broken" ? [low(index.nodes[e.from]?.sidecar ?? index.nodes[e.from]?.path ?? "")] : [])));
@@ -171,7 +177,7 @@ async function usesIn(kb: string, entries: readonly TrashEntry[]): Promise<{ use
     const rest = readFileSync(join(kb, f), "utf8").toLowerCase().replace(/^(main|title|id):.*$/gm, ""), name = low(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return new RegExp(`(?:[:/(\\["'\`,]\\s*|^\\s*- )${name}(?![\\w-])`, "m").test(rest);
   };
-  const isNamed = (n: string, c: CellEntry) => !!named.get(low(n))?.some((f) => !inside(f, c.dir) && (c.top !== "projects" || f !== `projects/${c.home}/README.md` || saysMore(f, n)));
+  const isNamed = (n: string, c: CellEntry) => !!named.get(n.toLowerCase())?.some((f) => !inside(f, c.dir) && (c.top !== "projects" || f !== `projects/${c.home}/README.md` || saysMore(f, n)));
   const ids = new Set(here.map((c) => c.id)), names = new Set(here.flatMap((c) => namesOf(c)));
 
   const uses = (e: TrashEntry): boolean => {
@@ -191,16 +197,17 @@ async function usesIn(kb: string, entries: readonly TrashEntry[]): Promise<{ use
     // A file, or a view, out of something that stayed: while a file here has its name, or something else uses the cell it was in.
     if (it.loose.some((f) => named.has(low(basename(f)))) || it.called.some((n) => named.has(n))) return true;
     // Said in a cell: a page about all cells names them too.
-    if (it.views.some((v) => named.get(v)?.some((f) => f.split("/").length > 3))) return true;
+    if (it.views.some((v) => named.get(v)?.some((f) => here.some((c) => inside(f, c.dir))))) return true;
     if (it.loose.some((f) => !isPastInKb(f, dirs)) && it.from.some((c) => namesOf(c).some((n) => isNamed(n, c)))) return true;
     const old = join(kb, TRASH_DIR, e.id, "files"), cells = it.cells.map((c) => c.cell);
     for (const { cell, ids: own } of it.cells) {
       if (!own) return true;
       // By its id: unless a cell here has that id. By another name: unless the same library's cell is here again, or for a project's, one of that name.
       if (own.some((id) => isNamed(id, cell) && !ids.has(id))) return true;
-      if (namesOf(cell, []).some((n) => isNamed(n, cell) && (cell.top === "libraries" ? !places.has(low(cell.dir)) : !names.has(n)))) return true;
-      if (nowhere.includes(low(cell.dir))) return true;
+      if (namesOf(cell, []).some((n) => isNamed(n, cell) && (cell.top === "libraries" ? !homes({ library: cell.home, cell: cell.folder }, lists).some((p) => places.has(p)) : !names.has(n)))) return true;
     }
+    const went = new Set(cells.map((c) => low(c.dir)));
+    if (nowhere.some((b) => it.listed.has(`${b.library}/${b.cell}`) || homes(b, new Map([...it.listed, ...lists])).some((p) => went.has(p)))) return true;
     return refs.some((r) => findCellByRef(old, r, cells) && !findCellByRef(kb, r, here));
   };
   const used = (e: TrashEntry) => {

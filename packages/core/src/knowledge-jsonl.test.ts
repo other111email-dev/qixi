@@ -19,7 +19,7 @@ const label = (uuid: string, text: string, x: number, y: number) => ({ uuid, kin
 /** R1 and R2 side by side; R1.1 and R2.1 on one wire, labelled IN; R1.2 on OUT. */
 function project(): Project {
   return {
-    schemaVersion: 32, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       "r.kicad_sch": {
         file: "r.kicad_sch", uuid: "root",

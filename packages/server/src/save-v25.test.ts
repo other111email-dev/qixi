@@ -11,7 +11,7 @@ afterEach(() => {
   for (const t of tmps.splice(0)) rmSync(t, { recursive: true, force: true });
 });
 const project = (): Project => ({
-  schemaVersion: 32, name: "c", rootFile: "c.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+  schemaVersion: 31, name: "c", rootFile: "c.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
   sheets: { "c.kicad_sch": { file: "c.kicad_sch", uuid: "root", libSymbols: {}, symbols: [], wires: [{ uuid: "w1", a: { x: 0, y: 0 }, b: { x: 2.54, y: 0 } }], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
 });
 

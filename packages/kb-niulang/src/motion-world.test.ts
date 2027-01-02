@@ -11,7 +11,7 @@ import { worldKb } from "./motion-world-harness.ts";
 let k: Awaited<ReturnType<typeof worldKb>>;
 beforeAll(async () => { k = await worldKb(); }, 120_000);
 afterAll(async () => { await k.close(); });
-const setup = (item: string) => Object.values(JSON.parse(readFileSync(join(k.dir, "projects", item, item, "views/assembly/motion.json"), "utf8")) as Record<string, Record<string, unknown>>)[0]!;
+const setup = (item: string) => Object.values(JSON.parse(readFileSync(join(k.dir, "projects", item, `${item}.cell`, "views/assembly/motion.json"), "utf8")) as Record<string, Record<string, unknown>>)[0]!;
 
 describe("a world made of parts", () => {
   it("is an ordinary assembly: one call for each thing, and its own Motion says what stands still, weighs and rubs", async () => {
@@ -131,14 +131,14 @@ describe("a world made of parts", () => {
     await k.b.call("niulang.motion.set", { item: "cart", world: { assembly: "yard" } } as never);
   }, 90_000);
   it("undoes as one change, and a setup without a world stays as an older Qixi reads it", async () => {
-    const before = readFileSync(join(k.dir, "projects/yard/yard/views/assembly/assembly.jsonl"), "utf8");
+    const before = readFileSync(join(k.dir, "projects/yard/yard.cell/views/assembly/assembly.jsonl"), "utf8");
     await k.b.call("niulang.assembly.shape", { assembly: "yard", shape: { type: "cylinder", radius: 10, height: 30 }, grams: 20, from: "chosen for this test" } as never);
     await k.b.call("niulang.undo", {} as never);
-    expect(readFileSync(join(k.dir, "projects/yard/yard/views/assembly/assembly.jsonl"), "utf8")).toBe(before);
+    expect(readFileSync(join(k.dir, "projects/yard/yard.cell/views/assembly/assembly.jsonl"), "utf8")).toBe(before);
     await k.b.call("niulang.motion.set", { item: "cart", world: null, surface: { part: "wheel", off: true } } as never);
     await k.b.call("niulang.motion.set", { item: "cart", surface: { part: "wheel-2", off: true } } as never);
     expect(setup("cart").schemaVersion).toBe(1);
     expect(setup("cart")).not.toHaveProperty("surfaces");
-    expect(existsSync(join(k.dir, "projects/yard/yard-ramp"))).toBe(true);
+    expect(existsSync(join(k.dir, "projects/yard/yard-ramp.cell"))).toBe(true);
   });
 });

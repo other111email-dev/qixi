@@ -17,7 +17,7 @@
  */
 import { z } from "zod";
 import { inputsHash } from "./generators.ts";
-import { clip, exposedPaste, FAB_W, IPC_CLASSES, type LandHole, type LandLine, type LandPad, type LandPoly, outward, padBox, r4, roundBase, SILK_OFF, SILK_PAD, SILK_W } from "./land-pattern.ts";
+import { clip, exposedPaste, FAB_W, IPC_CLASSES, type LandLine, type LandPad, type LandPoly, outward, padBox, r4, roundBase, SILK_OFF, SILK_PAD, SILK_W } from "./land-pattern.ts";
 import type { LibraryCell } from "./library.ts";
 import { type PartFootprint, partFootprintId } from "./part-footprint.ts";
 
@@ -28,8 +28,6 @@ const mid = (s: Size) => r4(typeof s === "number" ? s : (s[0] + s[1]) / 2);
 const most = (s: Size) => (typeof s === "number" ? s : s[1]);
 
 const MakerPad = z.strictObject({ number: z.string().min(1), x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() });
-/** A plated hole through a pad's middle, as wide (w) and high (h) as given: a slot with rounded ends, or a round hole when they are equal. */
-const Slot = z.strictObject({ w: z.number().positive(), h: z.number().positive() });
 
 /** Strict: a word this version doesn't know could change what the numbers mean, so the package then stays KiCad's. */
 export const MakerPads = z.strictObject({
@@ -38,11 +36,7 @@ export const MakerPads = z.strictObject({
   /** Equal pads in rows: G gap between the left and right pads, Y their length along that line, X their width, Z over both, C centre to centre, P pitch; X2, Y2 the exposed pad. */
   land: z.strictObject({ G: Size, Y: Size, X: Size, Z: Size, C: Size, P: Size, X2: Size, Y2: Size }).partial().optional(),
   /** Every pad by itself: centre and size, seen from above, y down, 0,0 the middle of the body. */
-  pads: z.array(MakerPad.extend({ slot: Slot.optional() })).min(1).optional(),
-  /** Holes without copper, for the part's locating pegs: centre and diameter, as `pads`. */
-  holes: z.array(z.strictObject({ x: z.number(), y: z.number(), d: z.number().positive() })).min(1).optional(),
-  /** What isn't as the maker draws it, and why, in a few words: said with the footprint. */
-  differs: z.string().min(1).max(300).optional(),
+  pads: z.array(MakerPad).min(1).optional(),
   /** The solder paste openings where the datasheet draws them smaller than a pad: centre and size, as `pads`. The pad they lie on gets no others. */
   paste: z.array(MakerPad.omit({ number: true })).min(1).optional(),
   /** The body without its leads: L left to right, W top to bottom; `over`: left to right over the leads. */
@@ -81,12 +75,7 @@ function padsOf(m: MakerPads): LandPad[] {
   const pad = (number: string, x: number, y: number, w: number, h: number): LandPad => ({ number, x: r4(x), y: r4(y), w: r4(w), h: r4(h), shape: "rect", layers });
   if (m.pads) {
     if (m.land || m.leads) throw new Incomplete("the pads are given twice, one by one and as a land pattern");
-    return m.pads.map((p) => {
-      if (!p.slot) return pad(p.number, p.x, p.y, p.w, p.h);
-      if (p.slot.w >= p.w || p.slot.h >= p.h) throw new Incomplete(`the hole in pad ${p.number} leaves no copper around it`);
-      // Copper on every layer and no paste, as a part's through pins have it.
-      return { ...pad(p.number, p.x, p.y, p.w, p.h), shape: "oval" as const, layers: ["*.Cu", "*.Mask"], drill: { w: r4(p.slot.w), h: r4(p.slot.h) } };
-    });
+    return m.pads.map((p) => pad(p.number, p.x, p.y, p.w, p.h));
   }
   const l = m.land ?? {};
   const v = (k: keyof typeof l) => (l[k] === undefined ? undefined : mid(l[k]!));
@@ -137,10 +126,6 @@ function pasteOf(given: MakerPads["paste"], pads: LandPad[]): LandPad[] | undefi
   });
 }
 
-const holeBox = (h: LandHole, grow = 0) => padBox({ x: h.x, y: h.y, w: h.d, h: h.d }, grow);
-/** Two contacts on one pad (a USB-C's A1 and B12): the same place and size. */
-const samePad = (a: LandPad, b: LandPad) => !a.drill && !b.drill && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
-
 type Box = ReturnType<typeof padBox>;
 const gapOf = (a: Box, b: Box) => Math.hypot(Math.max(0, Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1)), Math.max(0, Math.max(a.y0, b.y0) - Math.min(a.y1, b.y1)));
 
@@ -154,13 +139,13 @@ const gapOf = (a: Box, b: Box) => Math.hypot(Math.max(0, Math.max(a.x0, b.x0) - 
  * - the mark, a rule of ours and no standard's: on two pads a bar 0.2 mm past the outer end of the marked one, as long
  *   as the pad is wide; on more a triangle 0.3 mm high pointing at pad 1 from outside. It may lie past the courtyard.
  */
-function outlineOf(pads: LandPad[], m: MakerPads, mark: LandPad | undefined, holes: LandHole[]) {
+function outlineOf(pads: LandPad[], m: MakerPads, mark: LandPad | undefined) {
   const w = mid(m.body.L), h = mid(m.body.W), hx = w / 2, hy = h / 2, over = m.body.over === undefined ? w : Math.max(w, most(m.body.over));
   const lines: LandLine[] = [], polys: LandPoly[] = [], silk = "F.SilkS";
   const cut = mark ? r4(Math.min(1, 0.25 * Math.min(w, h))) : 0;
   const sx = mark && mark.x > 0 ? -1 : 1, sy = mark && mark.y > 0 ? -1 : 1;
   polys.push({ pts: [{ x: -hx + cut, y: -hy }, { x: hx, y: -hy }, { x: hx, y: hy }, { x: -hx, y: hy }, { x: -hx, y: -hy + cut }].slice(0, cut ? 5 : 4).map((p) => ({ x: r4(p.x * sx), y: r4(p.y * sy) })), layer: "F.Fab", width: FAB_W, fill: false });
-  const sxo = r4(hx + SILK_OFF), syo = r4(hy + SILK_OFF), keep = [...pads.map((p) => padBox(p, SILK_PAD + SILK_W / 2)), ...holes.map((h) => holeBox(h, SILK_PAD + SILK_W / 2))];
+  const sxo = r4(hx + SILK_OFF), syo = r4(hy + SILK_OFF), keep = pads.map((p) => padBox(p, SILK_PAD + SILK_W / 2));
   const corners = [{ x: -sxo, y: -syo }, { x: sxo, y: -syo }, { x: sxo, y: syo }, { x: -sxo, y: syo }];
   for (let i = 0; i < 4; i++) for (const [a, b] of clip(corners[i]!, corners[(i + 1) % 4]!, keep)) lines.push({ a, b, layer: silk, width: SILK_W });
   if (mark) {
@@ -175,7 +160,7 @@ function outlineOf(pads: LandPad[], m: MakerPads, mark: LandPad | undefined, hol
     }
   }
   const small = pads.length === 2 && over < 1.6 - 1e-6, excess = IPC_CLASSES[small ? "chip_small" : "chip_large"]!.nominal[3];
-  const all = [...pads.map((p) => padBox(p)), ...holes.map((h) => holeBox(h)), { x0: -Math.max(hx, over / 2), y0: -hy, x1: Math.max(hx, over / 2), y1: hy }];
+  const all = [...pads.map((p) => padBox(p)), { x0: -Math.max(hx, over / 2), y0: -hy, x1: Math.max(hx, over / 2), y1: hy }];
   const courtyard = { x0: outward(Math.min(...all.map((b) => b.x0)) - excess), y0: outward(Math.min(...all.map((b) => b.y0)) - excess), x1: outward(Math.max(...all.map((b) => b.x1)) + excess), y1: outward(Math.max(...all.map((b) => b.y1)) + excess) };
   return { lines, polys, courtyard, body: { w, h }, text: { refY: r4(courtyard.y0 - 0.7), valueY: r4(courtyard.y1 + 0.7), fabSize: r4(Math.max(0.25, Math.min(1, roundBase(Math.min(w, h) / 3, 0.01)))) } };
 }
@@ -209,13 +194,7 @@ export function makerFootprint(library: string, cell: Pick<LibraryCell, "name" |
     if (m.mark !== undefined && !pads.some((p) => p.number === m.mark)) throw new Incomplete(`the marked pad ${m.mark} isn't one of its pads`);
     for (let i = 0; i < pads.length; i++) for (let j = i + 1; j < pads.length; j++) {
       const a = pads[i]!, b = pads[j]!, gap = r4(gapOf(padBox(a), padBox(b)));
-      if (a.number !== b.number && gap < MIN_GAP && !samePad(a, b)) throw new Incomplete(`pads ${a.number} and ${b.number} are ${gap} mm apart`);
-    }
-    const holes: LandHole[] = (m.holes ?? []).map((h) => ({ x: r4(h.x), y: r4(h.y), d: r4(h.d) }));
-    for (const h of holes) for (const p of pads) {
-      // From the round hole itself, not its box.
-      const b = padBox(p), gap = r4(Math.hypot(Math.max(0, b.x0 - h.x, h.x - b.x1), Math.max(0, b.y0 - h.y, h.y - b.y1)) - h.d / 2);
-      if (gap < MIN_GAP) throw new Incomplete(`the hole at ${h.x}, ${h.y} is ${Math.max(0, gap)} mm from pad ${p.number}`);
+      if (a.number !== b.number && gap < MIN_GAP) throw new Incomplete(`pads ${a.number} and ${b.number} are ${gap} mm apart`);
     }
     const reach = 2 * Math.max(...pads.map((p) => Math.abs(p.x) + p.w / 2)), over = most(m.body.over ?? m.body.L);
     if (!m.leads?.cols && over > reach + 1e-9) notes.push(`The longest part (${r4(over)} mm) ends past the maker's pads (${r4(reach)} mm over them)`);
@@ -228,10 +207,9 @@ export function makerFootprint(library: string, cell: Pick<LibraryCell, "name" |
     const sizes = pads.map((p) => p.w * p.h).sort((a, b) => a - b), middle = sizes[(sizes.length - 1) >> 1]!;
     for (const p of pads) if (p.layers.includes("F.Paste") && p.w * p.h >= Math.max(LARGE_AREA, LARGE * middle)) notes.push(`Pad ${p.number} (${p.w} x ${p.h} mm) gets one solder paste opening as large as itself: no smaller ones are given for it. Look in the datasheet before you order a stencil`);
     for (const n of new Set(pads.map((p) => p.number))) if (!pins.some(([pin]) => pin === n)) notes.push(`Pad ${n} has no pin in the symbol, so nothing connects it: look in the datasheet what it belongs to`);
-    if (m.differs) notes.push(`Not as the maker draws it: ${m.differs}`);
     const shape = {
-      description: `${cell.name} ${pkg}: the maker's pads (datasheet page ${m.page})${m.differs ? `, but ${m.differs}` : ""}; outline, silkscreen and courtyard by rule, made by Qixi`, tags: `${pkg} qixi maker`,
-      pads, paste, ...(holes.length ? { holes } : {}), ...outlineOf(pads, m, mark, holes), ...(cell.datasheet ? { datasheet: cell.datasheet } : {}),
+      description: `${cell.name} ${pkg}: the maker's pads (datasheet page ${m.page}); outline, silkscreen and courtyard by rule, made by Qixi`, tags: `${pkg} qixi maker`,
+      pads, paste, ...outlineOf(pads, m, mark), ...(cell.datasheet ? { datasheet: cell.datasheet } : {}),
     };
     const name = `${`${cell.name}_${pkg}`.replace(/[^\w.+-]+/g, "_")}_${inputsHash(shape).slice(0, 8)}`;
     const footprint: PartFootprint = { name, ...shape, from: { library, cell: cell.name, package: pkg, revision: cell.revision, page: m.page, ...(stored?.footprint ? { kicad: stored.footprint } : {}) } };

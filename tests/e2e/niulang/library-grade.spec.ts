@@ -25,7 +25,7 @@ test.beforeAll(async () => {
   c.close();
 });
 /** Where the placed part's pin is (the part goes into the assembly's project). */
-const pinPath = () => readdirSync(join(root(), "projects"), { recursive: true, encoding: "utf8" }).find((f) => f.replace(/\\/g, "/").endsWith("iso4762-m3x10-a2-70/views/3d/library.json"));
+const pinPath = () => readdirSync(join(root(), "projects"), { recursive: true, encoding: "utf8" }).find((f) => f.replace(/\\/g, "/").endsWith("iso4762-m3x10-a2-70.cell/views/3d/library.json"));
 const made = new Set(["e2e-grade-plate", "e2e-graded"]);
 test.afterAll(() => {
   for (const p of made) rmSync(join(root(), "projects", p), { recursive: true, force: true });

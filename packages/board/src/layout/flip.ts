@@ -56,9 +56,6 @@ const OPPOSITE: Record<string, string> = { left: "right", right: "left", top: "b
 /** BOARD_ITEM::IsSideSpecific: a text on a layer with a side reads mirrored on the other one. */
 const sided = (tech: Technology, layer: string): boolean => /^[FB]\./.test(layer) || !!tech.layers.find((l) => l.id === layer)?.side;
 
-/** Whether a text on `layer` is written mirrored so that it reads right from the side it is on: a layer of the bottom. */
-export const readsMirrored = (tech: Technology, layer: string): boolean => /^B\./.test(layer) || tech.layers.find((l) => l.id === layer)?.side === "bottom";
-
 /**
  * A drawing mirrored about y = 0. A text goes to 180° − θ; one that is kept upright (a footprint's, unless `unlocked`) is
  * written the way it is then read, −θ, with its justification swapped so that it stays where it was. (KiCad stores 180° − θ and

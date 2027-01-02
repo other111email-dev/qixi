@@ -220,29 +220,18 @@ function Infobox({ box, follow, act }: { box: WikiInfobox; follow(to: string): v
   );
 }
 
-/** TeX as drawn by KaTeX; undefined until it is loaded, or where it can't be drawn: show the TeX then. */
-function useTex(tex: string, displayMode: boolean): string | undefined {
+function MathBlock({ tex }: { tex: string }) {
   const katex = useKatex();
-  return useMemo(() => {
+  const html = useMemo(() => {
     if (!katex) return undefined;
     try {
       // Trust off (fixK6): a record's TeX gets no \href, \url or \html… (no links or classes out of the wiki); bounded macros and sizes.
-      return katex.renderToString(tex, { displayMode, throwOnError: false, strict: "ignore", trust: false, maxExpand: 200, maxSize: 20 });
+      return katex.renderToString(tex, { displayMode: true, throwOnError: false, strict: "ignore", trust: false, maxExpand: 200, maxSize: 20 });
     } catch {
       return undefined;
     }
-  }, [katex, tex, displayMode]);
-}
-
-function MathBlock({ tex }: { tex: string }) {
-  const html = useTex(tex, true);
+  }, [katex, tex]);
   return html ? <div className="wiki-math" dangerouslySetInnerHTML={{ __html: html }} /> : <pre className="wiki-math">{tex}</pre>;
-}
-
-/** An equation in a row of a list or on a tile. */
-function MathLine({ tex }: { tex: string }) {
-  const html = useTex(`\\displaystyle ${tex}`, false);
-  return html ? <span className="wiki-item-d wiki-item-math" dangerouslySetInnerHTML={{ __html: html }} /> : <span className="wiki-item-d">{tex}</span>;
 }
 
 function Items({ items, mode, follow }: { items: WikiItem[]; mode: "list" | "tiles"; follow(to: string): void }) {
@@ -251,7 +240,7 @@ function Items({ items, mode, follow }: { items: WikiItem[]; mode: "list" | "til
       {items.map((x) => (
         <a key={x.to} className="wiki-item" href={`#${x.to}`} onClick={(e) => { e.preventDefault(); follow(x.to); }}>
           <span className="wiki-item-h">{x.title}</span>
-          {x.line && (x.math ? <MathLine tex={x.line} /> : <span className="wiki-item-d">{x.line}</span>)}
+          {x.line && <span className="wiki-item-d">{x.line}</span>}
           {x.facts && <span className="wiki-item-f">{x.facts}</span>}
         </a>
       ))}

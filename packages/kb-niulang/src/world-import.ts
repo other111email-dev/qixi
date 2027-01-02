@@ -7,6 +7,7 @@ import { basename, dirname, isAbsolute, resolve } from "node:path";
 import { cellFilePath, colourOf, type Methods, MOTION_FILE, motionId, MotionSetup, motionVersion } from "@niulang/core";
 import { readWorld, type WorldIn } from "@niulang/engine";
 import type { NiulangData } from "./kb.ts";
+import { projectOfItemDir } from "./project.ts";
 
 export interface WorldImportContext {
   root: string;
@@ -49,7 +50,7 @@ export function worldImport(ctx: WorldImportContext): { "motion.import": (p: Met
       const fits = MotionSetup.safeParse(motionOf("world"));
       if (!fits.success) { const i = fits.error.issues[0]!; throw new Error(`it says something Motion can't take: ${i.path.join(" ")}: ${i.message}`); }
       const name = title?.trim() || scene.title, made = await ctx.call("assembly.create", { title: name, parts: [], ...(project ? { project } : {}), by }), id = made.item.id;
-      const cell = (await ctx.open()).data.items.get(id)!, folder = /^projects\/([^/]+)\//.exec(cell.dir)?.[1];
+      const cell = (await ctx.open()).data.items.get(id)!, folder = projectOfItemDir(cell.dir);
       const cells: string[] = [], taken = new Set((await ctx.open()).data.items.keys());
       for (const k of kinds) {
         let item = `${id}-${slug(k.title)}`;

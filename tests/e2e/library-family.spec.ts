@@ -99,8 +99,8 @@ test("library: a family proposed from a datasheet is reviewed, kept and placed",
 
     // The datasheet opens from the workspace's copy (not the design's folder).
     await lib.locator('[data-view="datasheet"]').click();
-    await expect(lib).toContainText("kept in the knowledge base");
-    await lib.getByRole("button", { name: "Open the datasheet" }).click();
+    await expect(lib.getByLabel("Datasheet links")).toContainText("the copy kept here");
+    await lib.getByRole("button", { name: "Maker's PDF" }).click();
     await expect(page.locator(".pdfViewer .page").first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("as a PDF here")).toHaveCount(0);
     await page.getByRole("button", { name: "Library", exact: true }).click();

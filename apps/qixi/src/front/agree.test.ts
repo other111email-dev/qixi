@@ -59,7 +59,7 @@ const socket = (path: string) => new Promise<number>((ok, no) => {
 const HTML = { accept: "text/html" };
 
 it("a link straight into a knowledge base shows the rules there, and nothing behind it is asked or started", async () => {
-  for (const path of ["/", `/k/${kb}/`, `/k/${kb}/?cell=motor`, `/k/${kb}/niulang/`, "/k/nothere/"]) expect(await ask(path, { headers: HTML }), path).toMatchObject({ status: 200, body: expect.stringContaining("Good to have you here, Mei.") });
+  for (const path of ["/", `/k/${kb}/`, `/k/${kb}/?cell=motor`, `/k/${kb}/niulang/`, "/k/nothere/"]) expect(await ask(path, { headers: HTML }), path).toMatchObject({ status: 200, body: expect.stringContaining("You're signed in as Mei") });
   for (const path of [`/k/${kb}/api/designs`, `/k/${kb}/assets/app.js`, "/api/access", "/api/kbs"]) expect((await ask(path)).status, path).toBe(403);
   expect(await ask(`/k/${kb}/api/whoami`)).toEqual({ status: 200, body: "{}" }); // "a Qixi is here": an open page loads itself again, onto the rules
   for (const path of ["/api/access", `/k/${kb}/api/upload`, `/k/${kb}/mcp`]) expect((await ask(path, { body: { method: "safety.mine", params: {}, kb } })).status, path).toBe(403);
@@ -88,5 +88,5 @@ it("somebody who hasn't agreed can have their account deleted all the same", asy
   const r = await ask("/api/kbs", { body: { do: "deleteAccount", name: "Lan", sure: leaves.key } });
   expect(r.status).toBe(200);
   expect(JSON.parse(r.body)).toMatchObject({ until: expect.any(String) });
-  expect((await ask("/", { headers: HTML })).body).not.toContain("Welcome to Qixi");
+  expect((await ask("/", { headers: HTML })).body).not.toContain("First, the rules");
 });

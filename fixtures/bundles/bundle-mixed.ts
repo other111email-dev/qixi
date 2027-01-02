@@ -69,7 +69,7 @@ export function mixedProject(): Project {
     file: MIXED_FILE, uuid: uuid(100), libSymbols: Object.fromEntries(libs.map((l) => [l.libId, l])), symbols, wires, junctions: [], noConnects: [],
     labels: [], sheets: [], buses: [], busEntries: [], notes: [], paper: { x: 297, y: 210 }, busAliases: {},
   };
-  return { schemaVersion: 32, name: "mixed", rootFile: MIXED_FILE, sheets: { [MIXED_FILE]: doc }, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {} };
+  return { schemaVersion: 31, name: "mixed", rootFile: MIXED_FILE, sheets: { [MIXED_FILE]: doc }, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {} };
 }
 
 /** Its nets with more than one pin, as "pins" (sorted): names differ by tool for the unlabelled ones. */

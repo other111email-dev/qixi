@@ -131,7 +131,7 @@ it.skipIf(!KICAD_SYMBOLS)("a datasheet PDF behind an expiring link is kept in th
     const cell = (await bot.call("libraries.cell", { library: "jlc2", cell: "ZL3301" })).cell;
     expect(cell.datasheet).toBe(page);
     // Kept in common/datasheets/ first, then (the cell kept, Qixi Q0023 m1) moved into the cell's datasheet view.
-    expect(cell.datasheetFile).toMatchObject({ url: page, path: "libraries/jlc2/ZL3301/views/datasheet/source/ZL3301.pdf" });
+    expect(cell.datasheetFile).toMatchObject({ url: page, path: "libraries/jlc2/ZL3301.cell/views/datasheet/source/ZL3301.pdf" });
     expect(existsSync(join(process.env.ZHINU_KB!, cell.datasheetFile!.path))).toBe(true);
     s.close();
     bot.close();

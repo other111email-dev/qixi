@@ -14,7 +14,6 @@ import { gzipSync } from "node:zlib";
 import { type Actor, connectSession, type SessionClient, type SharedLibraryState, type SharedPartChange } from "@zhinu/core";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { serve as serveQixi } from "./index.ts";
-import { upgradeLibraryFolder } from "./library-migrate.ts";
 import { digestLibrary } from "./shared-library/digest.ts";
 import { SharedLibrary, worker } from "./shared-library/host.ts";
 import { SHARED_RECORD } from "./shared-library/plan.ts";
@@ -27,7 +26,7 @@ vi.setConfig({ testTimeout: 120_000 });
 const FIX = fileURLToPath(new URL("../../../fixtures/shared-library/", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "qixi-shared-"));
 const repo = join(tmp, "repo"), tarball = join(tmp, "library.tar.gz");
-const GL = "LDR-EX1", COPY = "LDR-EX2"; // made up (qixi-library's tools/make-sample.mjs)
+const GL = "GL55-GL56", COPY = "GL55-B";
 const git = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { encoding: "utf8" }).trim();
 const at = (...p: string[]) => join(repo, "parts", ...p);
 
@@ -72,7 +71,8 @@ const connect = async (a: Actor) => {
   open.push(c);
   return c;
 };
-const here = (...p: string[]) => join(kb, "libraries/shared", ...p);
+/** In the knowledge base a cell's folder ends in .cell (Qixi Q0578). */
+const here = (name?: string, ...p: string[]) => join(kb, "libraries/shared", ...(name ? [`${name}.cell`] : []), ...p);
 const changes = (st: SharedLibraryState) => Object.fromEntries(st.offer!.parts.map((p) => [p.name, p.change])) as Record<string, SharedPartChange["change"]>;
 const look = () => s.call("libraries.getShared", {});
 const take = async (more: { bringBack?: string[] } = {}) => s.call("libraries.getShared", { take: (await look()).state.offer!.commit, ...more });
@@ -101,22 +101,6 @@ afterAll(() => {
 });
 
 describe("a person gets the shared parts", () => {
-  it("an older library format brought up to date leaves each part as it came, so it still gets updates", async () => {
-    // Keys in another order than Qixi writes them, as in most of the public library's datasheets.
-    const ds = ["views", "datasheet", "datasheet.jsonl"] as const;
-    const text = readFileSync(at(GL, ...ds), "utf8").trimEnd().split("\n").map((l, i) => (i ? JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(l) as object).reverse())) : l)).join("\n") + "\n";
-    writeFileSync(at(GL, ...ds), text);
-    publish();
-    await take();
-    expect(readFileSync(here(GL, ...ds), "utf8")).toBe(text);
-    edit(here("README.md"), /^schemaVersion: \d+$/m, "schemaVersion: 9");
-    expect(upgradeLibraryFolder(kb, "libraries/shared")).toMatchObject({ from: 9, written: true });
-    expect(readFileSync(here(GL, ...ds), "utf8")).toBe(text);
-    nextVersion(GL);
-    publish();
-    expect(changes((await look()).state)[GL]).toBe("changed");
-  });
-
   it("is told what and from where, sees the list with nothing written, then takes it", async () => {
     const before = await s.call("libraries.shared", {});
     expect(before).toMatchObject({ folder: "libraries/shared", source: { url: tarball }, asks: [], busy: false });
@@ -125,8 +109,8 @@ describe("a person gets the shared parts", () => {
     const r = await look();
     expect(r.status).toBe("look");
     const [part] = r.state.offer!.parts;
-    expect(part).toMatchObject({ name: GL, change: "new", notes: [expect.stringMatching(/2 checks fail/)] });
-    expect(part!.description).toMatch(/^Made-up [^?]*mW$/); // its first line, as written
+    expect(part).toMatchObject({ name: GL, change: "new", notes: [expect.stringMatching(/4 checks fail/)] });
+    expect(part!.description).toMatch(/^Senba [^?]*mW$/); // its first line, as written
     expect(existsSync(here())).toBe(false);
     expect(existsSync(join(kb, SHARED_RECORD))).toBe(false);
 
@@ -134,27 +118,23 @@ describe("a person gets the shared parts", () => {
     const commit = git("rev-parse", "HEAD");
     expect(await s.call("libraries.getShared", { take: commit })).toMatchObject({ status: "taken", text: expect.stringContaining(GL), state: { installed: { commit, by: "Ben", parts: 1 } } });
     expect(await heard).toBe("shared");
-    for (const f of readdirSync(at(), { recursive: true, encoding: "utf8" })) if (statSync(at(f)).isFile()) expect(readFileSync(here(f)).equals(readFileSync(at(f))), f).toBe(true);
+    for (const f of readdirSync(at(), { recursive: true, encoding: "utf8" })) if (statSync(at(f)).isFile()) expect(readFileSync(join(here(), f.replace(GL, `${GL}.cell`))).equals(readFileSync(at(f))), f).toBe(true);
     expect(JSON.parse(readFileSync(join(kb, SHARED_RECORD), "utf8"))).toMatchObject({ schemaVersion: 1, source: tarball, commit, parts: { [GL]: { commit } } });
     const cell = (await s.call("libraries.cell", { library: "shared", cell: GL })).cell;
     expect(cell.provenance.verification.level).toBe("unverified");
     // Only parts/ of the repository is taken.
-    expect(readdirSync(here()).sort()).toEqual([GL, "README.md"]);
+    expect(readdirSync(here()).sort()).toEqual([`${GL}.cell`, "README.md"]);
     expect(await look()).toMatchObject({ status: "current", state: { offer: { takes: 0 } } });
   });
 
   it("updates: shows what changed, replaces what wasn't edited, removes files the library dropped", async () => {
     const extra = "views/datasheet/data/extra.csv";
-    cpSync(at(GL, "views/datasheet/data/curve.csv"), at(GL, extra));
-    const sheet = at(GL, "views/datasheet/datasheet.jsonl"), was = readFileSync(sheet, "utf8");
-    // A file that no record names is refused, so a table names it.
-    writeFileSync(sheet, `${was}{"kind":"table","id":"extra","title":"One more","topic":"marking","data":"data/extra.csv","from":{"source":"s1","page":1}}\n`);
+    cpSync(at(GL, "views/datasheet/data/fig4-lower.csv"), at(GL, extra));
     publish();
     await take();
     expect(existsSync(here(GL, extra))).toBe(true);
     edit(at(GL, "README.md"), "## Known gaps\n", "## Known gaps\n\nA new gap.\n");
     rmSync(at(GL, extra));
-    writeFileSync(sheet, was);
     secondPart();
     const commit = publish();
     const r = await look();
@@ -164,7 +144,7 @@ describe("a person gets the shared parts", () => {
     await s.call("libraries.getShared", { take: commit });
     expect(readFileSync(here(GL, "README.md"), "utf8")).toContain("A new gap");
     expect(existsSync(here(GL, extra))).toBe(false);
-    expect((await s.call("libraries.cells", { library: "shared" })).cells.map((c) => c.name).sort()).toEqual([COPY, GL].sort());
+    expect((await s.call("libraries.cells", { library: "shared" })).cells.map((c) => c.name).sort()).toEqual([COPY, GL]);
   });
 
   it("never replaces a part edited here, by hand or through Qixi, even one edited while the list was open", async () => {
@@ -215,13 +195,14 @@ describe("a person gets the shared parts", () => {
     secondPart();
     publish();
     mkdirSync(here(), { recursive: true });
-    cpSync(at(), here(), { recursive: true });
-    edit(here(COPY, "README.md"), "## Known gaps\n", "## Known gaps\n\nMine.\n");
+    cpSync(at(), here(), { recursive: true }); // as the library has them, without .cell: read as they are
+    const mine = join(here(), COPY, "README.md");
+    edit(mine, "## Known gaps\n", "## Known gaps\n\nMine.\n");
     const r = await look();
     expect(r.state.offer).toMatchObject({ takes: 1 });
     expect(changes(r.state)).toEqual({ [GL]: "same", [COPY]: "yours" });
     await take();
-    expect(readFileSync(here(COPY, "README.md"), "utf8")).toContain("Mine.");
+    expect(readFileSync(mine, "utf8")).toContain("Mine.");
     expect(Object.keys(JSON.parse(readFileSync(join(kb, SHARED_RECORD), "utf8")).parts)).toEqual([GL]);
   });
 
@@ -297,7 +278,7 @@ describe("a person gets the shared parts", () => {
     await expect(look()).rejects.toThrow(/isn't a folder inside/);
     rmSync(here(), { recursive: true });
     mkdirSync(here());
-    writeFileSync(here("README.md"), "---\nformat: zhinu-library\nkind: library\nname: other\n---\n");
+    writeFileSync(join(here(), "README.md"), "---\nformat: zhinu-library\nkind: library\nname: other\n---\n");
     await expect(look()).rejects.toThrow(/already holds something else/);
     rmSync(here(), { recursive: true });
     await take();
@@ -356,19 +337,19 @@ describe("an agent only asks", () => {
 describe("what is refused, before anything runs or is written", () => {
   it("a bad part is left out and named; the good ones can be taken", async () => {
     secondPart();
-    edit(at(GL, "views/models/fitted/fitted.lib"), ".ends LDREX1", "*#shell echo hello\n.ends LDREX1");
+    edit(at(GL, "views/models/fitted/fitted.lib"), ".ends GL55XX", "*#shell echo hello\n.ends GL55XX");
     publish();
     const r = await look();
     expect(changes(r.state)).toEqual({ [GL]: "refused", [COPY]: "new" });
     expect(r.state.offer!.parts.find((p) => p.name === GL)!.why).toMatch(/fitted\.lib: .*command/);
     await take({ bringBack: [GL] });
-    expect(readdirSync(here()).sort()).toEqual([COPY, "README.md"]);
+    expect(readdirSync(here()).sort()).toEqual([`${COPY}.cell`, "README.md"]);
   });
 
   it("a bad update leaves the part that is here alone", async () => {
     await take();
     const was = readFileSync(here(GL, "views/models/fitted/fitted.lib"));
-    edit(at(GL, "views/models/fitted/fitted.lib"), ".ends LDREX1", ".include /etc/passwd\n.ends LDREX1");
+    edit(at(GL, "views/models/fitted/fitted.lib"), ".ends GL55XX", ".include /etc/passwd\n.ends GL55XX");
     publish();
     expect(changes((await look()).state)).toEqual({ [GL]: "refused" });
     await s.call("libraries.getShared", { take: git("rev-parse", "HEAD") });
@@ -425,30 +406,15 @@ describe("the download, read as data", () => {
     const { BAD_SAMPLES } = (await import(join(FIX, "bad-samples.mjs"))) as { BAD_SAMPLES: [string, string, (l: LibraryEntry[]) => LibraryEntry[]][] };
     expect(BAD_SAMPLES.length).toBeGreaterThan(50);
     const through: string[] = [];
-    // What is released is taken with a note when only its words are at fault: a newer list may have them (Q0579, Q0583).
-    // The library's own check refuses these before a release. Here a table's heads and counts and a limit's spelling are noted.
-    const wording = new Set(["word", "unit", "class", "category"]), notes = ["a page nothing is said about", "a source without its number of pages", "an older datasheet format"];
-    const noted = new Set([
-      "a table that doesn't say what stands over its rows", "a column's condition that its rows don't have", "a row with another condition than its column", "words above a group that its rows don't have",
-      "a drawing without a count", "a dimension fewer than on the page", "a limit in words", "a limit as the page writes a product", "a formula without its unit",
-      "what doesn't fit, in no line of the inventory", "a main value of its class that is missing",
-      "pins in words", "measured against something that is no pin", "a formula with a name nothing has", "a maximum for a time in words", "a maximum as a sentence",
-    ]);
-    const before = digest(good).parts[GL]!.notes.length, unsaid: string[] = [];
-    for (const [name, rule, change] of BAD_SAMPLES) {
+    for (const [name, , change] of BAD_SAMPLES) {
       try {
         const r = digest(change(good));
-        if (!r.refused.length && noted.has(name)) {
-          noted.delete(name);
-          if (r.parts[GL]!.notes.length <= before) unsaid.push(name);
-        } else if (!r.refused.length && !wording.has(rule) && !notes.includes(name)) through.push(name);
+        if (!r.refused.length) through.push(name);
       } catch {
         // refused whole
       }
     }
     expect(through).toEqual([]);
-    expect(unsaid).toEqual([]);
-    expect([...noted]).toEqual([]); // each of them was met
   });
 
   it("paths out of the folder, duplicates, damage and size are refused whole", () => {

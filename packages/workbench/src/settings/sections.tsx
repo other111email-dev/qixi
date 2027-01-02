@@ -12,7 +12,7 @@ import { actorLabel, type Actor, type AlwaysRule, CLAUDE_CODE_MODE_DEFAULT, CLAU
 import { type ReactNode, useEffect, useState } from "react";
 import { COMPANION_DEFAULTS, type CompanionSettings } from "../companion/settings.ts";
 import { setKeyStripHidden, useKeyStripHidden } from "../commands/registry.ts";
-import { GetSharedParts, useSharedLibrary } from "../library/GetSharedParts.tsx";
+import { GetLibraries, useSharedLibrary } from "../library/GetLibraries.tsx";
 import { AGENT_MODES } from "../chat/agent-modes.ts";
 import { GetApp } from "../get-app.tsx";
 import { ModelSettingsForm } from "./ModelSettings.tsx";
@@ -178,7 +178,7 @@ export function AgentsAskSection({ o }: { o: SharedSectionsOptions }) {
   const name = (id: string) => f?.modules.find((m) => m.id === id)?.name ?? id;
   const decide = (id: string, allow: boolean) => void o.client.call("features.decide", { id, allow }).catch((e: Error) => o.toast(e.message));
   const [shared] = useSharedLibrary(o.client as SessionClient);
-  const parts = shared?.asks.length ? <GetSharedParts client={o.client as SessionClient} toast={o.toast} /> : null;
+  const parts = shared?.asks.length ? <GetLibraries client={o.client as SessionClient} toast={o.toast} /> : null;
   if (!f?.pending.length) return parts ?? <p className="muted">No agent is asking for anything. When one asks to turn an add-on on or off, or to get shared parts, it waits here for you.</p>;
   return (
     <section aria-label="Agents ask">

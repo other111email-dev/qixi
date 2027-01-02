@@ -54,6 +54,10 @@ export interface LibraryHomesEdit {
 
 const FRONT = FRONT_MATTER;
 
+// `_kb/ownership.md` with the homes that put a cell two folders under `projects/` at any depth instead (Qixi Q0577, Q0578,
+// kbSchemaVersion 22): `projects/*/*/README.md` → `projects/**/*.cell/README.md`. Text only; a second run changes nothing.
+export const withCellHomes = (text: string): string => text.replace(/(["'\s[,])projects\/\*\/\*\//g, "$1projects/**/*.cell/");
+
 /**
  * `_kb/ownership.md` with the library homes added to its rules (see the top of this file). Only `home:` lines written
  * as one flow list (`home: ["a", "b"]`, as Zhinü writes them) are edited; a rule whose homes are a block list or a

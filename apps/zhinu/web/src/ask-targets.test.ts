@@ -17,7 +17,7 @@ const doc: SheetDoc = {
   wires: [{ uuid: "long", a: P(24, 0), b: P(24, 60) }],
   labels: [{ uuid: "l", kind: "local", text: "sig", at: P(24, 0), angle: 0, size: 1.27 }],
 };
-const project = { schemaVersion: 32, name: "t", rootFile: "r", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {}, sheets: { r: doc } } as Project;
+const project = { schemaVersion: 31, name: "t", rootFile: "r", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {}, sheets: { r: doc } } as Project;
 const scene = buildScene(project), netlist = computeNetlist(project);
 const at = (x: number, y: number, slack: number) => askTargetsAt(P(x, y), { project, scene, boxes: objectBoxes(scene), netlist, items: [], slack });
 

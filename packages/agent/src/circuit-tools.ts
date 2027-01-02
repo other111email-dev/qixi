@@ -4,12 +4,11 @@
  * (circuit-layout.ts), draws it with the same tools as before, and checks it, all in one answer. Each change is recorded
  * as any other, with the drawing's reason.
  */
-import { computeNetlist, contentBox, KICAD_LIBRARY, type LibSymbol, PartKind, pinLocation, type Project } from "@zhinu/core";
+import { bareCellPath, computeNetlist, contentBox, KICAD_LIBRARY, type LibSymbol, PartKind, pinLocation, type Project } from "@zhinu/core";
 import { z } from "zod";
 import { type CircuitNet, type CircuitPart, isRail, layCircuit, MOST, wiresOf } from "./circuit-layout.ts";
 import { addToStack, symbolFor } from "./library-tools.ts";
 import { asksToKeep } from "./agent-changes.ts";
-import { keepOverview, keepRoles } from "./document-tools.ts";
 import { nameAsValue } from "./part-value.ts";
 import { drawnWhole } from "./undo-whole.ts";
 import { parsePin, runTool, stackCellFor, type ToolContext, type ToolDef } from "./tools.ts";
@@ -77,17 +76,15 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
         part: z.string().describe('A kind: resistor, capacitor, inductor, led, diode, zener, bjt-npn, bjt-pnp, mosfet-n, mosfet-p, opamp, switch, battery, connector, potentiometer, crystal, fuse; or an id from search_parts ("Timer:NE555P", or "my-parts:ESP32-CAM" from a library of the knowledge base)'),
         value: z.string().optional().describe('"330", "100n"; an LED: its colour (red, green, blue, yellow, orange, white)'),
         pins: z.number().int().min(1).max(40).optional().describe("A connector: how many"),
-        role: z.string().optional().describe('What it does here, and why this value: "limits the LED\'s current". Always give it, unless the person wants no documentation: kept in the cell\'s knowledge. No numbers you can\'t source'),
       })).min(1).max(MOST),
       nets: z.array(z.object({
         name: z.string().min(1).max(60).describe('What it does: "+5V", "GND" (supplies, drawn with their symbols), "led_a", "vout"'),
         pins: z.array(z.string()).min(1).describe('"R1.1", "D1.A": pins by number or name. LED and diode: K, A. Transistor: B, C, E or G, D, S. Op-amp: +, -, OUT, V+, V-'),
-        role: z.string().optional().describe("What it carries, if its name doesn't say it all; not for ground"),
       })).min(1).describe("Every connection, each pin in one net only"),
       from_outside: z.array(z.string()).optional().describe("Supplies in nets that nothing here makes (usually all of them, GND too): marked as powered from outside"),
-      why: z.string().optional().describe("One sentence: what the circuit is for, kept with every change, and as a new cell's purpose"),
+      why: z.string().optional().describe("One sentence: what the circuit is for, kept with every change"),
     }) as unknown as ToolDef["input"],
-    run: (async (a: { new_cell?: string; project?: string; parts: { ref: string; part: string; value?: string; pins?: number; role?: string }[]; nets: (CircuitNet & { role?: string })[]; from_outside?: string[]; why?: string }, ctx: ToolContext) => {
+    run: (async (a: { new_cell?: string; project?: string; parts: { ref: string; part: string; value?: string; pins?: number }[]; nets: CircuitNet[]; from_outside?: string[]; why?: string }, ctx: ToolContext) => {
       // All of it is looked up first.
       const found = new Map<string, Found>();
       for (const p of a.parts) {
@@ -194,10 +191,6 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
       const ends = nets.filter((n) => n.pins.length === 1 && !isRail(n.name) && (drawn.find((d) => d.nodes.some((x) => `${x.ref}.${x.pin}` === n.pins[0]))?.nodes.length ?? 1) === 1).map((n) => n.name);
       const valueOf = (ref: string) => Object.values(now.sheets).flatMap((d) => d.symbols).find((s) => s.annotations.some((x) => x.reference === ref))?.fields["Value"];
       const unchosen = [...found.values()].filter((f) => f.unchosen).map((f) => `${f.ref} ${valueOf(f.ref) ?? "(no value)"}`);
-      // Why it is so, while it is known (Qixi Q0592).
-      const roles = [...a.parts.map((p) => ({ of: p.ref, is: p.role })), ...a.nets.map((n) => ({ of: n.name.trim(), is: n.role }))].flatMap((r) => (r.is?.trim() ? [{ of: r.of, is: r.is }] : []));
-      const unkept = await keepRoles(ctx, roles, why);
-      if (a.new_cell && a.why) await keepOverview(ctx, { purpose: a.why }, why).catch(() => undefined);
       const end = await ctx.call("state.get", {});
       if (start && end?.opening && end.designId === start.designId && end.opening === start.opening) drawnWhole(ctx, { cell: start.designId, opening: end.opening, first: start.seq + 1, last: end.seq, refs: [...found.keys()] });
       const check = await run("check_cell", { show: false }).catch((e: Error) => `The check didn't run: ${e.message}`);
@@ -209,12 +202,11 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
         ...(waiting(now) > waiting(before) ? ["The person looks through an AI's changes by hand: what is drawn waits as proposals until they keep or drop it. Tell them."] : []),
         `Nets on the sheet: ${lines.join("; ")}.${open.length ? ` Joined to nothing: ${open.join(" ")}.` : ""}`,
         ...(problems.length ? [`NOT DONE: ${problems.join("; ")}.`] : []),
-        ...(unkept ? [unkept.trim()] : []),
         check,
         ...(reads < 80 ? [await run("check_readability", {}).catch(() => "")] : []),
         ...(ends.length ? [`${ends.join(", ")}: one pin each, so the check calls ${ends.length === 1 ? "its label" : "their labels"} unconnected; that is right for an input or output that nothing is wired to yet.`] : []),
         "Checked by code: what is joined, KiCad's electrical rules, how the drawing reads. NOT checked: whether the values are right, whether the parts stand their current, voltage and heat, whether the circuit does what it is for (nothing was simulated). No person has looked at it.",
-        problems.length ? "Mend what is not done, and don't call the circuit finished before." : "Tell the person in a sentence or two what it is, any error the check found, and what wasn't checked; nothing more has to be called, unless it says so below.",
+        problems.length ? "Mend what is not done, and don't call the circuit finished before." : "Tell the person in a sentence or two what it is, any error the check found, and what wasn't checked; nothing more has to be called.",
       ].filter(Boolean).join("\n");
     }) as unknown as ToolDef["run"],
   },
@@ -243,7 +235,10 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
       // The knowledge base's cells by their whole id, or by their one folder: a project's name, or an example's, is no cell to put it in.
       // (A folder that is no cell is in `items` and not in `cells`: which id is whose isn't known there, so only the id will do.)
       const ids = new Set([...known.filter((id) => !id.includes("/")), ...projects.flatMap((p) => p.cells ?? p.items)]);
-      const asked = a.cell?.trim(), byFolder = projects.filter((p) => p.cells?.length === p.items.length).flatMap((p) => p.items.flatMap((f, i) => (asked?.includes("/") && [`${p.folder}/${f}`, `projects/${p.folder}/${f}`].includes(asked) ? [p.cells![i]!] : [])));
+      const asked = a.cell?.trim(), byFolder = projects.filter((p) => p.cells?.length === p.items.length).flatMap((p) => p.items.flatMap((f, i) => {
+        const at = bareCellPath(p.dirs?.[i] ?? `projects/${p.folder}/${f}`);
+        return asked?.includes("/") && [at, at.replace(/^projects\//, "")].includes(bareCellPath(asked)) ? [p.cells![i]!] : [];
+      }));
       const into = asked && (ids.has(asked) ? asked : byFolder.length === 1 ? byFolder[0] : undefined);
       if (asked && !into) throw new Error(`There is no cell "${a.cell}": nothing was made. Leave cell out to make a new one, or take an id from list_cells`);
       const base = a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "part";

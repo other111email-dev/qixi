@@ -11,7 +11,7 @@ function project(lib: LibSymbol, sym: Partial<SymbolInstance>): Project {
     annotations: [{ path: "/root", reference: "R1", unit: 1 }], ...sym,
   };
   return {
-    schemaVersion: 32, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "r.kicad_sch": { file: "r.kicad_sch", uuid: "root", libSymbols: { [lib.libId]: lib }, symbols: [s], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   };
 }

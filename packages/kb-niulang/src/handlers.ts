@@ -110,7 +110,7 @@ import { type BomLine, bomOf, isBodyOp } from "@niulang/core";
 import { journalFor, replyOf, trackHandlers } from "./undo.ts";
 import { reviewHandlers } from "./review.ts";
 import { readRoutes, routeAnswer, routeHandlers } from "./routes.ts";
-import { newItemDir, newNamedDir, projectOfItemDir } from "./project.ts";
+import { newItemDir, newNamedDir, projectFolderOfItem, projectOfItemDir } from "./project.ts";
 
 export type Handlers = { [M in Method]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
 
@@ -779,14 +779,14 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       // `project` (Niulang D0115): the project folder the item is in, and that project's title.
       const titles = new Map(listProjects(root).map((p) => [p.folder, p.title]));
       return [...d.items.values()].filter((i) => isListed(d, i)).map((i) => {
-        const p = projectOfItemDir(i.dir);
+        const p = projectFolderOfItem(i.dir);
         // A board with no board file read (a Zhinü schematic) has no body to show (batch 30 e3, Niulang 0228).
         const noBody = i.value.cellKind === "board" && !d.boards.has(i.value.id);
         return { id: i.value.id, title: i.value.title, cellKind: i.value.cellKind, dir: i.dir, ...(i.value.children.length ? { children: i.value.children.map((c) => c.cell) } : {}), folders: itemFolders(root, i.dir, i.value.board), views: cellViewFolders(root, i.dir), ...(p ? { project: { folder: p, title: titles.get(p) ?? p } } : {}), ...(noBody ? { noBody: true as const } : {}) };
       }).sort((a, b) => a.id.localeCompare(b.id));
     },
     async "projects.list"() {
-      return listProjects(root).map(({ folder, title, main, items }) => ({ folder, title, ...(main ? { main } : {}), items }));
+      return listProjects(root).map(({ folder, title, main, items, dirs, lone }) => ({ folder, title, ...(main ? { main } : {}), items, dirs, ...(lone ? { lone } : {}) }));
     },
     async "item.get"({ item }) {
       await rebuildMissing([item]);

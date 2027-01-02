@@ -35,7 +35,7 @@ const place = (uuid: string, lib: LibSymbol, ref: string, x: number, y: number):
 const sheet = (over: Partial<SheetDoc>): SheetDoc => ({
   file: ROOT, uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], notes: [], paper: { x: 297, y: 210 }, busAliases: {}, ...over,
 });
-const project = (doc: SheetDoc): Project => ({ schemaVersion: 32, name: "sys", rootFile: ROOT, sheets: { [ROOT]: doc }, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {} });
+const project = (doc: SheetDoc): Project => ({ schemaVersion: 31, name: "sys", rootFile: ROOT, sheets: { [ROOT]: doc }, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {} });
 const nets = (p: Project) => computeNetlist(p).nets.filter((n) => n.nodes.length > 1).map((n) => `${n.name}: ${n.nodes.map((x) => `${x.ref}.${x.pin}`).join(" ")}`).sort();
 
 /** Two collapsed blocks A1 (J1 on its right) and A2 (J1 on its left), each J1 a connector pin of `w` contacts. */
@@ -156,7 +156,7 @@ describe("connector pins (D0508)", () => {
     const la = contactBlock("a", [{ ref: "J1", nets: ["vin"], right: true }]);
     const p = project(sheet({ libSymbols: { [la.libId]: la }, symbols: [place("a0000000-0000-4000-8000-000000000001", la, "A1", 50.8, 50.8)] }));
     const files = saveProject(p);
-    const v26 = { ...files, "schematic.jsonl": files["schematic.jsonl"]!.replace('"schemaVersion":32', '"schemaVersion":26') };
+    const v26 = { ...files, "schematic.jsonl": files["schematic.jsonl"]!.replace('"schemaVersion":31', '"schemaVersion":26') };
     expect(v26["schematic.jsonl"]).toContain('"schemaVersion":26');
     const got = loadProject(v26).project;
     expect(got.sheets[ROOT]!.libSymbols[la.libId]!.pins.map((x) => x.number)).toEqual(["J1"]);

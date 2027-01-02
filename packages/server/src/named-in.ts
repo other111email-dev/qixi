@@ -6,6 +6,7 @@
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { bareCellPath } from "@zhinu/kb";
 
 const PIECE = 4 * 1024 * 1024;
 /** What two pieces of one long line have in common: longer than any name. */
@@ -20,7 +21,7 @@ const NO_NAMES = new Set(["kind", "type", "layer", "layers", "side", "status", "
 const NO_TEXT = /\.(step|stp|stl|3mf|gds|raw|pdf|png|jpe?g|webp|gif|mp4|webm|zip)$/i;
 
 export interface Wanted {
-  /** What cells are called: ids, folders, titles. In lower case. */
+  /** What cells are called: ids, folders without `.cell`, titles. In lower case. */
   names: ReadonlySet<string>;
   /** File names, with no folder. In lower case. */
   files: ReadonlySet<string>;
@@ -52,7 +53,7 @@ export async function namedIn(root: string, paths: readonly string[], wanted: Wa
         if (isKey) key = t;
         if (wanted.files.has(t)) found.add(t);
         else if (/\s/.test(t)) for (const p of t.split(/\s+/)) if (wanted.files.has(p)) found.add(p);
-        const name = [said, t].find((x) => wanted.names.has(x));
+        const name = [said, t, bareCellPath(t)].find((x) => wanted.names.has(x));
         if (name !== undefined && (mode === "data" ? isKey || !NO_NAMES.has(key) : (mode === "page" ? ":/([" : ":/\"'`").includes(before || "\n"))) found.add(name);
       }
     };

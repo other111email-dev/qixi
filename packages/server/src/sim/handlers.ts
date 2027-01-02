@@ -11,10 +11,9 @@ import { dirname, isAbsolute, join, normalize, posix, resolve as resolvePath, se
 import { cameIn } from "../came-in.ts";
 import { boxState, scriptsContained } from "./box.ts";
 import { itemDir, placeOf, readProjectDir } from "../workspace.ts";
-import type { ComputeAnswer, Element, LimitMode, LimitReport, PlotData, SetupBinding, WatchPart } from "@zhinu/core";
-import { limitPoint } from "@zhinu/core";
+import type { ComputeAnswer, Element, PlotData, SetupBinding } from "@zhinu/core";
 import { applyRow, type ConfigUse, defaultRow, loadProject, parseCellTable, readSetup } from "@zhinu/core";
-import { cellOfDesignDir, relativePath } from "@zhinu/kb";
+import { cellNameOf, cellOfDesignDir, relativePath } from "@zhinu/kb";
 import { relKey, isInside, readCellTableText } from "@zhinu/kb-host";
 import { cellRevision, newRunDir, simViewDir } from "./view.ts";
 import { exportsDirOf } from "../cell-views.ts";
@@ -29,7 +28,6 @@ import {
 import { cleanRuns, listRuns, outOfDate, removeRun, writeCircuit } from "./files.ts";
 import { cellModelEntries, findOpenvaf, findModel, linkModel, loadModels, netlistModels, osdiFor, reviewModel, setDefault, validateModel, writeModel } from "./models.ts";
 import { fitFromDatasheet, fitToWrite } from "./fit.ts";
-import { watchParts, watchRun } from "./limits.ts";
 import { setupHandlers } from "./setup-handlers.ts";
 import { type TestToRun, runHandlers, type RunHost } from "./run-handlers.ts";
 import { deviceSubckt as deviceSubckt0, resolveFill, type SlotFill, subcktName } from "./testbench.ts";
@@ -540,10 +538,7 @@ export function simHandlers(host: SimHost): Handlers {
       const sym = symbolById(e.state, x.symbolId);
       return { ref: x.ref, standIn: x.standIn?.id ?? "", summary: x.model.replace(/^stand-in: /, ""), auto: (sym?.fields[STAND_IN_NOTE_FIELD] ?? "") === AUTO_STAND_IN_NOTE };
     });
-    // The parts and their datasheet limits (D0599), read once however many points run.
-    let watched: WatchPart[] | undefined;
-    const limitParts = () => (watched ??= watchParts(ws(), netlist));
-    return { dir, netlist, limitParts, rails, va, vaWarnings, info, added, circuit, circuitText, devices: bindings.filter((b) => b.cell), elementName, standIns, ...(verilog ? { verilog } : {}), simulator: `${info.version ?? "ngspice"} (${info.via})`, ...(opts.config ? { config: opts.config } : {}), ...(opts.fill ? { fill: opts.fill } : {}) };
+    return { dir, netlist, rails, va, vaWarnings, info, added, circuit, circuitText, devices: bindings.filter((b) => b.cell), elementName, standIns, ...(verilog ? { verilog } : {}), simulator: `${info.version ?? "ngspice"} (${info.via})`, ...(opts.config ? { config: opts.config } : {}), ...(opts.fill ? { fill: opts.fill } : {}) };
   };
   type Prepared = Awaited<ReturnType<typeof prepareRun>>;
   /** The run's line for supplies that gave nothing (unsourced.ts), if any. */
@@ -554,7 +549,7 @@ export function simHandlers(host: SimHost): Handlers {
    * point's settings (variables as `.param`, parts' values with `alter`, the temperature), as an ngspice job (D0251).
    * What came out, honestly (D0124): no DC solution means no numbers.
    */
-  const runTest = async (prep: Prepared, actor: Actor, test: { name: string; text: string }, abs: string, opts: { saveAll?: boolean; point?: PointSettings; label: string; onStart?: (jobId: string) => void; stretch?: Stretch; limits?: LimitMode }) => {
+  const runTest = async (prep: Prepared, actor: Actor, test: { name: string; text: string }, abs: string, opts: { saveAll?: boolean; point?: PointSettings; label: string; onStart?: (jobId: string) => void; stretch?: Stretch }) => {
     const { netlist, va, info } = prep;
     // pre_osdi can't take a path with a space (a knowledge base like "Zhinu Designs"): relative to the run folder, or a copy in it.
     const osdi = va.files.map((f, i) => pathWithoutSpaces(f, abs, i));
@@ -607,16 +602,6 @@ export function simHandlers(host: SimHost): Handlers {
       const failed = verilogProblem(out.log, vl.compiled.marker, out.printed) ?? levels?.error;
       if (failed) error = error ? `${failed}. ${error}` : failed;
     }
-    // The limit watcher (D0599): every run is judged here. A detail of a live run goes on, since it is laid over that run.
-    let limits: LimitReport | undefined;
-    if (!error) {
-      const noCurrents = netlist.digital.length || netlist.firmware.length ? "no currents in this run: ngspice doesn't give them beside digital parts or firmware" : undefined;
-      const watched = watchRun(prep.limitParts(), rd, out.plots, { mode: opts.stretch ? "goOn" : (opts.limits ?? "stop"), raw: join(abs, RAW_FILE), ...(noCurrents ? { noCurrents } : {}), inside: prep.devices.map((d) => d.path), ...(out.unread?.length ? { partial: true } : {}) });
-      limits = watched.report;
-      out.plots = watched.plots;
-      // ngspice measured the whole run before anything was cut.
-      if (limits.stopped.length && (rd.ownControl || /^\s*\.meas/im.test(rd.deck))) limits.notChecked.push({ ref: ".meas", why: "measured by ngspice over the whole run, past the first limit too" });
-    }
     let made: Omit<SimRun, "uuid" | "at" | "by">;
     if (error) made = { ...runFromOutputEmpty(netlist, rd, prep.simulator), error };
     else {
@@ -627,7 +612,6 @@ export function simHandlers(host: SimHost): Handlers {
         if (level) r[level] = true;
       }
     }
-    if (limits) made.limits = limits;
     made = { ...made, warnings: [...(out.unread ?? []).map((u) => `Too much for one run: ${u}.`), ...prep.vaWarnings, ...(error ? [] : deadRails(prep)), ...made.warnings, ...rd.warnings, ...(firmware ? [...firmware.warnings, ...((l) => (l ? [`Firmware: ${l}.`] : []))(speedLine(firmware))] : []), ...(vl ? [...vl.compiled.warnings.slice(0, 8).map((p) => `Icarus: ${problemText(p)}`), ...(levels?.warnings ?? []), ...((l) => (l ? [l] : []))(verilogFinished(out.log))] : [])] };
     const analyses = rd.ownControl ? ["the file's own .control script"] : rd.analyses.map((x) => (x.a ? describeAnalysis(x.a, rd.step) : x.line));
     return { rd, out, error, made, analyses, ...(firmware?.parts.length ? { firmware } : {}), seconds: Math.round((Date.now() - t0) / 100) / 10 };
@@ -709,7 +693,7 @@ export function simHandlers(host: SimHost): Handlers {
     const files = readProjectDir(join(abs, "views", "schematic"));
     if (!files) throw new Error(`${cellPath} has no schematic`);
     const project = loadProject(files).project;
-    const name = subcktName(cellPath.split("/").pop() ?? project.name);
+    const name = subcktName(cellNameOf(cellPath) || project.name);
     const n = netlistOf(true, [], project);
     const refusal = netlistRefusal(n);
     if (refusal) throw new Error(`${cellPath}: ${refusal}`);
@@ -851,7 +835,7 @@ export function simHandlers(host: SimHost): Handlers {
       mkdirSync(join(view, pointRel), { recursive: true });
       let r: Awaited<ReturnType<typeof runTest>>;
       try {
-        const run = () => (stretch?.signal?.throwIfAborted(), stretch?.check?.(), runTest(prep, client.actor, { name, text: [text, ...(put?.lines ?? [])].join("\n") }, join(view, pointRel), { ...(saveAll ? { saveAll } : {}), ...(params.limits ? { limits: params.limits } : {}), ...(stretch && put ? { stretch, point: { params: [], alters: put.alters }, onStart: (id: string) => stopWith(stretch.signal, id) } : {}), label: stretch ? "simulate a stretch of the live run in detail" : `simulate ${name}` }));
+        const run = () => (stretch?.signal?.throwIfAborted(), stretch?.check?.(), runTest(prep, client.actor, { name, text: [text, ...(put?.lines ?? [])].join("\n") }, join(view, pointRel), { ...(saveAll ? { saveAll } : {}), ...(stretch && put ? { stretch, point: { params: [], alters: put.alters }, onStart: (id: string) => stopWith(stretch.signal, id) } : {}), label: stretch ? "simulate a stretch of the live run in detail" : `simulate ${name}` }));
         r = await (ended ? withJobSlot(run) : run());
         host.still?.(); // an answer in a shared room that was stopped meanwhile keeps nothing
       } catch (err) {
@@ -894,13 +878,12 @@ export function simHandlers(host: SimHost): Handlers {
         designHash: prep.netlist.designHash,
         analyses: r.analyses,
         ...(made.op ? { op: made.op } : {}),
-        ...(made.limits ? { limitMode: made.limits.mode, limits: made.limits } : {}),
         recorded,
         ...(saveAll ? { saveAll: true } : {}),
       };
       writeRunFile(view, runRel, rec);
       if (!scratch) {
-        writeFileSync(join(view, runRel, RESULTS_FILE), resultLineText({ point: 1, dir: "1", values: {}, tests: { [name]: { state: error ? "failed" : "done", ...(error ? { error } : {}), analyses: r.analyses, warnings: [], files, ...(made.op ? { op: made.op } : {}), ...(made.limits ? { limits: limitPoint(made.limits) } : {}) } }, outputs: {}, ...(error ? { pass: false } : {}), at }));
+        writeFileSync(join(view, runRel, RESULTS_FILE), resultLineText({ point: 1, dir: "1", values: {}, tests: { [name]: { state: error ? "failed" : "done", ...(error ? { error } : {}), analyses: r.analyses, warnings: [], files, ...(made.op ? { op: made.op } : {}) } }, outputs: {}, ...(error ? { pass: false } : {}), at }));
         freezeInputs(view, runRel, { [name]: text });
       }
       void folder;

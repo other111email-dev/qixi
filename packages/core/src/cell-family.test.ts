@@ -128,7 +128,7 @@ describe("library format v3 (and v4)", () => {
     const files = { "library.json": JSON.stringify({ format: "zhinu-library", schemaVersion: 2, name: "x" }), "cells/TEST_RC.json": cellJson };
     const m = migrateLibraryFiles(files);
     expect(m).toMatchObject({ from: 2, to: LIBRARY_SCHEMA_VERSION });
-    expect(LIBRARY_SCHEMA_VERSION).toBe(11); // v11 (Q0583): datasheet schema 6; v10 (Q0580): categories; v9 (Q0023): off-board parts; v8 (D0508): connector pins and fill colours; v4 (Niulang D0216, Zhinü D0450): a stored 3D view; v5 (Qixi Q0009): a folder per cell; v6 (D0507): field places written into each symbol; v7 (Q0020): model entries
+    expect(LIBRARY_SCHEMA_VERSION).toBe(9); // v9 (Q0023): off-board parts; v8 (D0508): connector pins and fill colours; v4 (Niulang D0216, Zhinü D0450): a stored 3D view; v5 (Qixi Q0009): a folder per cell; v6 (D0507): field places written into each symbol; v7 (Q0020): model entries
     // v5: the cell is its folder now; read back, it is the same cell (with the id it got).
     expect(m.files["cells/TEST_RC.json"]).toBeUndefined();
     expect(Object.keys(m.files).filter((p) => p.startsWith("TEST_RC/")).sort()).toEqual(["TEST_RC/README.md", "TEST_RC/views/datasheet/datasheet.jsonl", "TEST_RC/views/symbol/symbol.json"].concat(fam.views?.footprint ? ["TEST_RC/views/layout/footprint.json"] : []).concat(fam.table ? ["TEST_RC/views/datasheet/data/ordering.csv"] : []).sort());
@@ -153,7 +153,7 @@ describe("library format v3 (and v4)", () => {
     expect({ ...back, symbol: sym }).toEqual(LibraryCell.parse(base));
   });
   it("a newer library is refused", () => {
-    expect(() => loadLibrary({ "library.json": JSON.stringify({ format: "zhinu-library", schemaVersion: 12, name: "x" }) })).toThrow(/reads up to v11/);
-    expect(() => loadLibrary({ "README.md": "---\nformat: zhinu-library\nkind: library\nschemaVersion: 12\nname: x\n---\n# x\n" })).toThrow(/reads up to v11/);
+    expect(() => loadLibrary({ "library.json": JSON.stringify({ format: "zhinu-library", schemaVersion: 10, name: "x" }) })).toThrow(/reads up to v9/);
+    expect(() => loadLibrary({ "README.md": "---\nformat: zhinu-library\nkind: library\nschemaVersion: 10\nname: x\n---\n# x\n" })).toThrow(/reads up to v9/);
   });
 });

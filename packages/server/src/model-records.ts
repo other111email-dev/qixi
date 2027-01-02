@@ -50,7 +50,7 @@ import {
   plainRelativePath,
 } from "@zhinu/core";
 import { libraryCellNiulangStepFile, libraryCellStepFile } from "@zhinu/kb";
-import { isInside, isLibraryFolder, keepMachinePathsLocal, readLibraryFolderFiles, writeLibraryCells, writeLibraryFolderFiles } from "@zhinu/kb-host";
+import { isInside, isLibraryFolder, libraryCellDir, libraryFilePath, relKey, keepMachinePathsLocal, readLibraryFolderFiles, writeLibraryCells, writeLibraryFolderFiles } from "@zhinu/kb-host";
 import { FootprintLibraries } from "./footprints.ts";
 import { kicad3dModelDir } from "./model3d.ts";
 import { readPartsPolicy } from "./parts-policy.ts";
@@ -102,20 +102,20 @@ function storeCellModel(ws: string, cellId: string, bytes: Uint8Array, file: str
     const c = Object.values(lib.cells).find((x) => (x.id ?? libraryCellId(libName, x.name)) === cellId);
     if (!c) continue;
     if (c.views.model3d?.generator) throw new Error(`${c.name}'s 3D view is made by ${c.views.model3d.generator.id}; a stored STEP doesn't replace it`);
-    const hash = sha256(bytes);
+    const hash = sha256(bytes), onDisk = (r: string) => relKey(ws, libraryFilePath(dir, r));
     const rel = libraryCellStepFile(libraryCellFolder(c.name));
     const record: Model3dRecord = {
       name: `${file}.step`, source: rec.source, fetchedAt: rec.fetchedAt, fetchedBy: rec.fetchedBy, ...(rec.datasheet ? { datasheet: rec.datasheet } : {}),
-      id: `${rec.source.kind}-${hash.slice(0, 10)}`, file: `libraries/${libName}/${rel}`, sha256: hash, bytes: bytes.length, format: "step", status: "candidate",
+      id: `${rec.source.kind}-${hash.slice(0, 10)}`, file: onDisk(rel), sha256: hash, bytes: bytes.length, format: "step", status: "candidate",
       provenance: { origin: origin(rec.by), verification: { level: "unverified", by: null, date: null } },
     };
-    const at0 = join(dir, rel);
+    const at0 = libraryFilePath(dir, rel);
     if (c.views.model3d?.stored?.file === rel && existsSync(at0) && sha256(readFileSync(at0)) === hash) return { record, reused: true };
     mkdirSync(dirname(at0), { recursive: true });
     const tmp = join(dirname(at0), `.${basename(rel)}.tmp-${process.pid}`);
     writeFileSync(tmp, bytes);
     // The cell's earlier STEP (other bytes) is kept in the trash, not overwritten (nothing is deleted, D0327).
-    if (existsSync(at0) && sha256(readFileSync(at0)) !== hash) moveToTrash(ws, [`libraries/${libName}/${rel}`], { who: whoOf(rec.by), at: new Date().toISOString(), why: `${c.name}'s 3D model replaced by ${file}` });
+    if (existsSync(at0) && sha256(readFileSync(at0)) !== hash) moveToTrash(ws, [onDisk(rel)], { who: whoOf(rec.by), at: new Date().toISOString(), why: `${c.name}'s 3D model replaced by ${file}` });
     renameSync(tmp, at0);
     const actor = rec.by;
     const copyRel = libraryCellNiulangStepFile(libraryCellFolder(c.name));
@@ -129,15 +129,15 @@ function storeCellModel(ws: string, cellId: string, bytes: Uint8Array, file: str
     const { "README.md": readme, ...rest } = saveLibrary({ ...lib, cells });
     writeLibraryCells(dir, rest, [libraryCellFolder(c.name)]);
     writeLibraryFolderFiles(dir, { "README.md": readme! });
-    const src = join(dir, libraryCellFolder(c.name), "views", "3d", "model3d-source.json");
+    const src = join(libraryCellDir(dir, libraryCellFolder(c.name)), "views", "3d", "model3d-source.json");
     mkdirSync(dirname(src), { recursive: true });
     writeFileSync(src, canonicalJson(record) + "\n");
     // One STEP per cell (batch 37 s4, Niulang 0236): a STEP Niulang saved for the cell (`<cell>-3d.step`) isn't its model
     // any more once this one is; to the Qixi trash (restorable), after the cell names the new file.
     const trashed: string[] = [];
-    if (existsSync(join(dir, copyRel))) {
-      moveToTrash(ws, [`libraries/${libName}/${copyRel}`], { who: whoOf(actor), at, why: `${c.name}'s 3D model is now ${file}; the STEP Niulang saved isn't needed` });
-      trashed.push(`libraries/${libName}/${copyRel}`);
+    if (existsSync(libraryFilePath(dir, copyRel))) {
+      moveToTrash(ws, [onDisk(copyRel)], { who: whoOf(actor), at, why: `${c.name}'s 3D model is now ${file}; the STEP Niulang saved isn't needed` });
+      trashed.push(onDisk(copyRel));
     }
     return { record, reused: false, ...(trashed.length ? { trashed } : {}) };
   }

@@ -129,7 +129,7 @@ export const PLOT_TOOLS: ToolDef[] = [
       plot: z.number().int().min(0).default(0).describe("Which of the run's plots: AC 0 = magnitude, 1 = phase"),
       title: z.string().optional().describe("The title of a Plot tab that isn't a simulation run's"),
       ops: z.array(Op).optional(),
-      show: z.boolean().default(false).describe("Also open (or bring forward) the run's plot on the person's screen: once, for the finished result of what they asked, or when they ask to see it. Without it a window that is already open still changes, and the arrangement is kept for when they open the run"),
+      show: z.boolean().default(true).describe("Open (or bring forward) the run's plot in the person's Plot tab"),
       why: z.string().optional(),
     },
     async ({ run, plot, title, ops, show, why }, ctx) => {

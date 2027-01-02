@@ -32,7 +32,7 @@ const square = (side: number, z: number) => {
   return s;
 };
 const SAID = "this cube pyramid is supposed to have top smallest cube red, then next cube green, then blue, and bottom largest is white";
-const FILE = "projects/cube-pyramid/cube-pyramid/knowledge/knowledge.jsonl";
+const FILE = "projects/cube-pyramid.cell/knowledge/knowledge.jsonl";
 
 describe("one statement, one knowledge node (Qixi Q0013)", () => {
   let dir: string;

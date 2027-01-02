@@ -23,7 +23,7 @@ const two = (libId: string, ref: string): LibSymbol => ({
 /** The mockup's workstation in small: R7, C3, four screws, a bracket, a card slot. */
 function board(): Project {
   const p = {
-    schemaVersion: 32, name: "workstation", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "workstation", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { [SHEET]: { file: SHEET, uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as unknown as Project;
   const e = new Engine(p, host());

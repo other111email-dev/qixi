@@ -8,7 +8,7 @@ const sheet = (file: string, uuid: string, rest: Partial<SheetDoc> = {}): SheetD
   file, uuid, libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 }, ...rest,
 });
 const project = (...docs: SheetDoc[]): Project => ({
-  schemaVersion: 32, name: "t", rootFile: docs[0]!.file, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+  schemaVersion: 31, name: "t", rootFile: docs[0]!.file, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
   sheets: Object.fromEntries(docs.map((d) => [d.file, d])),
 });
 const P = (x: number, y: number) => ({ x, y });

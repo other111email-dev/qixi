@@ -7,31 +7,21 @@ import { APP_ID, APP_IPHONE, APP_IPHONE_FIRST, APP_SERVER, APP_SHELL, APP_WAYS, 
 
 /**
  * What a phone needs to put Qixi on its home screen, answered before anybody signed in (Q0180): these files and no folder.
- * They are the same in every Qixi and say nothing of this one. The night behind the sign-in page (Q0599) is among them.
+ * They are the same in every Qixi and say nothing of this one.
  */
-export const INSTALL_FILES: ReadonlySet<string> = new Set(["/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/icon-apple.png", ...["sky.js", "night.png", "night-stars.png", "night-phone.png", "night-phone-stars.png", "characters.png"].map((f) => `/night/${f}`)]);
+export const INSTALL_FILES: ReadonlySet<string> = new Set(["/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable.png", "/icon-apple.png"]);
 
 /** Every page here may be the first one in the installed app: no address bar, the camera's notch, the status bar in the page's colour. */
-export const HEAD = `<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f3fd"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#2a2054"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Qixi"><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" href="/icon-apple.png"><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">`;
+export const HEAD = `<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1e1e1e"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Qixi"><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" href="/icon-apple.png"><link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">`;
 
-export const PAGE_CSS = `:root{color-scheme:light dark;--bg:#f6f3fd;--fg:#262140;--muted:#5f597d;--card:#fff;--soft:#f1ecfc;--border:#e0d9f0;--accent:#6f42cf;--on:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#2a2054;--fg:#f0edff;--muted:#c3bce6;--card:#33276b;--soft:#45377f;--border:#54459a;--accent:#b39aff;--on:#1d1836}}
+export const PAGE_CSS = `:root{color-scheme:light dark;--bg:#fafafa;--fg:#333;--muted:#6b6b6b;--card:#fff;--border:#ddd;--accent:#3a6ea5}
+@media (prefers-color-scheme:dark){:root{--bg:#1e1e1e;--fg:#ddd;--muted:#a0a0a0;--card:#262626;--border:#444;--accent:#5b93cf}}
 *{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;min-height:100dvh;margin:0;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));overscroll-behavior:none;touch-action:manipulation;color:var(--fg);background:var(--bg)}
 main{width:100%;max-width:420px;padding:24px;border:1px solid var(--border);border-radius:12px;background:var(--card)}
 h1{font-size:19px;margin:0 0 8px}p{margin:8px 0}.muted{color:var(--muted);font-size:13px}
 a{color:var(--accent)}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 input{width:100%;font:inherit;font-size:16px;padding:8px 10px;margin:8px 0;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg)}
-button{font:inherit;padding:8px 16px;border:0;border-radius:999px;background:var(--accent);color:var(--on);cursor:pointer}button:disabled{opacity:.6}`;
-
-/**
- * The night of qixi.app behind a whole page (Q0599), the same in light and dark: only the cards change. It stands still while the page scrolls over it.
- * Only for the eye, so a screen reader hears nothing of it. Its room at the end of a page is where the people and the bridge are.
- */
-export const NIGHT_CSS = `body{background:#141036;overscroll-behavior:auto}#sky,#more{position:fixed;z-index:-1;left:0;width:100%;image-rendering:pixelated;filter:brightness(1.12)}#sky{bottom:0}#more{top:0}@media (forced-colors:active){#sky,#more{display:none}}`;
-/** Signing in: one card, high enough on the page to leave the people in sight. */
-const SIGN_IN_CSS = `${NIGHT_CSS}body{place-items:start center;padding-top:max(16px,9vh,env(safe-area-inset-top))}main{max-width:440px;border-radius:16px}`;
-export const NIGHT_HEAD = HEAD.replace(/(<meta name="theme-color"[^>]*content=")[^"]+/g, "$1#141036");
-export const night = (nonce: string) => `<canvas id="more" aria-hidden="true" hidden></canvas><canvas id="sky" aria-hidden="true"></canvas><script src="/night/sky.js" nonce="${nonce}" defer></script>`;
+button{font:inherit;padding:8px 16px;border:0;border-radius:999px;background:var(--accent);color:#fff;cursor:pointer}button:disabled{opacity:.6}`;
 
 /**
  * The services' buttons (Q0106), only where there are some. Google's rules ask for its G in its own colours on white, these
@@ -246,7 +236,7 @@ const PRESS = { ask: "Ask to join", enter: "Come in", add: "Add it" };
  * the line under the text is right without a script too, which then says that the page goes on by itself.
  */
 export function afterServicePage(o: { nonce: string; title: string; text: string; on: boolean; press?: "ask" | "enter" | "add"; waits?: SignInService }): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${NIGHT_HEAD}<title>${escape(o.title)}</title><style nonce="${o.nonce}">${PAGE_CSS}${SIGN_IN_CSS}</style></head><body>${night(o.nonce)}<main>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>${escape(o.title)}</title><style nonce="${o.nonce}">${PAGE_CSS}</style></head><body><main>
 <h1>${escape(o.title)}</h1><p role="status">${escape(o.text)}</p>${o.waits || o.press === "ask" ? `<p id="next" role="status">${o.waits ? `After their yes, sign in with ${SERVICE_NAME[o.waits]} here again and you are in, without a link.` : ""}</p>` : ""}<button id="on">${o.on ? "Go on" : o.press ? PRESS[o.press] : "Back to Qixi"}</button>${o.press === "add" ? ` <a href="/">Don't add it</a>` : ""}
 <script nonce="${o.nonce}">"use strict";
 ${GO}
@@ -279,7 +269,7 @@ const toApp = (back?: { of: string; pass: string }) => {
 /** The phone's browser, standing in for the app (Q0180): on its way to the service, or with `back` on the way back. */
 export function appLeavesPage(nonce: string, back?: { of: string; pass: string }): string {
   const title = back ? "Back to the Qixi app" : "Sign in to the Qixi app";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${NIGHT_HEAD}<title>${title}</title><style nonce="${nonce}">${PAGE_CSS}${SIGN_IN_CSS}</style></head><body>${night(nonce)}<main>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>${title}</title><style nonce="${nonce}">${PAGE_CSS}</style></head><body><main>
 <h1>${title}</h1><p id="say" role="status">${back ? "One more step: go back to the app, and it signs you in." : "One moment…"}</p><button id="on"${back ? "" : " hidden"}>Open the Qixi app</button>
 <script nonce="${nonce}">"use strict";
 const b = document.getElementById("on");
@@ -304,7 +294,7 @@ b.onclick = () => location.assign(${toApp()});
 /** `form`: whether a link could work here at all. `services`: what else people can sign in with; `asking`: also to ask to join; `anyone`: also to come in. */
 export function signInPage(o: { nonce: string; form: boolean; services?: SignInService[]; asking?: boolean; anyone?: boolean; /** Whose account is being deleted, who is signed in here (Q0400). */ leaving?: string; /** Its links to /privacy and /terms stay away (server-mode.ts). */ rulesLater?: true }): string {
   const services = o.services ?? [], anyone = !!o.anyone && services.length > 0, asking = anyone || (!!o.asking && services.length > 0);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${NIGHT_HEAD}<title>Sign in to Qixi</title><style nonce="${o.nonce}">${PAGE_CSS}${SIGN_IN_CSS}${services.length ? WITH_CSS : ""}</style></head><body>${night(o.nonce)}<main>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>Sign in to Qixi</title><style nonce="${o.nonce}">${PAGE_CSS}${services.length ? WITH_CSS : ""}</style></head><body><main>
 <h1>${o.form ? "Sign in to Qixi" : "Qixi answers only its own computer"}</h1>
 ${o.leaving ? `<p>${escape(o.leaving)}'s account is being deleted, and they are signed in here. <a href="${DELETE_ACCOUNT_PATH}">Keep the account</a></p>
 ` : ""}${o.form
@@ -324,14 +314,14 @@ ${services.length ? `<div class="with" role="group" aria-label="With an account"
 
 /** A few words instead of a page, for a person: in the installed app there is no address bar to leave them by. `more`: text that is meant for a program. */
 export function wordsPage(o: { nonce: string; title: string; text: string; more?: string; back?: boolean }): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${NIGHT_HEAD}<title>${escape(o.title)}</title><style nonce="${o.nonce}">${PAGE_CSS}${SIGN_IN_CSS}</style></head><body>${night(o.nonce)}<main>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>${escape(o.title)}</title><style nonce="${o.nonce}">${PAGE_CSS}</style></head><body><main>
 <h1>${escape(o.title)}</h1><p>${escape(o.text)}</p>${o.back === false ? "" : '<p><a href="/">Back to Qixi</a></p>'}${o.more ? `<pre>${escape(o.more)}</pre>` : ""}
 </main></body></html>`;
 }
 
 /** For somebody signed in who is in no knowledge base (Q0117): the one thing they can do is make their own. */
 export function nowherePage(o: { nonce: string; person: string; ask: string }): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${NIGHT_HEAD}<title>Qixi</title><style nonce="${o.nonce}">${PAGE_CSS}${SIGN_IN_CSS}</style></head><body>${night(o.nonce)}<main>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>Qixi</title><style nonce="${o.nonce}">${PAGE_CSS}</style></head><body><main>
 <h1>You aren't in a knowledge base here yet</h1><p role="status">You're signed in as ${escape(o.person)}. Make one of your own, or ask whoever invited you to let you into theirs.</p>
 <p class="muted">In Qixi only you see what is in your own. The server admin sees that you have one, its size and when it was last used, and may pause it. Whoever runs this server can get at everything on it, yours too: they can read its files, or sign in as you.</p><button id="own">Make my own</button>
 <script nonce="${o.nonce}">"use strict";

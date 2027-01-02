@@ -6,9 +6,13 @@
  * right-click it to rename or remove, right-click the empty space to add a
  * folder. The open design is revealed in its root's tree (the product root,
  * D0156, else the workspace's); open folders have indent guides.
+ *
+ * A cell (a folder ending in .cell, Qixi Q0577, Q0578) is one row with its own icon: a click on its name opens the cell,
+ * its arrow shows its files as on any folder. Cells start closed; one the person opened stays open, here and after a reload.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { cellDirOfPath, cellNameOf, CELL_EXT, hasCellExt } from "@zhinu/core";
 import { kbIdHere, projectMenu, useKbs } from "./kbs/kbs.ts";
 
 export interface FileEntry {
@@ -71,6 +75,8 @@ interface Props {
   /** A file to reveal and mark ("Show in explorer", D0158): its folders open and it is scrolled to; `n` asks again. */
   revealFile?: { id: string; n: number };
   onOpen(file: FileEntry, as: OpenAs): void;
+  /** A click on a cell's name: open it. `dir`: its folder from the knowledge base's top, `projects/blink.cell`. */
+  onOpenCell?: (dir: string) => void;
   /** Subfolders of a folder, for the folder picker (live only). */
   browse?: (dir?: string) => Promise<{ dir: string; parent?: string; dirs: string[] }>;
   openFolder?: (dir: string) => Promise<void>;
@@ -108,6 +114,32 @@ interface Node {
   name: string;
   file?: FileEntry;
   children: Map<string, Node>;
+}
+
+/** A cell's icon in a tree (Qixi Q0577; Ben, 2027-01-01: the DNA). */
+export const CELL_ICON = "🧬";
+/** The part of a tree key (`<root>/<path>`) up to a cell's own folder; undefined: not in one. */
+const cellKey = (key: string): string | undefined => /^[^/]+\/(?:.*?[^/])\.cell(?=\/|$)/.exec(key)?.[0];
+/** A path to reveal stops at the cell: the row is the cell, its files show by its arrow. */
+const toCell = (path: string): string => /^(?:.*?[^/])\.cell(?=\/|$)/.exec(path)?.[0] ?? path;
+/** The cell a row is, from a file in it: its folder from the knowledge base's top, whichever root it is listed under. */
+const cellDirOfFile = (f: FileEntry | undefined): string | undefined => cellDirOfPath(/^disk:workspace:(.+)$/.exec(f?.id ?? "")?.[1] ?? f?.path ?? "");
+/** The cells whose files are shown, kept per browser and knowledge base, the last 200. */
+const OPEN_CELLS_KEY = () => `qixi-files-cells:${kbIdHere() ?? ""}`;
+function openCells(): string[] {
+  try {
+    const l: unknown = JSON.parse(localStorage.getItem(OPEN_CELLS_KEY()) ?? "[]");
+    return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function keepOpenCells(keys: string[]) {
+  try {
+    localStorage.setItem(OPEN_CELLS_KEY(), JSON.stringify(keys.slice(-200)));
+  } catch {
+    /* not remembered */
+  }
 }
 
 function tree(files: FileEntry[]): Node {
@@ -188,7 +220,7 @@ function compact(node: Node, key: string): { names: string[]; node: Node; key: s
   let k = key;
   while (!n.file && n.children.size === 1) {
     const only = [...n.children.values()][0]!;
-    if (only.file) break;
+    if (only.file || hasCellExt(only.name)) break;
     names.push(only.name);
     n = only;
     k = `${k}/${only.name}`;
@@ -204,17 +236,19 @@ function folderKeys(node: Node, key: string, out: string[] = []): string[] {
   return out;
 }
 
-export function Explorer({ files, groups, active, onOpen, browse, openFolder, canPlot, decorate, rootMenu, onReorder, blankMenu, reveal, revealFile, onDelete, canDelete, foldedRoots = ["workspace", "product"] }: Props) {
+export function Explorer({ files, groups, active, onOpen, onOpenCell, browse, openFolder, canPlot, decorate, rootMenu, onReorder, blankMenu, reveal, revealFile, onDelete, canDelete, foldedRoots = ["workspace", "product"] }: Props) {
   /** Folders the person closed, and (in the workspace root, collapsed by default) those they opened (D0139). */
   const [closed, setClosed] = useState<Set<string>>(new Set());
-  const [opened, setOpened] = useState<Set<string>>(new Set());
+  const [opened, setOpened] = useState<Set<string>>(() => new Set(openCells()));
+  useEffect(() => keepOpenCells([...opened].filter((k) => cellKey(k))), [opened]);
   const [dragRoot, setDragRoot] = useState<string>();
-  const revealKey = reveal ? `${reveal.group}/${reveal.path}` : undefined;
+  const revealKey = reveal ? `${reveal.group}/${toCell(reveal.path)}` : undefined;
   // Revealing the open design (on open and on switching designs): its folders open, scrolled into view.
   useEffect(() => {
     if (!reveal || !revealKey) return;
-    const parts = reveal.path.split("/");
-    const keys = parts.map((_, i) => `${reveal.group}/${parts.slice(0, i + 1).join("/")}`);
+    const parts = toCell(reveal.path).split("/");
+    // The way to the cell; the cell itself stays as the person left it.
+    const keys = parts.map((_, i) => `${reveal.group}/${parts.slice(0, i + 1).join("/")}`).filter((k) => !cellKey(k));
     setOpened((s) => new Set([...s, reveal.group, ...keys]));
     setClosed((s) => new Set([...s].filter((k) => k !== reveal.group && !keys.includes(k))));
     const t = setTimeout(() => nav.current?.querySelector(".tree-dir.tree-revealed")?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
@@ -260,10 +294,10 @@ export function Explorer({ files, groups, active, onOpen, browse, openFolder, ca
   }, [collapsedKey]);
   /**
    * In the workspace and product roots, folders start collapsed except the way to the open design and
-   * everything inside it (D0139, D0156); elsewhere they start open. A collapsed root starts closed.
+   * everything inside it (D0139, D0156); elsewhere they start open. A collapsed root and a cell start closed.
    */
   const startsOpen = (key: string) => {
-    if (collapsedRoots.has(key)) return false;
+    if (collapsedRoots.has(key) || cellKey(key)) return false;
     if (!foldedRoots.some((r) => key.startsWith(`${r}/`))) return true;
     if (!revealKey) return false;
     return revealKey === key || revealKey.startsWith(`${key}/`) || key.startsWith(`${revealKey}/`);
@@ -315,7 +349,7 @@ export function Explorer({ files, groups, active, onOpen, browse, openFolder, ca
   };
   /**
    * Expand all (f11): recursive, level by level, and it stops before the tree would show more than 500 rows below the
-   * folder (Ben, 2026-12-09, asked "recursive with a 500-row cap, or one level only?": "Recursive, capped").
+   * folder, and at a cell (its files are shown by its own arrow) (Ben, 2026-12-09, asked "recursive with a 500-row cap, or one level only?": "Recursive, capped").
    */
   const expandAll = (node: Node, key: string) => {
     const open: string[] = [key];
@@ -329,6 +363,7 @@ export function Explorer({ files, groups, active, onOpen, browse, openFolder, ca
         for (const c of n.children.values()) {
           if (c.file) continue;
           const ck = `${k}/${c.name}`;
+          if (hasCellExt(c.name)) continue;
           if (rows + c.children.size > EXPAND_ALL_MAX_ROWS) {
             stopped = true;
             break;
@@ -405,38 +440,45 @@ export function Explorer({ files, groups, active, onOpen, browse, openFolder, ca
     };
     // Indent guides (D0139): a thin line down each open folder; stronger for the folder holding the active file.
     const holdsActive = kids.some((c) => c.file && isActive(c.file));
+    const onArrow = (e: React.MouseEvent) => {
+      // Alt+click (f11, as VS Code and macOS Finder): Expand all, or Collapse all on an open folder.
+      if (e.altKey) return open ? collapseAll(node, key) : expandAll(node, key);
+      if (open) return toggle(key);
+      // Opening descends through folders that hold only one folder (f7): one click to the files.
+      const chain = compact(node, key);
+      const keys: string[] = [key];
+      for (let i = 1, k = key; i < chain.names.length; i++) keys.push((k = `${k}/${chain.names[i]}`));
+      setOpened((s) => new Set([...s, ...keys]));
+      setClosed((s) => new Set([...s].filter((x) => !keys.includes(x))));
+    };
+    const row = {
+      className: `tree-dir${key === revealKey ? " tree-revealed" : ""}`,
+      style: { paddingLeft: 12 + depth * 12 },
+      "data-path": key,
+      onKeyDown: (e: React.KeyboardEvent) => {
+        if (key.indexOf("/") > 0 && deletable(folderOf()) && (e.key === "Delete" || (e.key === "Backspace" && (e.metaKey || e.ctrlKey)))) (e.preventDefault(), e.stopPropagation(), onDelete!(folderOf()));
+      },
+      onContextMenu: (e: React.MouseEvent) => {
+        if (key.indexOf("/") <= 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const t = folderOf() as { folder: NonNullable<Menu["folder"]> };
+        setMenu({ x: e.clientX, y: e.clientY, folder: t.folder, node });
+      },
+    };
+    const cell = onOpenCell && hasCellExt(node.name) ? cellDirOfFile(filesUnder(node)[0]) : undefined;
     return (
       <div key={key}>
-        <button
-          className={`tree-dir${key === revealKey ? " tree-revealed" : ""}`}
-          style={{ paddingLeft: 12 + depth * 12 }}
-          onClick={(e) => {
-            // Alt+click (f11, as VS Code and macOS Finder): Expand all, or Collapse all on an open folder.
-            if (e.altKey) return open ? collapseAll(node, key) : expandAll(node, key);
-            if (open) return toggle(key);
-            // Opening descends through folders that hold only one folder (f7): one click to the files.
-            const chain = compact(node, key);
-            const keys: string[] = [key];
-            for (let i = 1, k = key; i < chain.names.length; i++) keys.push((k = `${k}/${chain.names[i]}`));
-            setOpened((s) => new Set([...s, ...keys]));
-            setClosed((s) => new Set([...s].filter((x) => !keys.includes(x))));
-          }}
-          aria-expanded={open}
-          data-path={key}
-          title={key === revealKey ? "The open cell's folder" : titleOf(key)}
-          onKeyDown={(e: React.KeyboardEvent) => {
-            if (key.indexOf("/") > 0 && deletable(folderOf()) && (e.key === "Delete" || (e.key === "Backspace" && (e.metaKey || e.ctrlKey)))) (e.preventDefault(), e.stopPropagation(), onDelete!(folderOf()));
-          }}
-          onContextMenu={(e: React.MouseEvent) => {
-            if (key.indexOf("/") <= 0) return;
-            e.preventDefault();
-            e.stopPropagation();
-            const t = folderOf() as { folder: NonNullable<Menu["folder"]> };
-            setMenu({ x: e.clientX, y: e.clientY, folder: t.folder, node });
-          }}
-        >
-          {open ? "▾" : "▸"} {node.name}
-        </button>
+        {cell ? (
+          <div {...row} className={`${row.className} tree-cell`}>
+            <button type="button" className="tree-part tree-arrow" aria-expanded={open} aria-label={`${cellNameOf(node.name)}: its files`} title={open ? "Hide its files" : "Show its files"} onClick={onArrow}>{open ? "▾" : "▸"}</button>
+            <button type="button" className="tree-part tree-name" title={key === revealKey ? "The open cell" : titleOf(key) ?? `Open ${cellNameOf(node.name)}`} onClick={() => onOpenCell!(cell)}>{CELL_ICON} {cellNameOf(node.name)}<span className="muted">{CELL_EXT}</span></button>
+          </div>
+        ) : (
+          <button {...row} onClick={onArrow} aria-expanded={open} title={key === revealKey ? "The open cell's folder" : titleOf(key)}>
+            {open ? "▾" : "▸"} {node.name}
+          </button>
+        )}
         {note?.key === key && <div className="tree-note" role="status" style={{ paddingLeft: 24 + depth * 12 }}>{note.text}</div>}
         {open && (
           <div className={`tree-children${holdsActive ? " guide-active" : ""}`} style={{ "--guide-x": `${12 + depth * 12 + 4}px` } as React.CSSProperties}>
@@ -559,13 +601,14 @@ export function Explorer({ files, groups, active, onOpen, browse, openFolder, ca
           ) : menu.folder ? (
             <>
               <div className="menu-label">{menu.folder.path.split("/").pop()}</div>
+              {onOpenCell && hasCellExt(menu.folder.path) && item("Open", () => (setMenu(undefined), onOpenCell(cellDirOfFile(menu.folder!.files[0]) ?? menu.folder!.path)))}
               {menu.node && item("Collapse all", () => (setMenu(undefined), collapseAll(menu.node!, `${menu.folder!.group}/${menu.folder!.path}`)))}
               {menu.node && item("Expand all (Alt+click ▸)", () => (setMenu(undefined), expandAll(menu.node!, `${menu.folder!.group}/${menu.folder!.path}`)))}
               {projectMenu(kbs, kbIdHere(), menu.folder).map((m) => <span key={m.label}>{item(m.label, () => (setMenu(undefined), m.run()), { note: m.note })}</span>)}
               {deletable({ folder: menu.folder }) && (
                 <>
                   <hr />
-                  {item("Delete folder… (Del)", () => (setMenu(undefined), onDelete!({ folder: menu.folder! })))}
+                  {item(hasCellExt(menu.folder.path) ? "Delete… (Del)" : "Delete folder… (Del)", () => (setMenu(undefined), onDelete!({ folder: menu.folder! })))}
                 </>
               )}
             </>

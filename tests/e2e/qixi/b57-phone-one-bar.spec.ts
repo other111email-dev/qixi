@@ -810,7 +810,7 @@ test("the Chat stays when a pull brings the cell of the KiCad file that is open"
   test.setTimeout(120_000);
   const c = await connectSession(`ws://127.0.0.1:${process.env.QIXI_E2E_PORT ?? 5208}/rpc`, { id: "Mei", kind: "human" }, WebSocket as never);
   await c.call("cell.create", { name: "pull-source", project: "pulls" });
-  const kb = (await c.call("files.list", {})).workspace!, from = resolve(kb, "projects/pulls/pull-source");
+  const kb = (await c.call("files.list", {})).workspace!, from = resolve(kb, "projects/pulls/pull-source.cell");
   await expect.poll(() => existsSync(resolve(from, "README.md"))).toBe(true);
   const p = await (await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })).newPage();
   await p.goto("/?design=fixture%2Fno_connect_names"); // no other spec here opens it
@@ -818,7 +818,7 @@ test("the Chat stays when a pull brings the cell of the KiCad file that is open"
   await goTo(p, "Chat");
   await box(p).fill("half a message");
   // As the server's own test does it (pulled.test.ts): a cell's folder that says it was made from this file.
-  const to = resolve(kb, "projects/pulls/pulled-in"), made = resolve(kb, "projects/pulled-in.part");
+  const to = resolve(kb, "projects/pulls/pulled-in.cell"), made = resolve(kb, "projects/pulled-in.part");
   cpSync(from, made, { recursive: true });
   const readme = resolve(made, "README.md");
   writeFileSync(readme, readFileSync(readme, "utf8").replace("id: pull-source", `id: pulled-in\nimportedFrom: ${JSON.stringify({ id: "fixture/no_connect_names" })}`));
@@ -911,8 +911,7 @@ test("Plot's Measure says what to do where it is seen, and two touches measure",
   await drag((i) => [{ x: g.x + g.width / 2, y: g.y + g.height / 2 - 5 * i }]);
   await expect.poll(() => height(0)).toBeLessThan(above - 35);
   expect(await height(1)).toBeGreaterThan(below + 35);
-  // The chart takes its strip's new height a moment after the strip has it.
-  await expect.poll(() => strips.nth(0).locator(".plot-chart").evaluate((e) => (e.firstElementChild as HTMLElement).getBoundingClientRect().bottom - e.getBoundingClientRect().bottom)).toBeLessThan(2);
+  expect(await strips.nth(0).locator(".plot-chart").evaluate((e) => (e.firstElementChild as HTMLElement).getBoundingClientRect().bottom - e.getBoundingClientRect().bottom)).toBeLessThan(2);
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/plot-strips.png` });
   await expect.poll(() => { try { return (JSON.parse(readFileSync(resolve(dir, "two.csv.view.json"), "utf8")) as { strips: { height?: number }[] }).strips.map((x) => x.height! < 1); } catch { return []; } }).toEqual([true, false]);
   c.close();

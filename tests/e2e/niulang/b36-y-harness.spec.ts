@@ -17,7 +17,7 @@ const RPC = `ws://localhost:${PORT}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
 const root = () => readFileSync(join(tmpdir(), `niulang-e2e-root-${PORT}`), "utf8").trim();
 const ASM = "ecc83-in-enclosure";
-const CABLE = "projects/y-harness-demo/y-demo-harness";
+const CABLE = "projects/y-harness-demo/y-demo-harness.cell";
 const SHOTS = join(import.meta.dirname, "../shots/batch-36/Y-shots");
 const TRUNK = ["v12", "gnd_pwr", "v3v3", "gnd", "sda", "scl", "int_n", "rst_n"];
 type Call = { call(m: string, p: unknown): Promise<unknown>; close(): void };
@@ -31,13 +31,13 @@ function yCable(): Project {
   const symbols = conns.map(([ref, n], i) => ({ uuid: `u-${ref}`, libId: `Connector_Generic:Conn_01x0${n.length}`, at: { x: i * 50, y: 0 }, rotation: 0, mirror: null, unit: 1, bodyStyle: 1, fields: { Reference: ref, Value: "Conn" }, fieldStyles: {}, inBom: true, onBoard: true, dnp: false, fieldsAutoplaced: false, annotations: [{ path: "/root", reference: ref, unit: 1 }] }));
   const labels = conns.flatMap(([ref, n], i) => n.map((net, k) => ({ uuid: `l-${ref}-${k}`, kind: "local", text: net, at: { x: i * 50, y: -k * 10 }, angle: 0, size: 1.27 })));
   return {
-    schemaVersion: 32, name: "y-demo-harness", rootFile: "y.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "y-demo-harness", rootFile: "y.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "y.kicad_sch": { file: "y.kicad_sch", uuid: "root", libSymbols, symbols, labels, wires: [], junctions: [], noConnects: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as unknown as Project;
 }
 
 /** The assembly's Drawing view: what of it was there before the test, so after takes out only what the test made (Y review). */
-const DRAWING_VIEW = () => join(root(), `projects/ecc83-pp/${ASM}/views/drawing`);
+const DRAWING_VIEW = () => join(root(), `projects/ecc83-pp/${ASM}.cell/views/drawing`);
 let had: { view: boolean; file: boolean; derived: boolean } = { view: true, file: true, derived: true };
 
 test.beforeEach(async () => {
@@ -76,7 +76,7 @@ test.afterEach(async () => {
   }
   rmSync(join(root(), CABLE), { recursive: true, force: true });
   rmSync(join(root(), "projects/y-harness-demo"), { recursive: true, force: true });
-  for (const ext of ["pdf", "svg", "dxf"]) rmSync(join(root(), `projects/ecc83-pp/${ASM}/views/drawing/derived/harness-ecc83-in-enclosure-w1.${ext}`), { force: true });
+  for (const ext of ["pdf", "svg", "dxf"]) rmSync(join(root(), `projects/ecc83-pp/${ASM}.cell/views/drawing/derived/harness-ecc83-in-enclosure-w1.${ext}`), { force: true });
   // What the drawings made where nothing was: drawings.json, derived/, or the whole Drawing view.
   const v = DRAWING_VIEW();
   if (!had.view) rmSync(v, { recursive: true, force: true });
@@ -119,8 +119,8 @@ test("Niulang: the Cables row's Harness drawing lays the Y harness flat at route
 
   await win.click({ position: { x: 4, y: 4 } });
   await page.keyboard.press("p");
-  await expect(page.getByTestId("drawing-info")).toContainText(/Wrote projects\/ecc83-pp\/ecc83-in-enclosure\/views\/drawing\/derived\/harness-ecc83-in-enclosure-w1\.pdf \(PDF, \d+ bytes, A3 .*the W1 harness laid flat, 3 branches, 8 wires/, { timeout: 30_000 });
-  const pdf = readFileSync(join(root(), "projects/ecc83-pp", ASM, "views/drawing/derived/harness-ecc83-in-enclosure-w1.pdf"));
+  await expect(page.getByTestId("drawing-info")).toContainText(/Wrote projects\/ecc83-pp\/ecc83-in-enclosure\.cell\/views\/drawing\/derived\/harness-ecc83-in-enclosure-w1\.pdf \(PDF, \d+ bytes, A3 .*the W1 harness laid flat, 3 branches, 8 wires/, { timeout: 30_000 });
+  const pdf = readFileSync(join(root(), "projects/ecc83-pp", `${ASM}.cell`, "views/drawing/derived/harness-ecc83-in-enclosure-w1.pdf"));
   expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
   await page.screenshot({ path: join(SHOTS, "harness-in-niulang.png") });
 });

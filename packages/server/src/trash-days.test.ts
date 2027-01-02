@@ -98,6 +98,55 @@ it("a cell or part that a design still uses stays, and goes when it isn't used a
   expect([amp, opamp].map((e) => there(e.id))).toEqual([false, false]);
 });
 
+it("names with and without .cell are the same: what was deleted before the folders got the ending, and old paths to what has it (Qixi Q0578)", async () => {
+  cell("projects/board.cell", "board-1"), cell("projects/p/amp.cell", "amp-1");
+  put("projects/p/amp.cell/views/3d/a.step", "a"), put("libraries/parts/r.cell/views/3d/r.step", "r"), cell("libraries/parts/r.cell", "r-1");
+  cell("libraries/parts/opamp.cell", "opamp-1"), cell("libraries/parts/old", "old-1"), cell("libraries/parts/free.cell", "free-1");
+  const uses = (o: object[]) => put("projects/board.cell/views/schematic/schematic.jsonl", o.map((x) => `${JSON.stringify(x)}\n`).join(""));
+  uses([{ kind: "part", ref: "U1", cell: "parts/opamp" }, { kind: "part", ref: "U2", cell: "parts/old" }, { kind: "x", file: "projects/p/amp/views/3d/a.step" }, { kind: "x", file: "libraries/parts/r/views/3d/r.step" }]);
+  const used = ["libraries/parts/opamp.cell", "libraries/parts/old", "projects/p/amp.cell/views/3d/a.step", "libraries/parts/r.cell/views/3d/r.step"].map((p) => del([p])), free = del(["libraries/parts/free.cell"]);
+  expect((await eraseOld(kb, day(31))).erased).toBe(1);
+  expect([...used, free].map((e) => there(e.id))).toEqual([true, true, true, true, false]);
+  uses([]);
+  expect((await eraseOld(kb, day(38))).erased).toBe(4);
+});
+
+it("a part used through the public library it moved from, or through another library's list, stays (Qixi Q0577, Q0009)", async () => {
+  cell("libraries/jlc-parts/X.cell", "shared-x"), cell("libraries/parts/Y.cell", "y-1"), cell("libraries/parts/Z.cell", "z-1"), cell("projects/b.cell", "b-1");
+  put("libraries/bench/links.json", JSON.stringify({ schemaVersion: 1, cells: [{ name: "Y", id: "y-1", library: "parts" }] }));
+  put("projects/b.cell/views/schematic/schematic.jsonl", ["shared/X", "bench/Y"].map((c, i) => `${JSON.stringify({ kind: "part", ref: `U${i}`, cell: c })}\n`).join(""));
+  const x = del(["libraries/jlc-parts/X.cell"]), y = del(["libraries/parts/Y.cell"]), z = del(["libraries/parts/Z.cell"]);
+  expect((await eraseOld(kb, day(31))).erased).toBe(1);
+  expect([x, y, z].map((e) => there(e.id))).toEqual([true, true, false]);
+  // It is there under the old library too: nobody misses the other.
+  cell("libraries/shared/X.cell", "shared-x");
+  expect((await eraseOld(kb, day(38))).erased).toBe(1);
+  expect([x, y].map((e) => there(e.id))).toEqual([false, true]);
+});
+
+it("what can't be read keeps what it may mean: a conflict in a file that names it, or in the deleted cell's own page, in a folder that ends in .cell", async () => {
+  cell("projects/b.cell", "b-1"), cell("projects/one.cell", "one-1"), cell("projects/two.cell", "two-1"), cell("projects/three.cell", "three-1");
+  put("projects/b.cell/views/assembly/a.json", '<<<<<<< ours\n{"item":"one-1"}\n=======\n{}\n>>>>>>> theirs\n');
+  put("projects/b.cell/views/schematic/schematic.jsonl", `${JSON.stringify({ kind: "part", ref: "A1", cell: "real-2" })}\n`);
+  put("projects/two.cell/README.md", "---\n<<<<<<< ours\nid: real-2\n=======\nid: two-9\n>>>>>>> theirs\nkind: cell\n---\n");
+  const [one, two, three] = ["one", "two", "three"].map((n) => del([`projects/${n}.cell`]));
+  expect((await eraseOld(kb, day(31))).erased).toBe(1);
+  expect([one, two, three].map((e) => there(e!.id))).toEqual([true, true, false]);
+});
+
+it("a design in a folder called scratch, runs, history or derived uses its parts like any; a design's own past doesn't", async () => {
+  const at = ["projects/scratch/a.cell", "projects/p/runs/b.cell", "projects/p/history/e.cell", "projects/history/c.cell", "projects/derived/d.cell"];
+  const gone = at.map((dir, i) => {
+    cell(dir, `user-${i}`), cell(`libraries/parts/U${i}.cell`, `part-${i}`);
+    put(`${dir}/views/schematic/schematic.jsonl`, `${JSON.stringify({ kind: "part", ref: "U1", cell: `parts/U${i}` })}\n`);
+    return del([`libraries/parts/U${i}.cell`]);
+  });
+  cell("libraries/parts/was.cell", "was-1"), put(`${at[0]}/history/2026-12.jsonl`, `${JSON.stringify({ cell: "parts/was" })}\n`);
+  const was = del(["libraries/parts/was.cell"]);
+  expect((await eraseOld(kb, day(31))).erased).toBe(1);
+  expect([...gone, was].map((e) => there(e.id))).toEqual([...at.map(() => true), false]);
+});
+
 it("a folder made again under the old name doesn't hide that what was in the old one is used", async () => {
   cell("projects/boards/psu", "psu-1"), cell("libraries/parts/opamp", "opamp-1"), cell("projects/top/top", "top-1"), put("projects/plain/a.txt", "a");
   const uses = (o: object[]) => put("projects/top/top/views/schematic/schematic.jsonl", o.map((x) => `${JSON.stringify(x)}\n`).join(""));

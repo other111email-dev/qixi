@@ -31,7 +31,6 @@
 import { z } from "zod";
 import { spiceToNumber } from "./sim.ts";
 import { spiceNumber } from "./spice.ts";
-import { LimitMode, LimitPoint, LimitReport } from "./limit-report.ts";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Names and paths
@@ -612,9 +611,6 @@ export const RunRecordV2 = z.looseObject({
     /** The bench (when the run is saved in a project, away from a library bench: Ben, "the run is saved in the project"). */
     bench: z.object({ id: z.string(), path: z.string() }).optional(),
   }).optional(),
-  /** The limit watcher (D0599, additive): how it ran, and its report over all points so far. */
-  limitMode: LimitMode.optional(),
-  limits: LimitReport.optional(),
   /** fnv1a64 of circuit.cir as it ran, and of setup.json and each test file (out of date when one changed). */
   circuitHash: z.string().optional(),
   setupHash: z.string().optional(),
@@ -657,8 +653,6 @@ export const PointTest = z.object({
   op: z.object({ voltages: z.record(z.string(), z.number()), currents: z.record(z.string(), z.number()) }).optional(),
   /** Seconds the job took. */
   seconds: z.number().optional(),
-  /** Datasheet limits this point went over, and where its results stop because of one (D0599). Additive; run.json has what was checked. */
-  limits: LimitPoint.optional(),
 });
 export type PointTest = z.output<typeof PointTest>;
 

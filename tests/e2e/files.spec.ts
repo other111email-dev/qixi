@@ -12,6 +12,7 @@
  * (D0156, D0157). Needs no ngspice.
  */
 import { byCell } from "./cell-id.ts";
+import { cellRow, openFolders, showCellFiles } from "./cell-row.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -67,6 +68,9 @@ test("text files open as tabs of one viewer window; reopening focuses its tab; o
 
   // Design format v25 (D0482): the schematic, its KiCad copy, this month's history (no source.json since Qixi Q0008).
   const month = `${new Date().toISOString().slice(0, 7)}.jsonl`;
+  const tree = page.locator('.tree-group[data-root="kb"]');
+  await showCellFiles(tree, "rc_filter");
+  await openFolders(tree, "views", "schematic", "derived", "history", "kicad");
   for (const name of ["schematic.jsonl", "rc_filter.kicad", month, "netlist.json"]) await fileRow(page, name).first().click();
   await expect(fileWindows(page)).toHaveCount(1);
   await expect(fileWindows(page).locator(".dv-tab")).toHaveCount(4);
@@ -165,7 +169,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 test("a Markdown file opens rendered in the text viewer: Preview / Source remembered, links open files in Zhinü, local images, open_file at a line shows Source (D0157)", async ({ page }) => {
   const c = await openSaved(page, (ws) => {
-    const k = join(ws, "projects/rc_filter/rc_filter/knowledge");
+    const k = join(ws, "projects/rc_filter.cell/knowledge");
     mkdirSync(join(k, "moved"), { recursive: true });
     writeFileSync(join(k, "notes.md"), [
       "# Filter notes", "", "The corner is $f_c = \\frac{1}{2\\pi RC}$.", "",
@@ -180,7 +184,7 @@ test("a Markdown file opens rendered in the text viewer: Preview / Source rememb
   await c.call("prefs.set", { prefs: { markdownView: "preview" } });
   const product = page.locator('.tree-group[data-root="product"]');
   // Two knowledge folders since Qixi Q0008 (batch 27, S): the cell's own (first, beside views/) and the schematic view's.
-  await product.locator(".tree-dir", { hasText: /^. knowledge$/ }).first().click();
+  await openFolders(product, "knowledge");
   await fileRow(page, "notes.md").first().click();
   const view = page.locator(".md-view");
   await expect(view.locator("h1")).toHaveText("Filter notes");
@@ -214,7 +218,7 @@ test("a Markdown file opens rendered in the text viewer: Preview / Source rememb
   await expect(fileWindows(page)).toHaveCount(1);
 
   // An agent pointing at a line opens Source there.
-  await c.call("view.openFile", { file: "projects/rc_filter/rc_filter/knowledge/notes.md", root: "kb", line: 5, lines: [5, 7] });
+  await c.call("view.openFile", { file: "projects/rc_filter.cell/knowledge/notes.md", root: "kb", line: 5, lines: [5, 7] });
   await expect(fileWindows(page).locator(".dv-tab.dv-active-tab")).toHaveText(/notes\.md/);
   await expect(page.locator(".code .code-mark").first()).toContainText("| Part | Value |");
   await expect(page.locator(".code .code-mark")).toHaveCount(3);
@@ -230,21 +234,19 @@ test("explorer: the open project is the top root with its items and units, the k
     writeFileSync(join(ws, "production", "units", serial, "record.md"), `---\nid: unit-${serial}\nkind: unit\ntitle: board ${serial}\nserial: ${serial}\ntype: board\nabout:\n  - design: ${about}\n---\n`);
   };
   const c = await openSaved(page, (ws) => {
-    mkdirSync(join(ws, "projects/rc_filter/rc_filter/knowledge"), { recursive: true });
-    writeFileSync(join(ws, "projects/rc_filter/rc_filter/knowledge/README.md"), "# rc_filter knowledge\n");
-    unit(ws, "RCF-1", "projects/rc_filter/rc_filter");
-    unit(ws, "RS-9", "projects/reused_sheet/reused_sheet");
+    mkdirSync(join(ws, "projects/rc_filter.cell/knowledge"), { recursive: true });
+    writeFileSync(join(ws, "projects/rc_filter.cell/knowledge/README.md"), "# rc_filter knowledge\n");
+    unit(ws, "RCF-1", "projects/rc_filter.cell");
+    unit(ws, "RS-9", "projects/reused_sheet.cell");
   }, PRODUCT_ROOTS);
   const groups = page.locator(".explorer .tree-group");
   const product = page.locator('.tree-group[data-root="product"]');
   await expect(groups.first()).toHaveAttribute("data-root", "product");
   await expect(product.locator(".tree-root")).toHaveText(/rc_filter$/);
   await expect(product.locator(".tree-root")).toHaveAttribute("aria-expanded", "true");
-  // The project folder (D0366): the design's cell folder in it, open on the way to the design (Qixi Q0008: the
-  // design is the cell's schematic view, views/schematic; the cell's own knowledge/ beside views/).
-  for (const dir of ["rc_filter", "views", "schematic", "knowledge", "Units"]) await expect(product.locator(".tree-dir:not(.tree-root)", { hasText: new RegExp(`^. ${dir}$`) }).first()).toBeVisible();
-  // The design is revealed in it; its files are the design's (sheets open as schematics).
-  await expect(product.locator(".tree-dir.tree-revealed")).toHaveText(/schematic/);
+  // A cell straight under projects/ is the open project itself (Qixi Q0585): the root shows its folders, closed.
+  await expect(product.locator(".tree-dir", { hasText: /^▸ views$/ })).toBeVisible();
+  for (const dir of ["views", "knowledge", "Units"]) await expect(product.locator(".tree-dir:not(.tree-root)", { hasText: new RegExp(`^. ${dir}$`) }).first()).toBeVisible();
   await product.locator(".tree-dir", { hasText: /^. Units$/ }).click();
   await expect(product.locator(".tree-dir", { hasText: /RCF-1/ })).toBeVisible();
   await expect(product.locator(".tree-dir", { hasText: /RS-9/ })).toHaveCount(0);
@@ -254,6 +256,10 @@ test("explorer: the open project is the top root with its items and units, the k
   await expect(kb.locator(".tree-file, .tree-dir:not(.tree-root)")).toHaveCount(0);
   await kb.locator(".tree-root").click();
   await expect(kb.locator(".tree-dir", { hasText: /^. projects$/ })).toBeVisible();
+  // There the cell is one closed row (Qixi Q0578); its arrow shows its files.
+  await openFolders(kb, "projects");
+  await expect(cellRow(kb, "rc_filter")).toHaveText(/🧬 rc_filter\.cell$/);
+  await expect(kb.locator(".tree-dir", { hasText: /^. views$/ })).toHaveCount(0);
 
   // Switching design (in this window: each window has its own, D0189) switches the root.
   await pickDesign(page, "fixture/reused_sheet");
@@ -270,8 +276,8 @@ test("explorer: a cell's whiteboard in its views/whiteboard/ opens as the whiteb
   page.on("console", (m) => /same key/i.test(m.text()) && dupes.push(m.text()));
   const wave = "t,v\n0,0\n1e-3,1\n2e-3,0\n3e-3,1\n";
   const c = await openSaved(page, (ws) => {
-    mkdirSync(join(ws, "projects/rc_filter/rc_filter/views/schematic/derived/exports"), { recursive: true });
-    for (const n of ["wave-a.csv", "wave-b.csv"]) writeFileSync(join(ws, "projects/rc_filter/rc_filter/views/schematic/derived/exports", n), wave);
+    mkdirSync(join(ws, "projects/rc_filter.cell/views/schematic/derived/exports"), { recursive: true });
+    for (const n of ["wave-a.csv", "wave-b.csv"]) writeFileSync(join(ws, "projects/rc_filter.cell/views/schematic/derived/exports", n), wave);
   }, PRODUCT_ROOTS);
   const name = `Hub ${Date.now().toString(36)}`;
   await c.call("dispatch", { commands: [{ type: "sketch.create", args: { id: `wb-${name}`, name } }] as never });
@@ -279,14 +285,16 @@ test("explorer: a cell's whiteboard in its views/whiteboard/ opens as the whiteb
   const stroke = { id: "s1", points: [{ x: 10, y: 10 }, { x: 60, y: 40 }], width: 0.5, color: "ink" };
   await c.call("dispatch", { commands: [{ type: "overlay.add", args: { kind: "ink", anchor: { type: "scratch", page: space.page, at: { x: 35, y: 25 } }, lifetime: "persisted", group: "ink", ink: { strokes: [stroke], space } } }] as never });
   const product = page.locator('.tree-group[data-root="product"]');
-  // A cell's whiteboards are its whiteboard view (Qixi Q0031, batch 35 t8): projects/rc_filter/rc_filter/views/whiteboard/.
+  // A cell's whiteboards are its whiteboard view (Qixi Q0031, batch 35 t8): projects/rc_filter.cell/views/whiteboard/.
   const kb = page.locator('.tree-group[data-root="kb"]');
   const unfold = async (dir: ReturnType<Page["locator"]>) => {
     await expect(dir).toBeVisible({ timeout: 15_000 });
     if ((await dir.getAttribute("aria-expanded")) !== "true") await dir.click();
   };
   await unfold(kb.locator(".tree-root"));
-  for (const d of ["projects", "rc_filter", "rc_filter", "views", "whiteboard"]) await unfold(kb.locator(".tree-dir", { hasText: new RegExp(`^. ${d}$`) }).last());
+  await unfold(kb.locator(".tree-dir", { hasText: /^. projects$/ }).last());
+  await showCellFiles(kb, "rc_filter");
+  for (const d of ["views", "whiteboard"]) await unfold(kb.locator(".tree-dir", { hasText: new RegExp(`^. ${d}$`) }).last());
   const row = kb.locator(".tree-file", { hasText: `${name}.json` });
   await expect(row).toHaveCount(1);
   await expect(row.locator(".tree-kind", { hasText: "whiteboard" })).toBeVisible();
@@ -305,6 +313,10 @@ test("explorer: a cell's whiteboard in its views/whiteboard/ opens as the whiteb
   await note.getByRole("button", { name: "Show the ink" }).click();
   await expect(page.locator(".dv-tab", { hasText: cellInkFileName(`scratch:${space.page}`) })).toBeVisible();
   // A plot opens from Files; its Open… is the shared dialog (D0505, Q0017), which lists the knowledge base once.
+  for (const d of ["views", "schematic", "derived"]) {
+    const row = product.locator(".tree-dir", { hasText: new RegExp(`^. ${d}$`) });
+    if (await row.count()) await unfold(row.first());
+  }
   const exportsDir = product.locator(".tree-dir", { hasText: /^. exports$/ });
   if ((await exportsDir.getAttribute("aria-expanded")) !== "true") await exportsDir.click();
   const csv = product.locator(".tree-file", { hasText: "wave-a.csv" });

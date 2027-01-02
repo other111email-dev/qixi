@@ -15,7 +15,7 @@
 import { ViewBarChips } from "./view-bar.tsx";
 import { PROBE_BLACK } from "@zhinu/render";
 import { useKbCells, useLibraryCells } from "./library-cells.ts";
-import { type Anchor, agoWords, type PageEntry, PageTree, pageSummary, pagesAtPath, resolveTarget } from "@zhinu/core";
+import { type Anchor, agoWords, cellNameOf, type PageEntry, PageTree, pageSummary, pagesAtPath, resolveTarget } from "@zhinu/core";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cellName, paletteAt, PhoneRows, useKbHere } from "@qixi/workbench";
@@ -253,7 +253,7 @@ function useCellSearch(p: SearchModelProps, q: string) {
     if (p.libraries) for (const c of kbCells ?? []) {
       if (!c.dir.startsWith("projects/") || designs.some((d) => d.id === c.id)) continue;
       const usedAt = used.get(c.id);
-      out.push({ key: `cell:${c.id}`, kind: "cell", cell: c.id, label: c.title, hint: `Mechanical cell · ${c.title}`, words: [c.id, c.dir.split("/")[1]!], group: inWs.has(c.id) ? "workspace" : usedAt ? "recent" : "all", note: "3D", ...(usedAt ? { at: usedAt } : {}) });
+      out.push({ key: `cell:${c.id}`, kind: "cell", cell: c.id, label: c.title, hint: `Mechanical cell · ${c.title}`, words: [c.id, cellNameOf(c.dir.split("/")[1]!)], group: inWs.has(c.id) ? "workspace" : usedAt ? "recent" : "all", note: "3D", ...(usedAt ? { at: usedAt } : {}) });
     }
     // Pages (schematic windows; a layout window opens cells): the page's cell first, then the Workspace's others.
     if (p.kind === "schematic") {

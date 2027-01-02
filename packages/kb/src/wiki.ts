@@ -120,8 +120,6 @@ export interface WikiItem {
   to: string;
   title: string;
   line?: string;
-  /** `line` is TeX: a window draws it, a text reader shows it as it is. */
-  math?: true;
   facts?: string;
 }
 
@@ -785,9 +783,8 @@ export function indexItems(ix: WikiIndex, key: WikiIndexKey): WikiItem[] {
       : n.kind === "equation" ? subj.join(", ")
       : n.kind === "answer-template" ? "template"
       : subj.slice(0, 3).join(", ");
-    const tex = n.kind === "equation" ? str(((n as { equation?: { latex?: string } }).equation ?? {}).latex) : undefined;
-    const line = n.kind === "equation" ? (tex ?? firstSentence(n.text)) : firstSentence(str((n as { function?: unknown }).function) ? `${(n as unknown as { function: string }).function[0]!.toUpperCase()}${(n as unknown as { function: string }).function.slice(1)}.` : n.text);
-    return { to: recordPageKey(n) ?? `record:${n.id}`, title: recordTitle(n), ...(line ? { line } : {}), ...(tex ? { math: true as const } : {}), ...(facts ? { facts } : {}) };
+    const line = n.kind === "equation" ? (str(((n as { equation?: { latex?: string } }).equation ?? {}).latex) ?? firstSentence(n.text)) : firstSentence(str((n as { function?: unknown }).function) ? `${(n as unknown as { function: string }).function[0]!.toUpperCase()}${(n as unknown as { function: string }).function.slice(1)}.` : n.text);
+    return { to: recordPageKey(n) ?? `record:${n.id}`, title: recordTitle(n), ...(line ? { line } : {}), ...(facts ? { facts } : {}) };
   });
 }
 

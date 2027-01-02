@@ -30,8 +30,7 @@ export interface SimActions {
   setAnalysis(t: TestRow, typed: string): Promise<boolean>;
   addTest(name: string, analysis: string): void;
   removeTest(t: TestRow): void;
-  /** `pastLimits`: don't stop at the first datasheet limit passed (D0599). */
-  run(o?: { pastLimits?: boolean }): void;
+  run(): void;
   stop(run: SimRunSummary): void;
   resume(run: SimRunSummary): void;
   reevaluate(run: SimRunSummary): void;
