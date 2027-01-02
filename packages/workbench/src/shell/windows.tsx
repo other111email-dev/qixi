@@ -26,7 +26,7 @@ import { ChatTab } from "../chat/ChatTab.tsx";
 import { titleSlots, useTitleClaimed } from "./title-slots.ts";
 import { FILES_PANEL, FilesWindowTab, filesWindow } from "./files-window.tsx";
 import { phoneLayout } from "./narrow.ts";
-import { installPhoneDock } from "./phone-dock.ts";
+import { installPhoneDock, phoneDock, trueSize } from "./phone-dock.ts";
 import { backToWide, DOCK_GAP, type LayoutJson, withGaps } from "./wide-layout.ts";
 import { type Axis, canUnfold, fitTree, type Folded, type GridJson, nextFold, placeOf, type SizedGrid, type SizedNode, sizedLeaves, sideOf, shapeOf, standingFolds } from "./window-fit.ts";
 
@@ -414,7 +414,11 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
   const fit = () => {
     timer = undefined;
     if (busy) return;
+    // On the way from a phone's page or to one: the one window there would be taken for the whole arrangement.
+    if (phoneDock.between()) return later();
     busy = true;
+    // Never by a size the dock only has for a moment: windows would fold that have room.
+    if (!api.hasMaximizedGroup()) trueSize(api);
     seen = { width: api.width, height: api.height };
     try {
       prune();

@@ -603,6 +603,7 @@ test("Computer layout and back, by the person's own choice, kept over a reload",
 test("1280x800 with a mouse: the bar, the titles and the windows as they were; a small window and back leaves them so", async ({ browser }) => {
   test.setTimeout(150_000);
   const p = await open(browser, "zhinu", [1280, 800], { touch: false });
+  await slow(p);
   const windows = () => p.locator(".dv-groupview").evaluateAll((l) => l.map((g) => { const r = g.getBoundingClientRect(); return { title: g.querySelector(".dv-tab")?.textContent?.trim(), x: Math.round(r.x / 4), y: Math.round(r.y / 4), w: Math.round(r.width / 4) }; }).sort((a, b) => a.x - b.x));
   await expect(p.locator(".chat")).toBeVisible();
   await expect(p.locator(".phone-foot")).toHaveCount(0);
@@ -628,17 +629,23 @@ test("1280x800 with a mouse: the bar, the titles and the windows as they were; a
   await p.context().close();
 });
 
+/** QIXI_E2E_SLOW=5: the page as on a computer five times slower, to see what only happens there. */
+async function slow(p: Page) {
+  const rate = Number(process.env["QIXI_E2E_SLOW"] ?? 0);
+  if (rate > 1) await (await p.context().newCDPSession(p)).send("Emulation.setCPUThrottlingRate", { rate });
+}
 /** The windows' titles and widths in px, left to right. */
 const wide = (p: Page) => p.locator(".dv-groupview").evaluateAll((l) => l.map((g) => ({ title: [...g.querySelectorAll(".dv-tab")].map((t) => t.textContent!.trim()).join(" + "), x: g.getBoundingClientRect().x, w: Math.round(g.getBoundingClientRect().width) })).sort((a, b) => a.x - b.x).map(({ title, w }) => ({ title, w })));
-/** As before, each within 8 px, and still so when everything has come to rest. */
+/** As before, and still so when everything has come to rest. Within 10 px: a page starts with Files and Chat at 216 and 354, and Zhinü's width keeper makes them its 220 and 360 at some point, the schematic 9 px less. */
 async function widthsAre(p: Page, was: { title: string; w: number }[]) {
-  const near = async () => { const now = await wide(p); return now.length === was.length && now.every((w, i) => w.title === was[i]!.title && Math.abs(w.w - was[i]!.w) <= 8) ? "as they were" : JSON.stringify({ was, now }); };
+  const near = async () => { const now = await wide(p); return now.length === was.length && now.every((w, i) => w.title === was[i]!.title && Math.abs(w.w - was[i]!.w) <= 10) ? "as they were" : JSON.stringify({ was, now }); };
   await expect.poll(near).toBe("as they were");
   await p.waitForTimeout(1000);
   expect(await near()).toBe("as they were");
 }
 async function laptop(browser: Browser): Promise<Page> {
   const p = await open(browser, "zhinu", [1280, 800], { touch: false });
+  await slow(p);
   await expect(p.locator(".chat")).toBeVisible();
   await p.waitForTimeout(1500);
   return p;
@@ -675,20 +682,17 @@ test("a browser window made narrow bit by bit and wide again: each window has th
   await p.context().close();
 });
 
-test("the page is wide again before the dock is: a window folded in between gets its width back", async ({ browser }) => {
+test("the page is wide again before the dock is: no window is folded for it, and each has its width", async ({ browser }) => {
   test.setTimeout(150_000);
   const p = await laptop(browser), was = await wide(p);
   await narrower(p, [600, 1280]);
-  // On a busy computer the dock hears of the small size once more after the page is wide; done here by hand.
-  const dock = (w?: number) => p.evaluate(async (w) => {
+  // On a busy computer the dock hears of the small size once more after the page is wide; done here by hand. Nothing tells it
+  // of the right one then: it has to look.
+  await p.evaluate(async () => {
     const url = performance.getEntriesByType("resource").map((r) => r.name).find((n) => /\/phone-dock\.ts/.test(n))!;
     const { phoneDock } = await import(/* @vite-ignore */ url);
-    if (w) phoneDock.api().layout(w, 732, true);
-    else phoneDock.fit();
-  }, w);
-  await dock(600);
-  await expect.poll(async () => (await wide(p)).length).toBe(2);
-  await dock();
+    phoneDock.api().layout(600, 732, true);
+  });
   await widthsAre(p, was);
   await p.context().close();
 });

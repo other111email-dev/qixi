@@ -1784,8 +1784,10 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
                 if (tab && tab.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
               });
               // Any window opened or closed: side windows back to their widths (dockview hands the space to a neighbour).
+              // Not for a phone's page, nor for the windows put back after one: those have their widths, and a moment later, on a
+              // page not yet as wide as before, these would be squeezed and stay so.
               const restore = () =>
-                setTimeout(() => {
+                void (narrow() || phoneDock.puttingBack() || setTimeout(() => {
                   if (narrow()) return;
                   const middle = centre();
                   for (const id of sideIds) {
@@ -1799,7 +1801,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
                     // comes out a few px narrower: ask again for the difference.
                     for (let i = 0; i < 2 && Math.abs(g.api.width - want) > 1; i++) g.api.setSize({ width: want + (i ? want - g.api.width : 0) });
                   }
-                }, 0);
+                }, 0));
               e.api.onDidRemovePanel(restore);
               e.api.onDidAddPanel(restore);
               e.api.onDidAddPanel(sync);
