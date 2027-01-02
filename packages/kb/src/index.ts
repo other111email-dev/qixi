@@ -54,8 +54,14 @@ export {
 } from "./part-classes.ts";
 export { PRINTED_FIELDS, DATASHEET_RECORDS_SCHEMA_VERSION, DATASHEET_RECORDS_FILE, DATASHEET_DATA_DIR, DATASHEET_SOURCE_DIR, FAMILY_CSV, ORDERING_CSV, MODEL_NOT_REPORTED, RECORD_KINDS, ISSUE_TYPES, INVENTORY_TAKEN, INVENTORY_WHAT, TIMING_COLUMNS, DIMENSION_COLUMNS, TABLE_LAYOUTS, KEPT, OF, notInRegisters, type TableLayout, MISFIT_LACKS, FIGURE_BOUNDS, type DsSecondReading, POINTS_READ, recordProblem, parseDatasheetRecords, recordLine, datasheetRecordsText, agentBy, csvColumn, csvHeader, parseCsv, csvText, csvValues, isDataFile, familyHasContent, familyToRecords, familyFromRecords, familyVariantNames, emptyHeader, spliceFamilyRecords, trimReadmeFm, readmeFieldsFromHeader, type DsPrinted, type DsMatched, type DsRecordBy, type DsFrom, type DsSource, type DsHeader, type DsRecordKind, type DsRecord, type DsProblem, type DsParsed, type CsvColumn, type CsvTable, type FamilyJson } from "./datasheet-records.ts";
 export { LIBRARY_FAMILY_BY } from "./library-layout.ts";
+// Registers in SVD's words (Qixi Q0594) and errata (Q0595): proposed, on trial.
+export * from "./registers.ts";
+export * from "./errata.ts";
+export * from "./used-in.ts";
 // The Knowledge wiki (Qixi Q0043, batch 38 b6): pages derived from a cell's knowledge folder, never stored.
 export {
   wikiIndex, wikiNav, wikiPage, wikiTalk, wikiHistory, wikiInfo, wikiSearch, wikiExport, wikiMarkdown, wikiExportPath, indexItems, indexCount, probeReading, recordTitle, recordPageKey, linkText, authorOf, byModel, verdictsOf, levelOf, WIKI_INDEXES, WIKI_TABLE_INDEXES,
   type WikiSource, type WikiNetlist, type WikiMade, type WikiModel, type WikiLive, type WikiExperience, type WikiIndex, type WikiIndexKey, type WikiPage, type WikiBlock, type WikiInline, type WikiItem, type WikiAct, type WikiPill, type WikiInfobox, type WikiInfoRow, type WikiNavEntry, type WikiTalkPost, type WikiHistoryRow, type WikiInfoRecord, type WikiVerdict, type ProbeReading,
 } from "./wiki.ts";
+export { inDatasheet, WIKI_CHAPTERS, plainBlocks, wikiChapters, type WikiAxis, type WikiChapter, type WikiChapterFiles, type WikiCircuit, type WikiCurve, type WikiFault, type WikiOnBoard, type WikiRegister, type WikiValueRow, type WikiValues } from "./wiki-chapters.ts";
+export { CIRCUIT_DRAWINGS, type CircuitDrawing, type PartCircuit, partCircuit, SHOWS_FIELD, showsTarget } from "./part-circuits.ts";

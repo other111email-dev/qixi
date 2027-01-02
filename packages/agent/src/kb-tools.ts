@@ -4,7 +4,7 @@
  * a net or anything else, and its health. Outside a session, the same comes
  * from `zhinu kb` and zhinu-kb-mcp (D0110).
  */
-import { computeNetlist, inkSpaceKey, type WikiInline, type WikiResult } from "@zhinu/core";
+import { computeNetlist, inkSpaceKey, plainBlocks, type WikiInline, type WikiResult } from "@zhinu/core";
 import { z } from "zod";
 import { chainLines } from "./chain-tools.ts";
 import type { ToolContext, ToolDef } from "./tools.ts";
@@ -17,8 +17,8 @@ const tool = <S extends z.ZodRawShape>(name: string, description: string, shape:
 });
 
 /** A wiki page as text for an agent: prose with [text](page key) links, the infobox as rows, tables as lines. */
-export function wikiText(r: WikiResult): string {
-  const L = (xs: WikiInline[]) => xs.map((x) => (typeof x === "string" ? x : `[${x.text}](${x.to})`)).join("");
+export function wikiText(r: WikiResult, section?: string): string {
+  const L = (xs: WikiInline[]) => xs.map((x) => (typeof x === "string" ? x : /^https?:.*#page=\d+$/.test(x.to) ? x.text : `[${x.text}](${x.to})`)).join(""); // a page's number; the PDF's address stands once, in "About this reading"
   const p = r.page;
   const out = [`# ${p.title}  (page ${p.key} of ${r.name}'s Knowledge wiki, ${r.dir})`];
   if (p.lede) out.push(L(p.lede));
@@ -27,13 +27,19 @@ export function wikiText(r: WikiResult): string {
     for (const row of p.infobox.rows) out.push("section" in row ? `  ${row.section}` : `  ${row.label}: ${L(row.value)}`);
     if (p.infobox.pills.length) out.push(`  In Qixi: ${p.infobox.pills.map((x) => x.label).join(", ")}`);
   }
-  for (const b of p.blocks) {
+  // One section of a chapter ("datasheet#electrical"), or the whole with its sections named first, since a datasheet is long.
+  const all = p.blocks.flatMap(plainBlocks), at = section ? all.findIndex((b) => ("h" in b || "sub" in b) && b.id === section) : -1;
+  const end = at < 0 ? -1 : all.findIndex((b, i) => i > at && ("h" in b || ("sub" in b && "sub" in all[at]!)));
+  const sections = at < 0 ? r.nav.filter((n) => n.in === p.key) : [];
+  if (sections.length) out.push("", `Sections, each readable by itself: ${sections.map((n) => `[${n.label}](${n.key})`).join(", ")}`);
+  for (const b of at < 0 ? all : all.slice(at, end < 0 ? undefined : end)) {
     if ("h" in b) out.push("", `## ${b.h}`);
+    else if ("sub" in b) out.push("", `### ${L(b.sub)}`);
     else if ("p" in b) out.push(L(b.p));
     else if ("list" in b) out.push(...b.list.map((x) => `- ${L(x)}`));
     else if ("math" in b) out.push(`$$ ${b.math} $$`);
     else if ("table" in b) out.push(b.table.head.join(" | "), ...b.table.rows.map((row) => row.map(L).join(" | ")));
-    else out.push(...b.items.map((x) => `- [${x.title}](${x.to})${x.line ? `: ${x.line}` : ""}${x.facts ? ` (${x.facts})` : ""}`));
+    else if ("items" in b) out.push(...b.items.map((x) => `- [${x.title}](${x.to})${x.line ? `: ${x.line}` : ""}${x.facts ? ` (${x.facts})` : ""}`));
   }
   if (r.talk) out.push("", "Talk:", ...(r.talk.length ? r.talk.map((t) => `- [${t.id}] ${t.by}${t.model ? " (model)" : ""} ${t.at?.slice(0, 16) ?? ""}${t.resolved ? " (resolved)" : ""}: ${t.text}${t.replies.map((x) => `\n    ↳ ${x.by}: ${x.text}`).join("")}`) : ["(nothing yet)"]));
   if (r.history) out.push("", "History (newest first):", ...(r.history.length ? r.history.slice(0, 40).map((h) => `- ${h.at.slice(0, 16)} ${h.by}${h.model ? " (model)" : ""} ${h.change} ${h.recordTitle}${h.why ? ` (${h.why})` : ""}${h.id ? ` [${h.id}]` : ""}`) : ["(no changes recorded)"]));
@@ -46,7 +52,7 @@ export function wikiText(r: WikiResult): string {
 export const KB_TOOLS: ToolDef[] = [
   tool(
     "wiki_page",
-    "Read a page of a cell's Knowledge wiki (Qixi Q0043): the cell's knowledge as the person browses it, built live from its knowledge folder (never stored). page: home (purpose, how it works, limits), an index (parts, nets, groups, chains, equations, probes, fmea, answers, notes; features, bodies, faces, interfaces, mates, measurements, intent, decisions for a mechanical cell; experience for a library part) or a subject key from a link (part:<symbol uuid>, net:<name>, group:<id>, chain:<id>, equation:<id>, record:<id>, feature:<id> …). tab talk / history / info: the page's discussion, its records' changes (with ids for restore), or who wrote and verified each record. search: words to find pages. Default cell: the open one; dir (from the knowledge base's top) or cell (an id, or lib:<library>/<name> for a library part) for another. To show the person a part's or net's page, show_details with wiki: true opens it beside the schematic; for another page tell them the 📖 Knowledge row under the cell in the Workspace opens the wiki.",
+    "Read a page of a cell's Knowledge wiki (Qixi Q0043): the cell's knowledge as the person browses it, built live from its knowledge folder (never stored). page: home (purpose, how it works, limits), an index (parts, nets, groups, chains, equations, probes, fmea, answers, notes; features, bodies, faces, interfaces, mates, measurements, intent, decisions for a mechanical cell; experience for a library part; datasheet for a part whose sheet was read: its values, curves, pins, registers and commands with their pages, or one section of it, datasheet#electrical; registers alone; errata: its known faults) or a subject key from a link (part:<symbol uuid>, net:<name>, group:<id>, chain:<id>, equation:<id>, record:<id>, feature:<id> …). tab talk / history / info: the page's discussion, its records' changes (with ids for restore), or who wrote and verified each record. search: words to find pages. Default cell: the open one; dir (from the knowledge base's top) or cell (an id, or lib:<library>/<name> for a library part) for another. To show the person a part's or net's page, show_details with wiki: true opens it beside the schematic; for another page tell them the 📖 Knowledge row under the cell in the Workspace opens the wiki.",
     {
       page: z.string().optional().describe("home (default), an index, or a page key from a link"),
       tab: z.enum(["page", "talk", "history", "info"]).optional(),
@@ -54,7 +60,7 @@ export const KB_TOOLS: ToolDef[] = [
       dir: z.string().optional().describe("The cell's folder from the knowledge base's top"),
       cell: z.string().optional().describe("A cell id, or lib:<library>/<name>"),
     },
-    async ({ page, tab, search, dir, cell }, ctx) => wikiText(await ctx.call("knowledge.wiki", { ...(page ? { page } : {}), ...(tab ? { tab } : {}), ...(search ? { search } : {}), ...(dir ? { dir } : {}), ...(cell ? { cell } : {}) })),
+    async ({ page, tab, search, dir, cell }, ctx) => wikiText(await ctx.call("knowledge.wiki", { ...(page ? { page } : {}), ...(tab ? { tab } : {}), ...(search ? { search } : {}), ...(dir ? { dir } : {}), ...(cell ? { cell } : {}) }), page?.split("#")[1]),
   ),
   tool(
     "wiki_talk",

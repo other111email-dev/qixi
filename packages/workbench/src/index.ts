@@ -11,6 +11,7 @@ export * from "./ItemsTree.tsx";
 export * from "./view-rows.ts";
 // The Knowledge window: a cell's wiki, the same in both apps (Qixi Q0043, batch 38 b6).
 export * from "./knowledge/KnowledgeWindow.tsx";
+export type { CircuitActs } from "./knowledge/Circuits.tsx";
 // The ink layer (Zhinü D0073, D0074, D0107, D0128; moved here in batch 9, D0227).
 export * from "./ink/draw.ts";
 export * from "./ink/playback.ts";

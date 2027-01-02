@@ -10,8 +10,19 @@
 import type { WikiHistoryRow, WikiInfoRecord, WikiNavEntry, WikiPage, WikiTalkPost } from "@zhinu/kb";
 
 export type {
-  WikiAct, WikiBlock, WikiHistoryRow, WikiInfoRecord, WikiInfoRow, WikiInfobox, WikiInline, WikiItem, WikiNavEntry, WikiPage, WikiPill, WikiTalkPost,
+  WikiAct, WikiBlock, WikiCircuit, WikiCurve, WikiFault, WikiHistoryRow, WikiInfoRecord, WikiInfoRow, WikiInfobox, WikiInline, WikiItem, WikiNavEntry, WikiPage, WikiPill, WikiRegister, WikiTalkPost, WikiValues,
 } from "@zhinu/kb";
+
+/** A page's newer blocks in the older kinds, for who reads text (Qixi Q0597). */
+export { plainBlocks } from "@zhinu/kb";
+/** Whether a page is in the Datasheet window; any other is in Knowledge. */
+export { inDatasheet } from "@zhinu/kb";
+
+/** The cell and the page of its Knowledge wiki that a file is shown as: a part's datasheet, registers and errata (Qixi Q0597). `path`: from the knowledge base's top. */
+export function chapterOfFile(path: string): { dir: string; page: string } | undefined {
+  const m = /^(.+)\/(?:views\/datasheet\/(datasheet|registers)|knowledge\/(errata))\.jsonl$/.exec(path);
+  return m ? { dir: m[1]!, page: (m[2] ?? m[3])! } : undefined;
+}
 
 export type WikiTab = "page" | "talk" | "history" | "info";
 

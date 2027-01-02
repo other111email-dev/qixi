@@ -305,6 +305,11 @@ export function ItemsPanel() {
       const folders = z.src.designs.find((x) => x.id === id)?.folders ?? [];
       return void ("drawing" in o ? openDrawing : view === "assembly" ? openAssembly : openIn3D)(client, { folders }, src.design.label, toast);
     }
+    // A datasheet that was read opens in its window (Qixi Q0597); a folder with only files, in Files.
+    if ("folder" in o && view === "datasheet" && client) {
+      const target = { cell: cell ?? src.design.id, page: "datasheet" };
+      return void client.call("knowledge.wiki", target).then((r) => (r.page.missing ? revealInExplorer(o.folder) : openKnowledge(target)), () => revealInExplorer(o.folder));
+    }
     if ("folder" in o) return revealInExplorer(o.folder);
     if (cell) runIn(cell, o);
     else run(o);

@@ -1729,7 +1729,8 @@ function Strip(s: StripProps) {
     const cutOff = (n: string) => traceOf(n).cut;
     const keyOf = (n: string) => axisKey(traceOf(n).unit, s.styles[n]?.yScale);
     const keys = [...new Set(signals.map(keyOf))];
-    const fmt = (_u: uPlot, vals: number[]) => tickLabels(vals);
+    // On a log axis uPlot leaves the small ticks' values away (null): a line without a label, not a dash.
+    const fmt = (_u: uPlot, vals: (number | null)[]) => { const said = tickLabels(vals.filter((v) => v !== null)); let i = 0; return vals.map((v) => (v === null ? "" : said[i++]!)); };
     // Round, exact ticks (D0464): 1-2-5 steps chosen inside the view, labels in SI or scientific per plot.
     const unitOfScale = (k: string) => (k === "x" ? data.x.unit ?? "" : k.split("|")[0] ?? "");
     const isLogScale = (k: string) => (k === "x" ? !!data.x.log : k.endsWith("|log"));

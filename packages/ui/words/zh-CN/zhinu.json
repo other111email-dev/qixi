@@ -4468,5 +4468,7 @@
  "Updated {0} from {1}:{2}{3}. {4}Undo puts them back.": "已根据 {1}:{2} 更新 {0}{3}。{4}“撤销”可恢复。",
  "This label names its net right here, where it sits on a pin or joins two wires. Ctrl+drag takes it off.": "此标签就在这里命名网络：它位于引脚上，或连接着两条导线。Ctrl+拖动可将它移开。",
  "The wire this label was on has changed meanwhile, so the label stays where it is.": "此标签所在的导线已有变化，所以标签保持原位。",
- "Moving the label along its wire": "正在沿导线移动标签"
+ "Moving the label along its wire": "正在沿导线移动标签",
+ "Copied into the project {0}": "已复制到项目 {0}",
+ "Copied into a new project": "已复制到新项目"
 }

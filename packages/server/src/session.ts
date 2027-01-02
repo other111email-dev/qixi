@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, normalize, relative, resolve, sep } from "node:path";
 import { execFileSync } from "node:child_process";
 import {
@@ -185,7 +185,7 @@ import { cellViewDir, writeCellMeta, designDir, insideDir as isInsideDir, isKb, 
 import { kbAbout, kbPointsHere } from "./kb.ts";
 import { openZhinuKb, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { type CellEntry, cellOfFiles, cellsOfName, CellTaken, freeCellName, type NewHome, IMPORTED_HASH, cellIdOfEntry, cellIdAt, cellIdNow, cellNames, cellNamesNow, cellFrontMatter, cellOfOldLink, cellToWrite, resolveCell, isInside, relKey, toKey, agentRulesText, cellIdFindings, testbenchFindings, modelNotReportedFindings, drawingsLeftBehindFindings, knowledgeKindFindings, cellIndex, formatCheck, jsonlFindings, listConflicts, listProjects, newItemPath, newLibraryItemPath, projectOfDir, recordWrite, resolveConflictInFile, writeNode } from "@zhinu/kb-host";
-import { adviceFor, cellOfDesignDir, isKnowledgeFileName, knowledgeFileOf, readCellReadme, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, KB_LOCAL_DIR, PROJECTS_DIR, resolve as kbResolve, shortNodeId, touches, RESERVED_LIBRARY_NAMES } from "@zhinu/kb";
+import { adviceFor, cellOfDesignDir, isKnowledgeFileName, knowledgeFileOf, USED_IN_KIND, usedInProblem, readCellReadme, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, KB_LOCAL_DIR, PROJECTS_DIR, resolve as kbResolve, shortNodeId, touches, RESERVED_LIBRARY_NAMES } from "@zhinu/kb";
 import { KICAD_STOCK_SYMBOL_LIBRARIES } from "./kicad-library-names.ts";
 import { orderCommands, reimportCommands } from "./order-follows.ts";
 import { findPartFootprint, partFootprintText } from "./part-footprints.ts";
@@ -229,7 +229,7 @@ import { wholeBomHandlers } from "./whole-bom-host.ts";
 import { unitsHandlers, writerOf } from "./units.ts";
 import { FaultsKept, faultsHandlers } from "./faults.ts";
 import { answersHandlers, parseTranslation, TRANSLATE_SYSTEM, translatePrompt } from "./answers.ts";
-import { wikiHandlers } from "./wiki.ts";
+import { isLink, wikiHandlers } from "./wiki.ts";
 import { faultSolver } from "./sim/ngspice.ts";
 import { TOOLS, toolJsonSchema, type ToolContext, type ToolDef } from "@zhinu/agent";
 import type { HostAddon, HostAddonHandler } from "./host-addon.ts";
@@ -314,7 +314,7 @@ const MAP_CHANGES = new Set(["hello", "chat.configure", "voice.configure", "voic
 
 /** Session methods that change designs without going through dispatch, by capability class (D0069). */
 const METHOD_CAPABILITIES: Record<string, Capability> = Object.fromEntries(
-  ["cell.create", "cell.importNetlist", "cell.importProject", "cell.importAltium", "cell.importPads", "cell.importOrcad", "cell.reimport", "cell.setLinked", "cell.setRow", "cell.removeRow", "cell.move"].map((m) => [m, capabilityOf(m)]),
+  ["cell.create", "cell.copy", "cell.importNetlist", "cell.importProject", "cell.importAltium", "cell.importPads", "cell.importOrcad", "cell.reimport", "cell.setLinked", "cell.setRow", "cell.removeRow", "cell.move"].map((m) => [m, capabilityOf(m)]),
 );
 METHOD_CAPABILITIES["chat.configure"] = "admin";
 METHOD_CAPABILITIES["knowledge.verifyWithModel"] = "review_verify";
@@ -5009,6 +5009,24 @@ export class Session {
       const also = this.nameFree(name, { project, library });
       return { ...(await this.createDesign(name, client, undefined, undefined, project, open !== false, library ? { library } : undefined)), ...also };
     },
+    // A circuit that came with a part, as a cell of one's own (Qixi Q0596): its drawing and its simulation files, never its runs.
+    "cell.copy": async ({ cell, project }, client) => {
+      const ws = this.workspace, dirOf = (id: string) => { const c = ws && cellIndex(ws).find((x) => x.id === id); return c && ws ? join(ws, c.dir) : undefined; }, from = dirOf(cell);
+      if (!ws || !from) throw new Error(`No cell "${cell}" in the knowledge base`);
+      const sims = join(from, "views", "simulation");
+      if ([from, join(from, "views"), join(from, "views", "schematic"), sims].some(isLink)) throw new Error(`${cell} is a link, or has one in it: links aren't followed`);
+      const files = readProjectDir(join(from, "views", "schematic"), { remember: false });
+      if (!files) throw new Error(`${cell} has no schematic to copy`);
+      const meta = readCellReadme(readFileSync(join(from, "README.md"), "utf8"))?.meta, title = String(meta?.["title"] ?? basename(from));
+      const { designId } = await this.createDesign(title, client, undefined, { project: loadProject(files).project, ref: `${title} (${cell})` }, project, false);
+      const to = dirOf(designId)!;
+      writeCellMeta(to, { copiedFrom: cell });
+      for (const f of existsSync(sims) ? readdirSync(sims, { withFileTypes: true }) : []) if (f.isFile()) {
+        mkdirSync(join(to, "views", "simulation"), { recursive: true });
+        copyFileSync(join(sims, f.name), join(to, "views", "simulation", f.name));
+      }
+      return { designId };
+    },
     "cell.named": ({ name, project, library, as }, client) => {
       const r = this.cellNamed(name, { project, library, as });
       for (const t of [r.there, r.also]) if (t) this.withWhose(client, t);
@@ -5439,6 +5457,9 @@ export class Session {
       // Experience (Qixi Q0042): a person writes it freely; an agent only with evidence it can cite (a diagnosis, a
       // capture, a run, a person's words quoted), never generalised beyond it (no invented claims, Ben 2026-12-14).
       if (kind === "experience" && client.actor.kind !== "human" && !(typeof fields?.evidence === "string" && fields.evidence.trim()) && !(Array.isArray(fields?.evidence) && fields.evidence.length)) throw new Error("an agent records experience only with the evidence it cites (fields.evidence: a diagnosis, a capture, a run, or the person's words quoted); say no more than it shows");
+      // A published project that uses the cell (Qixi Q0597): its address, the day it was read, a schematic fixed to a commit.
+      const unused = kind === USED_IN_KIND ? usedInProblem({ ...fields, kind, id: "used-in" }) : undefined;
+      if (unused) throw new Error(unused);
       // A probe's value comes from its source, never a number of an agent's own (Qixi Q0042).
       if ((kind === "probe" || kind === "expected") && client.actor.kind !== "human") throw new Error("record a probe with add_knowledge (kind probe, with its source), so its value is read from the run, capture or datasheet");
       const ws = this.workspace;

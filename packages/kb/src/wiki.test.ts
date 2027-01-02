@@ -52,7 +52,7 @@ const source = (extra: Partial<WikiSource> = {}): WikiSource => ({
 /** All the text of a page's blocks, links as their words. */
 const words = (xs: WikiInline[]) => xs.map((x) => (typeof x === "string" ? x : x.text)).join("");
 const textOf = (blocks: WikiBlock[]): string =>
-  blocks.map((b) => ("h" in b ? `# ${b.h}` : "p" in b ? words(b.p) : "list" in b ? b.list.map(words).join(" / ") : "table" in b ? b.table.rows.map((r) => r.map(words).join(" | ")).join(" / ") : "math" in b ? b.math : b.items.map((i) => i.title).join(", "))).join("\n");
+  blocks.map((b) => ("h" in b ? `# ${b.h}` : "p" in b ? words(b.p) : "list" in b ? b.list.map(words).join(" / ") : "table" in b ? b.table.rows.map((r) => r.map(words).join(" | ")).join(" / ") : "math" in b ? b.math : "items" in b ? b.items.map((i) => i.title).join(", ") : "")).join("\n");
 const links = (blocks: WikiBlock[]): string[] => blocks.flatMap((b) => ("p" in b ? b.p : "list" in b ? b.list.flat() : "table" in b ? b.table.rows.flat(2) : [])).flatMap((x) => (typeof x === "string" ? [] : [x.to]));
 
 describe("the Knowledge wiki (Q0043)", () => {
@@ -119,6 +119,8 @@ describe("the Knowledge wiki (Q0043)", () => {
     expect(chain.infobox!.pills.map((p) => p.label)).toEqual(["Show on schematic", "Walk through"]);
     const eq = wikiPage(ix, "equation:eq");
     expect(eq.blocks.some((b) => "math" in b)).toBe(true);
+    // The list says that the line is TeX, so a window can draw it there too.
+    expect(wikiPage(ix, "equations").blocks.flatMap((b) => ("items" in b ? b.items : []))).toMatchObject([{ line: "f = \\frac{1}{2\\pi R_3 C_2}", math: true }]);
     // Values read from the schematic, not the record's copy.
     expect(textOf(eq.blocks)).toContain("= 100K");
     const g = wikiPage(ix, "group:g-out");
@@ -201,7 +203,7 @@ describe("the Knowledge wiki (Q0043)", () => {
     expect(info.summary).toMatch(/^5 records, all AI-written \(claude-opus-5-5\), 0 verified by a person, 1 disputed\.$/);
   });
 
-  it("a placed library part shows the library's experience, read live; a library part's home has From experience", () => {
+  it("a placed library part shows the library's experience, read live; a library part's home has it under Experience", () => {
     const exp = { id: "x1", kind: "experience", text: "Its leads break if bent at the body.", seen: "unit SN-12", prov: { by: "Ben", at: "2026-12-10T00:00:00.000Z" } } as KnowledgeNode;
     const ix = wikiIndex(source({ experience: { "demo:R": { dir: "libraries/demo/R", name: "R", nodes: [exp] } } }));
     const r3 = wikiPage(ix, `part:${R3}`);
@@ -210,7 +212,8 @@ describe("the Knowledge wiki (Q0043)", () => {
     expect(r3.infobox!.pills.map((p) => p.label)).toContain("Library page");
     const lib = wikiIndex({ dir: "libraries/demo/R", name: "R", kind: "library", readme: { description: "A resistor", manufacturer: "Acme", mpn: "R-1" }, nodes: [exp] });
     const home = wikiPage(lib, "home");
-    expect(textOf(home.blocks)).toContain("# From experience");
+    expect(textOf(home.blocks)).toContain("# Experience");
+    expect(textOf(home.blocks)).toContain("Its leads break if bent at the body.");
     expect(home.infobox!.rows).toContainEqual({ label: "Maker", value: ["Acme"] });
     expect(home.infobox!.rows).toContainEqual({ label: "Datasheet", value: ["not given"], missing: true });
     expect(wikiNav(lib).map((n) => n.key)).toContain("experience");

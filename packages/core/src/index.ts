@@ -159,6 +159,7 @@ export * from "./people-protocol.ts";
 export * from "./open-protocol.ts";
 // The Knowledge wiki (Qixi Q0043, batch 38 b6).
 export * from "./wiki-protocol.ts";
+export * from "./curve-plot.ts";
 export * from "./kb-structure.ts";
 export * from "./jsonl-preview.ts";
 export * from "./pour-protocol.ts";
@@ -211,6 +212,7 @@ export * from "./route.ts";
 export * from "./vision-recognize.ts";
 export * from "./datasheet.ts";
 export * from "./datasheet-records.ts";
+export * from "./svd.ts";
 export * from "./quantities.ts";
 export * from "./categories.ts";
 export * from "./symbol-gen.ts";
@@ -270,6 +272,7 @@ export * from "./bom-view.ts";
 // What a class of part is expected to have in its datasheet (Qixi Q0583): chapters, main values, topics.
 export { CHAPTERS, PART_CLASSES, TOPICS, chapterOf, chapterStates, compareClass, partClassOf, type ChapterId, type ComparedRow } from "@zhinu/kb";
 export { UNITS_DIR } from "@zhinu/kb";
+export { SHOWS_FIELD, showsTarget, type PartCircuit } from "@zhinu/kb";
 /** The cell layout (Qixi Q0008, kbSchemaVersion 6) and one generalised cell (Q0006), for packages that reach @zhinu/kb only through core. */
 export { cellPaths, viewOfPath, legacyCellTarget, designFilePlace, designKeyOfCellPath, designPathOfCellPath, cellOfDesignDir, cellFacts, legacyViews, readCellReadme, cellReadmeText, frontMatterText, CELL_README, CELL_README_SCHEMA_VERSION, VIEWS_DIR, DERIVED_DIR, IMPORTED_DIR, KNOWLEDGE_DIR, type CellFacts, type CellMeta, type CellPaths, type ViewPaths } from "@zhinu/kb";
 /** The 3D and assembly views' files (e18, Niulang 0226), for Niulang's packages that reach @zhinu/kb through core. */

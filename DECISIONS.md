@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 179 records.
+Cited in code as Q0001. 183 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -287,6 +287,10 @@ Cited in code as Q0001. 179 records.
 - **Q0584** People on one cell see each other's pointers in every drawing and 3D window, on the same spot of the thing itself — proposed
 - **Q0590** What is deleted in a private knowledge base on a server is erased after 30 days; the privacy page and the rules are short, from 13 on, agreed to once at the first sign-in, and Setup and GitHub say "at your own risk" — proposed
 - **Q0591** Drawings, what was pointed at, and pictures reach one's own agent with the words — proposed
+- **Q0594** Registers are kept in CMSIS-SVD's structure and words, with our own records for what SVD can't say: commands, buses, values over several registers, and orders of steps — proposed
+- **Q0595** An erratum is knowledge that points at the facts it corrects, from the maker or from anybody with evidence, and shows wherever the fact is read — proposed
+- **Q0596** A part's application circuits and block diagrams are cells of their own, drawn by us, in one reserved folder and linked by the part's id — proposed
+- **Q0597** A part has two windows, Datasheet for what its maker promises and Knowledge as any cell has it; both draw the cell's files with the same blocks — proposed
 
 ### Zhinü (schematic editor)
 

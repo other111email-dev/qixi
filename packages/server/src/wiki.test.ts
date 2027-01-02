@@ -3,7 +3,7 @@
  * closed one and of a library part; Talk posts (written as talk records in the cell's talk.jsonl); History and Restore;
  * Page information; a placed library part's experience; the Markdown export; links never followed.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -125,6 +125,59 @@ it("a library part's wiki (by its cell id), its experience on a placed part's pa
   await human.call("knowledge.talk", { cell: `lib:${library}/${name}`, page: "home", text: "Which load was that?" });
   expect(readFileSync(join(dir, "knowledge", "talk.jsonl"), "utf8")).toContain("Which load was that?");
   expect((await human.call("knowledge.wiki", { cell: `lib:${library}/${name}`, tab: "talk" })).talk![0]).toMatchObject({ by: "Ben", text: "Which load was that?" });
+  human.close();
+});
+
+it("a part's Datasheet window (Qixi Q0597): its registers and the maker's errata, each in its own window, and an edit of the file shows", async () => {
+  const human = await connectSession(url, ben, WebSocket as never), fixture = (f: string) => readFileSync(join(import.meta.dirname, "../../../fixtures/registers", f), "utf8");
+  const cell = "lib:made-up/QX32-DEMO", dir = join(ws, "libraries/made-up/QX32-DEMO");
+  mkdirSync(join(dir, "views/datasheet"), { recursive: true });
+  mkdirSync(join(dir, "knowledge"), { recursive: true });
+  writeFileSync(join(dir, "README.md"), "---\nname: QX32-DEMO\nmanufacturer: Made Up Semiconductor\n---\n");
+  expect((await human.call("knowledge.wiki", { cell, page: "datasheet" })).page.missing).toBe(true);
+  writeFileSync(join(dir, "views/datasheet/registers.jsonl"), fixture("registers.jsonl"));
+  writeFileSync(join(dir, "knowledge/errata.jsonl"), fixture("errata.jsonl"));
+  const sheet = await human.call("knowledge.wiki", { cell, page: "datasheet#registers" });
+  expect(sheet.page.blocks.some((b) => "register" in b && b.register.name === "CFG")).toBe(true);
+  expect(sheet.nav!.map((n) => n.label)).toContain("Knowledge");
+  expect(sheet.nav!.map((n) => n.label)).not.toContain("Manufacturer errata");
+  const errata = await human.call("knowledge.wiki", { cell, page: "errata" });
+  expect(JSON.stringify(errata.page.blocks)).toContain("The bit reads 0 for one clock after it was set.");
+  expect(errata.nav!.map((n) => n.label)).toContain("Manufacturer errata");
+  const hits = (await human.call("knowledge.wiki", { cell, page: "datasheet", search: "runs" })).hits!;
+  expect(hits.every((h) => h.key.startsWith("datasheet"))).toBe(true);
+  human.close();
+});
+
+it("a part's example circuit (Qixi Q0596): drawn in its Datasheet window from the cell that says it shows the part, and copied as a cell of one's own", async () => {
+  const human = await connectSession(url, ben, WebSocket as never), cell = "lib:made-up/QX-GAIN";
+  mkdirSync(join(ws, "libraries/made-up/QX-GAIN/views/datasheet"), { recursive: true });
+  writeFileSync(join(ws, "libraries/made-up/QX-GAIN/README.md"), "---\nid: made-up-qx-gain\nname: QX-GAIN\nmanufacturer: Made Up Semiconductor\n---\n");
+  writeFileSync(join(ws, "libraries/made-up/QX-GAIN/views/datasheet/registers.jsonl"), readFileSync(join(REPO, "fixtures/registers/registers.jsonl"), "utf8"));
+  const { designId } = await human.call("cell.create", { name: "gain drawing" });
+  await human.call("cell.open", { id: designId });
+  await human.call("libraries.place", { library: "generic", cell: "R", at: { x: 50.8, y: 50.8 }, why: "test" });
+  await human.call("cell.open", { id: "fixture/rc_filter" }); // saved when left
+  const home = join(ws, "libraries/circuits/qx-gain-example");
+  cpSync(join(ws, "projects/gain-drawing/gain-drawing"), home, { recursive: true });
+  mkdirSync(join(home, "views/simulation/runs/r1"), { recursive: true });
+  writeFileSync(join(home, "views/simulation/step.cir"), "* a made-up test\n.tran 1u 1m\n");
+  writeFileSync(join(home, "views/simulation/runs/r1/run.json"), "{}");
+  writeFileSync(join(home, "README.md"), "---\nid: qx-gain-example\nkind: cell\ntitle: Gain of two\nshows:\n  - made-up-qx-gain\ndrawing: application\n---\n");
+  const circuits = (await human.call("knowledge.wiki", { cell, page: "datasheet" })).page.blocks.flatMap((b) => ("circuits" in b ? b.circuits : []));
+  expect(circuits).toMatchObject([{ cell: "qx-gain-example", title: "Gain of two", drawing: "application" }]);
+  expect(circuits[0]!.picture!.light).toMatch(/^<svg/);
+  expect(circuits[0]!.picture!.dark).not.toBe(circuits[0]!.picture!.light);
+  const copy = (await human.call("cell.copy", { cell: "qx-gain-example", project: "gain-drawing" })).designId, mine = join(ws, "projects/gain-drawing", copy.split("/").pop()!);
+  expect(readFileSync(join(mine, "README.md"), "utf8")).toContain("copiedFrom: qx-gain-example");
+  expect(readFileSync(join(mine, "views/simulation/step.cir"), "utf8")).toContain("a made-up test");
+  expect(existsSync(join(mine, "views/simulation/runs"))).toBe(false); // the runs are the circuit's own
+  await human.call("cell.open", { id: copy });
+  expect(Object.values((await human.call("state.get", {}))!.project.sheets).flatMap((x) => x.symbols)).toHaveLength(1);
+  await expect(human.call("cell.copy", { cell: "nothing-like-it" })).rejects.toThrow(/No cell/);
+  rmSync(join(home, "views/simulation"), { recursive: true });
+  symlinkSync(mkdtempSync(join(tmpdir(), "zhinu-outside-")), join(home, "views/simulation"));
+  await expect(human.call("cell.copy", { cell: "qx-gain-example" })).rejects.toThrow(/link/);
   human.close();
 });
 

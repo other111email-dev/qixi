@@ -17,6 +17,8 @@
  * record, `feature:<id>`, `body:<id>`, `face:<id>`, `mate:<id>`, `interface:<id>`, `measurement:<id>`, `intent:<id>`).
  * Prose holds only wiki links (`{ to }`); Qixi's own buttons are pills in the infobox's "In Qixi" row (`WikiAct`).
  */
+import { USED_IN_KIND, type UsedIn, usedInProblem } from "./used-in.ts";
+import { type WikiAbsent, chapterHits, chapterPage, type WikiCircuit, datasheetNav, errataNav, hasDatasheet, inDatasheet, makersErrata, plainBlocks, troubles, type WikiRegister, type WikiChapterFiles, type WikiChapters, wikiChapters, WIKI_CHAPTERS, type WikiCurve, type WikiFault, type WikiOnBoard, type WikiValues } from "./wiki-chapters.ts";
 import type { KnowledgeChange, ProbeField, ProbeSource } from "./knowledge-files.ts";
 import type { AboutSubject, KnowledgeNode } from "./knowledge.ts";
 
@@ -98,6 +100,8 @@ export interface WikiSource {
   experience?: Readonly<Record<string, WikiExperience>>;
   /** Testbenches that test this library part: name and folder. */
   benches?: readonly { name: string; dir: string }[];
+  /** The part's datasheet, registers and errata files, as read (Qixi Q0597). */
+  chapters?: WikiChapterFiles;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -105,21 +109,31 @@ export interface WikiSource {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** A run of text, or a wiki link to another page (`to`: a page key, or `run:<id>` / `datasheet:` acting links). */
-export type WikiInline = string | { to: string; text: string };
+export type WikiInline = string | { to: string; text: string; /** What it says when pointed at. */ title?: string; /** A mark about the reading or the chip's faults, apart from the text it stands in (Qixi Q0597). */ inside?: true };
 
 export type WikiBlock =
-  | { h: string }
+  | { h: string; id?: string; inside?: true }
+  /** A heading under a heading. */
+  | { sub: WikiInline[]; id?: string }
   | { p: WikiInline[]; muted?: boolean }
   | { list: WikiInline[][]; ordered?: boolean }
   | { table: { head: string[]; rows: WikiInline[][][] } }
   | { math: string }
-  | { items: WikiItem[] };
+  | { items: WikiItem[] }
+  /** A part's datasheet, registers and errata (Qixi Q0597, wiki-chapters.ts). */
+  | { values: WikiValues }
+  | { curves: WikiCurve[] }
+  | { circuits: WikiCircuit[] }
+  | { register: WikiRegister }
+  | { fault: WikiFault };
 
 /** One entry of a descriptive index (List or Tiles). */
 export interface WikiItem {
   to: string;
   title: string;
   line?: string;
+  /** `line` is TeX: a window draws it, a text reader shows it as it is. */
+  math?: true;
   facts?: string;
 }
 
@@ -134,6 +148,8 @@ export type WikiAct =
   | { act: "show3d"; subject: string }
   | { act: "sketch"; id: string }
   | { act: "drawing" }
+  /** An address outside Qixi: a new browser tab. */
+  | { act: "link"; url: string }
   | { act: "assembly"; cell?: string }
   | { act: "wiki"; dir: string; page?: string };
 
@@ -143,7 +159,7 @@ export interface WikiPill {
   do: WikiAct;
 }
 
-export type WikiInfoRow = { section: string } | { label: string; value: WikiInline[]; missing?: boolean };
+export type WikiInfoRow = { section: string; inside?: true } | { label: string; value: WikiInline[]; missing?: boolean };
 
 export interface WikiInfobox {
   title: string;
@@ -157,6 +173,12 @@ export interface WikiNavEntry {
   count?: number;
   /** A line before it in the list. */
   sep?: boolean;
+  /** A section of this page (Qixi Q0597): drawn under it, or the whole list in the Datasheet window. */
+  in?: string;
+  /** Usual for this kind of part and not on the page: "not read", "not given" (by the maker) or "left out". */
+  absent?: WikiAbsent;
+  /** The cell's other window: Datasheet from Knowledge, Knowledge from Datasheet. */
+  other?: true;
 }
 
 export interface WikiPage {
@@ -172,6 +194,8 @@ export interface WikiPage {
   index?: { mode: "items" | "table" };
   infobox?: WikiInfobox;
   blocks: WikiBlock[];
+  /** There is nothing of this to show: only a line that says so. */
+  missing?: true;
   /** Record ids on the page (History, Talk, Page information). */
   records: string[];
 }
@@ -198,6 +222,8 @@ export interface WikiIndex {
   pagesOf: Map<string, string[]>;
   /** Talk topics and replies by page key. */
   talk: Map<string, KnowledgeNode[]>;
+  /** The part's datasheet, registers and errata, when it has such files. */
+  chapters?: WikiChapters;
 }
 
 const DESCRIPTIVE_INDEXES = ["parts", "nets", "groups", "chains", "equations", "answers", "notes", "features", "bodies", "faces", "interfaces", "mates", "measurements", "intent", "decisions", "experience"] as const;
@@ -304,6 +330,7 @@ export function wikiIndex(src: WikiSource): WikiIndex {
     // Failure modes are about their part (`part:`); chain stages name the chain.
     for (const st of arr<{ chain?: string }>((n as { stages?: unknown }).stages)) if (st.chain && byId.has(st.chain)) add(`chain:${st.chain}`, n.id);
   }
+  if (src.chapters) ix.chapters = wikiChapters(src.chapters);
   return ix;
 }
 
@@ -526,7 +553,9 @@ export function indexCount(ix: WikiIndex, key: WikiIndexKey): number {
 }
 
 /** The left list: Home, then the electrical layers, the mechanical ones, then answers and notes (only what the cell has). */
-export function wikiNav(ix: WikiIndex): WikiNavEntry[] {
+export function wikiNav(ix: WikiIndex, reading?: string, board?: WikiOnBoard): WikiNavEntry[] {
+  // The Datasheet window (Qixi Q0597): only what the datasheet view holds, and the way to what is known beyond it.
+  if (inDatasheet(reading)) return [...(ix.chapters ? datasheetNav(ix.chapters, ix.src.name, reading!) : []), { key: "home", label: "Knowledge", other: true, sep: true }];
   const out: WikiNavEntry[] = [{ key: "home", label: "Home" }];
   const groups: WikiIndexKey[][] = [
     ["experience"],
@@ -540,15 +569,40 @@ export function wikiNav(ix: WikiIndex): WikiNavEntry[] {
   for (const g of groups) {
     let first = true;
     for (const k of g) {
+      // The features, bodies and faces of a part's 3D model say nothing about using it (Qixi Q0597); a link from 3D still opens their pages.
+      if (ix.src.kind === "library" && (SHAPE.includes(k) || k === "experience")) continue;
       const n = indexCount(ix, k);
       const always = (electrical && ["parts", "nets", "groups", "chains", "equations", "probes", "fmea"].includes(k)) || (mechanical && ["features", "bodies"].includes(k)) || (ix.src.kind !== "project" && k === "experience");
       if (!n && !always) continue;
       out.push({ key: k, label: INDEX_WORD[k], count: n, ...(first ? { sep: true } : {}) });
       first = false;
     }
+    if (g[0] === "experience" && ix.src.kind === "library") out.push(...libraryNav(ix, reading, board));
+    else if (g[0] === "experience" && ix.chapters) out.push(...errataNav(ix.chapters, ix.src.name, "Errata", reading, board));
   }
+  if (hasDatasheet(ix.chapters)) out.push({ key: "datasheet", label: "Datasheet", other: true, sep: true });
   return out;
 }
+/** What a library part's Home is made of (Qixi Q0597), each a place on it; errata have their page when there are any. */
+function libraryNav(ix: WikiIndex, reading: string | undefined, board: WikiOnBoard | undefined): WikiNavEntry[] {
+  const errata = ix.chapters ? errataNav(ix.chapters, ix.src.name, MAKERS, reading, board) : [], makers = makersErrata(ix.chapters).count;
+  return [
+    { key: "home#applications", label: "Applications", sep: true },
+    { key: "home#designs", label: DESIGNS, count: usedIn(ix).length }, { key: "home#issues", label: "Known issues", count: troubles(ix.chapters).length },
+    ...(makers ? errata.map((e, i) => (i ? e : { ...e, count: makers })) : [{ key: "home#errata", label: MAKERS, count: 0 }]),
+    { key: "experience", label: "Experience", count: indexCount(ix, "experience") },
+  ];
+}
+const MAKERS = "Manufacturer errata", DESIGNS = "Open-source designs";
+const usedIn = (ix: WikiIndex): UsedIn[] => (ix.byKind.get(USED_IN_KIND) ?? []).filter((n) => !usedInProblem(n)) as unknown as UsedIn[];
+/** The published projects that use the part, or this cell, as a table. */
+function designsTable(ix: WikiIndex, records: string[]): WikiBlock[] {
+  const all = usedIn(ix), name = ix.src.name, wrong = (ix.byKind.get(USED_IN_KIND) ?? []).flatMap((n) => usedInProblem(n) ?? []);
+  records.push(...all.map((u) => u.id));
+  return [...(all.length ? [{ table: { head: ["Project", "What it is", `What ${name} does there`], rows: all.map((u) => [[{ to: u.url, text: u.project }], [u.what],
+    [...(u.role ? [u.role, " "] : []), ...(u.schematic ? [{ to: u.schematic, text: "schematic" }] : [u.role ? "(not seen in a schematic)" : "Not seen in a schematic."])]]) } }] : []), ...(wrong.length ? [{ p: [`Not shown, something is missing: ${wrong.join("; ")}.`], muted: true as const }] : [])];
+}
+const SHAPE: readonly WikiIndexKey[] = ["features", "bodies", "faces"];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Pages
@@ -580,8 +634,14 @@ function runsOf(ix: WikiIndex, nodes: KnowledgeNode[]): string[] {
 }
 
 /** The page for a key; an unknown key gives the home page with a note. */
-export function wikiPage(ix: WikiIndex, key: string): WikiPage {
-  if (key === "home" || !key) return homePage(ix);
+export function wikiPage(ix: WikiIndex, key: string, board?: WikiOnBoard): WikiPage {
+  if (/^home(?:#|$)/.test(key) || !key) return homePage(ix);
+  const chapter = ix.chapters && chapterPage(ix.chapters, ix.src.name, key, board);
+  if (chapter) return chapter;
+  if (inDatasheet(key)) {
+    const k = key.split("#")[0]!, pdf = str(ix.src.readme?.datasheet);
+    return { key: k, title: `${ix.src.name} ${k}`, crumbs: [], under: k, index: { mode: "table" }, records: [], missing: true, blocks: [{ p: ["Nobody has read its datasheet into Qixi yet."], muted: true }, ...(pdf ? [{ p: [{ to: `datasheet:${pdf}`, text: "The maker's PDF" }] }] : [])] };
+  }
   if ((WIKI_INDEXES as readonly string[]).includes(key)) return indexPage(ix, key as WikiIndexKey);
   const at = key.indexOf(":");
   const kind = key.slice(0, at);
@@ -605,26 +665,60 @@ export function wikiPage(ix: WikiIndex, key: string): WikiPage {
   return { ...home, blocks: [{ p: [`There's no page "${key}" in ${ix.src.name}'s knowledge (it may have been renamed or deleted).`], muted: true }, ...home.blocks] };
 }
 
+/** A record's prose: paragraphs, and lines that start with "- " as a list. */
+function prose(ix: WikiIndex, text: string): WikiBlock[] {
+  return text.split(/\n\s*\n/).flatMap((para): WikiBlock[] => {
+    const lines = para.split("\n"), items = lines.filter((l) => /^\s*[-•] /.test(l)), rest = lines.filter((l) => !items.includes(l)).join("\n").trim();
+    return [...(rest ? [{ p: linkText(ix, rest) }] : []), ...(items.length ? [{ list: items.map((l) => linkText(ix, l.replace(/^\s*[-•] /, ""))) }] : [])];
+  });
+}
+type Looked = { uses?: string; troubles?: string; errata?: string };
+/**
+ * A library part's Home after its overview (Qixi Q0597; Ben: "what this part is, could be used for, examples of people in
+ * open source community using it, troubles they've had … follow the wiki pattern"): what it is without a heading, then
+ * headings as an encyclopedia has them. An empty chapter stays and says which it is: nobody has looked, or somebody looked
+ * that day and found none (`looked` in the overview).
+ */
+function libraryHome(ix: WikiIndex, overview: { how?: string; purpose?: string; limits?: string; looked?: Looked } | undefined, records: string[]): WikiBlock[] {
+  const looked: Looked = overview?.looked ?? {}, blocks: WikiBlock[] = [];
+  const none = (day: unknown, found: string): WikiBlock => ({ p: [typeof day === "string" && /^\d{4}-\d\d-\d\d/.test(day) ? `${found} (looked on ${day.slice(0, 10)}).` : "Nobody has looked yet."], muted: true });
+  const how = str(overview?.how), good = str(overview?.purpose), limits = str(overview?.limits);
+  blocks.push(...(how ? prose(ix, how) : [{ p: ["What it is isn't written yet."], muted: true as const }]));
+  blocks.push({ h: "Applications", id: "applications" }, ...(good ? prose(ix, good) : limits ? [] : [{ p: ["Not written yet."], muted: true as const }]), ...(limits ? prose(ix, limits) : []));
+  const designs = designsTable(ix, records);
+  blocks.push({ h: DESIGNS, id: "designs" }, ...(designs.length ? designs : [none(looked.uses, "No published project was found")]));
+  const t = troubles(ix.chapters);
+  blocks.push({ h: "Known issues", id: "issues" }, ...(t.length ? t : [none(looked.troubles, "None were found")]));
+  const e = makersErrata(ix.chapters);
+  blocks.push({ h: MAKERS, id: "errata" }, e.count ? { p: [{ to: "errata", text: `${e.count} known fault${e.count === 1 ? "" : "s"}` }, ": ", ...e.blocks.flatMap((b, i): WikiInline[] => [...(i ? [" · "] : []), { to: b.to, text: b.text }, ` (${b.count})`])] } : none(looked.errata, "The maker has published none"));
+  const own = ix.byKind.get("experience") ?? [];
+  if (own.length) experienceBlocks(ix, own, blocks, records, "Experience", undefined, "experience");
+  else blocks.push({ h: "Experience", id: "experience" }, { p: ["Nothing yet. What you measure or find out on a board with this part is kept here."], muted: true });
+  return blocks;
+}
+
 function homePage(ix: WikiIndex): WikiPage {
   const src = ix.src;
-  const overview = [...(ix.byKind.get("overview") ?? [])].sort((a, b) => String((a.prov as { at?: string } | undefined)?.at ?? "").localeCompare(String((b.prov as { at?: string } | undefined)?.at ?? ""))).at(-1) as (KnowledgeNode & { purpose?: string; how?: string; limits?: string; function?: string; inputs?: string; outputs?: string }) | undefined;
+  const overview = [...(ix.byKind.get("overview") ?? [])].sort((a, b) => String((a.prov as { at?: string } | undefined)?.at ?? "").localeCompare(String((b.prov as { at?: string } | undefined)?.at ?? ""))).at(-1) as (KnowledgeNode & { purpose?: string; how?: string; limits?: string; function?: string; inputs?: string; outputs?: string; looked?: Looked }) | undefined;
   const rm = src.readme ?? {};
   const description = str(rm.description) ?? str(rm.title);
   const blocks: WikiBlock[] = [];
   const records: string[] = overview ? [overview.id] : [];
   const lede: WikiInline[] = [];
-  const fn = str(overview?.function) ?? description;
+  const fn = str(overview?.function) ?? (description === src.name ? undefined : description);
   if (fn) lede.push(fn);
   const info: WikiInfoRow[] = [];
   const pillList: WikiPill[] = [];
 
   if (src.kind === "library") {
-    info.push(...rows(row("Kind", str(rm.kind) ?? "library part"), row("Maker", str(rm.manufacturer) ?? str(rm.maker)), row("Part number", str(rm.mpn) ?? str(rm.part_number)), row("Package", str(rm.package) ?? str(rm.footprint))));
-    const ds = str(rm.datasheet);
-    info.push(ds ? { label: "Datasheet", value: [{ to: `datasheet:${ds}`, text: "datasheet" }] } : missingRow("Datasheet"));
+    const ds = str(rm.datasheet), sheet = ix.chapters?.datasheet?.header ?? ix.chapters?.registers?.header, kind = str(rm.kind);
+    const read = hasDatasheet(ix.chapters);
+    info.push(...rows(row("Kind", !kind || kind === "cell" ? "library part" : kind), row("Maker", str(rm.manufacturer) ?? str(rm.maker) ?? str(sheet?.part?.manufacturer)), row("Part number", str(rm.mpn) ?? str(rm.part_number)), row("Package", str(rm.package) ?? str(rm.footprint) ?? str(arr<string>((sheet as { packages?: unknown } | undefined)?.packages).join(", ")))));
+    info.push(read ? { label: "Datasheet", value: [{ to: "datasheet", text: "datasheet" }] } : ds ? { label: "Datasheet", value: [{ to: `datasheet:${ds}`, text: "datasheet" }] } : missingRow("Datasheet"));
     if ((src.views ?? []).includes("models")) info.push({ label: "Models", value: ["in the Models view"] });
     if (src.benches?.length) info.push({ label: "Benches", value: joinWords(src.benches.map((b) => ({ to: `bench:${b.dir}`, text: b.name }))) });
-    if (ds) pillList.push({ label: "Datasheet", hint: "Opens the datasheet", do: { act: "datasheet", target: ds } });
+    if (read) pillList.push({ label: "Datasheet", hint: "Opens the part's Datasheet window", do: { act: "wiki", dir: src.dir, page: "datasheet" } });
+    else if (ds) pillList.push({ label: "Datasheet", hint: "Opens the datasheet", do: { act: "datasheet", target: ds } });
     pillList.push({ label: "Library view", hint: "Opens the part in the Library view", do: { act: "library", dir: src.dir } });
   } else if (src.kind === "testbench") {
     const tests = arr<string>(rm.tests).concat(str(rm.testbench_for) ? [str(rm.testbench_for)!] : []);
@@ -636,7 +730,7 @@ function homePage(ix: WikiIndex): WikiPage {
     }
     if (src.model) info.push(...rows(row("Bodies", src.model.bodies?.length ? String(src.model.bodies.length) : undefined), row("Features", src.model.features?.length ? String(src.model.features.length) : undefined), row("Parts in it", src.model.instances?.length ? String(src.model.instances.length) : undefined)));
   }
-  if (overview || src.netlist) {
+  if (src.kind === "library" ? overview?.inputs || overview?.outputs : overview || src.netlist) {
     info.push({ section: "Connections" });
     info.push(overview?.inputs ? { label: "Inputs", value: linkText(ix, overview.inputs) } : missingRow("Inputs"));
     info.push(overview?.outputs ? { label: "Outputs", value: linkText(ix, overview.outputs) } : missingRow("Outputs"));
@@ -648,12 +742,18 @@ function homePage(ix: WikiIndex): WikiPage {
     for (const { n, r } of probes) info.push({ label: ((n as { probe?: ProbeField }).probe?.quantity || recordTitle(n)), value: [r.reading + (r.outOfDate ? " (out of date)" : "")] });
   }
   const all = [...ix.byId.values()].filter((n) => n.kind !== "talk" && n.kind !== "talk-reply");
-  info.push({ section: "Knowledge" }, { label: "Records", value: [String(all.length)] }, { label: "Verified by a person", value: [String(all.filter((n) => levelOf(n).who === "person" && levelOf(n).level === "verified").length)] });
+  const byPerson = all.filter((n) => levelOf(n).who === "person" && levelOf(n).level === "verified").length, boards = (ix.byKind.get("experience") ?? []).length;
+  if (src.kind === "library") info.push({ section: "Experience" }, { label: "Projects", value: [String(usedIn(ix).length)] }, { label: "Known issues", value: [String(troubles(ix.chapters).length)] }, { label: "Your boards", value: [boards ? String(boards) : "none yet"] }, { label: "Checked", value: [byPerson ? `${byPerson} of ${all.length} records by a person` : "by no person yet"], ...(byPerson ? {} : { missing: true as const }) });
+  else info.push({ section: "Knowledge" }, { label: "Records", value: [String(all.length)] }, { label: "Verified by a person", value: [String(all.filter((n) => levelOf(n).who === "person" && levelOf(n).level === "verified").length)] });
   if (src.netlist) pillList.push({ label: "Schematic", hint: "Opens the schematic window", do: { act: "schematic" } });
   if (src.model?.features?.length || src.model?.bodies?.length) pillList.push({ label: "Show in 3D", hint: "Opens the cell in Niulang's 3D window; your view stays where it is", do: { act: "show3d", subject: `cell:${src.name}` } });
   if (src.model?.drawing) pillList.push({ label: "Open drawing", hint: "Opens the cell's drawing", do: { act: "drawing" } });
   for (const r of runsOf(ix, ix.byKind.get("probe") ?? []).slice(0, 2)) pillList.push(runPill(ix, r)!);
 
+  if (src.kind === "library") {
+    blocks.push(...libraryHome(ix, overview, records));
+    return { key: "home", title: src.name, ...(lede.length ? { lede } : {}), crumbs: [], under: "home", infobox: { title: src.name, rows: info, pills: pillList }, blocks, records };
+  }
   // Purpose / How it works / Limits (the overview record, Q0043: no invented values; what's missing stays missing).
   blocks.push({ h: "Purpose" });
   const purpose = str(overview?.purpose) ?? (src.kind !== "project" ? description : undefined);
@@ -687,15 +787,17 @@ function homePage(ix: WikiIndex): WikiPage {
       return [linkTo(ns[0]!, w.replace(/\.$/, "")), ...(where.length ? [": ", ...commaList(where.slice(0, 8))] : []), "."];
     }) });
   }
+  const designs = designsTable(ix, records);
+  if (designs.length) blocks.push({ h: DESIGNS, id: "designs" }, ...designs);
   if (src.kind !== "project") experienceBlocks(ix, ix.byKind.get("experience") ?? [], blocks, records, "From experience");
   // Contents: every index with a count.
-  const nav = wikiNav(ix).filter((e) => e.key !== "home");
+  const nav = wikiNav(ix).filter((e) => e.key !== "home" && !e.other);
   if (nav.length) {
     blocks.push({ h: "Contents" });
     const c: WikiInline[] = [];
     nav.forEach((e, i) => {
       if (i) c.push(" · ");
-      c.push({ to: e.key, text: e.label }, ` (${e.count ?? 0}${e.key === "fmea" ? " rows" : ""})`);
+      c.push({ to: e.key, text: e.label }, ...(e.count === undefined ? [] : [` (${e.count}${e.key === "fmea" ? " rows" : ""})`]));
     });
     blocks.push({ p: c });
   }
@@ -703,9 +805,9 @@ function homePage(ix: WikiIndex): WikiPage {
 }
 
 /** "From experience" (b7's `experience` records): newest first, where it was seen and by whom. */
-function experienceBlocks(ix: WikiIndex, nodes: KnowledgeNode[], blocks: WikiBlock[], records: string[], heading: string, link?: WikiInline) {
+function experienceBlocks(ix: WikiIndex, nodes: KnowledgeNode[], blocks: WikiBlock[], records: string[], heading: string, link?: WikiInline, id?: string) {
   if (!nodes.length && !link) return;
-  blocks.push({ h: heading });
+  blocks.push({ h: heading, ...(id ? { id } : {}) });
   if (!nodes.length) {
     blocks.push({ p: ["Nothing recorded yet."], muted: true });
     return;
@@ -783,8 +885,9 @@ export function indexItems(ix: WikiIndex, key: WikiIndexKey): WikiItem[] {
       : n.kind === "equation" ? subj.join(", ")
       : n.kind === "answer-template" ? "template"
       : subj.slice(0, 3).join(", ");
-    const line = n.kind === "equation" ? (str(((n as { equation?: { latex?: string } }).equation ?? {}).latex) ?? firstSentence(n.text)) : firstSentence(str((n as { function?: unknown }).function) ? `${(n as unknown as { function: string }).function[0]!.toUpperCase()}${(n as unknown as { function: string }).function.slice(1)}.` : n.text);
-    return { to: recordPageKey(n) ?? `record:${n.id}`, title: recordTitle(n), ...(line ? { line } : {}), ...(facts ? { facts } : {}) };
+    const tex = n.kind === "equation" ? str(((n as { equation?: { latex?: string } }).equation ?? {}).latex) : undefined;
+    const line = n.kind === "equation" ? (tex ?? firstSentence(n.text)) : firstSentence(str((n as { function?: unknown }).function) ? `${(n as unknown as { function: string }).function[0]!.toUpperCase()}${(n as unknown as { function: string }).function.slice(1)}.` : n.text);
+    return { to: recordPageKey(n) ?? `record:${n.id}`, title: recordTitle(n), ...(line ? { line } : {}), ...(tex ? { math: true as const } : {}), ...(facts ? { facts } : {}) };
   });
 }
 
@@ -1290,7 +1393,7 @@ export function wikiInfo(ix: WikiIndex, page: WikiPage): { records: WikiInfoReco
 // ---------------------------------------------------------------------------------------------------------------------
 
 /** Pages whose title or text matches the words (each word somewhere), best first. */
-export function wikiSearch(ix: WikiIndex, query: string, limit = 30): { key: string; title: string; line?: string }[] {
+export function wikiSearch(ix: WikiIndex, query: string, limit = 30, reading?: string): { key: string; title: string; line?: string }[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const out: { key: string; title: string; line?: string; score: number }[] = [];
@@ -1310,6 +1413,9 @@ export function wikiSearch(ix: WikiIndex, query: string, limit = 30): { key: str
     if (n.kind === "role" || n.kind === "failure-mode") continue; // they show on their part's page
     consider(recordPageKey(n) ?? `record:${n.id}`, recordTitle(n), `${n.kind} ${n.text ?? ""}`, firstSentence(n.text));
   }
+  if (ix.chapters) chapterHits(ix.chapters, consider);
+  // Each window finds what it shows: the datasheet's own rows there, everything else in Knowledge.
+  if (reading !== undefined) out.splice(0, out.length, ...out.filter((h) => inDatasheet(h.key) === inDatasheet(reading)));
   for (const f of ix.src.model?.features ?? []) consider(`feature:${f.id}`, f.title ?? f.id, f.feature ?? "");
   return out.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).slice(0, limit).map(({ score: _s, ...r }) => r);
 }
@@ -1317,7 +1423,9 @@ export function wikiSearch(ix: WikiIndex, query: string, limit = 30): { key: str
 const mdEscape = (s: string) => s.replace(/([*_`[\]|])/g, "\\$1");
 /** A page key's file in the export (`parts/R3.md`). */
 export function wikiExportPath(ix: WikiIndex, key: string): string {
+  key = key.split("#")[0]!;
   if (key === "home") return "index.md";
+  if ((WIKI_CHAPTERS as readonly string[]).includes(key)) return `${key}.md`;
   if ((WIKI_INDEXES as readonly string[]).includes(key)) return `${key}.md`;
   const at = key.indexOf(":");
   const kind = key.slice(0, at);
@@ -1328,7 +1436,7 @@ export function wikiExportPath(ix: WikiIndex, key: string): string {
 
 function mdInline(ix: WikiIndex, from: string, xs: WikiInline[]): string {
   const up = from.includes("/") ? "../" : "";
-  return xs.map((x) => (typeof x === "string" ? mdEscape(x) : /^(run|datasheet|wiki|bench):/.test(x.to) ? mdEscape(x.text) : `[${mdEscape(x.text)}](${up}${wikiExportPath(ix, x.to)})`)).join("");
+  return xs.map((x) => (typeof x === "string" ? mdEscape(x) : /^https?:/i.test(x.to) ? `[${mdEscape(x.text)}](<${x.to.replace(/[<>\s]/g, encodeURIComponent)}>)` : x.to.startsWith("#") || /^(run|datasheet|wiki|bench):/.test(x.to) ? mdEscape(x.text) : `[${mdEscape(x.text)}](${up}${wikiExportPath(ix, x.to)})`)).join("");
 }
 
 /** One page as Markdown (relative links; a rebuildable cache, H1's rule for `derived/`). */
@@ -1342,8 +1450,9 @@ export function wikiMarkdown(ix: WikiIndex, page: WikiPage): string {
     for (const r of page.infobox.rows) out.push("section" in r ? `| **${mdEscape(r.section)}** | |` : `| ${mdEscape(r.label)} | ${L(r.value)} |`);
     out.push("");
   }
-  for (const b of page.blocks) {
+  for (const b of page.blocks.flatMap(plainBlocks)) {
     if ("h" in b) out.push(`## ${mdEscape(b.h)}`, "");
+    else if ("sub" in b) out.push(`### ${L(b.sub)}`, "");
     else if ("p" in b) out.push(L(b.p), "");
     else if ("list" in b) out.push(...b.list.map((x, i) => `${b.ordered ? `${i + 1}.` : "-"} ${L(x)}`), "");
     else if ("math" in b) out.push("$$", b.math, "$$", "");
@@ -1357,7 +1466,7 @@ export function wikiMarkdown(ix: WikiIndex, page: WikiPage): string {
 /** Every page as Markdown: `{ "index.md": …, "parts/R3.md": … }`. */
 export function wikiExport(ix: WikiIndex): Record<string, string> {
   const keys = new Set<string>(["home"]);
-  for (const e of wikiNav(ix)) keys.add(e.key);
+  for (const e of wikiNav(ix)) keys.add(e.key.split("#")[0]!);
   for (const p of ix.src.netlist?.parts ?? []) keys.add(`part:${p.ids[0] ?? p.ref}`);
   for (const n of ix.src.netlist?.nets ?? []) if (!n.power || ix.aboutPage.has(`net:${n.name}`)) keys.add(`net:${n.name}`);
   for (const n of ix.byId.values()) if (n.kind !== "talk" && n.kind !== "talk-reply" && n.kind !== "role" && n.kind !== "failure-mode") keys.add(recordPageKey(n) ?? `record:${n.id}`);

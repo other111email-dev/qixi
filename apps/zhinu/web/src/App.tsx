@@ -61,7 +61,7 @@ import { installAppKeys, setAppKeys } from "./app-keys.ts";
 import { openFind } from "./FindDialog.tsx";
 import { runInChat } from "./chat-queue.ts";
 import { can, roleOf } from "./role.ts";
-import { cellInkFileName, isJsonlFile, jsonlToMarkdown, plotOpenWhy, tabForFile } from "@zhinu/core";
+import { cellInkFileName, chapterOfFile, inDatasheet, isJsonlFile, jsonlToMarkdown, plotOpenWhy, tabForFile } from "@zhinu/core";
 import { PointsHere } from "./PointsHere.tsx";
 import { tableTitleOf } from "./table/table-title.ts";
 import { inDesktopApp, nameOf, type OpenTab, openLocalFile, openTab, panelIdOf, pasteProductLink, readText, takeSharedLink } from "./workbench/tabs.ts";
@@ -125,6 +125,8 @@ const PdfPanel = lazyPanel(() => import("./workbench/PdfPanel.tsx"), "PdfPanel")
 const PlotPanel = lazyPanel(() => import("./workbench/PlotPanel.tsx"), "PlotPanel");
 const TableViewer = lazyPanel(() => import("./table/TableViewer.tsx"), "TableViewer");
 const KnowledgePanel = lazyPanel(() => import("./KnowledgePanel.tsx"), "KnowledgePanel");
+const DatasheetPanel = lazyPanel(() => import("./KnowledgePanel.tsx"), "DatasheetPanel");
+const KnowledgePreview = lazyPanel(() => import("./KnowledgePanel.tsx"), "KnowledgePreview");
 
 /** `lines`: 0-based first and last line to highlight (D0142: an agent pointing at lines). */
 type FileParams = { fileId: string; line?: number; key?: number; lines?: [number, number] };
@@ -279,6 +281,8 @@ interface CellParams {
   viewerId?: string;
   /** View only in this window (batch 28 e3, D0488): kept with the window's layout across reloads. False: Edit was chosen in a phone's layout, which begins in View (D0554). */
   viewOnly?: boolean;
+  /** A part's example circuit (Qixi Q0596): its window offers to copy it while it shows it. */
+  example?: string;
   /** The layout window's side panel (Layers) hidden (batch 28 e5, D0489). Not chosen yet: shown on a computer, away on a phone. */
   layersHidden?: boolean;
   /** The board side a layout window opened for a step card shows (batch 28 e9, D0493). */
@@ -353,7 +357,7 @@ function SchematicWindow(p: IDockviewPanelProps<CellParams>) {
   const prefs = useWindowPrefs(p);
   return (
     <CellScope cell={cell} panelId={p.api.id} setCell={setCell} activate={activate}>
-      <SchematicPanel panelId={p.api.id} viewOnly={prefs.viewOnly} setViewOnly={prefs.setViewOnly} {...(p.params.path ? { initialPath: p.params.path } : {})} {...(p.params.pathAt ? { pathAsked: p.params.pathAt } : {})} onTitle={(t) => p.api.setTitle(t)} />
+      <SchematicPanel panelId={p.api.id} viewOnly={prefs.viewOnly} setViewOnly={prefs.setViewOnly} {...(cell && p.params.example === cell ? { example: true } : {})} {...(p.params.path ? { initialPath: p.params.path } : {})} {...(p.params.pathAt ? { pathAsked: p.params.pathAt } : {})} onTitle={(t) => p.api.setTitle(t)} />
     </CellScope>
   );
 }
@@ -384,6 +388,8 @@ const rawComponents = {
   library: (p: IDockviewPanelProps<LibraryRequest>) => <LibraryView req={p.params ?? {}} />,
   // The Knowledge window (Qixi Q0043, batch 38 b6): a cell's wiki, from its 📖 Knowledge row.
   knowledge: (p: IDockviewPanelProps<KnowledgeTarget>) => <KnowledgePanel {...p} />,
+  // The Datasheet window (Qixi Q0597): the part's datasheet view, drawn with the same blocks.
+  datasheet: (p: IDockviewPanelProps<KnowledgeTarget>) => <DatasheetPanel {...p} />,
   // Niulang's 3D window (Qixi Q0089), named as in Niulang's own page.
   view: (p: IDockviewPanelProps<ThreeDParams>) => <ThreeDWindow {...p} />,
   sketch: (p: IDockviewPanelProps<{ sketch: string; item: string }>) => <SketchWindow {...p} />,
@@ -422,7 +428,7 @@ const rawComponents = {
 };
 
 /** What each kind of window shows, in words, for ink drawn over it (D0107). */
-const VIEW_NAMES: Record<string, string> = { view: "3D", sketch: "Sketch", drawing: "Drawing", [NIULANG_LIBRARY]: "Mechanical library", knowledge: "Knowledge", code: "Code", explorer: "Files", items: "Workspace", schematic: "schematic", file: "file", chat: "Chat", board: "layout", session: "Session map", library: "Library", symbol: "Symbol editor", scratch: "Whiteboard", lab: "Lab bench", faults: "Faults", pdf: "PDF", browser: "Browser", table: "table", plot: "plot" };
+const VIEW_NAMES: Record<string, string> = { view: "3D", sketch: "Sketch", drawing: "Drawing", [NIULANG_LIBRARY]: "Mechanical library", knowledge: "Knowledge", datasheet: "Datasheet", code: "Code", explorer: "Files", items: "Workspace", schematic: "schematic", file: "file", chat: "Chat", board: "layout", session: "Session map", library: "Library", symbol: "Symbol editor", scratch: "Whiteboard", lab: "Lab bench", faults: "Faults", pdf: "PDF", browser: "Browser", table: "table", plot: "plot" };
 
 /**
  * Every panel takes over zoom keys in the window it's in, so a popped-out window zooms on its own and follows the theme (@qixi/workbench windows.tsx, D0255),
@@ -551,8 +557,11 @@ function FilePanel({ fileId, line, pointKey: key, lines, panelId }: Omit<FilePar
     client, root, path: inRoot, allowed: can(client, "edit_design"), said: !!note,
     place: filePlace(client, { key: editKey, name: inRoot.split("/").pop()!, cell: z.src.designId, cellName: z.src.designs.find((d) => d.id === z.src.designId)?.label ?? z.src.designId, at: { root, path: inRoot } }),
   } : undefined;
+  // A part's datasheet, registers and errata show as in the Knowledge window (Qixi Q0597); what isn't saved yet only as lines.
+  const chapter = prefix === "disk:workspace:" && !draft ? chapterOfFile(inRoot) : undefined;
+  const rendered = () => <MarkdownView key={fileId} text={jsonlMd ?? fileText} path={inRoot} bar={toggle} openPath={openPath} {...(readBytes ? { readBytes } : {})} />;
   const code = md && mdMode === "preview" ? (
-    <MarkdownView key={fileId} text={jsonlMd ?? fileText} path={inRoot} bar={toggle} openPath={openPath} {...(readBytes ? { readBytes } : {})} />
+    chapter ? <KnowledgePreview key={fileId} {...chapter} bar={toggle} fallback={rendered()} /> : rendered()
   ) : (
     <CodeView
       key={fileId}
@@ -812,14 +821,14 @@ function showScratch(d: DockviewApi, page?: string) {
   d.addPanel({ id: "scratch", component: "scratch", title: "Whiteboards", params: page ? { page } : {}, ...withPosition(besideMain(d, ref)) });
 }
 
-/** The Knowledge window (Q0043): one window, brought forward and sent to the cell and page asked for. */
+/** The Knowledge window (Q0043) and the Datasheet window (Q0597): one each, brought forward and sent to the cell and page asked for. */
 function showKnowledge(d: DockviewApi, req: KnowledgeTarget) {
-  const p = d.getPanel("knowledge");
+  const id = inDatasheet(req.page) ? "datasheet" : "knowledge", p = d.getPanel(id);
   if (p) {
     p.api.updateParameters({ dir: undefined, cell: undefined, page: undefined, ...req });
     return p.api.setActive();
   }
-  d.addPanel({ id: "knowledge", component: "knowledge", title: "Knowledge", params: req, ...withPosition(besideMain(d, views.front())) });
+  d.addPanel({ id, component: id, title: VIEW_NAMES[id]!, params: req, ...withPosition(besideMain(d, views.front())) });
 }
 
 const isSideId = (id: string) => id in SIDE_PANELS;
@@ -1099,14 +1108,18 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   // The Workspace opens a cell (its row, D0456), and its right-click "Add cell…" opens an empty window to pick one.
   useEffect(() => {
     const openCell = (e: Event) => {
-      const id = (e as CustomEvent<string>).detail;
+      // A part's own circuit opens view only (Qixi Q0596).
+      const asked = (e as CustomEvent<string | { cell: string; viewOnly?: boolean; example?: string }>).detail, { cell: id, ...how } = typeof asked === "string" ? { cell: asked } : asked;
       const d = api.current;
       if (!d || !id) return;
       // On a phone the window without a cell of its own is on the page's: it is the one left, so no second one of it (Q0280).
       const on = d.panels.find((x) => x.api.component === "schematic" && ((x.params as CellParams | undefined)?.cell ?? (narrow() ? src.designId : undefined)) === id);
-      if (on) return on.api.setActive();
+      if (on) {
+        if (Object.keys(how).length) on.api.updateParameters({ ...on.params, ...how });
+        return on.api.setActive();
+      }
       const fresh = `schematic-${Date.now().toString(36)}`;
-      d.addPanel({ id: fresh, component: "schematic", title: "Schematic", params: { cell: id }, ...withPosition(besideMain(d, views.front())) });
+      d.addPanel({ id: fresh, component: "schematic", title: "Schematic", params: { cell: id, ...how }, ...withPosition(besideMain(d, views.front())) });
       // In front at once, as an open one brought forward is: Ctrl+F and the page's cell are its, not the last window's.
       openWindows.focus(fresh);
     };

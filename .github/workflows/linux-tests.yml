@@ -118,9 +118,7 @@ jobs:
           - { name: browser 6, e2e: playwright.config.ts, shard: 6/6 }
           # Every add-on off: only the specs where that can matter (tests/e2e/core-specs.ts).
           - { name: browser core only, e2e: playwright.config.ts, shard: 1/1, features: core }
-          # Two machines: each of its tests leaves browser windows open, and all of them together took more than the 16 GB there are.
-          - { name: qixi browser 1, e2e: qixi/playwright.config.ts, shard: 1/2 }
-          - { name: qixi browser 2, e2e: qixi/playwright.config.ts, shard: 2/2 }
+          - { name: qixi browser, e2e: qixi/playwright.config.ts, shard: 1/1 }
           # The specs that need the built pages (PAGES_BUILT: Qixi as a server, with sign-in) skip themselves above.
           - { name: qixi browser with built pages, e2e: qixi/playwright.config.ts, shard: 1/1, pages: true }
     steps:

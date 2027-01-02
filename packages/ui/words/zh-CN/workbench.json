@@ -1070,5 +1070,20 @@
  "Version {0} has a known mistake: {1}": "版本 {0} 有一个已知错误：{1}",
  "version {0}": "版本 {0}",
  "version {0} → {1}": "版本 {0} → {1}",
- "Cells that use them keep the version they have. The Library view offers the new one there.": "使用它们的单元会保留现有版本。库视图中会提供新版本。"
+ "Cells that use them keep the version they have. The Library view offers the new one there.": "使用它们的单元会保留现有版本。库视图中会提供新版本。",
+ "{0} against {1}": "{0} 随 {1} 变化",
+ "not read": "未读取",
+ "not given": "未给出",
+ "left out": "有意未读",
+ "Open in the Plot window": "在绘图窗口中打开",
+ "Parameter": "参数",
+ "Conditions": "条件",
+ "Search the datasheet": "搜索数据手册",
+ "Parts of the datasheet": "数据手册的各部分",
+ "Open in the Schematic window": "在原理图窗口中打开",
+ "Drawn by Qixi": "由 Qixi 绘制",
+ "Drawn by Qixi, after": "由 Qixi 绘制，依据",
+ "Simulated": "已仿真",
+ "Not simulated.": "未仿真。",
+ "Copy into my project": "复制到我的项目"
 }

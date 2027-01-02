@@ -83,6 +83,8 @@ function partsFields(project: Project | undefined, about: string[], parts: { abo
   return { about: [...about, ...more], fields: { ...fields, ...(words?.trim() ? { words: words.trim() } : {}) }, links: amends ? [{ rel: "amends", to: amends }] : [] };
 }
 
+const Day = z.string().regex(/^\d{4}-\d\d-\d\d$/);
+
 export const KNOWLEDGE_NODE_TOOLS: ToolDef[] = [
   tool(
     "record_observation",
@@ -109,7 +111,7 @@ export const KNOWLEDGE_NODE_TOOLS: ToolDef[] = [
   ),
   tool(
     "record_overview",
-    "Write the cell's overview (Qixi Q0043): the Home page of its Knowledge wiki. What the cell is for (purpose), how it works in signal order (how), its limits and assumptions (limits), and optionally its inputs and outputs in words. The first step of building a cell's knowledge, before roles, groups and chains. Name parts and nets as written on the schematic (R3, Net-(P2-P1)): the wiki links them. No invented values (Ben, 2026-12-14): a figure only from a run, a datasheet page or the person's words; what isn't known stays out (say it is not given). A newer overview replaces the older on the Home page; both stay in its History.",
+    "Write the cell's overview (Qixi Q0043): the Home page of its Knowledge wiki. What the cell is for (purpose), how it works in signal order (how), its limits and assumptions (limits), and optionally its inputs and outputs in words. The first step of building a cell's knowledge, before roles, groups and chains. Name parts and nets as written on the schematic (R3, Net-(P2-P1)): the wiki links them. No invented values (Ben, 2026-12-14): a figure only from a run, a datasheet page or the person's words; what isn't known stays out (say it is not given). A newer overview replaces the older on the Home page; both stay in its History. Of a library part, how says what it is, purpose what it's good for, and looked the day you searched for published projects that use it, troubles people had and the maker's errata: only a day you really searched, so that 'found none' differs from 'nobody looked' (Qixi Q0597).",
     {
       purpose: z.string().min(1).describe("What the cell is for, in one or two sentences"),
       how: z.string().optional().describe("How it works, in signal order; paragraphs separated by a blank line"),
@@ -117,9 +119,24 @@ export const KNOWLEDGE_NODE_TOOLS: ToolDef[] = [
       function: z.string().optional().describe("One line under the title, e.g. 'A one-tube SRPP stage on an ECC83'"),
       inputs: z.string().optional(),
       outputs: z.string().optional(),
+      looked: z.object({ uses: Day, troubles: Day, errata: Day }).partial().optional().describe("A library part: the days you searched, e.g. { errata: '2027-01-01' }"),
     },
-    async ({ purpose, how, limits, function: fn, inputs, outputs }, ctx) =>
-      record(ctx, "overview", [], purpose, { title: "Overview", fields: { purpose, ...(how ? { how } : {}), ...(limits ? { limits } : {}), ...(fn ? { function: fn } : {}), ...(inputs ? { inputs } : {}), ...(outputs ? { outputs } : {}) }, level: "cell" }),
+    async ({ purpose, how, limits, function: fn, inputs, outputs, looked }, ctx) =>
+      record(ctx, "overview", [], purpose, { title: "Overview", fields: { purpose, ...(how ? { how } : {}), ...(limits ? { limits } : {}), ...(fn ? { function: fn } : {}), ...(inputs ? { inputs } : {}), ...(outputs ? { outputs } : {}), ...(looked ? { looked } : {}) }, level: "cell" }),
+  ),
+  tool(
+    "record_used_in",
+    "Record a published project that uses this part or cell (Qixi Q0597): one call a project. Only what you opened and read. It shows under Open-source designs on the cell's Knowledge home. When you looked and found none, say so with record_overview (looked.uses) instead.",
+    {
+      project: z.string().min(1).describe("The project's name"),
+      url: z.string().url().describe("Its public page"),
+      what: z.string().min(1).describe("What the project is, in a few words"),
+      role: z.string().optional().describe("What the part does there, in your own words, from the schematic or the project's own text. Not known: leave it out; never guess from a net's name"),
+      schematic: z.string().url().optional().describe("The schematic you saw it in, as a link with the whole commit id in it (…/blob/<40 characters>/…), never a branch. Not seen in a schematic: leave it out"),
+      opened: Day.describe("The day you read it"),
+      about: About.describe("Only when it is about one part of this cell (R4); the cell itself: leave it out"),
+    },
+    async ({ about, ...u }, ctx) => record(ctx, "used-in", about, `${u.project}: ${u.what}`, { title: u.project, fields: def(u), level: "cell" }),
   ),
   tool(
     "record_doubt",
