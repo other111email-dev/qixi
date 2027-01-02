@@ -94,7 +94,7 @@ describe("a library cell's 3D and assembly views, through the session", () => {
       const phr = (await b.call("libraries.addPart", { library: "parts", name: "PHR-T2", description: "Made-up 2-pin plug housing (test part)", pins: [{ name: "1" }, { name: "2" }] })).cell;
       await b.call("libraries.addPart", { library: "parts", name: "R-NONE", pins: [{ name: "1" }, { name: "2" }] });
       const ztId = zt.id!, phrId = phr.id!;
-      const ztDir = join(dir, "libraries", "parts", "ZT-01.cell");
+      const ztDir = join(dir, "libraries", "parts", "ZT-01");
 
       // Niulang takes the library cell's id: two bodies in the cell's own 3D view.
       await b.call("niulang.feature.add", { item: ztId, feature: { feature: "pad", title: "Frame", sketch: sketch(20, 12), length: 16 } as never });
@@ -103,7 +103,7 @@ describe("a library cell's 3D and assembly views, through the session", () => {
       await b.call("niulang.feature.add", { item: phrId, feature: { feature: "pad", title: "Housing", sketch: sketch(6, 4.5), length: 6 } as never });
       expect(existsSync(join(ztDir, "views", "3d", "3d.jsonl"))).toBe(true);
       const items = await b.call("niulang.items.list", {});
-      expect(items.find((i) => i.id === ztId)!.dir).toBe("libraries/parts/ZT-01.cell"); // nothing made in a project
+      expect(items.find((i) => i.id === ztId)!.dir).toBe("libraries/parts/ZT-01"); // nothing made in a project
       expect(items.map((i) => i.id)).toEqual(expect.arrayContaining([ztId, phrId]));
       expect(items.some((i) => i.title === "R-NONE")).toBe(false); // no bodies: Zhinü's, not Niulang's
       const ztItem = items.find((i) => i.id === ztId)!;
@@ -214,7 +214,7 @@ describe("a library cell's 3D and assembly views, through the session", () => {
       expect(JSON.parse(readFileSync(join(dir, "libraries", "parts", "PHR-T2", "views", "3d", "model3d-source.json"), "utf8"))).toMatchObject({ source: { kind: "niulang-from-datasheet" } });
       expect((await b.call("models3d.add", { cell: phrId, name: "phr.step", path: exp.file, source: src })).reused).toBe(true);
       // Niulang 0234 (kbSchemaVersion 16): the STEP lives in the cell, never in the library's shared models/.
-      expect(rec.record.file).toBe("libraries/parts/PHR-T2.cell/views/3d/imported/PHR-T2.step");
+      expect(rec.record.file).toBe("libraries/parts/PHR-T2/views/3d/imported/PHR-T2.step");
       expect(lib().cells["PHR-T2"]!.views.model3d!.stored!.hash).toBe(rec.record.sha256.slice(0, 16));
       // Another STEP for the cell: the earlier one goes to the Qixi trash (restorable), never overwritten.
       const other = await b.call("models3d.add", { cell: phrId, name: "other.step", path: join(dir, "libraries", "parts", lib().cells["ZT-01"]!.views.model3d!.stored!.file), source: src });

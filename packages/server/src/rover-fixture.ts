@@ -27,7 +27,7 @@ const net = (name: string, ...pins: string[]) => `(\n${name}\n${pins.join("\n")}
 const PROJECT = "projects/rover";
 
 export function writeCell(kb: string, id: string, title: string, o: { meta?: Record<string, unknown>; made?: "fdm" | "milling"; modelled?: boolean; instances?: [name: string, cell: string][]; dir?: string } = {}): void {
-  const dir = join(kb, o.dir ?? `${PROJECT}/${id}.cell`), put = (rel: string, text: string) => (mkdirSync(dirname(join(dir, rel)), { recursive: true }), writeFileSync(join(dir, rel), text));
+  const dir = join(kb, o.dir ?? `${PROJECT}/${id}`), put = (rel: string, text: string) => (mkdirSync(dirname(join(dir, rel)), { recursive: true }), writeFileSync(join(dir, rel), text));
   put("README.md", cellReadmeText({ id, kind: "cell", schemaVersion: 3, title, ...o.meta }, `# ${title}\n`));
   if (o.instances) put("views/assembly/assembly.jsonl", `${[{ kind: "assembly", schemaVersion: 5, unit: "mm", assembly: `asm-${id}` }, ...o.instances.map(([name, cell], i) => ({ id: `asm-${id}.i${i + 1}`, kind: "instance", cell, name, ...(i ? { order: i } : {}) }))].map((l) => JSON.stringify(l)).join("\n")}\n`);
   if (o.modelled || o.made) put("views/3d/3d.jsonl", `${JSON.stringify({ kind: "3d", schemaVersion: 2, unit: "mm", ...(o.made ? { parameters: { id: `params-${id}`, item: id, schemaVersion: 3, about: [{ subject: `cell:${id}` }], making: { process: o.made } } } : {}), bodies: { [`${id}-body`]: { id: `tree-${id}-body`, schemaVersion: 22, about: [{ subject: `body:${id}-body` }, { subject: `cell:${id}` }], features: [`${id}-pad-1`] } } })}\n`);
@@ -59,7 +59,7 @@ export async function buildRover(call: Call, kb: string): Promise<void> {
   await call("cell.setRow", { cell: "main-board", row: { row: "full" } });
   await call("cell.setRow", { cell: "main-board", row: { row: "lite", notFitted: ["U4"] } });
   // As a file: `code.write` knows only the boards that Qixi can build for.
-  const u1 = Object.values((await call("state.get", {}))!.project.sheets).flatMap((s) => s.symbols).find((s) => s.fields["MPN"] === "MCU-32")!, code = join(kb, PROJECT, "main-board.cell/views/code/drive");
+  const u1 = Object.values((await call("state.get", {}))!.project.sheets).flatMap((s) => s.symbols).find((s) => s.fields["MPN"] === "MCU-32")!, code = join(kb, PROJECT, "main-board/views/code/drive");
   mkdirSync(code, { recursive: true });
   writeFileSync(join(code, "code.json"), JSON.stringify({ schemaVersion: 2, title: "Drive program", target: "uno", part: u1.uuid, main: "drive.ino" }));
   writeFileSync(join(code, "drive.ino"), "void setup() {}\nvoid loop() {}\n");

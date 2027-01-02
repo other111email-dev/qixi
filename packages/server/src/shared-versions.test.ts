@@ -104,7 +104,7 @@ describe("a cell stays on the version it was made with", () => {
     const list = (await s.call("libraries.getShared", {})).state.offer!;
     expect(list.parts).toMatchObject([{ name: GL, change: "changed", from: 4, version: 5, changes: [{ version: 5, note: "R10 corrected" }] }]);
     await s.call("libraries.getShared", { take: list.commit });
-    expect(versionIn(join(kb, "libraries/shared", `${GL}.cell`))).toBe(5);
+    expect(versionIn(join(kb, "libraries/shared", GL))).toBe(5);
     expect(keptVersions(kb, GL)).toEqual([4]);
 
     const project = (await s.call("state.get", {}))!.project, libs = new PartLibraries(() => kb);
@@ -198,7 +198,7 @@ describe("a cell stays on the version it was made with", () => {
     const project = listProjects(kb)[0]!.folder, out = join(mkdtempSync(join(tmp, "out-")), "p.qixi"), into = mkdtempSync(join(tmp, "in-"));
     await packProject({ kb, project, chats: false, by: "Ben", at: "2026-12-31T00:00:00.000Z", out });
     const un = await unpackProject(out, into);
-    expect(versionIn(join(un.kb, "libraries/shared", `${GL}.cell`))).toBe(4);
+    expect(versionIn(join(un.kb, "libraries/shared", GL))).toBe(4);
     expect(existsSync(join(un.kb, "_kb/shared-versions"))).toBe(false);
   });
 
@@ -220,7 +220,7 @@ describe("a cell stays on the version it was made with", () => {
 });
 
 it("only the library's own files are kept as a version, once", () => {
-  const at = join(kb, "libraries/shared", `${GL}.cell`), files = JSON.parse(readFileSync(join(kb, "_kb/shared-library.json"), "utf8")).parts[GL].files as Record<string, string>;
+  const at = join(kb, "libraries/shared", GL), files = JSON.parse(readFileSync(join(kb, "_kb/shared-library.json"), "utf8")).parts[GL].files as Record<string, string>;
   writeFileSync(join(at, "README.md"), `${readFileSync(join(at, "README.md"), "utf8")}mine\n`);
   keepVersion(kb, GL, files);
   expect(keptVersions(kb, GL)).toEqual([]);

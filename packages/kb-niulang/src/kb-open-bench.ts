@@ -28,7 +28,7 @@ const steps = async (name: string, f: (i: number) => Promise<unknown>) => {
 };
 
 if (app === "zhinu") {
-  const fact = "projects/ecc83-pp/ecc83-pp.cell/knowledge/knowledge.jsonl";
+  const fact = "projects/ecc83-pp/ecc83-pp/knowledge/knowledge.jsonl";
   await steps("open", () => openZhinuKb(root));
   await steps("write", (i) => writeNode(root, { path: fact, node: { id: "fact-f4-bench", kind: "fact", about: [{ item: "ecc83-pp" }], title: "f4 bench", text: `run ${i}` } }, { kind: "human", id: "Ben" }, { open: openZhinuKb }));
 } else {

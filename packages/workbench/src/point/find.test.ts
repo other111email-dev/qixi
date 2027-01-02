@@ -48,6 +48,7 @@ describe("finding it", () => {
   it("not there: says what is, in the window asked for, and which windows are open", async () => {
     const p = page([...BAR, c("run", "Run", "Simulation")], { windows: [{ title: "Simulation", front: true }, { title: "Schematic", front: true }] });
     expect(await find(p, "Print")).toEqual({ there: ["Show files", "Simulate", "Library", "Draw", "Run"], windows: ["Simulation", "Schematic"] });
+    expect(await find({ ...p, tabs: () => [["Simulation", "Schematic"]] }, "Print")).toMatchObject({ tabs: [["Simulation", "Schematic"]] });
     expect(await find(p, "Print", "Simulation")).toMatchObject({ there: ["Run"] });
     expect(await find(p, "Run", "Lab")).toMatchObject({ windows: ["Simulation", "Schematic"] });
     expect(did).toEqual([]);

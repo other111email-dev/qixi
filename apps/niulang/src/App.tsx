@@ -16,7 +16,7 @@ import { said } from "@zhinu/core/words";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DockviewReact, type DockviewApi, type IDockviewPanelProps, themeAbyssSpaced, themeLightSpaced } from "dockview-react";
 import "dockview-react/dist/styles/dockview.css";
-import { clockWords, setClockChoice, drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
+import { clockWords, dropOverlay, setClockChoice, drawMode, FilesWindow, sessionAcrossStore, setKeyStripHidden, filesWindow, onOpenHotkeyIndex, useFilesTab, PanelInkTarget, pressKey, registerCommands, registerOtherAppCommand, useLeavesMarker, settingsCommands, settingsSection, setUpWindows, ShellBar, UniversalInk, useDrawing, useFeaturesState, useJoinAsks, useSharedAsks, useRecent, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
 import { useTheme } from "@qixi/ui";
 import { type Actor, keymapOf, showCombo, kbAddress } from "@zhinu/core";
 import { chatStore, niulangDrawInk } from "./chat.ts";
@@ -58,7 +58,7 @@ const POPOUTS = { popoutUrl: kbAddress("/popout.html"), toast: say };
 const WindowActions = windowActions(POPOUTS);
 /** Every Niulang window, main and pop-outs: zoom on its own, the theme and Niulang's root class. */
 // Minimum widths (batch 36 M, Q0034): a 3D window needs room for its bar and feature pane; the rest take the shared ones.
-const WINDOWS: WindowSetup = { app: "niulang", rootClass: "niulang", each: niulangKeys.install, minWidth: (id) => (isViewId(id) ? 320 : undefined) };
+const WINDOWS: WindowSetup = { app: "niulang", rootClass: "niulang", each: niulangKeys.install, sides: ["explorer", "chat", "settings", "account"], minWidth: (id) => (isViewId(id) ? 320 : undefined) };
 
 export function App() {
   const theme = useTheme("niulang.theme");
@@ -374,6 +374,7 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
               theme={{ ...(theme.dark ? themeAbyssSpaced : themeLightSpaced), gap: phone ? 0 : 10 }}
               components={components}
               singleTabMode="fullwidth"
+              dropOverlayModel={dropOverlay}
               defaultTabComponent={WindowTab}
               rightHeaderActionsComponent={WindowActions}
               popoutUrl={kbAddress("/popout.html")}
@@ -407,6 +408,8 @@ function Connected({ client, me, theme }: { client: NiulangClient; me: Actor; th
                     }
                     return;
                   }
+                  // Only what opens as its tab by itself: one the person put there (D0595) closes like any tab.
+                  if (!["sketch", "drawing", "file", "whiteboard"].includes(p.view.contentComponent)) return;
                   const v = VIEW_IDS.map((x) => e.api.getPanel(x)).find((x) => x?.group && p.group?.id === x.group.id);
                   if (!v) return;
                   requestAnimationFrame(() => v.api.setActive());

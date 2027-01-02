@@ -71,8 +71,7 @@ const connect = async (a: Actor) => {
   open.push(c);
   return c;
 };
-/** In the knowledge base a cell's folder ends in .cell (Qixi Q0578). */
-const here = (name?: string, ...p: string[]) => join(kb, "libraries/shared", ...(name ? [`${name}.cell`] : []), ...p);
+const here = (...p: string[]) => join(kb, "libraries/shared", ...p);
 const changes = (st: SharedLibraryState) => Object.fromEntries(st.offer!.parts.map((p) => [p.name, p.change])) as Record<string, SharedPartChange["change"]>;
 const look = () => s.call("libraries.getShared", {});
 const take = async (more: { bringBack?: string[] } = {}) => s.call("libraries.getShared", { take: (await look()).state.offer!.commit, ...more });
@@ -118,12 +117,12 @@ describe("a person gets the shared parts", () => {
     const commit = git("rev-parse", "HEAD");
     expect(await s.call("libraries.getShared", { take: commit })).toMatchObject({ status: "taken", text: expect.stringContaining(GL), state: { installed: { commit, by: "Ben", parts: 1 } } });
     expect(await heard).toBe("shared");
-    for (const f of readdirSync(at(), { recursive: true, encoding: "utf8" })) if (statSync(at(f)).isFile()) expect(readFileSync(join(here(), f.replace(GL, `${GL}.cell`))).equals(readFileSync(at(f))), f).toBe(true);
+    for (const f of readdirSync(at(), { recursive: true, encoding: "utf8" })) if (statSync(at(f)).isFile()) expect(readFileSync(here(f)).equals(readFileSync(at(f))), f).toBe(true);
     expect(JSON.parse(readFileSync(join(kb, SHARED_RECORD), "utf8"))).toMatchObject({ schemaVersion: 1, source: tarball, commit, parts: { [GL]: { commit } } });
     const cell = (await s.call("libraries.cell", { library: "shared", cell: GL })).cell;
     expect(cell.provenance.verification.level).toBe("unverified");
     // Only parts/ of the repository is taken.
-    expect(readdirSync(here()).sort()).toEqual([`${GL}.cell`, "README.md"]);
+    expect(readdirSync(here()).sort()).toEqual([GL, "README.md"]);
     expect(await look()).toMatchObject({ status: "current", state: { offer: { takes: 0 } } });
   });
 
@@ -195,14 +194,13 @@ describe("a person gets the shared parts", () => {
     secondPart();
     publish();
     mkdirSync(here(), { recursive: true });
-    cpSync(at(), here(), { recursive: true }); // as the library has them, without .cell: read as they are
-    const mine = join(here(), COPY, "README.md");
-    edit(mine, "## Known gaps\n", "## Known gaps\n\nMine.\n");
+    cpSync(at(), here(), { recursive: true });
+    edit(here(COPY, "README.md"), "## Known gaps\n", "## Known gaps\n\nMine.\n");
     const r = await look();
     expect(r.state.offer).toMatchObject({ takes: 1 });
     expect(changes(r.state)).toEqual({ [GL]: "same", [COPY]: "yours" });
     await take();
-    expect(readFileSync(mine, "utf8")).toContain("Mine.");
+    expect(readFileSync(here(COPY, "README.md"), "utf8")).toContain("Mine.");
     expect(Object.keys(JSON.parse(readFileSync(join(kb, SHARED_RECORD), "utf8")).parts)).toEqual([GL]);
   });
 
@@ -278,7 +276,7 @@ describe("a person gets the shared parts", () => {
     await expect(look()).rejects.toThrow(/isn't a folder inside/);
     rmSync(here(), { recursive: true });
     mkdirSync(here());
-    writeFileSync(join(here(), "README.md"), "---\nformat: zhinu-library\nkind: library\nname: other\n---\n");
+    writeFileSync(here("README.md"), "---\nformat: zhinu-library\nkind: library\nname: other\n---\n");
     await expect(look()).rejects.toThrow(/already holds something else/);
     rmSync(here(), { recursive: true });
     await take();
@@ -343,7 +341,7 @@ describe("what is refused, before anything runs or is written", () => {
     expect(changes(r.state)).toEqual({ [GL]: "refused", [COPY]: "new" });
     expect(r.state.offer!.parts.find((p) => p.name === GL)!.why).toMatch(/fitted\.lib: .*command/);
     await take({ bringBack: [GL] });
-    expect(readdirSync(here()).sort()).toEqual([`${COPY}.cell`, "README.md"]);
+    expect(readdirSync(here()).sort()).toEqual([COPY, "README.md"]);
   });
 
   it("a bad update leaves the part that is here alone", async () => {

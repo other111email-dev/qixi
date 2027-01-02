@@ -2,7 +2,7 @@
 import type { Dirent } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { cellDirOfPath, DERIVED_DIR, FRONT_MATTER } from "@zhinu/kb";
+import { DERIVED_DIR, FRONT_MATTER } from "@zhinu/kb";
 import { isCameInMark } from "../came-in.ts";
 
 const MB = 1024 * 1024;
@@ -21,15 +21,14 @@ export const isLines = (path: string) => /\.(jsonl|ndjson)$/i.test(path);
  */
 export const isPast = (path: string) => /^((views\/[^/]+\/)?history\/[^/]+\.jsonl|releases\/.+|views\/simulation\/(runs|scratch)\/.+)$/.test(path);
 /**
- * The same for a path in the knowledge base. A project, a cell or a folder of one's own may be called `scratch` or `history`
- * (Qixi Q0577): only what is inside a cell, or a project's own history and releases, is the past.
- * `cells`: the folders of the cells there, for one from before kbSchemaVersion 22 that is called so, or is deeper down.
+ * The same for a path in the knowledge base. A project or a cell may be called `scratch` or `history`: only what is
+ * inside a cell (`projects/<project>/<cell>/`, `libraries/<library>/<cell>/`), or a project's own history and releases, is the past.
+ * `cells`: the folders of the cells there, so that one called `history` or `releases` isn't taken for a project's.
  */
 export const isPastInKb = (path: string, cells?: ReadonlySet<string>): boolean => {
   if (!/^(projects|libraries)\//.test(path)) return /(^|\/)(history|releases|runs|scratch)\//.test(path);
-  const at = path.split("/"), known = at.map((_, i) => at.slice(0, i).join("/")).find((d) => cells?.has(d)), cell = known ?? cellDirOfPath(path);
-  const inCell = cell === undefined ? "" : path.slice(cell.length + 1);
-  return isPast(inCell) || /^knowledge\/history\/[^/]+\.jsonl$/.test(inCell) || (!known && /^projects\/[^/]+\/(history|releases)\//.test(path));
+  const at = path.split("/"), inCell = at.slice(3).join("/");
+  return isPast(inCell) || /^knowledge\/history\/[^/]+\.jsonl$/.test(inCell) || (/^projects\/[^/]+\/(history|releases)\//.test(path) && !cells?.has(at.slice(0, 3).join("/")));
 };
 
 /**

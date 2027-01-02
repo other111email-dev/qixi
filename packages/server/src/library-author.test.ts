@@ -80,7 +80,7 @@ it("an agent makes a library with a real XO and op amp in three tool calls; a pe
     expect(xoCell.parameters["value"]).toMatchObject({ default: "1 MHz XO", fixed: true, field: "Value" });
     expect(xoCell.symbol.pins.map((p) => `${p.number}:${p.name}`)).toEqual(["1:OE", "2:GND", "3:OUT", "4:VDD"]);
     expect(loadLibrary(readLibraryFolderFiles(join(WS, "libraries/real-parts"))).cells["AD817ARZ"]!.sourcing).toMatchObject({ mpn: "AD817ARZ", lcsc: "C0000817" });
-    expect(readFileSync(join(WS, "libraries/real-parts/AD817ARZ.cell/README.md"), "utf8")).toMatch(/lcsc: C0000817/); // the cell's identity in its README (Q0009)
+    expect(readFileSync(join(WS, "libraries/real-parts/AD817ARZ/README.md"), "utf8")).toMatch(/lcsc: C0000817/); // the cell's identity in its README (Q0009)
 
     // The stack has it, so place_library_part finds the real op amp by kind.
     expect(await ok("find_library_part", { kind: "opamp" }, ctx)).toMatch(/1\. real-parts:AD817ARZ \(opamp\)/);

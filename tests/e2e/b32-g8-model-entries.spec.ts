@@ -71,7 +71,8 @@ test("the library view's Model box lists a cell's model entries", async ({ page 
   await col("Library").locator(`[data-library="${LIB}"]`).click();
   await col("Category").locator('[data-kind="diode"]').click();
   await col("Cell").locator('[data-cell="G8-DIODE"]').click();
-  await col("View").locator('[data-view="models"]').click();
+  await expect(col("View").locator('[data-view="model"]')).toContainText("✓");
+  await col("View").locator('[data-view="model"]').click();
   const box = lib.getByLabel("Model entries");
   await expect(box.getByLabel("Model entry kicad")).toContainText("KiCad Sim fields");
   await expect(box.getByLabel("Model entry vendor")).toContainText("from vendor");

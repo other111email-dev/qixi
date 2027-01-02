@@ -282,6 +282,8 @@ export class Viewer {
   private lastEdgeMarks: EdgeMark[] = [];
   private lastDims: DimSpec[] = [];
   private resize: ResizeObserver;
+  /** It has had a size. */
+  private sized = false;
   private generation = 0;
   private framed = false;
   onHover?: (hit: Hit | undefined, at: { x: number; y: number }) => void;
@@ -437,7 +439,13 @@ export class Viewer {
     if (this.sliceOf) { const { s, colours, at } = this.sliceOf; this.setSlice(s, colours); this.setSliceAt(...at); }
   }
 
+  /** Somebody can see it: not behind another tab of its window (Zhinü D0595), where its element has no size. What moves waits meanwhile. */
+  get seen(): boolean { return this.el.clientWidth > 0 && this.el.clientHeight > 0; }
+
   private fitSize() {
+    // Behind another tab: the camera and the picture's size stay as they are; it is drawn when it is back.
+    if (!this.seen && this.sized) return;
+    this.sized = this.seen;
     const w = this.el.clientWidth || 1, h = this.el.clientHeight || 1;
     this.el.dataset["cube"] = this.cube.side(h) === ViewCube.SIZE ? "" : "small"; // its arrows stand round it (niulang.css)
     this.renderer.setSize(w, h, false);
@@ -456,6 +464,7 @@ export class Viewer {
     if (this.frame) return;
     this.frame = this.win.requestAnimationFrame(() => {
       this.frame = 0;
+      if (this.sized && !this.seen) return; // fitSize draws it when it is back
       this.renderer.render(this.scene, this.camera);
       this.cube.draw(this.renderer, this.camera, this.controls.target, this.el.clientWidth || 1, this.el.clientHeight || 1);
     });
@@ -1674,7 +1683,7 @@ export class Viewer {
     if (!on) return draw(1);
     const t0 = this.win.performance.now();
     const tick = (t: number) => {
-      draw(Math.sin((2 * Math.PI * (t - t0)) / SWING_MS));
+      if (this.seen) draw(Math.sin((2 * Math.PI * (t - t0)) / SWING_MS));
       this.swinging = this.win.requestAnimationFrame(tick);
     };
     this.swinging = this.win.requestAnimationFrame(tick);

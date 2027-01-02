@@ -11,7 +11,7 @@
  * Create "<typed>"… (name filled in), the New cell key and the chat.
  */
 import { AddCellForm, ChipChoice, FormField } from "@qixi/workbench";
-import { alsoWords, amongOthers, type CellThere, cellFolderName, cellFolderOf, newCellPlace, projectForNew, type ProjectInfo } from "@zhinu/core";
+import { alsoWords, amongOthers, type CellThere, cellFolderName, newCellPlace, projectForNew, type ProjectInfo } from "@zhinu/core";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { type NewCellAsk, useZhinu } from "./context.tsx";
 import { useExamples } from "./examples.ts";
@@ -93,13 +93,11 @@ export function AddCell() {
     if (z.has("layout")) void client.call("layout.technology.list", {}).then((r) => on && setIcTech(r.technologies.find((t) => t.kind === "ic")?.id), () => undefined);
     return () => void (on = false);
   }, [client]);
-  // A cell that stands by itself under projects/ holds no other (Qixi Q0577).
-  const folders = useMemo(() => projects.filter((p) => !p.lone), [projects]);
 
   // A new project's folder is a slug too (its title is what was typed only when the server makes it from the cell).
   const folder = project === NEW_PROJECT ? (newProject.trim() ? cellFolderName(newProject) : "") : project;
   // Where the server saves it (session.ts createDesign, the same slug).
-  const where = useMemo(() => `projects/${folder ? `${folder}/` : ""}${cellFolderOf(cellFolderName(name))}/`, [folder, name]);
+  const where = useMemo(() => `projects/${folder || cellFolderName(name)}/${cellFolderName(name)}/`, [folder, name]);
   const canNew = live && !!name.trim() && !(project === NEW_PROJECT && !newProject.trim());
 
   const create = async () => {
@@ -180,7 +178,7 @@ export function AddCell() {
             <FormField label="Project">
               <select className="field-input" value={project} onChange={(e) => pickProject(e.target.value)} aria-label="Project" disabled={busy || !live}>
                 {!placed && <option value={LOOKING}>Looking…</option>}
-                {folders.map((p) => <option key={p.folder} value={p.folder}>{p.title}{p.others && p.by ? ` (${p.by}'s)` : ""}</option>)}
+                {projects.map((p) => <option key={p.folder} value={p.folder}>{p.title}{p.others && p.by ? ` (${p.by}'s)` : ""}</option>)}
                 <option value={NEW_PROJECT}>New project…</option>
                 <option value={OWN_PROJECT}>(none)</option>
               </select>

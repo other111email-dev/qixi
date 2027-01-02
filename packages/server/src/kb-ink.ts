@@ -23,8 +23,8 @@ import {
   ACROSS_ID, ACROSS_MAX_BYTES, acrossContent, acrossFileName, acrossIdOfFileName, acrossPlaces, type Actor, cellWhiteboardFile, cellWhiteboardOf, InkAcross, inkAcrossText, isAcrossFileName, parseInkAcrossFile, InkSpace, inkSpaceKey, InkWorld, KB_INK_SCHEMA_VERSION, type KbInk, type KbInkFile, type KbWhiteboard, type Methods,
   parseKbInkFile, SketchShape, Stroke, type StrokeAuthor, whiteboardFileName,
 } from "@zhinu/core";
-import { CHAT_DIR, CHAT_INK_DIR, isCellDir, own, WHITEBOARD_VIEW_DIR } from "@zhinu/kb";
-import { cellIndex, libraryCellDirsOf, openKb, projectCellDirs, untilFresh, writeNodeAlone } from "@zhinu/kb-host";
+import { CHAT_DIR, CHAT_INK_DIR, own, PROJECTS_DIR, WHITEBOARD_VIEW_DIR } from "@zhinu/kb";
+import { cellIndex, openKb, untilFresh, writeNodeAlone } from "@zhinu/kb-host";
 import { moveToTrash, whoOf } from "./trash.ts";
 import { writerOf } from "./units.ts";
 
@@ -263,8 +263,29 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
     }
     return out;
   }
-  /** The cells that may hold boards: those with a whiteboard view. */
-  const cellsWithBoards = (): string[] => [...projectCellDirs(root()), ...libraryCellDirsOf(root())].filter((d) => lstatOrUndefined(join(root(), d, WHITEBOARD_VIEW_DIR))?.isDirectory());
+  /** The cells that may hold boards: `projects/<p>/<cell>` and `libraries/<lib>/<cell>` with a whiteboard view. */
+  function cellsWithBoards(): string[] {
+    const out: string[] = [];
+    for (const top of [PROJECTS_DIR, "libraries"]) {
+      let groups: string[] = [];
+      try {
+        groups = readdirSync(join(root(), top));
+      } catch {
+        continue;
+      }
+      for (const g of groups) {
+        if (g.startsWith(".")) continue;
+        let cells: string[] = [];
+        try {
+          cells = readdirSync(join(root(), top, g));
+        } catch {
+          continue;
+        }
+        for (const c of cells) if (!c.startsWith(".") && lstatOrUndefined(join(root(), top, g, c, WHITEBOARD_VIEW_DIR))?.isDirectory()) out.push(`${top}/${g}/${c}`);
+      }
+    }
+    return out;
+  }
   /**
    * A board by id. Copied cells share board ids (D0468), so (batch 35 fix W 1) with the cell (`item`) given only that
    * cell is searched; with none every cell is, and an id two cells hold is refused rather than guessed.
@@ -283,7 +304,7 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
     if (hits.length > 1) throw new Error(`Whiteboard "${id}" is in more than one cell (${hits.map((b) => b.cell).join(", ")}): say which cell (item)`);
     return hits[0];
   }
-  const isCellFolder = (cell: string) => isCellDir(cell) || cellIndex(root()).some((c) => c.dir === cell);
+  const isCellFolder = (cell: string) => /^(projects|libraries)\/[^/]+\/[^/]+$/.test(cell) && !cell.split("/").some((x) => x.startsWith("."));
   const asViewBoard = (b: ViewBoard["board"]): KbWhiteboard => ({ id: b.id, name: b.name, strokes: Stroke.array().parse(b.strokes), shapes: SketchShape.array().parse(b.shapes), ...(typeof b.mmPerUnit === "number" && b.mmPerUnit > 0 ? { mmPerUnit: b.mmPerUnit } : {}) });
 
   const h: KbInkHandlers = {
@@ -527,7 +548,7 @@ export function kbInkHandlers(workspace: () => string | undefined, nodesOf?: Ink
     async "kb.whiteboard.list"({ item }) {
       if (!item) return { whiteboards: [] };
       const cell = await itemFolder(item);
-      if (!isCellFolder(cell)) return { whiteboards: [] };
+      if (!/^(projects|libraries)\/[^/]+\/[^/]+$/.test(cell)) return { whiteboards: [] };
       const out = viewBoardFiles(cell).map(({ board }) => ({ id: board.id, name: board.name, item }));
       return { whiteboards: out.sort((a, b) => a.name.localeCompare(b.name)) };
     },

@@ -113,7 +113,7 @@ describe("live session", () => {
     expect(await other.call("cell.open", { id: "fixture/buses" })).toEqual({ designId: "buses" }); // the address goes on working
     other.close();
     human.close();
-    const dir = join(ws, "projects", "buses.cell", "views", "schematic");
+    const dir = join(ws, "projects", "buses", "buses", "views", "schematic");
     await until(() => existsSync(join(dir, "schematic.jsonl")));
     expect(readSourceInfo(dir, ws)).toMatchObject({ id: "fixture/buses" });
     expect(readdirSync(join(ws, "buses"))).toEqual(["source.json"]);
@@ -128,7 +128,7 @@ describe("live session", () => {
     human.close();
 
     // The copy lives in a folder named after the design, with a note of where it came from (D0040).
-    const dir = join(process.env.ZHINU_KB!, "projects", "rc_filter.cell", "views", "schematic");
+    const dir = join(process.env.ZHINU_KB!, "projects", "rc_filter", "rc_filter", "views", "schematic");
     // The workspace is a knowledge base (D0108): the design is the cell's schematic view and its knowledge is the
     // cell's one knowledge home, <cell>/knowledge/ (Qixi Q0037, kbSchemaVersion 19; the view's knowledge/ before).
     // One node per line in knowledge.jsonl (e19, Qixi Q0012).
@@ -179,7 +179,7 @@ describe("live session", () => {
   it("leaves the person's own files in a design folder alone, and lists only real files within it (D0040)", async () => {
     const human = await connect(ben);
     await human.call("cell.open", { id: "fixture/rc_filter" });
-    const dir = join(process.env.ZHINU_KB!, "projects", "rc_filter.cell", "views", "schematic");
+    const dir = join(process.env.ZHINU_KB!, "projects", "rc_filter", "rc_filter", "views", "schematic");
     writeFileSync(join(dir, "my notes.txt"), "bought caps from LCSC");
     await human.call("cell.export", {});
     const { anchors } = await human.call("query.resolve", { target: "R1" });
@@ -228,7 +228,7 @@ describe("a KiCad copy doesn't depend on its original (D0058)", () => {
     await s.c.call("cell.open", { id: "fixture/rc_filter" });
     await s.c.call("dispatch", { commands: { type: "label.add", args: { sheet: "rc_filter.kicad_sch", kind: "local", text: "ONLY_IN_ZHINU", at: { x: 200, y: 200 } } } as never });
     s.c.close();
-    const copy = join(process.env.ZHINU_KB!, "projects", "rc_filter.cell", "views", "schematic");
+    const copy = join(process.env.ZHINU_KB!, "projects", "rc_filter", "rc_filter", "views", "schematic");
     await until(() => readFileSync(join(copy, "schematic.jsonl"), { encoding: "utf8", flag: "a+" }).includes("ONLY_IN_ZHINU"));
     s.http.close();
 

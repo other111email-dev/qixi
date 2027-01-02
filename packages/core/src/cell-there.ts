@@ -37,7 +37,7 @@ export const takenWords = (t: CellThere): string =>
 
 /** What is said when a cell of another project has the name of the one that is made. */
 export const alsoWords = (t: CellThere): string =>
-  `${t.library ? `The library "${t.home ?? ""}"` : t.home ? `Project "${t.home}"` : "This knowledge base"} has a cell "${t.title}" too${whose(t)}: ${t.cell}. The new one is a cell of its own, and changes in one don't show in the other`;
+  `${t.library ? `The library "${t.home ?? ""}"` : `Project "${t.home ?? ""}"`} has a cell "${t.title}" too${whose(t)}: ${t.cell}. The new one is a cell of its own, and changes in one don't show in the other`;
 
 /** The same at the end of an agent's answer. */
 export const alsoText = (r: { also?: CellThere }): string => (r.also ? ` ${alsoWords(r.also)}. Tell the person.` : "");

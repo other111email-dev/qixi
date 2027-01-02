@@ -133,7 +133,7 @@ port=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).p
 bgpid=$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).pid' "$cfg/server.json")
 [ "$port" != 5173 ] || fail "the check's Qixi is on 5173"
 node -e 'const f = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")), u = `http://127.0.0.1:${f.port}/niulang/`; (async () => { const out = await fetch(u); if (out.status !== 401 || (await out.text()).includes("/assets/")) { console.error("without signing in:", out.status); process.exit(1) } const r = await fetch(u, { headers: { authorization: `Bearer ${f.token}` } }), t = await r.text(); if (r.status !== 200 || !t.includes("/niulang/")) { console.error(r.status, t.slice(0, 200)); process.exit(1) } console.log(`/niulang/ opens on port ${f.port}, signed in only`) })()' "$cfg/server.json" || fail "/niulang/ didn't open on the installed server, or opened without signing in"
-ls -d "$home/Documents/Qixi/projects/bridge-check.cell" >/dev/null || fail "the cell the AI app made isn't in Documents/Qixi"
+ls -d "$home/Documents/Qixi/projects/bridge-check" >/dev/null || fail "the cell the AI app made isn't in Documents/Qixi"
 kill "$bgpid"
 for _ in $(seq 1 40); do kill -0 "$bgpid" 2>/dev/null || break; sleep 0.5; done
 ! kill -0 "$bgpid" 2>/dev/null || fail "Qixi didn't quit"

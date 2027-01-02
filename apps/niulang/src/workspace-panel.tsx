@@ -20,7 +20,7 @@ import { showPanel } from "./panels.tsx";
 import { openKnowledge } from "./knowledge-open.ts";
 import { useNiulang } from "./state.tsx";
 import { openBom, openInZhinu } from "./other-app.ts";
-import { type CellViewKey, viewApp } from "@qixi/workbench";
+import { CELL_VIEW_APP, type CellViewKey } from "@qixi/workbench";
 import { workspaceOrder, kbAddress, kbWindow } from "@zhinu/core";
 import { ELSEWHERE, onBreadboard, onlyBreadboard, opensHere, pathTo, targetOf, workspaceCells, workspaceRows } from "./workspace-rows.ts";
 import { thisProject } from "./item-sections.ts";
@@ -103,7 +103,7 @@ export function WorkspacePanel() {
   const openView = (cell: string, view: CellViewKey) => {
     const it = s.items.find((i) => i.id === cell);
     if (view === "config" && it) return openBom(it.id);
-    if (viewApp(view) === "zhinu") return void (it && openInZhinu((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, it, s.setError));
+    if (CELL_VIEW_APP[view] === "zhinu") return void (it && openInZhinu((m, p) => s.client.call(m as never, p as never) as Promise<unknown>, it, s.setError));
     if (view === "drawing") return openDrawing(cell, false);
     if (view === "whiteboard") return openWhiteboardView(cell, false);
     return openCell(cell, view === "assembly" && onlyBreadboard(it) ? "breadboard" : undefined);
@@ -133,7 +133,7 @@ export function WorkspacePanel() {
     if (k.startsWith("new:")) return [{ label: "Open in 3D", run: () => openCell(k.slice(4)) }, { label: "Dismiss", run: () => s.dismissArrived(k.slice(4)) }];
     const t = targetOf(path);
     if (t?.kind === "knowledge") return [{ label: "Open the Knowledge wiki", run: () => onOpen(path) }];
-    if (t?.kind === "view") return [{ label: viewApp(t.view) === "zhinu" ? "Open in Zhinü" : "Open", run: () => openView(t.cell, t.view) }];
+    if (t?.kind === "view") return [{ label: CELL_VIEW_APP[t.view] === "zhinu" ? "Open in Zhinü" : "Open", run: () => openView(t.cell, t.view) }];
     if (t?.kind !== "cell") return [];
     const cell = s.items.find((i) => i.id === t.id);
     if (!cell) return [];

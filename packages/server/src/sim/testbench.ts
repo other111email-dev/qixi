@@ -13,8 +13,8 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Actor, isUsable, type RunRecordV2, SIM_MODEL_KIND, SIM_MODEL_SCHEMA_VERSION, type SimModelEntry, type SimSetupMethods, type SpiceNetlist, type TestbenchListing, SIM_SETUP_FILE, setupText, emptySetup, applySetupOps, endsControl, startsControl } from "@zhinu/core";
-import { bareCellPath, benchFolderName, benchTakes, cellNameOf, fitsMatch, formerPathsOf, hasTestbenchMeta, isTestbench, parseFits, readCellReadme, TESTBENCH_FOR, TESTBENCH_FITS, TESTBENCH_SLOT, TESTBENCH_TESTS, TESTBENCHES_DIR, testbenchFits, testbenchSlot, testbenchTests, type SlotCandidate, type TestbenchFits } from "@zhinu/kb";
-import { cellHomeOf, cellIndexOnce, isLibraryPartId, libraryCellDirsOf, projectCellDirs, writeTestbenchesReadmes } from "@zhinu/kb-host";
+import { benchFolderName, benchTakes, fitsMatch, formerPathsOf, hasTestbenchMeta, isTestbench, parseFits, readCellReadme, TESTBENCH_FOR, TESTBENCH_FITS, TESTBENCH_SLOT, TESTBENCH_TESTS, TESTBENCHES_DIR, testbenchFits, testbenchSlot, testbenchTests, type SlotCandidate, type TestbenchFits } from "@zhinu/kb";
+import { cellIndexOnce, isLibraryPartId, writeTestbenchesReadmes } from "@zhinu/kb-host";
 import { writeCellMeta } from "../workspace.ts";
 import type { RunHost } from "./run-handlers.ts";
 
@@ -54,21 +54,41 @@ export function deviceSubckt(n: Pick<SpiceNetlist, "nodes" | "circuit">, name: s
   return { text: [`* ---- the device ${name} (made by Zhinü from its schematic, Q0016) ----`, `.subckt ${name} ${ports.map((p) => p.node).join(" ")}`, ...body, `.ends ${name}`, ""].join("\n"), ports };
 }
 
-/** Cells of the knowledge base, a project's and a library's, with a readable cell README: folder and front matter. */
+/**
+ * Cells of the knowledge base (projects/<p>/<cell>, and libraries/<lib>/<cell>: a library part's benches sit beside
+ * it, Qixi Q0023) with a readable cell README: folder and front matter.
+ */
 function kbCells(kb: string): { path: string; meta: Record<string, unknown> }[] {
   const out: { path: string; meta: Record<string, unknown> }[] = [];
-  for (const path of [...projectCellDirs(kb, { links: true }), ...libraryCellDirsOf(kb)]) {
-    const f = join(kb, path, "README.md");
-    if (!existsSync(f)) {
-      // A cell not saved with its README yet (just made): its name is its id until it is.
-      if (path.startsWith("projects/") && existsSync(join(kb, path, "views"))) out.push({ path, meta: { id: cellNameOf(path), title: cellNameOf(path) } });
+  for (const top of ["projects", "libraries"]) {
+    let projects: string[];
+    try {
+      projects = readdirSync(join(kb, top));
+    } catch {
       continue;
     }
-    try {
-      const r = readCellReadme(readFileSync(f, "utf8"));
-      if (r) out.push({ path, meta: r.meta as unknown as Record<string, unknown> });
-    } catch {
-      /* a README that can't be read */
+    for (const p of projects) {
+      if (p.startsWith(".") || p.startsWith("_")) continue;
+      let cells: string[];
+      try {
+        cells = readdirSync(join(kb, top, p));
+      } catch {
+        continue;
+      }
+      for (const c of cells) {
+        const f = join(kb, top, p, c, "README.md");
+        if (!existsSync(f)) {
+          // A cell not saved with its README yet (just made): its folder name is its id until it is.
+          if (top === "projects" && existsSync(join(kb, top, p, c, "views"))) out.push({ path: `${top}/${p}/${c}`, meta: { id: c, title: c } });
+          continue;
+        }
+        try {
+          const r = readCellReadme(readFileSync(f, "utf8"));
+          if (r) out.push({ path: `${top}/${p}/${c}`, meta: r.meta as unknown as Record<string, unknown> });
+        } catch {
+          /* a README that can't be read */
+        }
+      }
     }
   }
   return out;
@@ -105,9 +125,9 @@ export function slotCandidate(kb: string, c: { path: string; meta: Record<string
   const m = c.meta;
   const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
   const impl = Array.isArray(m.implements) ? (m.implements as unknown[]).map((x) => (x && typeof x === "object" ? String((x as Record<string, unknown>).cell ?? "") : typeof x === "string" ? x : "")).filter(Boolean) : [];
-  const words = [...impl, ...[m.name, m.title, m.kind === "cell" ? undefined : m.kind, cellNameOf(c.path)].filter((x): x is string => typeof x === "string")];
+  const words = [...impl, ...[m.name, m.title, m.kind === "cell" ? undefined : m.kind, c.path.split("/").pop()].filter((x): x is string => typeof x === "string")];
   const n = pins ?? (typeof m.pins === "number" ? m.pins : symbolPins(kb, c.path));
-  return { id: String(m.id ?? cellNameOf(c.path)), path: c.path, keywords: list(m.keywords), words, ...(n !== undefined ? { pins: n } : {}), ...(typeof m.family === "string" ? { family: m.family } : {}) };
+  return { id: String(m.id ?? c.path.split("/").pop()), path: c.path, keywords: list(m.keywords), words, ...(n !== undefined ? { pins: n } : {}), ...(typeof m.family === "string" ? { family: m.family } : {}) };
 }
 
 /** A bench id as a folder name (a project cell's bench runs: views/simulation/benches/<this>/). */
@@ -196,10 +216,10 @@ async function libraryBench(kb: string, host: RunHost, device: { path: string; m
   // A library never points into projects (Q0045): only library parts in tests:; project cells fit through fits:.
   const index = cellIndexOnce(kb), notParts = tests.filter((id) => !isLibraryPartId(kb, id, index()));
   if (notParts.length) throw new Error(`A bench in libraries/${TESTBENCHES_DIR}/ names only library parts in tests: (${notParts.join(", ")} ${notParts.length === 1 ? "isn't one" : "aren't"}). Give fits: for project cells, or make the bench in a project (project)`);
-  const folder = device ? benchFolderName({ keywords: device.meta.keywords, name: device.meta.name, folder: cellNameOf(device.path) }, test) : `${benchSlug(p.fits?.kind ?? "part") || "part"}-${test}`;
+  const folder = device ? benchFolderName({ keywords: device.meta.keywords, name: device.meta.name, folder: device.path.split("/").pop() }, test) : `${benchSlug(p.fits?.kind ?? "part") || "part"}-${test}`;
   writeTestbenchesReadmes(kb);
   const designed = !!device && existsSync(join(kb, device.path, "views", "schematic"));
-  const partName = device ? (typeof device.meta.name === "string" ? device.meta.name : cellNameOf(device.path)) : undefined;
+  const partName = device ? (typeof device.meta.name === "string" ? device.meta.name : device.path.split("/").pop()!) : undefined;
   const made = await host.makeCell!(actor, { library: TESTBENCHES_DIR, folder, name: folder, why: p.why ?? `a bench ${partName ? `for ${partName}` : `for ${fitsWords(p.fits) ?? "parts"}`}: ${test}` });
   writeCellMeta(join(kb, made.path), benchMeta(tests, p.fits, p.slot));
   const sim = join(kb, made.path, "views", "simulation");
@@ -226,17 +246,17 @@ async function libraryBench(kb: string, host: RunHost, device: { path: string; m
 /** A cell by id or by its folder (knowledge-base-relative). */
 export function findCell(kb: string, ref: string): { path: string; meta: Record<string, unknown> } | undefined {
   const r = ref.replace(/\\/g, "/").replace(/\/+$/, "").replace(/\/views\/schematic$/, "");
-  const cells = kbCells(kb), bare = bareCellPath(r);
+  const cells = kbCells(kb);
   return (
     // By id, then by folder, then by the end of its folder when only one cell's ends so (fixT review: an id never loses
     // to another cell whose folder happens to end in the same word; an ambiguous folder name finds none).
     cells.find((c) => c.meta.id === r) ??
-    cells.find((c) => c.path === r) ?? cells.find((c) => bareCellPath(c.path) === bare) ??
-    ((m) => (m.length === 1 ? m[0] : undefined))(cells.filter((c) => bareCellPath(c.path).endsWith(`/${bare}`))) ??
+    cells.find((c) => c.path === r) ??
+    ((m) => (m.length === 1 ? m[0] : undefined))(cells.filter((c) => c.path.endsWith(`/${r}`))) ??
     // A folder it had before a move (Q0045: a bench moved into libraries/testbenches/ keeps its old path as an alias).
     // Only cell folders count (formerPathsOf), and only one cell may claim the old path (fixT review: an alias never
     // picks one of two cells, and never shadows a live cell, which the lookup above finds first).
-    ((m) => (m.length === 1 ? m[0] : undefined))(cells.filter((c) => formerPathsOf(c.meta).some((f) => bareCellPath(f) === bare)))
+    ((m) => (m.length === 1 ? m[0] : undefined))(cells.filter((c) => formerPathsOf(c.meta).includes(r)))
   );
 }
 
@@ -377,11 +397,10 @@ export function testbenchHandlers(host: RunHost): Pick<Handlers, "sim.testbench.
       const opts = { ...(name ? { name } : {}), ...(test ? { test } : {}), ...(why ? { why } : {}), tests: extra, ...(fits ? { fits } : {}), slot };
       // A library part (or a bench for whatever fits) goes into libraries/testbenches/ unless a project is asked for (Q0045).
       if (!projectIn && (!device || device.path.startsWith("libraries/"))) return libraryBench(kb, host, device, opts, client.actor);
-      // Beside the device; a cell straight under projects/ has its bench there too (Qixi Q0577).
-      const project = projectIn?.trim() || cellHomeOf(kb, join(kb, device!.path)) || undefined;
-      const title = device ? String(device.meta.title ?? cellNameOf(device.path)) : fitsWords(fits) ?? "parts";
+      const project = projectIn?.trim() || device!.path.split("/")[1]!;
+      const title = device ? String(device.meta.title ?? device.path.split("/").pop()) : fitsWords(fits) ?? "parts";
       const said = why ?? `a testbench for ${title}`;
-      const made = await host.makeCell(client.actor, { ...(project ? { project } : {}), name: name?.trim() || `${title} testbench`, ownName: !name?.trim(), why: said });
+      const made = await host.makeCell(client.actor, { project, name: name?.trim() || `${title} testbench`, ownName: !name?.trim(), why: said });
       const tests = [...new Set([...(device ? [String(device.meta.id)] : []), ...extra])];
       // The README says what it tests (the device's README isn't touched: its testbenches are found from theirs).
       writeCellMeta(join(kb, made.path), benchMeta(tests, fits, slot));
@@ -396,7 +415,7 @@ export function testbenchHandlers(host: RunHost): Pick<Handlers, "sim.testbench.
       const dutId = device ? String(device.meta.id) : "";
       if (!designed) {
         const lib = device?.path.startsWith("libraries/") ? device.path.split("/")[1]! : undefined;
-        return { cell: made.cell, path: made.path, id: made.id, dut: dutId, subckt: "", ports: [], line: "", ...(device && lib ? { part: { library: lib, cell: String(device.meta.name ?? cellNameOf(device.path)) } } : {}) };
+        return { cell: made.cell, path: made.path, id: made.id, dut: dutId, subckt: "", ports: [], line: "", ...(device && lib ? { part: { library: lib, cell: String(device.meta.name ?? device.path.split("/").pop()) } } : {}) };
       }
       const sub = subcktName(dutId);
       // The device's ports, so a test file can place it: `X1 <its nets> <name>` (the testbench's nets of the same names).

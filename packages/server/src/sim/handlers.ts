@@ -13,7 +13,7 @@ import { boxState, scriptsContained } from "./box.ts";
 import { itemDir, placeOf, readProjectDir } from "../workspace.ts";
 import type { ComputeAnswer, Element, PlotData, SetupBinding } from "@zhinu/core";
 import { applyRow, type ConfigUse, defaultRow, loadProject, parseCellTable, readSetup } from "@zhinu/core";
-import { cellNameOf, cellOfDesignDir, relativePath } from "@zhinu/kb";
+import { cellOfDesignDir, relativePath } from "@zhinu/kb";
 import { relKey, isInside, readCellTableText } from "@zhinu/kb-host";
 import { cellRevision, newRunDir, simViewDir } from "./view.ts";
 import { exportsDirOf } from "../cell-views.ts";
@@ -693,7 +693,7 @@ export function simHandlers(host: SimHost): Handlers {
     const files = readProjectDir(join(abs, "views", "schematic"));
     if (!files) throw new Error(`${cellPath} has no schematic`);
     const project = loadProject(files).project;
-    const name = subcktName(cellNameOf(cellPath) || project.name);
+    const name = subcktName(cellPath.split("/").pop() ?? project.name);
     const n = netlistOf(true, [], project);
     const refusal = netlistRefusal(n);
     if (refusal) throw new Error(`${cellPath}: ${refusal}`);

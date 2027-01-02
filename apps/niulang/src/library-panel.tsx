@@ -9,14 +9,13 @@
  * The preview is drawn from the generator's recipe (pads and pockets of circles and hexagons) with three.js, at
  * once and with no engine; Place builds the real solid with OCCT, the same recipe as a feature tree.
  */
-import { LibraryBrowser, maskedPlaceNote, savingPrefs, viewCubeShown } from "@qixi/workbench";
-import { BLACK_OXIDE_TINT, type CellOutput, keyDims, type LibraryCell, matesText, MATERIAL_TINT, pathPoints, type Profile, type RecipeHelix, type SolidRecipe, viewWord } from "@zhinu/core";
+import { LibraryBrowser, type LibraryViewDef, maskedPlaceNote, savingPrefs, viewCubeShown } from "@qixi/workbench";
+import { BLACK_OXIDE_TINT, type CellOutput, keyDims, type LibraryCell, MACHINE_PART_GENERATOR_ID, matesText, MATERIAL_TINT, pathPoints, type Profile, type RecipeHelix, type SolidRecipe } from "@zhinu/core";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { nearestSnap, type SnapPoint } from "@niulang/core";
 import { decodeStepMesh, meshMagic, readStep } from "@qixi/step";
-import { openKnowledge } from "./knowledge-open.ts";
 import { useNiulang } from "./state.tsx";
 import { ViewCube, viewDir } from "@qixi/view3d/view-cube";
 
@@ -223,7 +222,10 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
         l.style.top = `${((1 - p.y) / 2) * h}px`;
       });
     };
+    let fitted = false;
     const fit = () => {
+      if (fitted && !el.clientWidth) return; // behind another tab: it stays as it is
+      fitted = true;
       const w = el.clientWidth || 300, h = el.clientHeight || 220;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
@@ -383,13 +385,27 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
   );
 }
 
-/** The output pane for a view other than the 3D model. Which views there are is the cell's own folders (Qixi Q0598). */
+/** Niulang's views of a library cell, the 3D model first (Niulang D0134). Drawing: a cell whose source is a drawing. */
+export const NIULANG_LIBRARY_VIEWS: LibraryViewDef[] = [
+  { id: "model3d", label: "3D model", title: "The part in 3D, made for these inputs (orbit to turn it)", has: (c) => !!c.views.model3d },
+  { id: "drawing", label: "Drawing", title: "The maker's drawing", has: (c) => c.source?.kind === "drawing" && !!c.source.ref },
+  { id: "datasheet", label: "Datasheet", title: "The datasheet", has: (c) => !!c.datasheet },
+  { id: "sourcing", label: "Sourcing", title: "Manufacturer, MPN and distributors", has: (c) => !!(c.sourcing?.mpn || c.sourcing?.lcsc) },
+];
+
+/** The output pane for a view other than the 3D model: what there is, in words, or that there is none. */
 function OtherView({ cell, view }: { cell: LibraryCell; view: string }) {
-  if (view === "datasheet") {
-    const web = [cell.datasheetFile?.url, cell.datasheet].find((u) => u && /^https?:/i.test(u));
-    return <div className="libview-empty">{web ? <a href={web} target="_blank" rel="noreferrer">Maker's PDF ↗</a> : cell.datasheetFile?.name ?? cell.datasheet ?? "No address of the maker's PDF is noted."}</div>;
-  }
-  return <div className="muted libview-empty">{!view ? "No views yet." : ["symbol", "layout", "models"].includes(view) ? `${viewWord(view)} is shown in Zhinü's Library window.` : `${viewWord(view)} isn't drawn here.`}</div>;
+  if (view === "drawing") return cell.source?.kind === "drawing" && cell.source.ref ? <div className="libview-empty">Drawing: {cell.source.ref}</div> : <div className="muted libview-empty">No drawing: the part is generated from {cell.source?.ref ?? "its standard"}.</div>;
+  if (view === "datasheet") return cell.datasheet ? <div className="libview-empty"><div className="libview-caption">{cell.datasheet}</div></div> : <div className="muted libview-empty">No datasheet: {cell.source?.kind === "standard" ? `the standard (${cell.source.ref}) gives the dimensions.` : "none stored."}</div>;
+  if (cell.sourcing) return (
+    <dl className="libview-dl">
+      {cell.sourcing.manufacturer && <div><dt>Manufacturer</dt><dd>{cell.sourcing.manufacturer}</dd></div>}
+      {cell.sourcing.mpn && <div><dt>MPN</dt><dd>{cell.sourcing.mpn}</dd></div>}
+    </dl>
+  );
+  if (cell.views.model3d?.generator?.id === "qixi.connectors") return <div className="muted libview-empty">Bought by the part number the 3D model's card names for these inputs ({cell.source?.ref ?? "the maker"}).</div>;
+  if (cell.views.model3d?.generator?.id === MACHINE_PART_GENERATOR_ID) return <div className="muted libview-empty">No sourcing: a part to make, or to match with a catalogue's by its numbers ({cell.source?.ref}).</div>;
+  return <div className="muted libview-empty">No sourcing: standard hardware is bought by its standard, size and class (any maker).</div>;
 }
 
 /**
@@ -444,7 +460,10 @@ function StepPreview({ file }: { file: string }) {
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.target.copy(centre);
         const draw = () => renderer.render(scene, camera);
+        let fitted = false;
         const fit = () => {
+          if (fitted && !el.clientWidth) return; // behind another tab: it stays as it is
+          fitted = true;
           const w = el.clientWidth || 300, h = el.clientHeight || 220;
           renderer.setSize(w, h);
           camera.aspect = w / h;
@@ -518,10 +537,9 @@ export function LibraryPanel() {
       <LibraryBrowser
         client={s.client as never}
         filter={(l) => !!l.mechanical}
-        view="3d"
-        onKnowledge={(dir) => openKnowledge({ dir })}
+        views={NIULANG_LIBRARY_VIEWS}
         searchHint="Search every library: M3, socket head, gear, spring, ISO 7089…"
-        output={(cell, out, _p, view) => (view === "3d" ? <Output out={out} /> : <figure className="libview-box" aria-label={viewWord(view)}><OtherView cell={cell} view={view} /></figure>)}
+        output={(cell, out, _p, view) => (view === "model3d" ? <Output out={out} /> : <figure className="libview-box" aria-label={NIULANG_LIBRARY_VIEWS.find((v) => v.id === view)?.label}><OtherView cell={cell} view={view} /></figure>)}
         actions={(cell, point, out, inputs, masks) => {
           const ok = !!point?.check.ok && (out?.model3d?.source === "generated" || out?.model3d?.source === "stored");
           // A knowledge base cell (Niulang D0216) is placed from its library; the standard hardware's needs none.

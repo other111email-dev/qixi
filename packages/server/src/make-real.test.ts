@@ -37,7 +37,7 @@ it("follows the cell from its breadboard to the case", { timeout: 120_000 }, asy
   try {
     const { designId } = await s.call("examples.add", { id: "blink" });
     await s.call("cell.open", { id: designId });
-    const views = join(WS, "projects/blink.cell/views");
+    const views = join(WS, "projects/blink/blink/views");
     const now = async () => Object.fromEntries((await s.call("real.get", {})).steps.map((x) => [x.key, x]));
 
     let r = await now();
@@ -69,7 +69,7 @@ it("follows the cell from its breadboard to the case", { timeout: 120_000 }, asy
     expect((await now())["files"]).toMatchObject({ state: "done" });
 
     // An assembly that holds only this cell is no case; one with another part is.
-    const box = join(WS, "projects/blink/box.cell");
+    const box = join(WS, "projects/blink/box");
     mkdirSync(join(box, "views/assembly"), { recursive: true });
     writeFileSync(join(box, "README.md"), "---\nid: box\nkind: cell\nschemaVersion: 3\ntitle: Box\n---\n\nA box.\n");
     const line = (cell: string) => JSON.stringify({ id: `asm-box.${cell}`, kind: "instance", cell, name: cell });

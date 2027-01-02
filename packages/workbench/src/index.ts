@@ -94,6 +94,7 @@ export * from "./shell/AddCellForm.tsx";
 export * from "./shell/manifest.ts";
 // Window buttons, pop-outs and zoom per window (batch 11 item 8, Zhinü D0255, Niulang D0025).
 export * from "./shell/windows.tsx";
+export { dropOverlay, toOwnWindow } from "./shell/window-tabs.ts";
 export * from "./shell/window-palette.ts";
 export * from "./shell/before-close.ts";
 // Showing never moves the view (Q0044): the edge marker and the other-sheet line.
@@ -132,10 +133,8 @@ export * from "./media/talk-send.ts";
 // The library view's inputs → output → card, shared by Zhinü and Niulang (Zhinü D0376, Niulang D0130).
 export * from "./library/CellFunction.tsx";
 export * from "./library/LibraryBrowser.tsx";
-export * from "./library/ViewColumn.tsx";
-export { CellTags, PartNumbers, TagFilter } from "./library/PartNumbers.tsx";
-// Get libraries, in both Library views (Qixi Q0577).
-export * from "./library/GetLibraries.tsx";
+// Get shared parts, in both Library views (Qixi Q0057).
+export * from "./library/GetSharedParts.tsx";
 export { useJoinAsks } from "./settings/join-asks.ts";
 export { useOpenReports } from "./safety/open-reports.ts";
 export { type SafetyClient, safetyOf } from "./safety/safety-host.ts";

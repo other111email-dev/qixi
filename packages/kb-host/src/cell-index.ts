@@ -9,23 +9,20 @@
  */
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { bareCellPath, cellFolderOf, cellNameOf, cellPaths, hasCellExt, frontMatterText, KB_BACKUPS_DIR, KB_LOCAL_DIR, LEGACY_CELL_JSON, LEGACY_ITEM_JSON, PROJECTS_DIR, parseFrontMatter, projectNode, readCellReadme, readProjectReadme, FORMER_PATHS, formerPathsOf, hasTestbenchMeta, inTestbenchesFolder, withTestbenchesPart, TESTBENCHES_DIR, TESTBENCHES_PATH, TESTBENCHES_README_BODY, TESTBENCHES_README_META, TESTBENCH_FOR, testbenchPlaceProblem, testbenchTests } from "@zhinu/kb";
-import { isViewName, modelReported, VIEW_NAMES } from "@zhinu/core";
-import { viewFolders } from "./breadboard-view.ts";
-import { encoded, rewritePaths } from "./cell-layout.ts";
-import { cellFolders, isCellInside, projectCellDirs } from "./cell-walk.ts";
-import { projectFolderFor } from "./projects.ts";
+import { cellPaths, folderSlug, frontMatterText, KB_BACKUPS_DIR, KB_LOCAL_DIR, LEGACY_CELL_JSON, LEGACY_ITEM_JSON, PROJECTS_DIR, parseFrontMatter, projectNode, readCellReadme, readProjectReadme, FORMER_PATHS, formerPathsOf, hasTestbenchMeta, inTestbenchesFolder, withTestbenchesPart, TESTBENCHES_DIR, TESTBENCHES_PATH, TESTBENCHES_README_BODY, TESTBENCHES_README_META, TESTBENCH_FOR, testbenchPlaceProblem, testbenchTests } from "@zhinu/kb";
+import { modelReported } from "@zhinu/core";
+import { cellFolders, rewritePaths } from "./cell-layout.ts";
 
 export interface CellEntry {
   /** The cell's id (README front matter; an old cell.json's; else its folder name). */
   id: string;
-  /** Its folder, relative to the knowledge base: `projects/…/<cell>.cell` or `libraries/<lib>/<cell>.cell` (without the ending: one from before kbSchemaVersion 22). */
+  /** Its folder, relative to the knowledge base: `projects/<p>/<cell>` or `libraries/<lib>/<cell>`. */
   dir: string;
-  /** Its folder's name without `.cell`: what the cell is called in names and links, never a path (that is `dir`). */
+  /** Its folder name. */
   folder: string;
   /** `projects` or `libraries`. */
   top: string;
-  /** What it is in, straight under projects/ or libraries/: a project's or library's folder; for a cell that stands by itself under projects/, its own folder (`blink.cell`). */
+  /** The project's (or library's) folder. */
   home: string;
   title: string;
   /** Folders it had before a move (README `formerPaths`, Qixi Q0045): an old path still finds it. */
@@ -63,17 +60,17 @@ export function cellIdentity(kb: string, dir: string): { id: string; title: stri
     // Only cell folders (formerPathsOf): a crafted `formerPaths: [projects]` would catch other cells' old paths (fixT).
     const former = formerPathsOf(r.meta as Record<string, unknown>).filter((f) => f !== dir);
     const from = r.meta.importedFrom as { id?: unknown } | undefined;
-    return { id: r.meta.id, title: typeof r.meta.title === "string" ? r.meta.title : cellNameOf(dir), ...(former.length ? { formerPaths: former } : {}), ...(typeof from?.id === "string" ? { source: from.id } : {}), ...(typeof r.meta.name === "string" ? { name: r.meta.name } : {}) };
+    return { id: r.meta.id, title: typeof r.meta.title === "string" ? r.meta.title : basename(dir), ...(former.length ? { formerPaths: former } : {}), ...(typeof from?.id === "string" ? { source: from.id } : {}), ...(typeof r.meta.name === "string" ? { name: r.meta.name } : {}) };
   }
   for (const n of [LEGACY_CELL_JSON, LEGACY_ITEM_JSON]) {
     try {
       const v = JSON.parse(readText(join(kb, dir, n)) ?? "") as { id?: unknown; title?: unknown };
-      if (typeof v.id === "string") return { id: v.id, title: typeof v.title === "string" ? v.title : cellNameOf(dir) };
+      if (typeof v.id === "string") return { id: v.id, title: typeof v.title === "string" ? v.title : basename(dir) };
     } catch {
       /* none */
     }
   }
-  return { id: cellNameOf(dir), title: cellNameOf(dir) };
+  return { id: basename(dir), title: basename(dir) };
 }
 
 const mtime = (p: string) => {
@@ -93,25 +90,29 @@ export const indexReads = { count: 0 };
 function indexStamp(kb: string): string {
   indexReads.count++;
   const parts: (string | number)[] = [];
-  const cell = (d: string) => parts.push(d, mtime(join(kb, d, "README.md")), mtime(join(kb, d, LEGACY_CELL_JSON)));
-  parts.push(mtime(join(kb, PROJECTS_DIR)));
-  for (const d of projectCellDirs(kb, { seen: (rel, time) => parts.push(rel, time) })) cell(d);
-  const libs = join(kb, "libraries");
-  parts.push(mtime(libs));
-  for (const h of names(libs)) {
-    if (h.startsWith(".")) continue;
-    parts.push(h, mtime(join(libs, h)));
-    for (const c of names(join(libs, h))) if (!c.startsWith(".")) cell(`libraries/${h}/${c}`);
+  for (const top of [PROJECTS_DIR, "libraries"]) {
+    const t = join(kb, top);
+    parts.push(mtime(t));
+    let homes: string[] = [];
+    try {
+      homes = readdirSync(t);
+    } catch {
+      continue;
+    }
+    for (const h of homes) {
+      if (h.startsWith(".")) continue;
+      parts.push(h, mtime(join(t, h)));
+      let cells: string[] = [];
+      try {
+        cells = readdirSync(join(t, h));
+      } catch {
+        continue;
+      }
+      for (const c of cells) if (!c.startsWith(".")) parts.push(c, mtime(join(t, h, c, "README.md")), mtime(join(t, h, c, LEGACY_CELL_JSON)));
+    }
   }
   return parts.join("|");
 }
-const names = (p: string): string[] => {
-  try {
-    return readdirSync(p);
-  } catch {
-    return [];
-  }
-};
 const cache = new Map<string, { stamp: string; index: CellEntry[] }>();
 
 /** Forget a knowledge base's cached index (after a write the stamps can't see, e.g. within the same millisecond). */
@@ -129,7 +130,7 @@ export function cellIndex(kb: string): CellEntry[] {
     .sort()
     .map((dir) => {
       const [top, home] = dir.split("/") as [string, string];
-      return { ...cellIdentity(kb, dir), dir, folder: cellNameOf(dir), top, home };
+      return { ...cellIdentity(kb, dir), dir, folder: basename(dir), top, home };
     });
   cache.set(kb, { stamp, index });
   return index;
@@ -154,11 +155,6 @@ export function uniqueCellId(kb: string, ref: string, index = cellIndex(kb)): st
 /** `zhinu kb check`'s lines for cells (Q0007): every duplicate id, whatever gave the id (README, cell.json, folder name). */
 export function cellIdFindings(kb: string): { severity: "error"; code: "duplicate-cell-id"; path: string; message: string }[] {
   return [...duplicateCellIds(kb)].map(([id, dirs]) => ({ severity: "error" as const, code: "duplicate-cell-id" as const, path: dirs[0]!, message: `cell id "${id}" is carried by ${dirs.join(" and ")}: cell ids are unique across the knowledge base (Q0007); links to it resolve to neither` }));
-}
-
-/** `kb check`'s lines for view folders that aren't in the list of views (Qixi Q0598): allowed, shown by their own name, and said here. */
-export function viewFolderFindings(kb: string, index = cellIndex(kb)): { severity: "warning"; code: "unknown-view"; path: string; message: string }[] {
-  return index.flatMap((c) => viewFolders(join(kb, c.dir)).filter((f) => !isViewName(f)).map((f) => ({ severity: "warning" as const, code: "unknown-view" as const, path: `${c.dir}/views/${f}`, message: `"${f}" isn't a view Qixi knows (${VIEW_NAMES.join(", ")}): windows list it by this name and can only show its files` })));
 }
 
 type BenchFinding = { severity: "error" | "warning"; code: "testbench-metadata" | "testbench-outside" | "testbench-tests" | "testbenches-readme"; path: string; message: string };
@@ -324,31 +320,6 @@ export function duplicateCellIds(kb: string, index = cellIndex(kb)): Map<string,
   return new Map([...by].filter(([, ds]) => ds.length > 1));
 }
 
-/** What a cell's folder holds, today and before. */
-const CELL_PARTS = new Set(["README.md", "table.jsonl", "views", "knowledge", "history", "releases", "released", "production", "derived", "runs", "sim", "code", "chat", "hardware", "mechanical", "drawings", LEGACY_CELL_JSON, LEGACY_ITEM_JSON]);
-
-/**
- * The cell a path is, or is in: as it is written; then without `.cell` on its folders, which is how every path was written
- * before kbSchemaVersion 22 (Qixi Q0578), the longest that fits; then by a folder the cell had before a move (Q0045). A
- * cell straight under `projects/` isn't meant where cells are in a folder of its name: then the path is that folder's.
- */
-export function cellAtPath(path: string, index: readonly CellEntry[]): CellEntry | undefined {
-  const at = (p: string, dir: string) => p === dir || p.startsWith(`${dir}/`);
-  // Never in a cell when a folder further down is one, as `projects/blink/button.cell`. Straight under projects/ an old path
-  // meant a project: `projects/blink/button` is in the cell `projects/blink.cell` only if that is a cell's own part.
-  const inCell = (dir: string) => {
-    const depth = dir.split("/").length, rest = path.split("/").slice(depth);
-    return at(bareCellPath(path), bareCellPath(dir)) && !rest.some(hasCellExt) && (!rest.length || depth > 2 || CELL_PARTS.has(rest[0]!));
-  };
-  const now = index.find((c) => at(path, c.dir));
-  if (now) return now;
-  const bare = bareCellPath(path), fits = index.filter((c) => inCell(c.dir)), most = Math.max(...fits.map((c) => bareCellPath(c.dir).length));
-  const same = fits.filter((c) => bareCellPath(c.dir).length === most && !(c.dir === `${PROJECTS_DIR}/${cellFolderOf(c.folder)}` && index.some((o) => o.dir.startsWith(`${bareCellPath(c.dir)}/`))));
-  if (same.length) return same.length === 1 ? same[0] : undefined;
-  const former = index.filter((c) => (c.formerPaths ?? []).some((f) => at(bare, bareCellPath(f))));
-  return former.length === 1 ? former[0] : undefined;
-}
-
 /**
  * A cell from a link: its id first (wherever it lives), then a path to it or inside it (`projects/p/c`,
  * `projects/p/c/views/schematic`, an old `…/hardware`), then a bare folder name. Undefined when none matches; an
@@ -360,11 +331,14 @@ export function findCellByRef(kb: string, ref: string, index = cellIndex(kb)): C
   const byId = index.filter((c) => c.id === r);
   if (byId.length === 1) return byId[0];
   if (byId.length > 1) return undefined;
-  const byPath = cellAtPath(r, index);
-  if (byPath) return byPath;
+  const byPath = index.filter((c) => r === c.dir || r.startsWith(`${c.dir}/`));
+  if (byPath.length) return byPath.sort((a, b) => b.dir.length - a.dir.length)[0];
+  // A folder it had before a move (Q0045: a bench moved into libraries/testbenches/ keeps its old path as an alias).
+  const byFormer = index.filter((c) => (c.formerPaths ?? []).some((f) => r === f || r.startsWith(`${f}/`)));
+  if (byFormer.length === 1) return byFormer[0];
   // An old path whose project folder was renamed (e8's slugs) or whose cell moved: the cell by its folder name.
-  const m = /^(?:projects|products)\/(?:.+\/)?([^/]+)$/.exec(r.replace(/\/(?:hardware|mechanical|views)(?:\/.*)?$/, ""));
-  const name = m ? cellNameOf(m[1]!) : r.includes("/") ? undefined : cellNameOf(r);
+  const m = /^(?:projects|products)\/(?:[^/]+\/)?([^/]+)(?:\/(?:hardware|mechanical|views)(?:\/.*)?)?$/.exec(r);
+  const name = m ? m[1]! : r.includes("/") ? undefined : r;
   if (!name) return undefined;
   const byFolder = index.filter((c) => c.folder === name);
   return byFolder.length === 1 ? byFolder[0] : undefined;
@@ -456,11 +430,12 @@ export function moveCell(kb: string, ref: string, project: string, opts: { by?: 
   if (opts.library !== undefined) return moveCellToLibrary(kb, cell, opts.library, opts);
   if (opts.folder !== undefined) throw new Error("A new folder name is only for a move into a library");
   const asked = project.trim();
-  const { folder } = projectFolderFor(kb, asked), into = folder ? `${PROJECTS_DIR}/${folder}` : PROJECTS_DIR;
-  if (cell.top === PROJECTS_DIR && dirname(cell.dir) === into) throw new Error(`${cell.id} is already in ${into}`);
-  const to = `${into}/${cellFolderOf(cell.folder)}`;
-  if (existsSync(join(kb, to)) || isCellInside(join(kb, into, cell.folder))) throw new Error(`${to} is taken`);
-  return moveCellTo(kb, cell, to, { ...opts, title: asked.split("/")[0]! });
+  if (!asked || /[\\/]/.test(asked) || asked.startsWith(".") || asked.startsWith("_")) throw new Error(`"${project}" can't be a project folder name`);
+  const folder = isDir(join(kb, PROJECTS_DIR, asked)) ? asked : folderSlug(asked);
+  if (cell.top === PROJECTS_DIR && folder === cell.home) throw new Error(`${cell.id} is already in ${PROJECTS_DIR}/${folder}`);
+  const to = `${PROJECTS_DIR}/${folder}/${cell.folder}`;
+  if (existsSync(join(kb, to))) throw new Error(`${to} is taken`);
+  return moveCellTo(kb, cell, to, { ...opts, title: asked });
 }
 
 const SAFE_FOLDER = (n: string) => !!n && !/[\\/\0]/.test(n) && n !== "." && n !== ".." && !n.startsWith(".") && !n.startsWith("_");
@@ -479,8 +454,8 @@ function moveCellToLibrary(kb: string, cell: CellEntry, library: string, opts: {
   }
   const folder = (opts.folder ?? cell.folder).trim();
   if (!SAFE_FOLDER(folder)) throw new Error(`"${opts.folder}" can't be a cell folder name`);
-  const to = `libraries/${library}/${cellFolderOf(folder)}`;
-  if (existsSync(join(kb, to)) || existsSync(join(kb, "libraries", library, folder))) throw new Error(`${to} is taken`);
+  const to = `libraries/${library}/${folder}`;
+  if (existsSync(join(kb, to))) throw new Error(`${to} is taken`);
   if (benches && !opts.dryRun) writeTestbenchesReadmes(kb);
   // A library cell is found by its schematic view (libraryDesignDir): one without would vanish from the Workspace
   // with nothing saying why (batch 34 review, chain B #1).
@@ -510,37 +485,32 @@ function addFormerPath(kb: string, dir: string, former: string): void {
 }
 
 function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string; onBehalfOf?: string; now?: string; dryRun?: boolean; title?: string }): CellMove {
-  // The folder straight under projects/ it goes into; undefined: into none.
-  const folder = to.split("/").length > 2 ? to.split("/")[1]! : undefined;
+  const [, folder] = to.split("/") as [string, string, string];
   const asked = opts.title ?? folder;
   const notes: string[] = [];
   const moves = new Map([[cell.dir, to]]);
-  const beside = dirname(cell.dir), stay = readdirSync(join(kb, beside)).map((n) => `${beside}/${n}`);
   // Every shared text file naming the old folder, the moved cell's own ones included (its README, knowledge, unit
   // records); history stays as written. A file inside the cell is written at its new place.
   const files = textFiles(kb, "");
   const rewrites: { f: string; text: string }[] = [];
   for (const f of files) {
     const t = readText(join(kb, f));
-    if (t === undefined || (!t.includes(cell.dir) && !t.includes(encoded(cell.dir)))) continue;
-    const n = rewritePaths(t, moves, undefined, stay);
+    if (t === undefined || !t.includes(cell.dir)) continue;
+    const n = rewritePaths(t, moves);
     if (n !== t) rewrites.push({ f: f.startsWith(`${cell.dir}/`) ? `${to}${f.slice(cell.dir.length)}` : f, text: n });
   }
   const fromProject = cell.top === PROJECTS_DIR;
-  // A cell that stood by itself under projects/ leaves no project behind.
-  const wasLone = hasCellExt(cell.home) || cell.dir === `${PROJECTS_DIR}/${cell.home}`;
   const oldProject = join(kb, PROJECTS_DIR, cell.home);
-  const oldReadme = fromProject && !wasLone ? readText(join(oldProject, "README.md")) : undefined;
+  const oldReadme = fromProject ? readText(join(oldProject, "README.md")) : undefined;
   const oldMeta = oldReadme !== undefined ? readProjectReadme(oldReadme) : undefined;
   if (opts.dryRun) return { id: cell.id, from: cell.dir, to, rewritten: rewrites.map((r) => r.f), notes };
-  if (folder !== undefined && to.startsWith(`${PROJECTS_DIR}/`) && !isDir(join(kb, PROJECTS_DIR, folder))) {
-    const newProject = join(kb, PROJECTS_DIR, folder);
+  const newProject = join(kb, PROJECTS_DIR, folder);
+  if (to.startsWith(`${PROJECTS_DIR}/`) && !isDir(newProject)) {
     mkdirSync(newProject, { recursive: true });
-    const node = projectNode(folder, asked!, undefined, opts.by ?? "zhinu", opts.now ?? new Date().toISOString(), `made when ${cell.id} moved here`, opts.onBehalfOf);
+    const node = projectNode(folder, asked, undefined, opts.by ?? "zhinu", opts.now ?? new Date().toISOString(), `made when ${cell.id} moved here`, opts.onBehalfOf);
     writeFileSync(join(newProject, "README.md"), frontMatterText({ ...node, schemaVersion: 2 }, `# ${node.title}\n`));
     notes.push(`${PROJECTS_DIR}/${folder}: a new project`);
   }
-  mkdirSync(dirname(join(kb, to)), { recursive: true });
   renameSync(join(kb, cell.dir), join(kb, to));
   invalidateCellIndex(kb);
   for (const r of rewrites) {
@@ -553,15 +523,7 @@ function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string
     addFormerPath(kb, to, cell.dir);
     invalidateCellIndex(kb);
   }
-  if (!fromProject || wasLone) return { id: cell.id, from: cell.dir, to, rewritten: rewrites.map((r) => r.f), notes };
-  // Plain folders it leaves empty go with it; the project's own folder is looked at below.
-  for (let d = dirname(join(kb, cell.dir)); d !== oldProject && d.startsWith(oldProject); d = dirname(d)) {
-    try {
-      rmdirSync(d);
-    } catch {
-      break; // something else is in it
-    }
-  }
+  if (!fromProject) return { id: cell.id, from: cell.dir, to, rewritten: rewrites.map((r) => r.f), notes };
   // A project left with only its README (it held just this cell): its README to the backups, the folder gone,
   // so `projects/` keeps only projects (M5). Anything else in it: it stays a project.
   const left = readdirSync(oldProject).filter((n) => !n.startsWith("."));
@@ -575,7 +537,7 @@ function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string
     } catch {
       /* something else appeared: leave it */
     }
-  } else if (oldMeta && typeof oldMeta.meta.main === "string" && cellNameOf(oldMeta.meta.main) === cell.folder && !to.startsWith(`${PROJECTS_DIR}/${cell.home}/`)) {
+  } else if (oldMeta && oldMeta.meta.main === cell.folder) {
     notes.push(`${PROJECTS_DIR}/${cell.home}: its main cell was ${cell.folder}; main cleared (set it again in its README)`);
     const { main: _m, ...rest } = oldMeta.meta as Record<string, unknown>;
     writeFileSync(join(oldProject, "README.md"), frontMatterText(rest, oldMeta.body));

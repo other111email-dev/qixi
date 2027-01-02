@@ -29,7 +29,7 @@ const ben: Actor = { kind: "human", id: "Ben" };
 let url = "", close: () => void, s: SessionClient;
 const ids: Record<string, string> = {};
 /** The LED cell's R1 marked in its schematic, or not, as someone else's edit of that cell leaves the file. */
-const schematic = join(ws, "projects/usb-led/usb-led.cell/views/schematic/schematic.jsonl");
+const schematic = join(ws, "projects/usb-led/usb-led/views/schematic/schematic.jsonl");
 const mark = (dnp: boolean) => {
   let n = 0;
   const lines = readFileSync(schematic, "utf8").split("\n").map((l) => {

@@ -810,7 +810,7 @@ test("the Chat stays when a pull brings the cell of the KiCad file that is open"
   test.setTimeout(120_000);
   const c = await connectSession(`ws://127.0.0.1:${process.env.QIXI_E2E_PORT ?? 5208}/rpc`, { id: "Mei", kind: "human" }, WebSocket as never);
   await c.call("cell.create", { name: "pull-source", project: "pulls" });
-  const kb = (await c.call("files.list", {})).workspace!, from = resolve(kb, "projects/pulls/pull-source.cell");
+  const kb = (await c.call("files.list", {})).workspace!, from = resolve(kb, "projects/pulls/pull-source");
   await expect.poll(() => existsSync(resolve(from, "README.md"))).toBe(true);
   const p = await (await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })).newPage();
   await p.goto("/?design=fixture%2Fno_connect_names"); // no other spec here opens it
@@ -818,7 +818,7 @@ test("the Chat stays when a pull brings the cell of the KiCad file that is open"
   await goTo(p, "Chat");
   await box(p).fill("half a message");
   // As the server's own test does it (pulled.test.ts): a cell's folder that says it was made from this file.
-  const to = resolve(kb, "projects/pulls/pulled-in.cell"), made = resolve(kb, "projects/pulled-in.part");
+  const to = resolve(kb, "projects/pulls/pulled-in"), made = resolve(kb, "projects/pulled-in.part");
   cpSync(from, made, { recursive: true });
   const readme = resolve(made, "README.md");
   writeFileSync(readme, readFileSync(readme, "utf8").replace("id: pull-source", `id: pulled-in\nimportedFrom: ${JSON.stringify({ id: "fixture/no_connect_names" })}`));

@@ -68,7 +68,7 @@ test("library view: browse three libraries, previews, place a cell, bind generic
     await expect(col("Library").locator("[data-library]").nth(0)).toHaveAttribute("data-library", "zhinu-test");
     await expect(col("Library").locator('[data-library="zhinu-test"]')).toContainText("prefer");
     await expect(col("Library").locator('[data-library="generic"]')).toContainText("fallback");
-    await expect(col("Library").locator('[data-library="bench"]')).toHaveAttribute("title", /not in this cell's stack/);
+    await expect(col("Library").locator('[data-library="bench"]')).toContainText("not in stack");
 
     // Generic › Resistors › R › its views.
     await col("Library").locator('[data-library="generic"]').click();
@@ -77,9 +77,10 @@ test("library view: browse three libraries, previews, place a cell, bind generic
     const r = col("Cell").locator('[data-cell="R"]');
     await expect(r.locator("img.libview-icon")).toBeVisible();
     await r.click();
-    await expect(lib.getByLabel("Path")).toContainText("Qixi generic parts › Resistors › R › Layout");
-    // Only the views it has, in their folders' words (Qixi Q0598).
-    await expect(col("View").getByRole("button")).toHaveText(["Symbol", "Layout"]); // built in: no folder, so no Knowledge
+    await expect(lib.getByLabel("Path")).toContainText("Zhinü generic parts › Resistors › R › Footprint");
+    await expect(col("View").locator('[data-view="symbol"]')).toContainText("✓");
+    await expect(col("View").locator('[data-view="model"]')).toContainText("✓");
+    await expect(col("View").locator('[data-view="sourcing"]')).toContainText("–");
     // One output pane, the view picked in View (batch 18, D0382): the footprint by the board's drawing first.
     await expect(lib.getByLabel("Footprint preview")).toContainText("Resistor_SMD:R_0603_1608Metric");
     await expect(lib.getByLabel("Symbol preview")).toHaveCount(0);
@@ -92,8 +93,10 @@ test("library view: browse three libraries, previews, place a cell, bind generic
     await col("View").locator('[data-view="symbol"]').click();
     await expect(lib.getByRole("img", { name: /^Symbol / })).toBeVisible();
     await expect(lib.getByLabel("Footprint preview")).toHaveCount(0);
-    await expect(lib.getByLabel("Part info").locator('[data-fact="simulation"]')).toContainText("from its value");
-    await col("View").locator('[data-view="layout"]').click();
+    await col("View").locator('[data-view="model"]').click();
+    await expect(lib.getByLabel("Model")).toContainText("from its value");
+    await expect(lib.getByLabel("Symbol preview")).toHaveCount(0);
+    await col("View").locator('[data-view="footprint"]').click();
     await expect(lib.getByLabel("Part info").locator(".badge")).toHaveText("generic");
     await expect(lib.getByLabel("Part info")).toContainText("In this cell: R1");
 
@@ -104,6 +107,7 @@ test("library view: browse three libraries, previews, place a cell, bind generic
     await lib.getByLabel("Search the libraries").fill("330");
     await expect(col("Cell").locator('[data-cell="ZT0603-330R"]')).toBeVisible();
     await col("Cell").locator('[data-cell="ZT0603-330R"]').click();
+    await expect(col("View").locator('[data-view="sourcing"]')).toContainText("✓");
     await expect(lib.getByLabel("Part info").locator(".badge")).toHaveText("unverified");
     await lib.getByLabel("Search the libraries").fill("");
 
@@ -125,7 +129,7 @@ test("library view: browse three libraries, previews, place a cell, bind generic
     const r1 = await card(page, "R1");
     await r1.getByRole("status").getByRole("button", { name: "Generic part: bind to a real one" }).click();
     await expect(lib.getByLabel("Path")).toContainText("choosing a part for R1");
-    await expect(lib.getByLabel("Path")).toContainText("Qixi generic parts › Resistors › R");
+    await expect(lib.getByLabel("Path")).toContainText("Zhinü generic parts › Resistors › R");
     // The bind list opens by itself in the Cell column (D0383): only families implementing R.
     await expect(col("Cell").locator(".libview-head")).toContainText("Families implementing R");
     await col("Cell").locator('[data-cell="ZT0603-330R"]').click();
@@ -180,7 +184,7 @@ test("library view layout: four columns in one row, symbol | footprint | card be
     await col("Cell").locator('[data-cell="R"]').click();
     // Picking a cell keeps All chosen; the path still names its kind.
     await expect(all).toHaveAttribute("aria-pressed", "true");
-    await expect(lib.getByLabel("Path")).toContainText("Qixi generic parts › Resistors › R");
+    await expect(lib.getByLabel("Path")).toContainText("Zhinü generic parts › Resistors › R");
 
     // Four columns in one row, left to right.
     const boxes = await Promise.all(["Library", "Category", "Cell", "View"].map(async (n) => (await col(n).boundingBox())!));

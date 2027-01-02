@@ -5,7 +5,7 @@ import { KB_SCHEMA_VERSION } from "./types.ts";
 import { CHAT_README, LIBRARIES_README } from "./layout.ts";
 import { KB_GITIGNORE } from "./cell-paths.ts";
 import { KB_GITATTRIBUTES } from "./jsonl.ts";
-import { KB_AGENTS_PART, PROJECTS_README_V22, withZhinuPart } from "./kb-files.ts";
+import { KB_AGENTS_PART, PROJECTS_README_V6, withZhinuPart } from "./kb-files.ts";
 
 export const KB_CONFIG_PATH = "_kb/kb.json";
 
@@ -86,19 +86,19 @@ rules:
     home: ["projects/*/README.md"]
     owner: whoever owns the project
   - kinds: [cell]
-    home: ["projects/**/*.cell/README.md", "libraries/*/*/README.md"]
+    home: ["projects/*/*/README.md", "libraries/*/*/README.md"]
     owner: whoever owns the cell
   - kinds: [fact, expected, role, behaviour, failure, equation, group, sim-result, fault, kept, kept-snapshot]
     home: ["projects/**/knowledge/**", "libraries/**/knowledge/**"]
     owner: design engineering
   - kinds: [unit]
-    home: ["projects/**/*.cell/production/units/*/record.md"]
+    home: ["projects/*/*/production/units/*/record.md"]
     owner: production
   - kinds: [rework, repair, diagnosis, bring-up-result]
-    home: ["projects/**/*.cell/production/units/**"]
+    home: ["projects/*/*/production/units/**"]
     owner: whoever worked on the unit
   - kinds: [capture, reading]
-    home: ["projects/**/*.cell/production/units/**", "lab/captures/**", "lab/readings.jsonl"]
+    home: ["projects/*/*/production/units/**", "lab/captures/**", "lab/readings.jsonl"]
     owner: whoever measured (on a unit when there is one)
   - kinds: [instrument]
     home: ["lab/instruments/*"]
@@ -123,7 +123,7 @@ twin under \`libraries/\` (Qixi Q0027). Units and their records stay with projec
 `,
     // Qixi Q0005 (kbSchemaVersion 6): no shared production/ at the top (units live with their cells), a .gitignore
     // for what is personal or this machine's, AGENTS.md with the read order.
-    "projects/README.md": withZhinuPart(undefined, PROJECTS_README_V22),
+    "projects/README.md": withZhinuPart(undefined, PROJECTS_README_V6),
     "libraries/README.md": LIBRARIES_README,
     "chat/README.md": CHAT_README,
     ".gitignore": KB_GITIGNORE,

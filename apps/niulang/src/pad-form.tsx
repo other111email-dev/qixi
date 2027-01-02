@@ -99,7 +99,7 @@ export function PadForm() {
     const r = await s.run("Padding…", () => s.call("pad", {
       item: target, sketch: sk, reversed,
       ...(end === "length" ? { length: num(length), sideType: side, ...(num(taper || "0") ? { taper: num(taper) } : {}), ...(side === "two-sides" ? { length2: num(length2) } : {}) } : { type: end, ...(upTo ? { upTo } : {}) }),
-      // A new part goes into the open item's project (Niulang D0115), else straight under projects/ (Qixi Q0577).
+      // A new part goes into the open item's project (Niulang D0115), else a project of its own.
       ...(!s.items.some((i) => i.id === target) ? { itemTitle: typed, newPart: true, ...(openProject ? { project: openProject } : {}) } : {}),
     }));
     if (!r) return;

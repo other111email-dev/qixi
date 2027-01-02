@@ -4,7 +4,7 @@
  *
  *   node fixtures/examples/box-with-pins/build.ts
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,6 @@ import { newKbFiles } from "../../../packages/kb/src/index.ts";
 import { niulangAddon } from "../../../packages/kb-niulang/src/session-addon.ts";
 import { serverEngine } from "../../../packages/niulang-engine/src/index.ts";
 import { serve } from "../../../packages/server/src/index.ts";
-import { copyProject } from "../copy-project.ts";
 
 const ID = "box-with-pins", TITLE = "Box with two pins", out = join(import.meta.dirname, "project");
 const tmp = ["kb", "cfg", "cache"].map((n) => mkdtempSync(join(tmpdir(), `qixi-example-${n}-`)));
@@ -66,7 +65,8 @@ if (w.walkthrough.issues.flat().length) throw new Error("a step says something c
 if (w.walkthrough.order.flat().length || w.walkthrough.walkthrough.steps.some((x: { way?: { unchecked?: string } }) => x.way?.unchecked)) throw new Error("the order doesn't go together, or wasn't checked");
 const dir = join(tmp[0]!, "projects", ID);
 if (!existsSync(dir)) throw new Error(`the cell isn't at projects/${ID} (${readdirSync(join(tmp[0]!, "projects")).join(", ")})`);
-copyProject(dir, out);
+rmSync(out, { recursive: true, force: true });
+cpSync(dir, out, { recursive: true });
 for (const f of readdirSync(out, { recursive: true, withFileTypes: true })) if (f.isFile() && readFileSync(join(f.parentPath, f.name), "latin1").includes(homedir())) throw new Error(`${f.name} names this computer's home folder: don't commit it`);
 s.close();
 serverEngine().close();

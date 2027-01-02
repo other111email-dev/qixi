@@ -183,8 +183,6 @@ describe("generated machine parts through the session", () => {
     const placed = await tool("niulang_library_place").run({ cell: "SpurGear", inputs: { module: "1", teeth: "20", width: "6", bore: "5" }, assembly: "gears" }, call);
     expect(placed).toMatch(/already in the project, reused/);
     await expect(Promise.resolve(tool("niulang_library_place").run({ cell: "SpurGear", inputs: { teeth: "8" }, assembly: "gears" }, call))).rejects.toThrow(/at least 9/);
-    const at = (await b.call("niulang.items.list", {})).find((i) => i.id === "gear-m1-z20-w6-b5")!.dir;
-    expect(at).toBe("projects/gears/gear-m1-z20-w6-b5.cell"); // beside the assembly it was made for
-    expect(readFileSync(join(dir, at, "views/3d/library.json"), "utf8")).toMatch(/"wheel"/);
+    expect(readFileSync(join(dir, "projects/gears-plate/gear-m1-z20-w6-b5/views/3d/library.json"), "utf8")).toMatch(/"wheel"/);
   }, 60_000);
 });

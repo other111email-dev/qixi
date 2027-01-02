@@ -11,8 +11,8 @@
 import { existsSync, readdirSync, readFileSync, type Stats, statSync } from "node:fs";
 import { join } from "node:path";
 import { designKey, type DesignInKb, type FileMap, knowledgeDirFor, loadProject, type Project, zhinuKbPlugin } from "@zhinu/core";
-import { bareCellPath, cellFolderOf, cellNameOf, cellOfDesignDir, designKeyOfCellPath, folderSlug, isIgnored, type KbPlugin } from "@zhinu/kb";
-import { cellAtPath, cellIndexOnce, findCellByRef, hasDesignFile, isZhinuDesignDir, listFiles, openKb, projectCellDirs, readConfig, type OpenedKb } from "@zhinu/kb-host";
+import { cellOfDesignDir, designKeyOfCellPath, folderSlug, isIgnored, type KbPlugin } from "@zhinu/kb";
+import { cellIndexOnce, findCellByRef, hasDesignFile, isZhinuDesignDir, listFiles, openKb, readConfig, type OpenedKb } from "@zhinu/kb-host";
 
 /** Folders under `root` that hold a Zhinü design (schematic.jsonl since v25, D0482; project.json with format "zhinu" before), relative to root. */
 export function findDesigns(root: string): string[] {
@@ -169,14 +169,17 @@ export function resolveDesignDir(root: string, designDir: string, index = cellIn
     if (c) for (const t of [`${c.dir}/views/schematic`, `${c.dir}/hardware`]) if (hasDesignFile(join(root, t))) return t;
   }
   const cell = cellOfDesignDir(d) ?? d;
-  const m = /^projects\/([^/]+)\/([^/]+)$/.exec(bareCellPath(cell));
-  const now = cellAtPath(cell, index())?.dir;
-  const tries = [...(now ? [`${now}/views/schematic`, `${now}/hardware`] : []), `${cell}/views/schematic`, `${cell}/hardware`];
-  if (m) for (const c of [cellFolderOf(m[2]!), m[2]!]) tries.push(`projects/${folderSlug(m[1]!)}/${c}/views/schematic`);
+  const m = /^projects\/([^/]+)\/([^/]+)$/.exec(cell);
+  const tries = [`${cell}/views/schematic`, `${cell}/hardware`];
+  if (m) tries.push(`projects/${folderSlug(m[1]!)}/${m[2]}/views/schematic`);
   for (const t of tries) if (hasDesignFile(join(root, t))) return t;
   if (m) {
     // The cell by its folder name, in whichever project holds it now.
-    for (const c of projectCellDirs(root, { links: true })) if (cellNameOf(c) === m[2] && hasDesignFile(join(root, c, "views/schematic"))) return `${c}/views/schematic`;
+    try {
+      for (const p of readdirSync(join(root, "projects"))) if (hasDesignFile(join(root, "projects", p, m[2]!, "views", "schematic"))) return `projects/${p}/${m[2]}/views/schematic`;
+    } catch {
+      /* no projects */
+    }
   }
   return d;
 }

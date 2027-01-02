@@ -4,7 +4,6 @@
  * based on another follows its base; a config's note is in the knowledge tools; a Simulation only config's models rule
  * picks a part's electrical entry.
  */
-import { bareCellPath } from "@zhinu/kb";
 import { knowledgeTextAt } from "@zhinu/kb-host";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,10 +26,10 @@ process.env.ZHINU_CACHE_DIR = mkdtempSync(join(tmpdir(), "zhinu-cache-"));
 tmp.push(process.env.ZHINU_CONFIG_DIR, process.env.ZHINU_CACHE_DIR);
 process.env.ZHINU_FEATURES = "units,system";
 
-const WS = "projects/workstation/workstation.cell";
-const B1 = "projects/board-1/board-1.cell";
+const WS = "projects/workstation/workstation";
+const B1 = "projects/board-1/board-1";
 // The tables as they were before the migration.
-const before = { ws: parseCellTable(readFileSync(join(KB, bareCellPath(WS), "table.jsonl"), "utf8")), b1: parseCellTable(readFileSync(join(KB, bareCellPath(B1), "table.jsonl"), "utf8")) };
+const before = { ws: parseCellTable(readFileSync(join(KB, WS, "table.jsonl"), "utf8")), b1: parseCellTable(readFileSync(join(KB, B1, "table.jsonl"), "utf8")) };
 const ben: Actor = { kind: "human", id: "Ben" };
 const put = (rel: string, text: string) => {
   mkdirSync(dirname(join(KB, rel)), { recursive: true });
@@ -54,7 +53,7 @@ it("the workstation fixture migrates to the config view; its configs build the s
   expect(JSON.parse(readFileSync(join(KB, "_kb/kb.json"), "utf8")).kbSchemaVersion).toBeGreaterThanOrEqual(10);
   for (const c of [WS, B1]) {
     expect(existsSync(join(KB, c, "table.jsonl"))).toBe(false);
-    expect(existsSync(join(KB, "_kb/local/backups/kb-v10", bareCellPath(c), "table.jsonl"))).toBe(true);
+    expect(existsSync(join(KB, "_kb/local/backups/kb-v10", c, "table.jsonl"))).toBe(true);
     expect(readFileSync(join(KB, c, "views/config/config.jsonl"), "utf8")).toMatch(/^\{"kind":"config","schemaVersion":2/);
   }
   const s = await connectSession(url, ben, WebSocket as never);

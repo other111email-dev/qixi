@@ -9,7 +9,7 @@
  * Run folders' shapes (where runs live) are M's (Q0016, `sim-setup.ts`: `parseSimPath`); this file only turns ids into paths and
  * back and says what a run folder is in words. Portable (D0019).
  */
-import { cellNameOf, designFilePlace } from "@zhinu/kb";
+import { designFilePlace } from "@zhinu/kb";
 import type { SignalTreeSheet } from "./plot-signals.ts";
 import { OLD_SIM_VIEW, parseSimPath, runFolderTime, SIM_VIEW, simPaths, simViewOf } from "./sim-setup.ts";
 
@@ -76,7 +76,7 @@ export function plotFileWhat(path: string): PlotFileWhat {
   const p = path.replace(/\\/g, "/");
   const name = p.split("/").pop() ?? p;
   const cellDir = cellDirOfPath(p);
-  const cell = cellDir && cellNameOf(cellDir);
+  const cell = cellDir?.split("/").pop();
   const sp = parseSimPath(p);
   if (sp && cellDir && sp.run && (sp.kind === "point" || sp.kind === "scratch" || sp.kind === "run")) {
     const iso = runFolderTime(sp.run);

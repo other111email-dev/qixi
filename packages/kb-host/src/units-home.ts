@@ -7,8 +7,7 @@
  */
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { UNITS_DIR } from "@zhinu/kb";
-import { libraryCellDirsOf, projectCellDirs } from "./cell-walk.ts";
+import { LIBRARIES_DIR, PROJECTS_DIR, UNITS_DIR } from "@zhinu/kb";
 
 const isDir = (p: string) => {
   try {
@@ -25,10 +24,15 @@ const dirs = (p: string) => {
   }
 };
 
-/** Every cell's units folder that exists (relative), in projects and libraries. */
+/** Every cell's units folder that exists (relative): `projects/<p>/<cell>/production/units`, `libraries/…` too. */
 export function unitFolders(root: string): string[] {
   const out: string[] = [];
-  for (const c of [...projectCellDirs(root), ...libraryCellDirsOf(root)]) if (isDir(join(root, c, "production", "units"))) out.push(`${c}/production/units`);
+  for (const top of [PROJECTS_DIR, LIBRARIES_DIR])
+    for (const g of dirs(join(root, top)))
+      for (const c of dirs(join(root, top, g))) {
+        const u = `${top}/${g}/${c}/production/units`;
+        if (isDir(join(root, u))) out.push(u);
+      }
   if (isDir(join(root, UNITS_DIR))) out.push(UNITS_DIR);
   return out;
 }

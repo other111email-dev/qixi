@@ -99,16 +99,16 @@ describe("several holes, one pocket, one shared midline (D0093–D0095)", () => 
     const b = await join_(url, ben);
     const r = await b.call("niulang.sketch.edit", { sketch: "midline", ops: [{ op: "set", constraint: "off", value: 12.5 }] });
     expect(r.usedBy.map((u) => [u.feature, u.error])).toEqual([[holesPocket, undefined]]);
-    const stored = readNodeMap(dir, "projects/pick.cell/views/3d/3d.jsonl").holes as unknown as Sketch;
+    const stored = readNodeMap(dir, "projects/pick/pick/views/3d/3d.jsonl").holes as unknown as Sketch;
     expect(stored.external[0]).toMatchObject({ from: [expect.closeTo(-30, 6), expect.closeTo(2.5, 6)], to: [expect.closeTo(30, 6), expect.closeTo(2.5, 6)] });
     expect(circles(stored).map((c) => c[1])).toEqual([2.5, 2.5, 2.5].map((y) => expect.closeTo(y, 6)));
-    const refs = readNodeMap(dir, "projects/pick.cell/views/3d/3d.jsonl") as unknown as Record<string, { geometry: { origin: number[] } }>;
+    const refs = readNodeMap(dir, "projects/pick/pick/views/3d/3d.jsonl") as unknown as Record<string, { geometry: { origin: number[] } }>;
     expect(refs[`ref-${holesPocket}-side-c2`]!.geometry.origin[1]).toBeCloseTo(12.5, 6);
   }, 180_000);
 
   it("a hole placed from the plate's back edge (by the faces' names) follows the plate when it grows", async () => {
     const b = await join_(url, ben);
-    const refs = readNodeMap(dir, "projects/pick.cell/views/3d/3d.jsonl") as unknown as Record<string, { name: string }>;
+    const refs = readNodeMap(dir, "projects/pick/pick/views/3d/3d.jsonl") as unknown as Record<string, { name: string }>;
     const topName = refs[`ref-${padId}-end`]!.name, backName = refs[`ref-${padId}-side-box-top`]!.name;
     const s = await b.call("niulang.sketch.edit", { sketch: "tip", item: "pick", title: "Tip hole", support: { kind: "face", ref: `ref-${padId}-end` }, ops: [
       { op: "external", source: { kind: "edge", edge: { between: [topName, backName] } } },
@@ -130,11 +130,11 @@ describe("several holes, one pocket, one shared midline (D0093–D0095)", () => 
     // The plate grows to 30: its back edge moves to y = 30, the build projects it again and the hole follows.
     const g = await b.call("niulang.sketch.edit", { sketch: "plate", ops: [{ op: "set", constraint: "h", value: 30 }] });
     expect(g.usedBy.every((u) => !u.error)).toBe(true);
-    const stored = readNodeMap(dir, "projects/pick.cell/views/3d/3d.jsonl").tip as unknown as Sketch;
+    const stored = readNodeMap(dir, "projects/pick/pick/views/3d/3d.jsonl").tip as unknown as Sketch;
     // Stored as built (the sketch keeps the plane it was attached on).
     expect((stored.external[0] as { from: number[] }).from[1]! + oy).toBeCloseTo(30, 9);
     expect(circles(stored)[0]![1] + oy).toBeCloseTo(27, 6);
-    const r2 = readNodeMap(dir, "projects/pick.cell/views/3d/3d.jsonl") as unknown as Record<string, { geometry: { origin: number[] } }>;
+    const r2 = readNodeMap(dir, "projects/pick/pick/views/3d/3d.jsonl") as unknown as Record<string, { geometry: { origin: number[] } }>;
     // In the world: 3 mm in front of the back edge at y = 30.
     expect(r2[`ref-${tip}-side-t`]!.geometry.origin[1]).toBeCloseTo(27, 6);
   }, 240_000);
@@ -148,7 +148,7 @@ describe("several holes, one pocket, one shared midline (D0093–D0095)", () => 
   }, 60_000);
 
   it("a v2 sketch on disk reads as v3", async () => {
-    const file = "projects/pick.cell/views/3d/3d.jsonl";
+    const file = "projects/pick/pick/views/3d/3d.jsonl";
     const all = readNodeMap(dir, file);
     all.old = { id: "old", kind: "sketch", schemaVersion: 2, title: "Old", plane: { origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] }, elements: [{ id: "c", type: "circle", center: [0, 0], radius: 5 }], constraints: [] };
     writeNodeMap(dir, file, all);

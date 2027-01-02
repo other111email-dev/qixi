@@ -64,16 +64,15 @@ test("a bench isn't a part, its part lists it; an off-board part says what it pl
 
   // The part's Benches.
   await cells.locator('[data-cell="M1-LDR"]').click();
-  await lib.getByLabel("Part info").getByRole("button", { name: "Benches" }).click();
+  await col("View").locator('[data-view="benches"]').click();
   const benches = lib.getByLabel("Bench list", { exact: true });
   await expect(benches).toContainText("dark");
   await expect(benches.getByRole("button", { name: "Open bench" })).toBeVisible();
   if (SHOTS) await lib.screenshot({ path: `${SHOTS}/m1-benches.png` });
 
-  // The off-board part has no Layout: under its symbol, what it plugs into.
+  // The off-board part's Footprint.
   await cells.locator('[data-cell="M1-SOL"]').click();
-  await expect(col("View").locator('[data-view="layout"]')).toHaveCount(0);
-  await col("View").locator('[data-view="symbol"]').click();
+  await col("View").locator('[data-view="footprint"]').click();
   const note = lib.getByLabel("Off-board", { exact: true });
   await expect(note).toContainText("plugs into a JST PH 2-pin header");
   if (SHOTS) await lib.screenshot({ path: `${SHOTS}/m1-off-board.png` });

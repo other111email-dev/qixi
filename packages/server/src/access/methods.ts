@@ -112,7 +112,7 @@ export const METHOD_ACCESS = {
   "footprint.search": "viewer", "footprint.libraries": "viewer", "footprint.get": "viewer", "footprint.model": "viewer", "footprint.check": "viewer",
   "libraries.list": "viewer", "libraries.cells": "viewer", "libraries.categories": "viewer", "libraries.cell": "viewer", "libraries.output": "viewer", "libraries.find": "viewer", "libraries.stack": "viewer", "libraries.view": "viewer", "libraries.versions": "viewer",
   "libraries.place": "editor", "libraries.updateParts": "editor", "libraries.reconfigure": "editor", "part.bind": "editor",
-  "libraries.create": "owner", "libraries.putCell": "owner", "libraries.decide": "owner", "libraries.addPart": "owner", "libraries.saveSymbol": "owner", "libraries.editCell": "owner", "libraries.link": "owner", "libraries.inferSources": "owner",
+  "libraries.create": "owner", "libraries.putCell": "owner", "libraries.decide": "owner", "libraries.addPart": "owner", "libraries.saveSymbol": "owner", "libraries.editCell": "owner", "libraries.inferSources": "owner",
   "libraries.shared": "owner", "libraries.getShared": "owner", "libraries.declineShared": "owner", // downloads, and writes a library
   "masks.list": "viewer", "masks.evaluate": "viewer", "masks.unmasked": "viewer", "masks.check": "viewer", "masks.bindBest": "editor",
   "masks.set": "owner", "masks.none": "owner", "masks.put": "owner", "masks.inventory.set": "owner", "masks.inventory.import": "owner", "masks.refresh": "owner",

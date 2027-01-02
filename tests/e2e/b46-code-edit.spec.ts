@@ -30,7 +30,7 @@ test("text is typed, saved and undone; another's change is shown, not lost; a ru
   const c = await connectSession(RPC, ben, WebSocket as never), a = await connectSession(RPC, bot, WebSocket as never);
   await c.call("examples.add", { id: "knob-dimmer" });
   for (const x of [c, a]) await x.call("cell.open", { id: CELL });
-  const kb = (await c.call("files.list", {})).workspace!, disk = (rel: string) => readFileSync(join(kb, "projects/knob-dimmer.cell", rel), "utf8");
+  const kb = (await c.call("files.list", {})).workspace!, disk = (rel: string) => readFileSync(join(kb, "projects/knob-dimmer/knob-dimmer", rel), "utf8");
   const saved = () => disk(`views/code/${P}/${INO}`), first = saved();
   /** What an agent does: read, then write with the hash it read. */
   const agentWrites = async (change: (t: string) => string, why: string) => {
@@ -178,7 +178,7 @@ test("text is typed, saved and undone; another's change is shown, not lost; a ru
   await expect(page.locator(".conn-live")).toBeVisible();
 
   // The README, in the file viewer.
-  await c.call("view.openFile", { root: "kb", file: "projects/knob-dimmer.cell/README.md" });
+  await c.call("view.openFile", { root: "kb", file: "projects/knob-dimmer/knob-dimmer/README.md" });
   const file = page.locator(".dv-groupview", { has: page.locator(".code") });
   await page.getByRole("button", { name: "Source", exact: true }).last().click();
   await file.locator(".cm-line").last().click();
@@ -192,7 +192,7 @@ test("text is typed, saved and undone; another's change is shown, not lost; a ru
   const history = (await c.call("query.history", {})).filter((b) => b.area === "files");
   expect(history.at(-1)).toMatchObject({ actor: { kind: "human" }, changes: [{ text: "Changed README.md" }] });
   // What Qixi makes itself says so.
-  await c.call("view.openFile", { root: "kb", file: `projects/knob-dimmer.cell/views/code/${P}/code.json` });
+  await c.call("view.openFile", { root: "kb", file: `projects/knob-dimmer/knob-dimmer/views/code/${P}/code.json` });
   await expect(page.getByText("Read-only. Qixi keeps this file for the Code window.")).toBeVisible();
   a.close();
   c.close();

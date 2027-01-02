@@ -11,8 +11,8 @@ import { isAgentRules } from "@zhinu/kb-host";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type Actor, actorLabel, cellFolder, type Engine, loadProject, plainNetlist, type Probe, type Provenance, readPlainNetlist, settleVerification } from "@zhinu/core";
-import { bareCellPath, cellFolderOf, cellNameOf, KNOWLEDGE_FILES, KNOWLEDGE_HISTORY_DIR, type KnowledgeNode, parseFrontMatter, testbenchFor, wikiExport, wikiHistory, wikiIndex, wikiInfo, wikiNav, wikiPage, wikiSearch, wikiTalk, type WikiIndex, type WikiMade, type WikiModel, type WikiNetlist, type WikiSource } from "@zhinu/kb";
-import { isInside, libraryCellRel, readKnowledgeDir, readKnowledgeDirHistory, restoreKnowledgeVersion, writeNode } from "@zhinu/kb-host";
+import { KNOWLEDGE_FILES, KNOWLEDGE_HISTORY_DIR, type KnowledgeNode, parseFrontMatter, testbenchFor, wikiExport, wikiHistory, wikiIndex, wikiInfo, wikiNav, wikiPage, wikiSearch, wikiTalk, type WikiIndex, type WikiMade, type WikiModel, type WikiNetlist, type WikiSource } from "@zhinu/kb";
+import { isInside, readKnowledgeDir, readKnowledgeDirHistory, restoreKnowledgeVersion, writeNode } from "@zhinu/kb-host";
 import type { WikiCellRef, WikiMethods, WikiResult } from "@zhinu/core";
 import { probeLiveValue } from "./probe-live.ts";
 import { writerOf } from "./units.ts";
@@ -91,7 +91,7 @@ export function wikiCellDir(host: WikiHost, ref: WikiCellRef): { abs: string; re
     const at = rest.indexOf("/");
     const library = at > 0 ? rest.slice(0, at) : "";
     if (!plainSegments(library) || library.includes("/")) throw new Error(`${ref.cell}: not a library cell (lib:<library>/<name>)`);
-    abs = join(ws, libraryCellRel(ws, library, cellFolder(rest.slice(at + 1))));
+    abs = join(ws, "libraries", library, cellFolder(rest.slice(at + 1)));
   } else if (ref.cell) abs = host.cellDir(ref.cell);
   else abs = host.openCell();
   if (!abs) throw new Error(ref.cell ? `No cell "${ref.cell}" in the knowledge base` : "Open a cell first, or name one (dir or cell)");
@@ -254,7 +254,7 @@ function experienceOf(ws: string, netlist: WikiNetlist | undefined): WikiSource[
     const lib = key.slice(0, at);
     const name = key.slice(at + 1);
     if (/[/\\]|^\.\.?$/.test(lib)) continue; // a plain library name, never a path
-    const rel = libraryCellRel(ws, lib, cellFolder(name));
+    const rel = `libraries/${lib}/${cellFolder(name)}`;
     const k = join(ws, rel, "knowledge");
     if (!existsSync(k) || isLink(join(ws, rel))) continue;
     try {
@@ -278,8 +278,7 @@ function benchesOf(ws: string, rel: string, name: string, id?: string): { name: 
       const fm = parseFrontMatter(readme).fm;
       const tests = [...(Array.isArray(fm.tests) ? (fm.tests as unknown[]).map(String) : []), ...(testbenchFor(fm) ? [testbenchFor(fm)!] : [])];
       // `tests:` names a part by its cell id (migration v21 writes `parts-gl55-gl56`), its folder or its name (batch 38 trial: the id was missed).
-      const own = bareCellPath(rel);
-      if (tests.map(bareCellPath).some((t) => t === name || t === own || (id !== undefined && t === id) || t.endsWith(`/${name}`) || t.endsWith(`:${name}`))) out.push({ name: cellNameOf(c), dir: `libraries/${lib}/${c}` });
+      if (tests.some((t) => t === name || t === rel || (id !== undefined && t === id) || t.endsWith(`/${name}`) || t.endsWith(`:${name}`))) out.push({ name: c, dir: `libraries/${lib}/${c}` });
     }
   }
   return out;
@@ -342,13 +341,9 @@ function liveWatch(ws: string, abs: string, src: WikiSource): string[] {
     const key = p.library ?? p.libId;
     const at = key.indexOf(":");
     if (at <= 0 || /[/\\]|^\.\.?$/.test(key.slice(0, at))) continue;
-    // Both names its folder can have (`X.cell`, and `X` from before Qixi Q0585): one that isn't there yet can come as either.
-    const cell = bareCellPath(libraryCellRel(ws, key.slice(0, at), cellFolder(key.slice(at + 1))));
-    for (const dir of [cellFolderOf(cell), cell]) {
-      const k = join(ws, dir, "knowledge");
-      out.add(k);
-      for (const f of KNOWLEDGE_FILES) out.add(join(k, f));
-    }
+    const k = join(ws, "libraries", key.slice(0, at), cellFolder(key.slice(at + 1)), "knowledge");
+    out.add(k);
+    for (const f of KNOWLEDGE_FILES) out.add(join(k, f));
   }
   const runs = join(abs, "views", "simulation", "runs");
   const used = new Set<string>();

@@ -97,7 +97,7 @@ describe("workbench tabs (D0088)", () => {
     const human = await connect(ben);
     await human.call("cell.open", { id: "fixture/rc_filter" });
     await human.call("cell.export", {}); // makes the design folder
-    const dir = join(process.env.ZHINU_KB!, "projects", "rc_filter.cell", "views", "schematic", "datasheets") /* the design folder (Qixi Q0008) */;
+    const dir = join(process.env.ZHINU_KB!, "projects", "rc_filter", "rc_filter", "views", "schematic", "datasheets") /* the design folder (Qixi Q0008) */;
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "r.pdf"), PDF);
     expect(Buffer.from((await human.call("files.readBytes", { root: "design", path: "datasheets/r.pdf" })).base64, "base64").toString()).toBe(PDF);

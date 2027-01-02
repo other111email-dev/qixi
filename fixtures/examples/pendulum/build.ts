@@ -4,7 +4,7 @@
  *
  *   node fixtures/examples/pendulum/build.ts
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,7 +13,6 @@ import { newKbFiles } from "../../../packages/kb/src/index.ts";
 import { niulangAddon } from "../../../packages/kb-niulang/src/session-addon.ts";
 import { serverEngine } from "../../../packages/niulang-engine/src/index.ts";
 import { serve } from "../../../packages/server/src/index.ts";
-import { copyProject } from "../copy-project.ts";
 
 const ID = "pendulum", out = join(import.meta.dirname, "project");
 const tmp = ["kb", "cfg", "cache"].map((n) => mkdtempSync(join(tmpdir(), `qixi-example-${n}-`)));
@@ -55,7 +54,8 @@ console.log(v.text);
 if (v.job) throw new Error(v.job.error);
 const dir = join(tmp[0]!, "projects", ID);
 if (!existsSync(dir)) throw new Error(`the cell isn't at projects/${ID} (${readdirSync(join(tmp[0]!, "projects")).join(", ")})`);
-copyProject(dir, out);
+rmSync(out, { recursive: true, force: true });
+cpSync(dir, out, { recursive: true });
 rmSync(join(out, ID, "views/assembly/derived"), { recursive: true, force: true }); // whoever adds it presses Run
 for (const f of readdirSync(out, { recursive: true, withFileTypes: true })) if (f.isFile() && readFileSync(join(f.parentPath, f.name), "latin1").includes(homedir())) throw new Error(`${f.name} names this computer's home folder: don't commit it`);
 s.close();

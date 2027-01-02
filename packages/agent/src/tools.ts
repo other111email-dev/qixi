@@ -681,7 +681,7 @@ export const TOOLS: ToolDef[] = [
     // The projects too (batch 32 g5), so create_cell can put a task's cells in one.
     const projects = await ctx.call("projects.list", {}).catch(() => [] as ProjectInfo[]);
     const mine = projectOfCell(st?.designId, projects);
-    return [`Open now: ${st?.designId ?? "(none)"}${mine && !projects.find((p) => p.folder === mine)?.lone ? ` (project ${mine})` : ""}`, ...list.map((d) => `${d.id}  ${d.label}`), ...(projects.some((p) => !p.lone) ? [`Projects: ${projects.filter((p) => !p.lone).map((p) => `${p.folder}${p.title && p.title !== p.folder ? ` (${p.title})` : ""}: ${p.items.join(", ")}`).join("; ")}`] : [])].join("\n");
+    return [`Open now: ${st?.designId ?? "(none)"}${mine ? ` (project ${mine})` : ""}`, ...list.map((d) => `${d.id}  ${d.label}`), ...(projects.length ? [`Projects: ${projects.map((p) => `${p.folder}${p.title && p.title !== p.folder ? ` (${p.title})` : ""}: ${p.items.join(", ")}`).join("; ")}`] : [])].join("\n");
   }),
 
   tool("open_cell", "Open a cell to work on: in the user's window you work with, when one has a cell open (their other windows keep their own cells), else for you alone; the answer says which. A cell with only a 3D shape is shown in 3D in the person's window. Use an id from list_cells.", { id: z.string() }, async ({ id }, ctx) => {
@@ -701,7 +701,7 @@ export const TOOLS: ToolDef[] = [
     "Start a new, empty cell (no type: any can hold a schematic, a layout and 3D) and open it in the user's window you work with; the answer says when they don't see it yet. Name it the way the person said. Cells made for one task go in ONE project named for the task (\"Y harness demo\": its boards, cables and system cell), never one project per cell: give `project` on the first cell (an existing project's folder, or a new name), and the same on the next. With no `project` it goes in the open cell's project: only when it belongs to that task; say which project you used. A cell unrelated to the open one gets `project` with a new name. A cell is for everybody: when one in the project has the name this is refused and says whose it is; ask the person whether they mean that one (open_cell) or another name, and never pick a name like amp-2 for them. When you draw its circuit, name every net that carries a signal or a supply by its function (vin, vout, fb, clk, v3v3) with add_label, never left as Net-(…) (D0502).",
     {
       name: z.string(),
-      project: z.string().optional().describe('The project to put it in: an existing project\'s folder (list_cells lists them), or a new project\'s name ("Y harness demo"), made now and shared by later calls with the same name; "robot/boards" for a folder in one. Leave out to use the open cell\'s project.'),
+      project: z.string().optional().describe('The project to put it in: an existing project\'s folder (list_cells lists them), or a new project\'s name ("Y harness demo"), made now and shared by later calls with the same name. Leave out to use the open cell\'s project.'),
       library: z.string().optional().describe("Instead of a project: make it inside this knowledge base library (libraries/<library>/, D0514), e.g. a reusable circuit kept with the parts. A library part's bench: use make_testbench, which names it <part>-tb-<test>"),
     },
     async ({ name, project, library }, ctx) => {
@@ -715,10 +715,10 @@ export const TOOLS: ToolDef[] = [
       const before = await ctx.call("projects.list", {}).catch(() => [] as ProjectInfo[]);
       const st = await ctx.call("state.get", {}).catch(() => undefined);
       const asked = project?.trim();
-      const exact = asked ? before.find((p) => !p.lone && (p.folder === asked || p.title === asked))?.folder : undefined;
+      const exact = asked ? before.find((p) => p.folder === asked || p.title === asked)?.folder : undefined;
       // A new name whose folder slug is an existing project's joins that project (the "next calls with the same name" rule);
       // the answer says so plainly, so an agent that meant a new project notices (batch 32 review, Y finding 1).
-      const bySlug = asked && !exact ? before.find((p) => !p.lone && p.folder === cellFolderName(asked))?.folder : undefined;
+      const bySlug = asked && !exact ? before.find((p) => p.folder === cellFolderName(asked))?.folder : undefined;
       const existing = exact ?? bySlug;
       const openProject = asked ? undefined : projectForNew(st?.designId, before);
       const target = existing ?? asked ?? openProject;
@@ -726,14 +726,14 @@ export const TOOLS: ToolDef[] = [
       await ctx.reload?.();
       const after = await ctx.call("projects.list", {}).catch(() => [] as ProjectInfo[]);
       const inProject = projectOfCell(r.designId, after);
-      const made = after.find((p) => p.folder === inProject), title = made?.title;
+      const title = after.find((p) => p.folder === inProject)?.title;
       const where = !inProject
         ? ""
         : existing || openProject
           ? ` in project ${inProject}${title && title !== inProject ? ` (${title})` : ""}${openProject ? ", the open cell's project" : ""}${bySlug ? `. "${asked}" names the existing project ${bySlug}, so the cell joined it; for a separate project, give a name that differs` : ""}`
           : asked
             ? ` in a new project ${inProject}; give project "${inProject}" to the next cells of this task`
-            : `, straight under projects/ (no cell of theirs was open in a project). For more cells of one task, give them all one \`project\` name`;
+            : ` in a new project ${inProject} of its own (no cell of theirs was open in a project). For more cells of this task, give project "${inProject}"`;
       return `Created${r.shown?.window === false ? "" : " and opened"} "${name}" (${r.designId})${where}. It's empty: place parts with place_part / place_array.${notShown(r.shown, name)}${alsoText(r)}`;
     },
   ),
@@ -1119,7 +1119,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "highlight",
-    `Highlight parts, pins or nets for the user, optionally with a short note. Or point at a control of Qixi itself, by its name: control "Files", with window "Simulation" when it is in one, rings that button, menu or field in the person's page, at any size and on a phone, and opens the menu or brings forward the window it is behind. It never presses it: ask the person to. Your text shows beside buttons of the bar only, so say in the chat what the others are for. It needs no open cell, goes when the person clicks it or after a minute, and the next one replaces it; clear_my_overlays takes it away. If nothing has that name you are told what is there. ${REMOVING}`,
+    `Highlight parts, pins or nets for the user, optionally with a short note. Or point at a control of Qixi itself, by its name: control "Files", with window "Simulation" when it is in one, rings that button, menu or field in the person's page, at any size and on a phone, and opens the menu or brings forward the window it is behind. It never presses it: ask the person to. Your text shows beside buttons of the bar only, so say in the chat what the others are for. It needs no open cell, goes when the person clicks it or after a minute, and the next one replaces it; clear_my_overlays takes it away. If nothing has that name you are told what is there, which windows are open and which are tabs of one window. ${REMOVING}`,
     { targets: z.array(z.string()).optional().describe("Parts, pins or nets"), control: z.string().max(100).optional().describe("Instead of targets: the name on a button, menu or field, as the person sees it"), window: z.string().max(100).optional().describe('With control: the title of the window it is in, or "bar"'), text: z.string().optional(), color: Color, lifetime: Lifetime, group: z.string().optional().describe(`Default "note:<first target>"`), why: z.string().optional() },
     async ({ targets, control, window, text: note, color, lifetime, group, why }, ctx) => {
       if (control) return pointAt(ctx, { control, ...(window ? { window } : {}), ...(note ? { text: note } : {}) });

@@ -14,7 +14,7 @@ import { e2eTmp } from "../run-tmp.ts";
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1;
 const BASE = `http://localhost:${PORT}`;
 const REPO = join(import.meta.dirname, "../../..");
-const CELL = "knob-dimmer", FILE = "projects/knob-dimmer.cell/views/code/knob-dimmer/knob-dimmer.ino";
+const CELL = "knob-dimmer", FILE = "projects/knob-dimmer/knob-dimmer/views/code/knob-dimmer/knob-dimmer.ino";
 let server: ChildProcess | undefined, tmp = "", kb = "";
 
 /**

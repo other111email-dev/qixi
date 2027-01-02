@@ -32,7 +32,7 @@ test("scan, /bringup in the chat with no model: two steps pass, one fails into t
     text: part("J1", "Conn") + part("U1", "AMS1117-3.3") + part("C2", "10u") + part("Y1", "8MHz Crystal") + part("U2", "MCU") + part("R1", "10k")
       + net("+5V", "J1-1", "U1-3") + net("+3V3", "U1-2", "C2-1", "U2-1", "R1-1") + net("GND", "J1-2", "U1-1", "C2-2", "U2-2") + net("NRST", "R1-2", "U2-3") + net("XIN", "Y1-1", "U2-4") + net("XOUT", "Y1-2", "U2-5"),
   });
-  const item = `projects/${name}.cell/views/schematic`;
+  const item = `projects/${name}/${name}/hardware`;
   const serial = `RB-${name.slice(8).toUpperCase()}`; // its own, so the spec runs again on the same server
   await c.call("units.create", { type: "board", serial, item });
   const lib = boardLibrary("hand");
