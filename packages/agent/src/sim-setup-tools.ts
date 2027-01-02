@@ -5,7 +5,7 @@
  * Everything goes through the sim.setup.* / sim.runs.* / sim.testbench.* methods the window uses too (D0004), so
  * the agent's setup and the person's are the same thing.
  */
-import { simulationsOff, describeSpec, formatSi, type ResultsTable, type SetupOp, type SimSetup, type SimRunSummary } from "@zhinu/core";
+import { simulationsOff, limitLines, describeSpec, formatSi, type ResultsTable, type SetupOp, type SimSetup, type SimRunSummary } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
@@ -102,6 +102,7 @@ export const SIM_SETUP_TOOLS: ToolDef[] = [
       mode: z.enum(["single", "sweeps"]).optional().describe("Override the setup's mode for this run"),
       jobs: z.number().int().min(1).max(8).optional(),
       wait: z.boolean().default(true),
+      past_limits: z.boolean().optional().describe("Every run is compared with the absolute maximum ratings in each part's datasheet record, and its results stop at the first limit passed. true: keep the whole run, to see what else would be hit (what comes after the first is marked)"),
       fill: z.string().optional().describe("On a testbench (Qixi Q0045): the part that fills its slot for this run, a cell id or folder (a library part, or a project cell; it must be in the bench's tests: or match its fits:). Each run records it, so one bench keeps results for many parts side by side (library_view lists them under the part's Benches). A library bench run with a project cell is saved in that cell, never in the library"),
       entry: z.string().optional().describe("With fill: which of the part's model entries (default: its usable one)"),
       pins: z.record(z.string(), z.string()).optional().describe("With fill, a project cell drawn as a schematic: the slot's pin (number or name) → the cell's port (net name), when names differ"),
@@ -110,7 +111,7 @@ export const SIM_SETUP_TOOLS: ToolDef[] = [
       await needCell(ctx);
       const st = await ctx.call("sim.status", {});
       if (!st.available) return simulationsOff(st);
-      const r = await ctx.call("sim.setup.run", { ...(a.why ? { why: a.why } : {}), ...(a.name ? { name: a.name } : {}), ...(a.mode ? { mode: a.mode } : {}), ...(a.jobs ? { jobs: a.jobs } : {}), wait: a.wait, ...(a.fill ? { fill: a.fill } : {}), ...(a.entry ? { entry: a.entry } : {}), ...(a.pins ? { pins: a.pins } : {}) });
+      const r = await ctx.call("sim.setup.run", { ...(a.why ? { why: a.why } : {}), ...(a.name ? { name: a.name } : {}), ...(a.mode ? { mode: a.mode } : {}), ...(a.jobs ? { jobs: a.jobs } : {}), wait: a.wait, ...(a.past_limits ? { limits: "goOn" as const } : {}), ...(a.fill ? { fill: a.fill } : {}), ...(a.entry ? { entry: a.entry } : {}), ...(a.pins ? { pins: a.pins } : {}) });
       const slot = r.record.slot ? ` with ${r.record.slot.cell} in the slot (${r.record.slot.refs.join(", ")}, model ${r.record.slot.model})` : "";
       // Saved in a project cell (a library bench with a project's cell in its slot): not the open bench's run folder.
       if (r.path) return `Ran${slot}: ${r.points} point(s), saved in the project at ${r.path} [${r.record.state}${r.record.failed ? `, ${r.record.failed} failed` : ""}]; the library bench is untouched. Open it in Files or the Plot (Open…).`;
@@ -118,7 +119,7 @@ export const SIM_SETUP_TOOLS: ToolDef[] = [
       const g = await ctx.call("sim.runs.get", { dir: r.dir });
       const failedTests = g.results.flatMap((l) => Object.entries(l.tests).filter(([, t]) => t.state !== "done").map(([n, t]) => `point ${l.point} ${n}: ${t.error ?? t.state}`)).slice(0, 8);
       const outErrors = [...new Set(g.results.flatMap((l) => Object.entries(l.outputs).filter(([, o]) => o.error).map(([k, o]) => `${k}: ${o.error}`)))].slice(0, 6);
-      return [`${r.dir}: ${g.summary.label} [${g.summary.record.state}]`, g.table ? tableText(g.table) : "", failedTests.length ? `Failed:\n${failedTests.join("\n")}` : "", outErrors.length ? `Outputs without a value:\n${outErrors.join("\n")}` : "", `Waveforms: ${g.summary.raws.length} out.raw file(s), e.g. ${g.summary.raws[0]?.path ?? "none"}.`].filter(Boolean).join("\n");
+      return [`${r.dir}: ${g.summary.label} [${g.summary.record.state}]`, ...(g.summary.record.limits ? limitLines(g.summary.record.limits) : []), g.table ? tableText(g.table) : "", failedTests.length ? `Failed:\n${failedTests.join("\n")}` : "", outErrors.length ? `Outputs without a value:\n${outErrors.join("\n")}` : "", `Waveforms: ${g.summary.raws.length} out.raw file(s), e.g. ${g.summary.raws[0]?.path ?? "none"}.`].filter(Boolean).join("\n");
     },
   ),
   tool(
@@ -132,7 +133,7 @@ export const SIM_SETUP_TOOLS: ToolDef[] = [
       }
       const g = await ctx.call("sim.runs.get", { dir: a.dir });
       const pts = g.results.slice(0, 30).map((l) => `point ${l.point}${l.corner ? ` ${l.corner}` : ""} ${Object.entries(l.values).map(([k, v]) => `${k}=${v}`).join(" ")}: ${l.pass === false ? "FAIL" : l.pass ? "pass" : "—"} ${Object.entries(l.outputs).map(([k, o]) => `${k}=${o.value ?? o.error ?? "—"}`).join(" ")}`);
-      return [runLine(g.summary), g.summary.record.why ? `Why: ${g.summary.record.why}` : "", g.table ? tableText(g.table) : "", pts.join("\n"), g.results.length > 30 ? `… ${g.results.length - 30} more points` : ""].filter(Boolean).join("\n");
+      return [runLine(g.summary), ...(g.summary.record.limits ? limitLines(g.summary.record.limits) : []), g.summary.record.why ? `Why: ${g.summary.record.why}` : "", g.table ? tableText(g.table) : "", pts.join("\n"), g.results.length > 30 ? `… ${g.results.length - 30} more points` : ""].filter(Boolean).join("\n");
     },
   ),
   tool(
