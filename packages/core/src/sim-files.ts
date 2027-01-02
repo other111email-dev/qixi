@@ -534,7 +534,7 @@ export function buildRunDeck(
     out.push(
       "* ---- added by Zhinü: run the analyses and write the results to out.raw ----",
       ".control",
-      "set filetype=ascii",
+      "set filetype=binary",
       "set appendwrite",
       "set noaskquit",
       ...osdi,
@@ -543,7 +543,7 @@ export function buildRunDeck(
       ".endc",
     );
   } else {
-    // The file's own script runs as written; before it, ASCII output; after it, the last plot to out.raw unless the script writes it.
+    // The file's own script runs as written; before it, text output unless it says otherwise (what it writes may be for reading); after it, the last plot to out.raw unless the script writes it.
     const first = out.findIndex((l) => startsControl(l));
     out.splice(first, 0, "* ---- added by Zhinü: ASCII raw files ----", ".control", "set filetype=ascii", "set noaskquit", ...osdi, ".endc");
     if (!/\bout\.raw\b/i.test(simText)) out.push("* ---- added by Zhinü: the last result to out.raw ----", ".control", "write out.raw all", ...(opts.program ? ["quit"] : []), ".endc");

@@ -39,9 +39,10 @@ describe("the run deck", () => {
     expect(d.deck).toMatch(/^\* \.op {3}\(run from/m);
     expect(d.commands).toEqual([["alter R2 = 1k", "op"], ["alter R2 = 3k", "op"]]);
     expect(d.deck).toMatch(/write out\.raw all\n.*alter R2 = 3k/s);
+    expect(d.deck).toContain("set filetype=binary"); // D0587
     expect(d.deck.trimEnd().endsWith(".end")).toBe(true);
   });
-  it("a file's own .control runs as written, after Zhinü's ASCII setting", () => {
+  it("a file's own .control runs as written, after Zhinü's setting for text output", () => {
     const d = buildRunDeck(["Mine", ".include ../circuit.cir", ".control", "op", "print v(/OUT)", ".endc", ".end"].join("\n"), circuit);
     expect(d.ownControl).toBe(true);
     expect(d.commands).toEqual([]);

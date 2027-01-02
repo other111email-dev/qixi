@@ -17,7 +17,7 @@ process.env.ZHINU_KB = KB;
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
 process.env.ZHINU_FEATURES = "all";
 const FIX = join(import.meta.dirname, "../../../fixtures/kicad");
-const store = new AccessStore(), gate = new Gate({ store, server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, freeBytes: 1 } } });
+const store = new AccessStore(), gate = new Gate({ store, server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, freeBytes: 1 }, rulesLater: true } });
 let http: Server;
 const open: SessionClient[] = [];
 const human = (id: string): Actor => ({ kind: "human", id });

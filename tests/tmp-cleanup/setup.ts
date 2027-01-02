@@ -9,6 +9,10 @@ import { afterAll } from "vitest";
 import { cleanupTmp, installTmpTracking, KEEP_ENV } from "./track.ts";
 import { isolateKicadConfig } from "./kicad-config.ts";
 
+// Nobody in a test is asked to agree to the rules before Qixi opens (Q0590), unless the test is about that: it takes this away.
+// A gate for server mode asks all the same: `rulesLater: true` in what it is given.
+process.env["QIXI_RULES"] ??= "later";
+
 // Made before tracking starts: it is removed below, and isn't one of the file's own folders to keep or report.
 const restoreKicadConfig = isolateKicadConfig();
 installTmpTracking();

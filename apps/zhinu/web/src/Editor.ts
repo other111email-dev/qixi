@@ -211,6 +211,8 @@ interface Options {
   redraw?(): void;
   /** Explode or collapse the sub-sheet box at `at` (sheet mm) or the selected one (D0187). */
   explodeSheet?(at?: Point): void;
+  /** Light the net under the pointer, or start clicking nets (D0586). */
+  highlightNet?(): void;
   /** The window is view only (batch 28 e3, D0488). */
   viewOnly?: boolean;
   /** Other people are on this cell (D0524): a drop says where its parts were picked up. */
@@ -1040,6 +1042,8 @@ export function useEditor(o: Options) {
       else if (mode.kind !== "select") setMode({ kind: "select" });
       else o.select(undefined);
     },
+    /** Back to Select, whatever is in hand (D0586). */
+    release: () => setMode({ kind: "select" }),
     startLabel: (text: string, labelKind: LabelKind) => setMode({ kind: "label", text, labelKind }),
     startPlace: (lib: LibSymbol, kicad?: string, cell?: PlaceCell) => setMode({ kind: "place", lib, ...(kicad ? { kicad } : {}), ...(cell ? { cell } : {}), rotation: 0, mirror: null }),
   };
@@ -1058,6 +1062,7 @@ export function useEditor(o: Options) {
     if (action === "erc") return o.erc(), true;
     if (action === "ink") return o.ink?.(), true;
     if (action === "find") return o.find?.(), true;
+    if (action === "highlightNet") return o.highlightNet?.(), true;
     if (action === "explodeSheet") return o.explodeSheet?.(lastCursor.current), true;
     if (action === "bom") return o.bom(), true;
     if (action === "reimportKicad") return o.reimportKicad(), true;

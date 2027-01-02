@@ -1,5 +1,5 @@
 /**
- * What people here said once (Qixi Q0420): OK to the rules, OK to each AI service their chats go to, and whom they blocked.
+ * What people here said once (Qixi Q0420): that they agree to the rules (Q0590), OK to each AI service their chats go to, and whom they blocked.
  * `<config>/safety.json` (0600), where people sign in beside `access.json`; on a server with several knowledge bases that
  * is the front's folder, and a process knows only what the front tells it of the people in it (`SafetyOfKb`).
  *
@@ -99,6 +99,10 @@ export class SafetyStore {
   /** The rules as they are now. */
   accepted(w: Whose): boolean {
     return (this.of(w)?.rules?.version ?? 0) >= RULES_VERSION;
+  }
+  /** They agreed once, maybe to older ones. */
+  agreedBefore(w: Whose): boolean {
+    return !!this.of(w)?.rules;
   }
   accept(w: Whose): void {
     this.write(w, (p) => void (p.rules = { at: new Date(this.now()).toISOString(), version: RULES_VERSION }));

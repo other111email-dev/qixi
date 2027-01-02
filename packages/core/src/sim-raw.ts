@@ -70,7 +70,7 @@ export function readRaw(text: string, onlyHeader = false, said?: string[]): RawP
     next();
     const nVars = Number(header["no. variables"]);
     const nPoints = Number(header["no. points"]);
-    if (!Number.isFinite(nVars) || !Number.isFinite(nPoints)) throw new Error("Not an ngspice raw file (no variable or point count)");
+    if (!Number.isFinite(nVars) || !Number.isFinite(nPoints)) throw new Error("This isn't a simulation's waveform file (it doesn't say how many signals and points it has)");
     const complex = /complex/i.test(header["flags"] ?? "");
     const vectors: RawVector[] = [];
     let k = 0;
@@ -78,7 +78,7 @@ export function readRaw(text: string, onlyHeader = false, said?: string[]): RawP
       if (k >= RAW_MAX.vectors || all + k >= RAW_MAX.allVectors) {
         const why = k >= RAW_MAX.vectors ? `a plot has more than ${RAW_MAX.vectors} signals` : `its plots have more than ${RAW_MAX.allVectors} signals together`;
         // A binary file is somebody's own, opened to look at; and what follows can't be found without this one's size.
-        if (onlyHeader) throw new Error(`The raw file is more than Qixi reads: ${why}`);
+        if (onlyHeader) throw new Error(`The file is more than Qixi reads: ${why}`);
         said?.push(`${why}, so only the ${plots.length} before were read`);
         return plots;
       }

@@ -13,6 +13,7 @@
  * open, so ↑↓ Enter Esc work wherever the focus is (Ben, 2026-11-28: "↑↓ Enter doesn't work for me").
  * Styles: the shared `.help` dialog and `.find-command-row` in @qixi/ui style.css.
  */
+import { said } from "@zhinu/core/words";
 import { type ActionTable, comboOf, rebindIn, showCombo } from "@zhinu/core";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type CommandDef, commands, currentSituation, searchCommands, useCommandsVersion } from "../commands/registry.ts";
@@ -61,7 +62,7 @@ export function HotkeyTable(p: Pick<HotkeyIndexProps, "table" | "keymap" | "over
       <tbody>
         {Object.keys(p.table).map((id) => (
           <tr key={id} data-action={id}>
-            <td>{p.table[id]!.label}</td>
+            <td>{said(p.table[id]!.label)}</td>
             <td><KeyButton id={id} keymap={p.keymap} listening={listening} onListen={setListening} /></td>
           </tr>
         ))}
@@ -85,7 +86,7 @@ function useRebind(p: Pick<HotkeyIndexProps, "table" | "overrides" | "onRebind">
       const combo = comboOf(e);
       const r = rebindIn(p.table, p.overrides, listening, [combo]);
       p.onRebind(r.overrides as Record<string, string[]>);
-      p.onNote?.(`${p.table[listening]!.label}: ${showCombo(combo)}${r.moved.length ? ` (taken from ${r.moved.map((m) => p.table[m.action]!.label).join(", ")})` : ""}`);
+      p.onNote?.(`${said(p.table[listening]!.label)}: ${showCombo(combo)}${r.moved.length ? ` (taken from ${r.moved.map((m) => said(p.table[m.action]!.label)).join(", ")})` : ""}`);
       setListening(undefined);
     };
     window.addEventListener("keydown", on, true);
@@ -135,7 +136,7 @@ export function indexRows(q: string, table: ActionTable, list: CommandDef[], her
   const keyOnly = new Set(p.keyOnly ?? ["help", "talk"]);
   // The table's actions no command does, as commands of their own (so the same search finds them).
   const own: CommandDef[] = Object.keys(table).filter((a) => !byAction.has(a)).map((a) => ({
-    id: `keys.${a}`, title: table[a]!.label, where: p.appName ?? "Keys", action: a,
+    id: `keys.${a}`, title: said(table[a]!.label), where: p.appName ?? "Keys", action: a,
     run: () => (!keyOnly.has(a) && p.runAction ? p.runAction(a) : undefined),
   }));
   const all = [...list, ...own];

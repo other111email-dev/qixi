@@ -1,5 +1,14 @@
 # Release notes
 
+**Use at your own risk:**
+
+- Qixi is free and comes as it is, without any warranty. It can have faults, lose data or stop.
+- Parts, models, checks and AI answers can be wrong. **Check your design yourself before you build, power or sell it,** above all where somebody could get hurt.
+- Whoever makes Qixi isn't liable for any damage from using it.
+- What you make stays yours.
+
+Sections 15 and 16 of the [licence](LICENSE) say what holds for warranty and liability in full.
+
 ## 0.2.0-beta.2 (a security fix, and a lot more to design with)
 
 **If you use 0.2.0-beta.1, please update.** It has a security hole in simulation, closed here. Download the new Setup and choose **Upgrade**: your designs, settings and AI connections stay.

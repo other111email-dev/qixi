@@ -14,7 +14,7 @@ import { AccessStore, DEVICE_DAYS, IDLE_DAYS, MAX_ACCOUNT_DEVICES } from "./stor
 
 const DAY = 86400_000, IDLE = (IDLE_DAYS + 1) * DAY;
 const OWN = { service: "google", sub: "mei" } as const, FOREIGN = { service: "github", sub: "stranger" } as const;
-const server = { origin: "https://q.example.com", host: "q.example.com", limits: DEFAULT_LIMITS };
+const server = { origin: "https://q.example.com", host: "q.example.com", limits: DEFAULT_LIMITS, rulesLater: true as const };
 
 /** Mei, whose links an admin makes; `link` is as good as the admin's own hand. */
 function set(level: AccessLevel = "editor") {

@@ -1,5 +1,6 @@
 /** The menu of the round button at the top right (AccountButton.tsx, Qixi Q0291). */
 import { type AccessMe, kbPrefix } from "@zhinu/core";
+import { LANGUAGES } from "@zhinu/core/words";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { openAccount } from "../account/account-open.ts";
 import { accountText } from "../settings/account-text.ts";
@@ -8,6 +9,7 @@ import { signOut } from "../settings/sign-out.ts";
 import { onQixisComputer } from "../this-computer.ts";
 import type { ShellAccount } from "./AccountButton.tsx";
 import { Face } from "./Face.tsx";
+import { chooseLanguage, wayOut } from "./language.tsx";
 
 /** How this browser is known here. */
 function signedIn(me: AccessMe | undefined): string {
@@ -18,6 +20,7 @@ function signedIn(me: AccessMe | undefined): string {
 
 export function AccountMenu({ account, me, name, leaves, close }: { account: ShellAccount; me: AccessMe | undefined; name: string; leaves?: { out: boolean; open(): void } | undefined; close(): void }) {
   const owner = (me?.level ?? "owner") === "owner", [error, setError] = useState(""), [going, setGoing] = useState(false), list = useRef<HTMLDivElement>(null);
+  const other = wayOut();
   const device = me?.via === "device" && !me.device?.startsWith("app-");
   useEffect(() => list.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus(), []);
   const keys = (e: KeyboardEvent) => {
@@ -43,6 +46,7 @@ export function AccountMenu({ account, me, name, leaves, close }: { account: She
         {row("Your account…", () => openAccount())}
         {row("Your AIs…", () => openAccount("ais"))}
         {kbPrefix() !== "" && row("Your knowledge bases…", () => openAccount("kbs"))}
+        {other && row(LANGUAGES[other], () => void chooseLanguage(other))}
         {leaves && owner && <><hr />{row(onQixisComputer() ? "What leaves this computer…" : "What leaves this server…", leaves.open, leaves.out ? "Something does now" : "Nothing does now")}</>}
         {device && <><hr /><button type="button" role="menuitem" disabled={going} onClick={leave}>Sign out{comeBack(me) && <small className="muted">{comeBack(me)}</small>}</button></>}
       </div>

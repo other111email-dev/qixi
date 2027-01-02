@@ -17,8 +17,8 @@ export interface PythonHost {
   runner(): PythonRunner;
   /** The open design, if any (its simulation runs). */
   project(): Project | undefined;
-  /** A plot file of the knowledge base (D0505): its plot `plot`, named by its run folder (run.json, deck.cir). */
-  plotOfFile?(file: string, plot: number): Promise<PlotData>;
+  /** A plot file of the knowledge base (D0505): its plot `plot`, named by its run folder (run.json, deck.cir); only the signals `pick` names come with values (D0587). */
+  plotOfFile?(file: string, plot: number, pick: (p: PlotData) => string[]): Promise<PlotData>;
   /** Settings → Python of the person a request is for (the person, or the one an agent acts for), read per request. */
   prefsOf(actor: Actor): PythonPrefs;
 }
@@ -31,11 +31,14 @@ export function runPlotOf(p: Project, run: string, plot: number): { uuid: string
   return r && pl ? { uuid: r.uuid, plot: pl } : undefined;
 }
 
+function fits(n: number) {
+  if (n > MAX_POINTS) throw new Error(`That's ${n.toLocaleString("en")} numbers to send to Python (at most ${MAX_POINTS.toLocaleString("en")}): name the signals the script reads, V("OUT"), instead of reading them all`);
+}
+
 /** The request for a script on a plot: only the signals it names (all when it names them dynamically). */
 export function requestFor(code: string, plot: Pick<PlotData, "x"> & { traces: (PlotData["traces"][number] & { aliases?: string[] })[] }): ComputeRequest {
   const traces = pickSignals(code, plot.traces);
-  const n = plot.x.values.length + traces.reduce((k, t) => k + t.y.length + (t.x?.length ?? 0), 0);
-  if (n > MAX_POINTS) throw new Error(`That's ${n.toLocaleString("en")} numbers to send to Python (at most ${MAX_POINTS.toLocaleString("en")}): name the signals the script reads, V("OUT"), instead of reading them all`);
+  fits(plot.x.values.length + traces.reduce((k, t) => k + t.y.length + (t.x?.length ?? 0), 0));
   return {
     code, x: plot.x.values, xName: plot.x.name, ...(plot.x.unit ? { xUnit: plot.x.unit } : {}),
     signals: traces.map((t) => ({ name: t.name, ...(t.unit ? { unit: t.unit } : {}), y: t.y, ...(t.x ? { x: t.x } : {}), ...(t.aliases ? { aliases: t.aliases } : {}) })),
@@ -61,7 +64,11 @@ export function pythonHandlers(host: PythonHost): Handlers {
         req = requestFor(p.code, { x: { name: p.data.xName ?? "x", ...(p.data.xUnit ? { unit: p.data.xUnit } : {}), values: p.data.x }, traces: p.data.signals.map((s) => ({ name: String(s.name), ...(s.unit ? { unit: s.unit } : {}), y: s.y, ...(s.x ? { x: s.x } : {}), ...(s.aliases ? { aliases: s.aliases } : {}) })) });
       } else if (p.file) {
         if (!host.plotOfFile) throw new Error("This server can't read plot files for Python");
-        req = requestFor(p.code, await host.plotOfFile(p.file, p.plot ?? 0));
+        req = requestFor(p.code, await host.plotOfFile(p.file, p.plot ?? 0, (all) => {
+          const names = pickSignals(p.code, all.traces).map((t) => t.name);
+          fits((names.length + 1) * all.x.values.length);
+          return names;
+        }));
       } else {
         const proj = host.project();
         if (!proj) throw new Error("No cell is open, so there's no simulation run to read: open one, or send data");

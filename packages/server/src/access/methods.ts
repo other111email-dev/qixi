@@ -28,8 +28,8 @@ export const METHOD_ACCESS = {
   "access.me": "viewer", "access.signOut": "viewer", "access.unlink": "viewer", "access.signOutOwn": "viewer", "access.accountMine": "viewer", // their own account; anybody's is the owner's (the handler checks)
   "access.list": "owner", "access.invite": "owner", "access.cancelInvite": "owner", "access.removeDevice": "owner", "access.setLevel": "owner", "access.removePerson": "owner", "access.signOutPerson": "owner", "access.phone": "owner",
   "access.asking": "owner", "access.letIn": "owner", "access.linkAsked": "owner", "access.refuse": "owner", "access.stopAnyone": "owner", "access.bringing": "owner", // who asks to join (Q0110)
-  // One's own OK to the rules and to an AI, whom one blocked, and reports (Q0420): a person's alone, by the handlers.
-  "safety.mine": "viewer", "safety.rules": "viewer", "safety.ai.ok": "viewer", "safety.ai.withdraw": "viewer", "safety.block": "viewer", "safety.unblock": "viewer",
+  // One's own OK to an AI, whom one blocked, and reports (Q0420): a person's alone, by the handlers.
+  "safety.mine": "viewer", "safety.ai.ok": "viewer", "safety.ai.withdraw": "viewer", "safety.block": "viewer", "safety.unblock": "viewer",
   "report.preview": "viewer", "report.send": "viewer", "report.list": "owner", "report.file": "owner", "report.done": "owner", "report.remove": "owner",
   // The server's backups (Q0065): they hold keys and sign-in data. Agents are refused in the handlers.
   "backups.list": "owner", "backups.make": "owner", "backups.download": "owner",
@@ -72,7 +72,7 @@ export const METHOD_ACCESS = {
   "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.bom": "viewer", "view.setLocal": "viewer", "view.point": "viewer", "view.pointed": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
   "steps.resolve": "viewer", "steps.get": "viewer", "steps.show": "editor", "steps.clear": "editor",
   "plot.windows": "viewer", "plot.names": "viewer", "plot.runFile": "viewer", "plot.why": "viewer",
-  "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer",
+  "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer", "plot.run.open": "viewer", "plot.run.columns": "viewer",
 
   // Whose AI people use (ai/host.ts): the owner's list, keys and limits; everyone's own choice and keys. People only, by the handlers.
   "ai.state": "owner", "ai.offered": "owner", "ai.key.save": "owner", "ai.key.remove": "owner", "ai.model.save": "owner", "ai.model.remove": "owner", "ai.model.limits": "owner", "ai.person": "owner", "ai.more": "owner", "ai.off": "owner",
@@ -252,6 +252,8 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   "files.write": readable,
   "files.fabView": (p, c) => readable({ ...p, root: "design" }, c),
   "plot.big.open": (p, c) => plotFile(p["fileId"], c),
+  "plot.run.open": (p, c) => plotFile(p["fileId"], c),
+  "plot.run.columns": (p, c) => plotFile(p["fileId"], c),
   "plot.why": (p, c) => plotFile(p["fileId"], c),
   "plot.names": (p, c) => plotFile(p["file"], c),
   "cell.importNetlist": without("path", "Reading a file from the server's disk"),

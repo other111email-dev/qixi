@@ -57,8 +57,10 @@ export interface RecentRun {
   scratch: boolean;
   /** Its plottable files (out.raw, .csv), relative to the knowledge base; the first is the one a click opens. */
   files: string[];
-  /** The run failed (its record says why). */
+  /** The run failed: its record's words, or its points' when every one of them failed (D0587). */
   error?: string;
+  /** Why it isn't a plain finished run, in a few words for the list: "stopped after 60 s", "still running". Additive (D0587). */
+  why?: string;
   /** Points with a failed test or spec (run.json format 2, Q0016). */
   failed?: number;
   /** The cell's config it ran (Qixi Q0022), when the run says; absent: As drawn. Additive (b16, D0513). */

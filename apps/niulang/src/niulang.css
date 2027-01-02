@@ -7,6 +7,8 @@
 .nl-side p { margin: 4px 0 8px; }
 .nl-view { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .nl-canvas { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+/* The others' pointers (Qixi Q0584): over the 3D's canvas, which is put in after them, and under the cards. */
+.nl-canvas > .people-layer { z-index: 5; }
 .nl-small { font-size: 11px; margin-top: 2px; }
 .nl-spacer, .nl-right { margin-left: auto !important; }
 /* Niulang's bar stays one line (batch 18 item 1, Niulang D0134): buttons keep their width and never wrap their

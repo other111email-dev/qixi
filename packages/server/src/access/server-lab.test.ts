@@ -22,7 +22,7 @@ const dayBytes = 40_000;
 
 let http: Server, c: SessionClient;
 beforeAll(async () => {
-  http = await serve(0, { fixtures: join(REPO, "fixtures/kicad") }, { server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, dayBytes, freeBytes: 1 } } });
+  http = await serve(0, { fixtures: join(REPO, "fixtures/kicad") }, { server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, dayBytes, freeBytes: 1 }, rulesLater: true } });
   const store = new AccessStore(), { token } = store.redeem(store.invite({ person: "Mei", level: "editor", by: "test" }).code, "")!;
   const headers = { host: "q.example", origin: "https://q.example", cookie: `__Host-qixi_device=${token}`, "x-forwarded-for": "203.0.113.9" };
   c = await connectSession(`ws://127.0.0.1:${(http.address() as AddressInfo).port}/rpc`, { kind: "human", id: "Mei" }, class extends WS {

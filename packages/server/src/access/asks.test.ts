@@ -33,7 +33,7 @@ beforeAll(async () => {
   for (const k of ["log", "warn", "error"] as const) vi.spyOn(console, k).mockImplementation((...a) => void said.push(a.join(" ")));
   there = await standInServices();
   const { Gate } = await import("./gate.ts");
-  const server = serverMode({ QIXI_SERVER: "1", QIXI_PUBLIC_URL: ORIGIN, ZHINU_KB: kb, ZHINU_CONFIG_DIR: cfg }, { uid: 1000 })!;
+  const server = serverMode({ QIXI_RULES: "later", QIXI_SERVER: "1", QIXI_PUBLIC_URL: ORIGIN, ZHINU_KB: kb, ZHINU_CONFIG_DIR: cfg }, { uid: 1000 })!;
   gate = new Gate({ store, server, endpoints: there.endpoints });
   http = await serveApp(0, dist, { fixtures: kb }, { signIn: true, gate });
   port = (http.address() as AddressInfo).port;
@@ -114,7 +114,7 @@ describe("off", () => {
     expect([s.asking(), s.asksWaiting(), existsSync(join(d, "asks.json"))]).toEqual([false, [], false]);
     store.setAsking(false);
     const strip = (x: string) => x.replace(/nonce="[^"]*"/g, "");
-    expect(strip((await new Browser().ask("/sign-in")).body)).toBe(strip(signInPage({ nonce: "", form: true, services: ["google", "github"] })));
+    expect(strip((await new Browser().ask("/sign-in")).body)).toBe(strip(signInPage({ nonce: "", form: true, services: ["google", "github"], rulesLater: true })));
     somebody();
     const b = new Browser(), r = await b.with();
     expect([r.status, [...b.jar]]).toEqual([403, []]);

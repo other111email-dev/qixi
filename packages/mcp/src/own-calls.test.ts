@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { type AccessLevel, type Actor, askedOf, type ChatEvent, connectSession, ROOM_LIMITS, ROOM_WATCH_SAYS as SAYS, RULES_VERSION, type SessionClient } from "@zhinu/core";
+import { type AccessLevel, type Actor, askedOf, type ChatEvent, connectSession, ROOM_LIMITS, ROOM_WATCH_SAYS as SAYS, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { STUB_KEY, stubAi } from "../../server/src/ai/stub.ts";
 import { saysOk } from "../../server/src/safety/says-ok.fixture.ts";
@@ -91,7 +91,6 @@ it("the first call asks for the OK that a room asks for, keeps nothing before it
   const asked = (p: Promise<unknown>) => p.then(() => undefined, askedOf), own = { ai: { name: "your own agent" } };
   for (const first of ["chat", "room"] as const) {
     const kim = await page(`Kim ${first}`, "editor");
-    await kim.call("safety.rules", { version: RULES_VERSION });
     const its = await program(kim, "Codex"), id = (await kim.call("rooms.own.programs", {})).programs[0]!.id;
     const chat = () => kim.call("chat.note", { text: "which pin?", program: { id, called: "Codex" } }), room = () => kim.call("rooms.write", { room: "general", text: "@my agent hello" });
     const no = await asked(chat());

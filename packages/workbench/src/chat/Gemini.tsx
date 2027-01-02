@@ -3,6 +3,7 @@
  * page, paste it here; the server tries it and picks the model. They stand in "Add an AI" (Q0320), which opens there again when somebody
  * comes back from Google's page and the phone has let go of Qixi's meanwhile.
  */
+import { t } from "@zhinu/core/words";
 import type { AiMine, SessionClient } from "@zhinu/core";
 import { APP_SHELL } from "@zhinu/core/get-app";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -101,7 +102,7 @@ export function SetUp({ client, mine, set, cancel, away }: { client: Client; min
         {slow && <p role="status">A new key can take a minute before Google knows it. Qixi keeps trying; you don't have to do anything.</p>}
         {error && <p className="error" role="alert">{error}</p>}
       </div>
-      <p className="muted">{keep ? `Your key is kept ${where} until you remove it${where === "on this computer" ? "" : "; whoever runs it could read it"}.` : `Your key is forgotten when ${where === "on this computer" ? "Qixi ends" : "you sign out"}.`}</p>
+      <p className="muted">{keep ? `Your key is kept ${where} until you remove it${where === t("on this computer") ? "" : "; whoever runs it could read it"}.` : `Your key is forgotten when ${where === t("on this computer") ? "Qixi ends" : "you sign out"}.`}</p>
       <details>
         <summary>More about the key</summary>
         <div className="chat-actions"><button type="button" className={`chip${keep ? " on" : ""}`} aria-pressed={keep} disabled={busy} onClick={() => setKeep(!keep)}>Remember the key for next time</button></div>

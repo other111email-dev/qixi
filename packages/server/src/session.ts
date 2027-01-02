@@ -40,7 +40,7 @@ import {
   designFilePlace,
   SCRATCH_SIM,
   runsOf,
-  plotFromRaw,
+  spiceNodeName,
   parsePlot,
   type PlotData,
   savedSheetFiles,
@@ -195,6 +195,7 @@ import { LAYOUT_EDIT_CAPABILITIES, LayoutEditor, layoutEditHandlers } from "./la
 import { DELETE_CAPABILITIES, deleteHandlers } from "./delete-host.ts";
 import { openDialogHandlers } from "./open-dialog-host.ts";
 import { moveToTrash, restoreTrash, whoOf } from "./trash.ts";
+import { type Erased, eraseOld } from "./trash-days.ts";
 import { POUR_CAPABILITIES, pourHandlers } from "./pour-host.ts";
 import { TOUCHUP_CAPABILITIES, touchupHandlers } from "./touchup-host.ts";
 import { poursStale, renamePours } from "./pour-state.ts";
@@ -250,11 +251,12 @@ import { chatsLeave, type LeftForGood } from "./leave-for-good.ts";
 import { cellLinks, type CellNow, changeIn } from "./tasks/cells.ts";
 import { Tasks } from "./tasks/tasks.ts";
 import { BigPlots } from "./plot-big.ts";
+import { type Naming, openRun, runColumns, runSignals } from "./plot-run.ts";
 import { diagnosisHandlers } from "./diagnosis.ts";
 import { deviceOf, isAgentBrowser, SessionMapHost } from "./session-map.ts";
 import { DEFAULT_CONFIG, type ModelAccess, probeOpenAICompat } from "@zhinu/agent";
 import { boardsOf, parseVerdict, quickNetlist, VERIFY_SYSTEM, verifyCandidates, verifyPrompt } from "@zhinu/core";
-import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, JLC_DRAWN_IN_PLACE, notesForExport, notesSummary } from "@zhinu/core";
+import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, NetlistCache, cellSymbolPins, type CommandCall, JLC_DRAWN_IN_PLACE, notesForExport, notesSummary } from "@zhinu/core";
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, type CellThere, type FileMap, cellFolderName, cellNameKey, filesHash, takenWords, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
@@ -807,6 +809,17 @@ export class Session {
     this.prefs.erase(named);
   }
   /**
+   * What was deleted 30 days ago goes for good (Q0590). For the front process alone, as `leaveForGood`. Refused where others are or were, whatever it was asked.
+   */
+  async eraseTrash(now: Date): Promise<Erased> {
+    if (!this.gate?.isPrivate()) throw new Error("Only in a private knowledge base is anything erased by time");
+    if (!this.workspace || !isKb(this.workspace)) return { erased: 0 };
+    this.flush();
+    const r = await eraseOld(this.workspace, now);
+    if (r.erased) this.broadcast("deleted", { paths: [], designs: [], restored: false, by: "Qixi" });
+    return r;
+  }
+  /**
    * A project to and from another knowledge base of this server (Q0118). For the front process alone, which has asked who
    * may: no session method leads here.
    */
@@ -1282,7 +1295,7 @@ export class Session {
       },
       tell: (room) => this.broadcast("rooms", { room }),
       called: (to, by, room, agent, from) => { if (to.person !== undefined) this.notices?.tell({ person: to.person, kind: agent ? "asks" : "called", ...(agent ? { what: "agent" as const } : {}), who: by, from: from.person ?? from.name, room }); },
-      accepted: (w) => !this.gate?.signIn || !!this.gate.server?.rulesLater || w.person === undefined || this.safety.accepted({ name: w.name, id: w.person }),
+      accepted: (w) => !this.gate?.signIn || this.gate.rulesLater || w.person === undefined || this.safety.accepted({ name: w.name, id: w.person }),
       agreed: (w, to) => this.safety.agreed(w.person === undefined ? { name: w.name } : { name: w.name, id: w.person }, to.id),
       wants: (w, to) => {
         const key = w.person ?? personKey(w.name), had = this.wanted.get(key) ?? new Map<string, AiAsk>(), told = this.wantedTold.get(key);
@@ -3104,30 +3117,45 @@ export class Session {
     throw new Error("Folders outside the knowledge base are for the person only: ask them to open it in Files (Add a folder…), or work in the knowledge base");
   }
 
-  /** A plot file of the knowledge base as plot data (D0505): an ngspice raw file named by its run folder, else a CSV / JSON. */
-  private async plotOfKbFile(file: string, plot: number): Promise<PlotData> {
+  /**
+   * A plot file of the knowledge base as plot data (D0505): an ngspice raw file named by its run folder, else a CSV / JSON.
+   * Of a run only the signals `pick` names are read (D0587); without it, and for the others, there are names and units.
+   */
+  private async plotOfKbFile(file: string, plot: number, pick?: (p: PlotData) => string[]): Promise<PlotData> {
     if (!this.workspace) throw new Error("No knowledge base folder");
     const rel = (kbPathOf(file) ?? file).replace(/^\/+/, "");
     const full = this.folderPath("kb", rel);
     if (/\.raw$/i.test(rel)) {
-      const dir = dirname(full);
-      const deck = existsSync(join(dir, "deck.cir")) ? readFileSync(join(dir, "deck.cir"), "utf8") : undefined;
-      // run.json is in the run folder (Q0016: above points/<n>/<test>/), read through M's paths (plotFileWhat).
-      const runDir = plotFileWhat(rel).runDir;
-      let nodes: Record<string, string> | undefined;
-      try {
-        nodes = (JSON.parse(readFileSync(runDir ? this.folderPath("kb", `${runDir}/run.json`) : join(dir, "run.json"), "utf8")) as { nodes?: Record<string, string> }).nodes;
-      } catch {
-        /* no run.json: the deck's own names */
-      }
-      // A run's digital nodes (D0510): ngspice's eprvcd output beside out.raw.
-      const vcd = existsSync(join(dir, DIGITAL_FILE)) ? readFileSync(join(dir, DIGITAL_FILE), "utf8") : undefined;
-      const plots = plotFromRaw(new Uint8Array(readFileSync(full)), { ...(deck ? { deck } : {}), ...(nodes ? { nodes } : {}), ...(vcd ? { vcd } : {}) });
-      const pl = plots[Math.min(plot, plots.length - 1)];
-      if (!pl) throw new Error(`No plot ${plot} in ${rel}`);
-      return pl;
+      const run = await runColumns(full, {
+        id: "record",
+        nodes: () => {
+          // run.json is in the run folder (Q0016: above points/<n>/<test>/), read through M's paths (plotFileWhat).
+          const runDir = plotFileWhat(rel).runDir;
+          try {
+            return (JSON.parse(readFileSync(runDir ? this.folderPath("kb", `${runDir}/run.json`) : join(dirname(full), "run.json"), "utf8")) as { nodes?: Record<string, string> }).nodes;
+          } catch {
+            return undefined; // no run.json: the deck's own names
+          }
+        },
+      });
+      const { plot: pl } = run.run.head(plot), names = pick?.(pl) ?? [];
+      if (!names.length) return pl;
+      const read = new Map((await run.columns(names, plot)).map((t) => [t.name, t]));
+      return { ...pl, traces: pl.traces.map((t) => read.get(t.name) ?? t) };
     }
     return parsePlot(readFileSync(full, "utf8"));
+  }
+
+  /** How a Plot window names a run's signals: by the run's own record, else its cell's nets (`plot.names`, D0505). */
+  private runNaming(fileId: string, client: Client & { actor: Actor }): Naming {
+    return {
+      id: "window",
+      nodes: async () => {
+        const kb = kbPathOf(fileId);
+        const n = kb ? await Promise.resolve(this.handlers["plot.names"]({ file: kb }, client)).catch(() => undefined) : undefined;
+        return n && (n.run?.nodes ?? Object.fromEntries(n.nets.map((net) => [net, spiceNodeName(net)])));
+      },
+    };
   }
 
   /** A Plot window's file id (D0464: disk:<root>:<path> or folder:<dir>:<path>) as a path on this machine. */
@@ -4007,7 +4035,7 @@ export class Session {
     const g = this.gate, on = !!g?.signIn && !!g.reports, people = () => (on ? g!.store.people().map(({ name, id }) => ({ name, id })) : []);
     return {
       safety: this.safety, ...(on ? { reports: g!.reports } : {}), named: (name) => (g?.signIn ? g.store.named(name) : { name }), people, here: people, kb: { id: "" },
-      admins: () => (on ? g!.store.people().filter((p) => p.level === "owner") : []), operator: g?.server?.operator, ...(g?.server?.rulesLater ? { rulesLater: true as const } : {}), rooms: (_kb, f) => f(this.discordRooms()), tell: (f) => this.notices?.tell(f),
+      admins: () => (on ? g!.store.people().filter((p) => p.level === "owner") : []), operator: g?.server?.operator, ...(g?.rulesLater ? { rulesLater: true as const } : {}), rooms: (_kb, f) => f(this.discordRooms()), tell: (f) => this.notices?.tell(f),
     };
   }
 
@@ -5502,14 +5530,17 @@ export class Session {
       return { text: readFileSync(full, "utf8") };
     },
     // Big plots (D0464): a file too big to send whole is summarised on the server and read by range.
-    "plot.big.open": async ({ fileId, title }, client) => {
-      const r = await this.bigPlots.open(this.plotFilePath(fileId, client.actor), client.id, title);
+    "plot.big.open": async ({ fileId, title, always }, client) => {
+      const r = await this.bigPlots.open(this.plotFilePath(fileId, client.actor), client.id, title, always);
       if (!this.clients.has(client.id)) this.bigPlots.closeOwner(client.id); // gone while the file's head was read
       return r;
     },
     "plot.big.info": ({ id }) => this.bigPlots.info(id),
     "plot.big.view": ({ id, x0, x1, columns, traces }) => this.bigPlots.view(id, x0, x1, columns, traces),
     "plot.big.close": ({ id }) => (this.bigPlots.close(id), null),
+    // A run by its signals (D0587): names first, then the ones a window shows.
+    "plot.run.open": ({ fileId, plot, title, beside }, client) => openRun(this.plotFilePath(fileId, client.actor), this.runNaming(fileId, client), { plot, title, beside }),
+    "plot.run.columns": ({ fileId, plot, rev, names, view, x }, client) => runSignals(this.plotFilePath(fileId, client.actor), this.runNaming(fileId, client), { plot, rev, names, ...(view ? { view } : {}), ...(x ? { x } : {}) }),
     "plot.why": async ({ fileId }, client) => {
       const why = await openWhyOfFile(this.plotFilePath(fileId, client.actor));
       return why ? { why } : {};
@@ -6230,6 +6261,7 @@ export class Session {
       },
       proposalsChanged: (pending) => this.broadcast("deleteProposals", { pending }),
       now: () => new Date().toISOString(),
+      erases: () => !!this.gate?.isPrivate(),
     }),
     // Copying a project to and from another Qixi as one file (Q0063): packages/server/src/project-copy/.
     ...projectCopyHandlers({
@@ -6618,7 +6650,7 @@ export class Session {
     // Computed traces in Python (D0503): the person's Python first, Pyodide the backup.
     ...pythonHandlers({
       runner: () => this.python,
-      plotOfFile: async (file, plot) => this.plotOfKbFile(file, plot),
+      plotOfFile: async (file, plot, pick) => this.plotOfKbFile(file, plot, pick),
       project: () => (this.design && this.engine ? this.engine.state : undefined),
       prefsOf: (a) => this.pythonPrefs(a),
     }),

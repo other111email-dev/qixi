@@ -62,13 +62,16 @@ export interface BoardMarker {
   polarity?: Polarity;
 }
 
+/** Where a pointer is on the board; `z` (3D): mm over the board's middle plane. */
+export type PointedAt = Point & { z?: number };
+
 /** What a custom overlay gets to draw with: board mm → screen px of the current view. */
 export interface OverlayView {
   mode: "2d" | "3d";
   /** Which side the camera looks at. */
   side: Side;
-  /** Screen px (relative to the overlay canvas) of a board point, or undefined when off screen / behind. */
-  project(p: Point, side?: Side): { x: number; y: number } | undefined;
+  /** Screen px (relative to the overlay canvas) of a board point, or undefined when off screen / behind. `z`: at that height, in 3D. */
+  project(p: Point, side?: Side, z?: number): { x: number; y: number } | undefined;
   /** Screen px of an anchor (pad centre or point). */
   anchor(a: BoardAnchor): { x: number; y: number } | undefined;
   /** Approximate px per mm at the board's centre. */
@@ -112,7 +115,7 @@ export function createBoardViewer(id: string) {
   let state: State = { serial: 0, highlight: [], markers: {}, overlays: [] };
   const subs = new Set<() => void>();
   const picks = new Set<(p: BoardPick) => void>();
-  const pointerFns = new Set<(p: Point | undefined) => void>();
+  const pointerFns = new Set<(p: PointedAt | undefined) => void>();
   const set = (patch: Partial<State>) => {
     state = { ...state, ...patch };
     for (const f of subs) f();
@@ -192,11 +195,11 @@ export function createBoardViewer(id: string) {
       return () => void picks.delete(fn);
     },
     /** The pointer over the 2D board (board mm), or undefined when it leaves; for the other people here (D0524). */
-    onPointer(fn: (p: Point | undefined) => void): () => void {
+    onPointer(fn: (p: PointedAt | undefined) => void): () => void {
       pointerFns.add(fn);
       return () => void pointerFns.delete(fn);
     },
-    emitPointer(p: Point | undefined) {
+    emitPointer(p: PointedAt | undefined) {
       for (const f of pointerFns) f(p);
     },
     /** Called by the views when something is clicked. */

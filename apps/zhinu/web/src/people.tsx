@@ -2,71 +2,15 @@
  * The other people on this cell (D0524): their selections and pointers over the schematic and the 2D layout, in one
  * colour each with their name. With nobody else here none of this draws, listens or sends anything.
  */
-import type { Events, PersonHere, PointerAt, SessionClient } from "@zhinu/core";
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import { PeopleHere, personColour } from "@qixi/workbench";
+import type { Events, PersonHere, SessionClient } from "@zhinu/core";
+import { type CSSProperties, useMemo } from "react";
+import { PeopleHere, personColour, PointerMark, usePointers } from "@qixi/workbench";
 import type { View } from "./draw.ts";
 import type { Located } from "./overlays.ts";
 
 type Pt = { x: number; y: number };
-type Pointer = { person: string; at: PointerAt };
 
 export const others = (people: PersonHere[]) => people.filter((p) => !p.you);
-
-/** How often a moving pointer is sent at most: 20 a second looks continuous and is far less than the browser's own rate. */
-const POINTER_MS = 50;
-
-/**
- * Send this window's pointer while others are here: at once, then at most every POINTER_MS with the newest place last.
- * `undefined`: it left the window.
- */
-export function usePointerOut(client: SessionClient | undefined, on: boolean): (at: PointerAt | undefined) => void {
-  const st = useRef<{ timer?: ReturnType<typeof setTimeout>; next?: PointerAt | null; shown?: boolean }>({});
-  const send = useMemo(() => {
-    const s = st.current;
-    const go = (at: PointerAt | null) => {
-      s.shown = !!at;
-      void client?.call("pointer.set", { at }).catch(() => undefined);
-    };
-    const tick = () => {
-      delete s.timer;
-      if (s.next === undefined) return;
-      const at = s.next;
-      delete s.next;
-      go(at);
-      s.timer = setTimeout(tick, POINTER_MS);
-    };
-    return (at: PointerAt | undefined) => {
-      if (!client || !on || (!at && !s.shown)) return;
-      s.next = at ?? null;
-      if (!s.timer) tick();
-    };
-  }, [client, on]);
-  useEffect(() => {
-    if (!on) return;
-    // Another tab or a minimised window in front: no pointer here.
-    const hide = () => document.visibilityState === "hidden" && send(undefined);
-    document.addEventListener("visibilitychange", hide);
-    return () => {
-      document.removeEventListener("visibilitychange", hide);
-      send(undefined);
-      clearTimeout(st.current.timer);
-      st.current = {};
-    };
-  }, [on, send]);
-  return send;
-}
-
-/** The others' pointers, newest per person; those who left the cell go with the list. */
-export function usePointers(client: SessionClient | undefined, people: PersonHere[]): Pointer[] {
-  const [all, setAll] = useState<Pointer[]>([]);
-  const on = people.length > 0;
-  useEffect(() => {
-    if (!client || !on) return setAll((was) => (was.length ? [] : was));
-    return client.on("pointer", ({ person, at }: Events["pointer"]) => setAll((was) => [...was.filter((p) => p.person !== person), ...(at ? [{ person, at }] : [])]));
-  }, [client, on]);
-  return useMemo(() => all.filter((p) => people.some((x) => x.person === p.person && !x.you)), [all, people]);
-}
 
 const px = (p: Pt, v: View) => ({ x: p.x * v.scale + v.ox, y: p.y * v.scale + v.oy });
 const colourOf = (p: PersonHere) => ({ "--person": personColour(p.colour) }) as CSSProperties;
@@ -113,12 +57,7 @@ export function PeopleLayer({ client, people, view, path, find }: { client: Sess
       {pointers.map(({ person, at }) => {
         const p = people.find((x) => x.person === person);
         if (!p || at.view !== "schematic" || at.path !== path) return null;
-        return (
-          <div key={person} className="person-pointer" data-person-pointer={person} style={{ ...colourOf(p), ...move(px(at, view)) }}>
-            <svg viewBox="0 0 16 20"><path d="M1 1v14l4-3.4 2.6 6.2 2.6-1.1-2.6-6.1 5.2-.5z" /></svg>
-            <span className="person-tag">{person}</span>
-          </div>
-        );
+        return <PointerMark key={person} person={p} style={move(px(at, view))} />;
       })}
     </div>
   );
@@ -132,7 +71,7 @@ export function ZhinuPeople({ client, people, sheetName }: { client: SessionClie
       people={people}
       where={(p) => {
         const at = pointers.find((x) => x.person === p.person)?.at;
-        return at && (at.view === "layout" ? "on the layout" : `on sheet ${sheetName(at.path)}`);
+        return at && at.view !== "window" ? (at.view === "layout" ? "on the layout" : `on sheet ${sheetName(at.path)}`) : undefined;
       }}
     />
   );

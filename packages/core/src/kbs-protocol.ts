@@ -56,6 +56,8 @@ export type KbPeople = {
   /** Whom the person knows from another knowledge base, so they need no link. */
   known: string[];
 };
+/** Where a page asks the front (kb-api.ts). */
+export const KBS_PATH = "/api/kbs";
 /** How long somebody can still keep their account after asking for it to be deleted (Q0400). Chosen. */
 export const LEAVE_DAYS = 7;
 /** Where an account is deleted, and where anybody reads how, without signing in: stores link to it. */

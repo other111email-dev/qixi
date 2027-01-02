@@ -11,6 +11,7 @@
  * Zhinü's own library view (apps/zhinu/web/src/LibraryView.tsx: the stack, binding, authoring) fills the same
  * frame with more. Shared styles only (packages/ui/src/style.css: .libview-*, .chip).
  */
+import { said } from "@zhinu/core/words";
 import { type CellOutput, type CellPoint, type CellSummary, type LibraryCell, type LibraryInfo, type SessionClient } from "@zhinu/core";
 import { type ReactNode, useEffect, useState } from "react";
 import { CellFacts, CellInputs, MaskFacts, type MasksState, useCellOutput, useMasks, usePoint } from "./CellFunction.tsx";
@@ -126,7 +127,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
       top={<input data-kept className="libview-search" value={text} onChange={(e) => setText(e.target.value)} placeholder={p.searchHint ?? "Search every library"} aria-label="Search the libraries" />}
       path={<>
         {library ? <button className="link" onClick={() => pickLibrary(library)}>{title}</button> : <span className="muted">no library</span>}
-        {library && (category || cell) && <> › <button className="link" onClick={() => (setCategory(category || cellCat), setCellName(""))}>{category || cellCat}</button></>}
+        {library && (category || cell) && <> › <button className="link" onClick={() => (setCategory(category || cellCat), setCellName(""))}>{said(category || cellCat)}</button></>}
         {library && !category && !cell && <> › All</>}
         {cell && <> › <b>{cellTitle(cell)}</b> › {viewOf?.label}</>}
       </>}
@@ -146,7 +147,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
           {library && <button className={`libview-row${!category ? " on" : ""}`} aria-pressed={!category} onClick={() => (setCategory(""), setCellName(""))}><span className="libview-name">All</span><span className="libview-count">{cells.length}</span></button>}
           {[...counts].sort((a, b) => (a[0] === OTHER ? 1 : b[0] === OTHER ? -1 : a[0].localeCompare(b[0]))).map(([k, n]) => (
             <button key={k} className={`libview-row${category === k ? " on" : ""}`} aria-pressed={category === k} data-category={k} onClick={() => (setCategory(k), setCellName(""))}>
-              <span className="libview-name">{k}</span><span className="libview-count">{n}</span>
+              <span className="libview-name">{said(k)}</span><span className="libview-count">{n}</span>
             </button>
           ))}
         </> },

@@ -75,6 +75,7 @@ export * from "./session-map/leaves.ts";
 // The app shell (batch 10 item 4, D0234): the top bar both tools share, and the tool manifest.
 export * from "./shell/ShellBar.tsx";
 export * from "./shell/PeopleHere.tsx";
+export * from "./shell/pointers.tsx";
 // A phone: which layout, its one window, what is at its sides, a window's rows, full screen (Qixi Q0126).
 export * from "./shell/narrow.ts";
 export * from "./shell/phone-dock.ts";
@@ -121,6 +122,7 @@ export * from "./settings/Settings.tsx";
 export * from "./settings/sections.tsx";
 export * from "./settings/ModelSettings.tsx";
 export * from "./settings/commands.ts";
+export { applyLanguage } from "./shell/language.tsx";
 export { applyViewCube, setViewCubeShown, useViewCubeShown, viewCubeShown } from "./shell/view-cube-shown.ts";
 export { noteError, watchErrors } from "./settings/problem.ts";
 export * from "./media/talk-ink.ts";

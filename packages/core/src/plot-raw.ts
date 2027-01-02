@@ -34,35 +34,63 @@ function indexOfAscii(bytes: Uint8Array, needle: string, from = 0): number {
   return -1;
 }
 
+/** Is it a binary one? The first plot's header says. */
+function isBinary(bytes: Uint8Array): boolean {
+  const text = indexOfAscii(bytes, "Values:"), b = indexOfAscii(text < 0 ? bytes : bytes.subarray(0, text), "Binary:");
+  return b >= 0;
+}
+
 /** An ngspice raw file, ASCII or binary (several plots possible). */
-export function parseRawBytes(bytes: Uint8Array): RawPlot[] {
-  if (indexOfAscii(bytes, "Binary:") < 0) return parseRaw(latin1(bytes));
+export const parseRawBytes = (bytes: Uint8Array): RawPlot[] => (isBinary(bytes) ? readBinary(bytes, latin1) : parseRaw(latin1(bytes)));
+
+/**
+ * What a run of Qixi's own left (D0587): binary since then, text before and from scripts. As `parseRaw` does, a run that
+ * was stopped has the points that are there, and `said` hears what was left out (RAW_MAX).
+ */
+export function parseRun(bytes: Uint8Array, said: string[] = []): RawPlot[] {
+  const utf8 = (b: Uint8Array, from = 0, to = b.length) => new TextDecoder().decode(b.subarray(from, to));
+  return isBinary(bytes) ? readBinary(bytes, utf8, said) : parseRaw(utf8(bytes), said);
+}
+
+/** `said`: read what is there, as far as RAW_MAX allows; without it a file cut short is refused. */
+function readBinary(bytes: Uint8Array, decode: (b: Uint8Array, from?: number, to?: number) => string, said?: string[]): RawPlot[] {
   const plots: RawPlot[] = [];
-  let at = 0;
+  let at = 0, values = 0;
   while (at < bytes.length) {
     const b = indexOfAscii(bytes, "Binary:", at);
     if (b < 0) break;
     const nl = bytes.indexOf(10, b);
-    const headerText = `${latin1(bytes, at, b)}Values:\n`;
+    if (nl < 0 && said) break; // it ends in its header
+    const headerText = `${decode(bytes, at, b)}Values:\n`;
     // The header parsed as an ASCII plot with no values gives names, types and counts.
     const head = readRaw(headerText, true)[0];
-    if (!head) throw new Error("Not an ngspice raw file (no header before Binary:)");
-    if (plots.length >= RAW_MAX.plots) break;
+    if (!head) throw new Error("This isn't a simulation's waveform file (its start is missing)");
+    if (plots.length >= RAW_MAX.plots) {
+      said?.push(`only the first ${plots.length} plots were read`);
+      break;
+    }
     const width = head.complex ? 16 : 8;
-    const start = nl + 1;
-    const need = head.points * head.vectors.length * width;
-    if (start + need > bytes.length) throw new Error(`The raw file is cut short (${bytes.length - start} of ${need} bytes of values)`);
-    const view = new DataView(bytes.buffer, bytes.byteOffset + start, need);
+    const start = nl + 1, row = head.vectors.length * width;
+    const need = head.points * row;
+    if (start + need > bytes.length && !said) throw new Error(`The file is cut short: ${Math.floor((100 * (bytes.length - start)) / need)} % of its values are there`);
+    const there = row ? Math.min(head.points, Math.floor((bytes.length - start) / row)) : 0;
+    const points = said && row ? Math.min(there, Math.max(1, Math.floor((RAW_MAX.values - values) / head.vectors.length))) : head.points;
+    const view = new DataView(bytes.buffer, bytes.byteOffset + start, row ? points * row : 0);
     const vectors = head.vectors.map((v) => ({ ...v, real: [] as number[], ...(head.complex ? { imag: [] as number[] } : {}) }));
     let o = 0;
-    for (let p = 0; p < head.points; p++) {
+    if (row) for (let p = 0; p < points; p++) {
       for (const v of vectors) {
         v.real.push(view.getFloat64(o, true));
         if (head.complex) v.imag!.push(view.getFloat64(o + 8, true));
         o += width;
       }
     }
-    plots.push({ ...head, vectors });
+    values += points * head.vectors.length;
+    if (points || !said) plots.push({ ...head, points, vectors });
+    if (said && points < there) {
+      said.push(`only the first ${RAW_MAX.values} values were read`);
+      break;
+    }
     at = start + need;
   }
   return plots;
@@ -101,9 +129,23 @@ export function deckNetlist(deck: string): { nodes: Record<string, string>; elem
  * design's net names where the deck had to change them ("Net-(R1-Pad2)" →
  * "Net-_R1-Pad2_"); without it the deck's own names are used.
  */
-export function plotFromRaw(bytes: Uint8Array, opts: { deck?: string; nodes?: Record<string, string>; title?: string; /** The run's digital.vcd (D0510): its signals join the first transient plot as digital traces. */ vcd?: string } = {}): PlotData[] {
-  const raws = parseRawBytes(bytes).filter((p) => p.points > 1 || !/operating point/i.test(p.plotname));
-  if (!raws.length) throw new Error("The raw file has no waveforms (only an operating point)");
+export function plotFromRaw(bytes: Uint8Array, opts: RawNaming = {}): PlotData[] {
+  return plotFromRaws(parseRawBytes(bytes), opts);
+}
+
+/** What names a raw file's signals: its deck, the design's nets (net → SPICE node), and a title for the plot. */
+export interface RawNaming {
+  deck?: string;
+  nodes?: Record<string, string>;
+  title?: string;
+  /** The run's digital.vcd (D0510): its signals join the first transient plot as digital traces. */
+  vcd?: string | undefined;
+}
+
+/** `plotFromRaw` for plots already read; a signal whose values weren't read stays empty (raw-columns.ts). `max`: points per trace. */
+export function plotFromRaws(read: RawPlot[], opts: RawNaming & { max?: number } = {}): PlotData[] {
+  const raws = read.filter((p) => p.points > 1 || !/operating point/i.test(p.plotname));
+  if (!raws.length) throw new Error("There are no waveforms in this file, only an operating point");
   const deck = opts.deck ? deckNetlist(opts.deck) : { nodes: {}, elements: [] };
   // Every node of the raw file is a net when nothing names it.
   const nodes: Record<string, string> = { ...deck.nodes, ...opts.nodes };
@@ -116,7 +158,7 @@ export function plotFromRaw(bytes: Uint8Array, opts: { deck?: string; nodes?: Re
       known.add(n);
     }
   }
-  const plots = raws.flatMap((p) => plotsFrom(p, { nodes, elements: deck.elements as never }, opts.title ?? (p.plotname || "Simulation"), { saveAll: true }));
+  const plots = raws.flatMap((p) => plotsFrom(p, { nodes, elements: deck.elements as never }, opts.title ?? (p.plotname || "Simulation"), { saveAll: true, ...(opts.max ? { max: opts.max } : {}) }));
   return opts.vcd ? withDigital(plots, opts.vcd, opts.deck) : plots;
 }
 

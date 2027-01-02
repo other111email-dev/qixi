@@ -106,7 +106,8 @@ export class AnthropicModel implements ChatModel {
       written.wrote(res.usage?.output_tokens, res.content);
       if (res.usage) ctx.usage?.({ input: (res.usage.input_tokens ?? 0) + (res.usage.cache_read_input_tokens ?? 0) + (res.usage.cache_creation_input_tokens ?? 0), output: res.usage.output_tokens ?? 0 });
       // Unchanged, so thinking blocks stay valid for the next request.
-      this.history.push({ role: "assistant", content: res.content as Extract<BetaMessageParam["content"], unknown[]> });
+      // An answer without anything in it isn't kept: the API refuses a conversation that has one.
+      if (res.content.length) this.history.push({ role: "assistant", content: res.content as Extract<BetaMessageParam["content"], unknown[]> });
       if (res.model !== this.opts.model) ctx.emit({ type: "info", text: `Answered by fallback model ${res.model}.` });
       for (const b of res.content) if (b.type === "text" && b.text) ctx.emit({ type: "text", text: b.text });
 

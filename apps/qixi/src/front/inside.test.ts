@@ -24,7 +24,7 @@ import { startProcess } from "./spawn.ts";
 const ROOT = join(import.meta.dirname, "../../../..");
 const top = mkdtempSync(join(tmpdir(), "qixi-inside-")), HOST = "qixi.example.com", ORIGIN = `https://${HOST}`;
 const o = { config: join(top, "config"), shared: join(top, "kb"), dir: join(top, "kbs") }, notes = join(top, "notes.txt"), dist = join(top, "dist");
-const server: ServerMode = { origin: ORIGIN, host: HOST, limits: DEFAULT_LIMITS }, PROXY = { host: HOST, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https" };
+const server: ServerMode = { origin: ORIGIN, host: HOST, limits: DEFAULT_LIMITS, rulesLater: true }, PROXY = { host: HOST, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https" };
 const env = { PATH: process.env["PATH"], HOME: join(top, "home"), QIXI_SEVERAL_KBS: "1", QIXI_SERVER: "1", ZHINU_CONFIG_DIR: o.config, ZHINU_KB: o.shared, QIXI_SIGN_IN_DIR: o.config, QIXI_KBS_DIR: o.dir };
 /** Everything that opens more than one knowledge base, as it was given out. */
 const secret: Record<string, string> = {};

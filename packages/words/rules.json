@@ -1,0 +1,43 @@
+{
+  "about": "The rules of a Qixi server (/terms, and the page to agree to) and the notice in Setup. **x** is bold. `own`: what is said instead to somebody who runs Qixi alone on their own computer. Each sentence about what Qixi does is a claim about the code. When what is asked of people changes, and not for a comma, raise RULES_VERSION (packages/core/src/safety-protocol.ts): everybody is asked again. Setup shows its part again by itself when its text is another one.",
+  "short": "be decent, check your design before you build it, and use Qixi at your own risk. What you make is yours.",
+  "once": "You agree to these once, when you first sign in.",
+  "parts": [
+    {
+      "id": "dont",
+      "title": "Don't",
+      "list": [
+        { "text": "Threaten, harass or incite hate or violence." },
+        { "text": "Post sexual content, or anything that harms children." },
+        { "text": "Post other people's private data, spam, scams, malware, or files you may not share." },
+        { "text": "Break the law, or pretend to be somebody else." }
+      ],
+      "text": "This goes for your AI agents too. You answer for what they do.",
+      "why": "People share rooms here, some of them young. The app stores ask for these rules too. An agent acts for you, so only you can rein it in."
+    },
+    {
+      "id": "if",
+      "title": "If somebody does",
+      "text": "Use **Report…** or **Block** in the message's menu. We may remove anything, or anyone, from this server.",
+      "why": "Somebody has to be able to act when one person spoils it for the others."
+    },
+    {
+      "id": "risk",
+      "title": "Use at your own risk",
+      "list": [
+        { "text": "Qixi is free and comes as it is, without any warranty. It can have faults, lose data or stop." },
+        { "text": "Parts, models, checks and AI answers can be wrong. **Check your design yourself before you build, power or sell it,** above all where somebody could get hurt." },
+        { "text": "Whoever makes Qixi and runs this server isn't liable for any damage from using it.", "own": "Whoever makes Qixi isn't liable for any damage from using it." },
+        { "text": "What you make stays yours. When you share it, the people you share it with may use it in Qixi.", "own": "What you make stays yours." }
+      ],
+      "why": "Volunteers are the lifeblood of Qixi and are the ones who keep it free and open source for everyone. They can't check your design, don't know where it will be used, and couldn't pay if something burned. A wrong number in a datasheet, a model or an AI's answer looks just like a right one, so the last check has to be yours."
+    },
+    {
+      "id": "age",
+      "title": "Age",
+      "text": "You must be at least 13. An AI service that you connect may ask for more.",
+      "why": "Many countries have extra laws about children's data. Often a parent has to agree first, and the service has to check that it really is the parent. Qixi has no way to ask parents or to check that, so it is only for people of 13 and over."
+    }
+  ],
+  "notice": "This is a notice, not a contract. Qixi is free software under the GNU AGPL, version 3 or later. You don't have to accept that licence to run Qixi, and its sections 15 and 16 say the same about warranty and liability in full."
+}
