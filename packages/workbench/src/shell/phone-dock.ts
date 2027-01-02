@@ -9,7 +9,7 @@ import { asksBeforeClose } from "./before-close.ts";
 import { onLayout, phoneLayout } from "./narrow.ts";
 import { CHAT_PLACE, FILES_PLACE, notClosed, type Room, tooMany } from "./phone-places.ts";
 import { type PhoneBack, phoneSide } from "./phone-side.ts";
-import { backToWide, type LayoutJson } from "./wide-layout.ts";
+import { backToWide, type LayoutJson, withGaps } from "./wide-layout.ts";
 
 const SIDES: readonly string[] = [CHAT_PLACE, FILES_PLACE];
 
@@ -178,8 +178,11 @@ export function installPhoneDock(a: DockviewApi, ease: () => void = () => undefi
     if (now) {
       // A browser window made narrower bit by bit has squeezed the windows to their least, or folded one into another, before it
       // is a phone's: those widths are not the person's, and would be all there is to go back to.
-      const { width: w, height: h } = a;
-      ease();
+      const { width: w, height: h } = a, order = recent;
+      // Windows come forward while it does that, none of them because somebody asked.
+      busy = true;
+      try { ease(); } finally { busy = false; }
+      recent = order;
       was = a.toJSON() as unknown as LayoutJson;
       settle();
       if (a.width !== w || a.height !== h) a.layout(w, h, true);
@@ -194,7 +197,7 @@ export function installPhoneDock(a: DockviewApi, ease: () => void = () => undefi
       // The dock still has the small page's size here: read into that, every window's width would be squeezed to its least and stay so.
       const { width: w, height: h } = (back as unknown as { grid: { width: number; height: number } }).grid;
       a.layout(w, h, true);
-      a.fromJSON(back as never, { reuseExistingPanels: true });
+      a.fromJSON(withGaps(back) as never, { reuseExistingPanels: true });
     }
     // Opened as a phone's page, so there is nothing to go back to: the chat comes up as a window, and the files if they were open.
     else for (const id of files ? [FILES_PLACE, CHAT_PLACE] : [CHAT_PLACE]) phoneSide.asWindow?.(id);

@@ -27,7 +27,8 @@ import { titleSlots, useTitleClaimed } from "./title-slots.ts";
 import { FILES_PANEL, FilesWindowTab, filesWindow } from "./files-window.tsx";
 import { phoneLayout } from "./narrow.ts";
 import { installPhoneDock } from "./phone-dock.ts";
-import { type Axis, canUnfold, fitTree, type Folded, type GridJson, nextFold, placeOf, sideOf, standingFolds } from "./window-fit.ts";
+import { backToWide, DOCK_GAP, type LayoutJson, withGaps } from "./wide-layout.ts";
+import { type Axis, canUnfold, fitTree, type Folded, type GridJson, nextFold, placeOf, type SizedGrid, type SizedNode, sizedLeaves, sideOf, shapeOf, standingFolds } from "./window-fit.ts";
 
 interface Size { width: number; height: number }
 export type WindowGroup = IDockviewHeaderActionsProps["group"];
@@ -197,8 +198,6 @@ export interface WindowSetup {
 /** The narrowest a window gets beside others (Q0034): the Files window and the chat less, every other window this. */
 export const MIN_WINDOW_WIDTH = 260;
 const SHARED_MINS: Record<string, number> = { [FILES_PANEL]: 180, [CHAT_PANEL]: 240 };
-/** The space between windows (both apps' dock themes: the spaced themes with `gap: 10`). */
-const DOCK_GAP = 10;
 
 /** A view's minimum width: the app's own, else the shared one. */
 export function windowMinWidth(s: Pick<WindowSetup, "minWidth">, panelId: string): number {
@@ -230,8 +229,8 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
   let folded: Folded[] = [];
   /** The dock's size when last no window was folded or held at its least. */
   let roomy: Size | undefined;
-  /** The windows' sizes before the first of the folds that stand now, measured at `at`. */
-  let before: { at: Size; windows: { panels: string[]; width: number; height: number }[] } | undefined;
+  /** The dock before the first of the folds that stand now, with the sizes it had at `at`. */
+  let before: { at: Size; dock: LayoutJson & { grid: SizedGrid } } | undefined;
   const mins = (ids: string[]): Record<Axis, number> => ({
     width: Math.max(0, ...ids.map((id) => windowMinWidth(s, id))),
     height: Math.max(0, ...ids.map((id) => windowMinHeight(s, id))),
@@ -263,31 +262,72 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
     api.layout(Math.max(size.width, width), Math.max(size.height, height), true);
     try { f(); } finally { api.layout(width, height, true); }
   };
-  const remember = () =>
-    withRoom(() => void (before = {
-      at: { width: api.width, height: api.height },
-      windows: gridGroups().map((g) => ({ panels: g.panels.map((p) => p.id), width: g.api.width, height: g.api.height })),
-    }));
-  /** The last fold is undone: the windows that are as they were get the sizes they had (an unfold itself halves its neighbour). */
+  const dockNow = () => api.toJSON() as unknown as LayoutJson & { grid: SizedGrid };
+  const gridNow = () => dockNow().grid;
+  const remember = () => withRoom(() => void (before = { at: { width: api.width, height: api.height }, dock: dockNow() }));
+  const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  /**
+   * The last fold is undone: the windows get the sizes they had (an unfold itself halves its neighbour). The grid's JSON
+   * has each size without its share of the gaps, setSize takes it with that: so one pass, first to last, is exact, and what a
+   * window takes or gives comes from those after it.
+   */
   const sizesBack = () => {
-    const b = before, now = gridGroups().flatMap((g) => g.panels.map((p) => p.id)), was = b?.windows.flatMap((w) => w.panels) ?? [];
+    const b = before;
     before = undefined;
     // With a window opened or closed meanwhile the room is another: the app's own rule for that stands.
-    if (!b || was.length !== now.length || !now.every((id) => was.includes(id))) return;
+    if (!b || !same(sizedLeaves(b.dock.grid.root).flatMap((l) => l.data.views), gridGroups().flatMap((g) => g.panels.map((p) => p.id)))) return;
     const { width, height } = api;
     api.layout(b.at.width, b.at.height, true);
-    // Each setSize moves the neighbours a little, and counts a share of the gaps: again until all stand.
-    for (let i = 0, off = true; off && i < 4; i++) {
-      off = false;
-      for (const g of gridGroups()) {
-        const w = b.windows.find((x) => x.panels.length === g.panels.length && g.panels.every((p) => x.panels.includes(p.id)));
-        if (!w) continue;
-        const dw = w.width - g.api.width, dh = w.height - g.api.height;
-        if (Math.abs(dw) > 1) off = true, g.api.setSize({ width: w.width + (i ? dw : 0) });
-        if (Math.abs(dh) > 1 && w.height < b.at.height - DOCK_GAP) off = true, g.api.setSize({ height: w.height + (i ? dh : 0) });
+    const walk = (n: SizedNode, row: boolean) => {
+      if (n.type === "leaf") return;
+      const gap = (DOCK_GAP * (n.data.length - 1)) / n.data.length;
+      for (const kid of n.data.slice(0, -1)) {
+        const leaf = kid.type === "leaf" ? kid : kid.data.find((k) => k.type === "leaf");
+        const g = leaf?.type === "leaf" ? gridGroups().find((g) => same(leaf.data.views, g.panels.map((p) => p.id))) : undefined;
+        if (g && kid.size) g.api.setSize(row ? { width: kid.size + gap } : { height: kid.size + gap });
       }
+      for (const kid of n.data) walk(kid, !row);
+    };
+    const { grid } = b.dock;
+    if (shapeOf(grid.root) === shapeOf(gridNow().root) && grid.orientation === gridNow().orientation) walk(grid.root, grid.orientation === "HORIZONTAL");
+    else if (api.groups.every((g) => g.api.location.type === "grid")) {
+      // A window that stood beside a whole column came out beside one window of it: the arrangement is put back as it was.
+      const active = api.activePanel?.id, fronts = api.groups.flatMap((g) => g.activePanel?.id ?? []), back = backToWide(b.dock, dockNow());
+      if (back) api.fromJSON(withGaps(back) as never, { reuseExistingPanels: true });
+      for (const id of [...fronts, active]) if (id) api.getPanel(id)?.api.setActive();
+      gridGroups().forEach(constrain);
     }
     api.layout(width, height, true);
+  };
+  /** A divider the person drags while a window is folded: the window beside it keeps that size once all are out again. */
+  const dragged = (e: Event) => {
+    if (!before || !(e.target as Element | null)?.closest?.(".dv-sash")) return;
+    const sizes = () => new Map(sizedLeaves(gridNow().root).map((l) => [[...l.data.views].sort().join("\n"), l.size ?? 0]));
+    const from = sizes();
+    const done = () => {
+      window.removeEventListener("pointerup", done, true);
+      window.removeEventListener("pointercancel", done, true);
+      setTimeout(() => {
+        const to = sizes();
+        const walk = (n: SizedNode) => {
+          if (n.type === "leaf") return;
+          for (const kid of n.data) {
+            const key = kid.type === "leaf" ? [...kid.data.views].sort().join("\n") : "", was = from.get(key), now = to.get(key);
+            if (was === undefined || now === undefined || Math.abs(now - was) < 2) continue;
+            // The widest of the others gives or takes the difference.
+            const other = n.data.filter((k) => k !== kid).sort((a, b) => (b.size ?? 0) - (a.size ?? 0))[0];
+            if (!other?.size || !kid.size) continue;
+            const more = Math.min(Math.round(now) - kid.size, Math.max(0, other.size - MIN_WINDOW_WIDTH));
+            kid.size += more;
+            other.size -= more;
+          }
+          n.data.forEach(walk);
+        };
+        if (before) walk(before.dock.grid.root);
+      }, 0);
+    };
+    window.addEventListener("pointerup", done, true);
+    window.addEventListener("pointercancel", done, true);
   };
   const inGrid = (id: string) => {
     const g = api.getGroup(id) as WindowGroup | undefined;
@@ -330,7 +370,7 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
     front?.api.setActive();
     // Folds that lived in the window that just folded now live in its neighbour.
     for (const x of folded) if (x.host === f.group) x.host = f.into;
-    folded.push({ panels: ids, host: f.into, places });
+    folded.push({ panels: ids, group: f.group, host: f.into, places });
     constrain(into);
     return true;
   };
@@ -356,6 +396,11 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
       first.api.setActive();
       front?.api.setActive();
       folded.splice(i, 1);
+      // Folds that went along in it are in it again, and a place beside it is beside it as it is now.
+      for (const x of folded) {
+        if (x.host === f.host && x.panels.every((id) => f.panels.includes(id))) x.host = back.id;
+        for (const p of x.places) if (p.beside === f.group) p.beside = back.id;
+      }
       constrain(back);
       constrain(host);
       if (!folded.length) sizesBack();
@@ -417,12 +462,15 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
     }),
   ];
   window.addEventListener("resize", later);
+  window.addEventListener("pointerdown", dragged, true);
   later();
   return {
     /** The dock as it is with room for every window: nothing folded, no width squeezed. It stays at that size: for the caller to read, then lay out. */
     ease: () => {
       if (busy || api.hasMaximizedGroup()) return;
       busy = true;
+      // The one the person had in front stays it: a window that comes out of a fold is made active on the way.
+      const active = api.activePanel;
       try {
         prune();
         const size = roomy ?? (folded.length ? { width: 1280, height: 800 } : undefined);
@@ -430,6 +478,7 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
         for (let i = folded.length; i > 0 && unfold(); i--);
         folded = [];
         before = undefined;
+        if (active && api.activePanel !== active) active.api.setActive();
       } finally {
         mark();
         busy = false;
@@ -439,6 +488,7 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
       subs.forEach((x) => x.dispose());
       sized.forEach((x) => x.dispose());
       window.removeEventListener("resize", later);
+      window.removeEventListener("pointerdown", dragged, true);
       if (timer !== undefined) clearTimeout(timer);
     },
   };
