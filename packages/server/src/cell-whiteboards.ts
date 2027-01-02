@@ -27,7 +27,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { type ChatCell, cellWhiteboardFile, cellWhiteboardOf, type FileMap, isChatCellItem, stableJson, whiteboardFile, whiteboardPaths, type Sketch } from "@zhinu/core";
-import { CHAT_LAYOUT_KB_VERSION, CHAT_WHITEBOARDS_DIR, KB_CONFIG_PATH, KB_TRASH_DIR, PROJECTS_DIR, WHITEBOARD_VIEW_DIR, WHITEBOARD_VIEW_KB_VERSION } from "@zhinu/kb";
+import { cellKeyOf, cellNameOf, CHAT_LAYOUT_KB_VERSION, CHAT_WHITEBOARDS_DIR, KB_CONFIG_PATH, KB_TRASH_DIR, PROJECTS_DIR, WHITEBOARD_VIEW_DIR, WHITEBOARD_VIEW_KB_VERSION } from "@zhinu/kb";
+import { projectCellDirs, relKey } from "@zhinu/kb-host";
 
 /** Where a design folder's whiteboards (and ink) are kept in `chat/`: the knowledge base, and which cell's they are. */
 export interface BoardsHome extends ChatCell {
@@ -38,35 +39,26 @@ export interface BoardsHome extends ChatCell {
   view?: string;
 }
 
-/** Whether no other project of the knowledge base has a cell folder named `name`. */
-function uniqueCellName(projects: string, name: string): boolean {
-  let n = 0;
-  try {
-    for (const p of readdirSync(projects)) {
-      try {
-        if (!p.startsWith(".") && lstatSync(join(projects, p, name)).isDirectory()) n++;
-      } catch {
-        /* none here */
-      }
-    }
-  } catch {
-    return true;
-  }
-  return n <= 1;
-}
+/** Whether no other cell under projects/ has this name. */
+const uniqueCellName = (kb: string, name: string): boolean => projectCellDirs(kb).filter((d) => cellNameOf(d) === name).length <= 1;
 
 /** The knowledge base and cell a design folder's whiteboards are kept under in `chat/`, if they are (see above). */
 export function boardsHome(dir: string): BoardsHome | undefined {
   // `<cell>/views/schematic` (Qixi Q0008, kbSchemaVersion 6) or `<cell>/hardware` (before).
   const view = basename(dir) === "schematic" && basename(dirname(dir)) === "views";
   if (!view && basename(dir) !== "hardware") return undefined;
-  const cellDir = view ? dirname(dirname(dir)) : dirname(dir), projects = dirname(dirname(cellDir));
-  if (basename(projects) !== PROJECTS_DIR) return undefined;
-  const kb = dirname(projects);
+  const cellDir = view ? dirname(dirname(dir)) : dirname(dir);
+  let kb = dirname(cellDir);
+  while (!existsSync(join(kb, KB_CONFIG_PATH))) {
+    if (dirname(kb) === kb) return undefined;
+    kb = dirname(kb);
+  }
+  const rel = relKey(kb, cellDir);
+  if (!rel.startsWith(`${PROJECTS_DIR}/`)) return undefined;
   try {
     const v = Number((JSON.parse(readFileSync(join(kb, KB_CONFIG_PATH), "utf8")) as { kbSchemaVersion?: number }).kbSchemaVersion ?? 1);
-    const name = basename(cellDir);
-    return v >= CHAT_LAYOUT_KB_VERSION ? { kb, cell: name, name, key: `${basename(dirname(cellDir))}/${name}`, unique: uniqueCellName(projects, name), ...(v >= WHITEBOARD_VIEW_KB_VERSION ? { view: join(cellDir, WHITEBOARD_VIEW_DIR) } : {}) } : undefined;
+    const name = cellNameOf(rel);
+    return v >= CHAT_LAYOUT_KB_VERSION ? { kb, cell: name, name, key: cellKeyOf(rel), unique: uniqueCellName(kb, name), ...(v >= WHITEBOARD_VIEW_KB_VERSION ? { view: join(cellDir, WHITEBOARD_VIEW_DIR) } : {}) } : undefined;
   } catch {
     return undefined;
   }

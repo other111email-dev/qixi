@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MotionJoint } from "@niulang/core";
-import { type CodeProgram, type LiveDo, type LiveState, type LiveTrace, type ServoArm, type ServoArmView, understood } from "@zhinu/core";
+import { type CodeProgram, type LiveAssembly, type LiveDo, type LiveState, type LiveTrace, type ServoArm, type ServoArmView, understood } from "@zhinu/core";
 import { stopWord, WhoseRun } from "@qixi/workbench";
 import { poseOfRun, startOf } from "@qixi/view3d/open-view";
 import { MotionPlot, num4 } from "./motion-plot.tsx";
@@ -44,7 +44,7 @@ function even(t: LiveTrace, from: number, to: number, by: number): number[] {
   return out;
 }
 
-export function ServoArms({ item, joints, onRun }: { item: string; joints: MotionJoint[]; onRun(): void }) {
+export function ServoArms({ item, joints, onRun, onPose }: { item: string; joints: MotionJoint[]; onRun(): void; /** Where the run has everything it moves, also what stands around the assembly; undefined: no run any more. */ onPose?(a: LiveAssembly | undefined): void }) {
   const s = useNiulang();
   const [cells, setCells] = useState<Cells>(), [cell, setCell] = useState<string>();
   const [z, setZ] = useState<Z>(), [servos, setServos] = useState<ServoArmView[]>([]);
@@ -98,16 +98,18 @@ export function ServoArms({ item, joints, onRun }: { item: string; joints: Motio
 
   // ---------- The arm in 3D ----------
   const start = useMemo(() => startOf(s.model), [s.model]);
-  const moved = useRef(false), quiet = useRef(onRun);
+  const moved = useRef(false), quiet = useRef(onRun), told = useRef(onPose);
   quiet.current = onRun;
+  told.current = onPose;
   pose.current = (st) => {
     const a = poseOfRun(st, item, start), v = s.viewer.current;
     if (!v || (!a && !moved.current)) return;
     if (a) quiet.current();
     moved.current = !!a;
     v.setPose(a);
+    told.current?.(a && st?.assemblies?.find((x) => x.assembly === item));
   };
-  useEffect(() => () => { if (moved.current) s.viewer.current?.setPose(undefined); }, []);
+  useEffect(() => () => { if (moved.current) { s.viewer.current?.setPose(undefined); told.current?.(undefined); } }, []);
 
   // ---------- The plot ----------
   const [group, setGroup] = useState<(typeof GROUPS | typeof MOTOR_GROUPS)[number]["id"]>("angle"), [ref, setRef] = useState<string>();

@@ -67,6 +67,8 @@ describe("ordinary requests find their tool", () => {
     ["who changed this and when", "cell_history"],
     ["create a new board cell", "create_cell"],
     ["route the tracks automatically", "autoroute"],
+    ["add teardrops to the board", "teardrops"],
+    ["put stitching vias on the ground pour", "stitching_vias"],
     ["run the design rule check on the layout", "run_drc"],
     ["search a distributor for stock and price", "search_distributors"],
     ["find a cheaper regulator", "search_distributors"],

@@ -12,10 +12,11 @@
  *    the same person brought who hasn't come yet (store.ts, `bring`).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AccessRefusal, type AccessLevel, type KbCarried, type KbMine, type KbPeople, type KbOnServer, type KbsAnswer, type KbsAsk, type KbsMine, type KbsServer, type SignInService } from "@zhinu/core";
+import { AccessRefusal, type AccountLeaves, type AccessLevel, type KbCarried, type KbMine, type KbPeople, type KbOnServer, type KbsAnswer, type KbsAsk, type KbsMine, type KbsServer, type SignInService } from "@zhinu/core";
 import type { AccessStore } from "@zhinu/server/access";
 import type { KbMember } from "@zhinu/server/behind-front";
-import type { WhoBelongs } from "./belongs.ts";
+import { heirOf, type WhoBelongs } from "./belongs.ts";
+import { goesWith, othersIn } from "./leaving.ts";
 import { KbAway } from "./processes.ts";
 import { type KbEntry, type KbList, kbName, type KbPersonHere, KbRefusal, SHARED } from "./kbs.ts";
 
@@ -27,6 +28,8 @@ export interface KbApiOptions {
   kbs: KbList;
   store: AccessStore;
   who: WhoBelongs;
+  /** Whether that person blocked this one (Q0420). */
+  blocked?(who: string, by: string): boolean;
   /** The server's one address: "https://qixi.example.com". */
   origin: string;
   /** Where people can sign in with an account now. */
@@ -157,6 +160,22 @@ export class KbApi {
     return !!me && this.known(me).some((p) => p.id === whose);
   }
 
+  /** What deleting the account of `me` would do as things are now (Q0400): by the rules that count on the day. */
+  private leaves(me: Person, device: string | undefined): AccountLeaves {
+    const { kbs, store } = this.o, all = store.people(), goes = goesWith(kbs, all, me.id), name = (id: string | undefined) => all.find((p) => p.id === id)?.name;
+    const not = device === undefined ? "Only a person in a browser can ask that" : store.whyNotLeave(device);
+    return {
+      goes: goes.map((k) => ({ name: k.name, ...(k.own ? { own: true as const } : {}), ...(k.deleted?.by === me.id ? { deleted: true as const, ...(othersIn(k, all, me.id) ? { others: true as const } : {}) } : {}) })),
+      stays: this.of(me.id).filter(({ kb, me: m }) => !m.looks && !goes.some((k) => k.id === kb.id)).map(({ kb, me: m, all: here }) => {
+        if (kb.id === SHARED) return { name: kb.name, global: true as const };
+        const was = !!m.keeps && !here.some((x) => x.keeps && x.id !== me.id), owner = was ? name(heirOf((kb.people ?? []).filter((p) => p.id !== me.id && all.some((x) => x.id === p.id)))) : undefined;
+        return { name: kb.name, ...(was ? { was: true as const } : {}), ...(owner !== undefined ? { owner } : {}) };
+      }),
+      key: goes.map((k) => k.id).sort().join(" "),
+      ...(not === undefined ? {} : { not }),
+    };
+  }
+
   private people(kb: KbEntry, me: Person): KbPeople {
     const all = this.o.store.people(), here = this.o.who(kb).filter((m) => !m.looks);
     return {
@@ -172,8 +191,16 @@ export class KbApi {
   async ask(me: Person, a: KbsAsk, device?: string): Promise<KbsAnswer> {
     const { kbs, store } = this.o;
     if (a.do === "device") {
-      store.answerNewDevice(device ?? "", String(a.id), a.mine === true);
+      store.answerNewDevice(device ?? "", String(a.id), a.mine === true, { said: String(a.sure ?? ""), out: a.out === true });
       return this.mine(me);
+    }
+    if (a.do === "leaves") return { ...this.mine(me), leaves: this.leaves(me, device) };
+    if (a.do === "deleteAccount") {
+      const now = this.leaves(me, device), told = new Set(String(a.sure ?? "").split(" "));
+      if (now.not === undefined && now.key.split(" ").some((id) => id && !told.has(id))) throw new KbRefusal("More would go than this page said. Nothing was done. Look at the list again");
+      const l = store.askToLeave(device ?? "", String(a.name ?? ""));
+      this.o.changed();
+      return { ...this.mine(me), until: store.leavesSoon(device ?? "")?.until ?? l.until };
     }
     if (a.do === "server" || a.do === "pause" || a.do === "settings") return this.asAdmin(me, a);
     const made = async (id: string, more: Partial<KbsAnswer> = {}): Promise<KbsAnswer> => (this.o.changed(), { ...this.mine(me), made: id, ...more });
@@ -236,7 +263,8 @@ export class KbApi {
     const inIt = store.people().find((p) => same(p) && found.all.some((m) => m.id === p.id && !m.looks));
     if (a.do === "invite") {
       if (inIt) throw new KbRefusal(`${inIt.name} is in it already`);
-      const known = this.known(me).find(same), as = level(a.level);
+      // Who blocked them is to them like somebody they don't know: the answer below is what it is for a stranger's name. Not in the shared one, which only server admins manage: what they do as such still works.
+      const known = this.known(me).filter((p) => shared || !this.o.blocked?.(p.id, me.id)).find(same), as = level(a.level);
       if (shared) {
         if (known) return store.setShared(known.id, as, me.id), after();
         const i = store.invite({ person: a.person, level: as, by: me.name });

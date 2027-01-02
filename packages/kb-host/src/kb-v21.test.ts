@@ -162,11 +162,11 @@ describe("move_cell and testbenches (Q0045)", () => {
     expect(() => moveCell(kb, "parts-gl55-gl56", "", { library: "testbenches" })).toThrow(/library cell|isn't a testbench/);
     expect(() => moveCell(kb, "amp", "", { library: "testbenches" })).toThrow(/isn't a testbench/);
     const out = moveCell(kb, "gl55-ldr-bench", "benches");
-    expect(out.to).toBe("projects/benches/ldr-r-vs-lux");
+    expect(out.to).toBe("projects/benches/ldr-r-vs-lux.cell");
     expect(() => moveCell(kb, "gl55-ldr-bench", "", { library: "parts" })).toThrow(/goes into libraries\/testbenches/);
     const back = moveCell(kb, "gl55-ldr-bench", "", { library: "testbenches", folder: "ldr-r-vs-lux" });
-    expect(back.to).toBe(NEW);
-    expect((fm(kb, `${NEW}/README.md`).formerPaths as string[]).sort()).toEqual([OLD, "projects/benches/ldr-r-vs-lux"].sort());
+    expect(back.to).toBe(`${NEW}.cell`);
+    expect((fm(kb, `${NEW}.cell/README.md`).formerPaths as string[]).sort()).toEqual([OLD, NEW, "projects/benches/ldr-r-vs-lux.cell"].sort());
   });
 });
 

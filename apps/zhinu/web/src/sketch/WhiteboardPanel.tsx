@@ -30,7 +30,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { fromBase64 } from "../board/open-files.ts";
 import { distinctFiles, useZhinu } from "../context.tsx";
-import { designTarget } from "@qixi/workbench";
+import { designTarget, lostWords } from "@qixi/workbench";
 import { distanceToStroke, drawStroke, inkColor, thin } from "@qixi/workbench";
 import { drawMode, useDrawTarget, useDrawing } from "@qixi/workbench";
 import { drawInk, type InkMapping, inkIn } from "@qixi/workbench";
@@ -178,7 +178,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
   // made on purpose (Add a view… › Whiteboard, ＋ Whiteboard here, or the agent's sketch tools).
   const rename = (name: string) => {
     setNaming(undefined);
-    if (wb && name.trim() && name.trim() !== wb.name) void dispatch([{ type: "sketch.rename", args: { sketch: wb.id, name: name.trim() } }], "renamed a whiteboard");
+    if (wb && name.trim() && name.trim() !== wb.name && client) void ask([{ type: "sketch.rename", args: { sketch: wb.id, name: name.trim() } }], "renamed a whiteboard").catch((e: Error) => lostWords(name, `The whiteboard is still called “${wb.name}”: ${e.message}`));
   };
   const remove = (k = wb) => {
     if (k && window.confirm(`Delete the whiteboard "${k.name}" and everything on it? (Undo brings it back.)`)) void dispatch([{ type: "sketch.remove", args: { sketch: k.id } }], "deleted a whiteboard");

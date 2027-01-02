@@ -6,6 +6,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { type Connect, CONNECT_FILE, PLUGGED_BOARDS, type PluggedBoardId, type WiringKind, type WiringPart } from "@zhinu/core";
+import { cellNameOf } from "@zhinu/kb";
 import { z } from "zod";
 import { notLinked, readPlain } from "./programs.ts";
 import { boardConnect, shapePoints } from "./wiring.ts";
@@ -67,13 +68,13 @@ export function libraryShapes(kb: string | undefined, notes: string[]): Map<Shap
   const out = new Map<ShapeKey, LibraryShape>();
   if (!kb) return out;
   for (const lib of folders(join(kb, "libraries"))) for (const cell of folders(join(kb, "libraries", lib))) {
-    const kind = (Object.keys(FOLDER) as ShapeKey[]).find((k) => FOLDER[k]!.test(cell));
+    const kind = (Object.keys(FOLDER) as ShapeKey[]).find((k) => FOLDER[k]!.test(cellNameOf(cell)));
     if (!kind || out.has(kind)) continue;
     try {
-      const s = cellShape(kb, `libraries/${lib}/${cell}`, cell);
+      const s = cellShape(kb, `libraries/${lib}/${cell}`, cellNameOf(cell));
       if (s) out.set(kind, s);
     } catch (e) {
-      notes.push(`${cell} in the library can't be used, so a plain shape is drawn: ${jsonProblem(e)}`);
+      notes.push(`${cellNameOf(cell)} in the library can't be used, so a plain shape is drawn: ${jsonProblem(e)}`);
     }
   }
   return out;

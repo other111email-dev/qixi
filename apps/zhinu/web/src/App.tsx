@@ -6,14 +6,14 @@
  */
 import { endedWords, lostRun } from "./code/lost-run.ts";
 import { useLibraryFromUrl } from "./library-cells.ts";
-import { beginNotices, TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
+import { clockWords, setClockChoice, beginNotices, TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
 import { schematicCommands } from "./schematic-commands.ts";
 import { AddCell } from "./AddCell.tsx";
 import { AgentMade } from "./AgentMade.tsx";
 import { exampleRows } from "./example-rows.ts";
 import { useExamples } from "./examples.ts";
 import { onProjectCopy, openCopyProject, type ProjectCopyAsk } from "./project-copy-open.ts";
-import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo, kbAddress } from "@zhinu/core";
+import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, hasCellExt, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo, kbAddress } from "@zhinu/core";
 import {
   type DockviewApi,
   DockviewReact,
@@ -81,7 +81,7 @@ import { useSimDecor } from "./sim/explorer.ts";
 import type { ToastAction } from "./undo-note.ts";
 import { assemblyWindows, DOCK_APP, dockMemoryOn, layoutToRestore, savableLayout, savedBefore, saveLayoutPatch } from "./dock-memory.ts";
 import { useScopeSharing } from "./scope-sharing.ts";
-import { ACCOUNT_TITLE, AccountPage, followPointing, lazyChunk, lazyPanel, useAccountWindow, useJoinAsks, useSharedAsks, AddAiHost } from "@qixi/workbench";
+import { ACCOUNT_TITLE, AccountPage, followPointing, lazyChunk, lazyPanel, useAccountWindow, useJoinAsks, useOpenReports, useSharedAsks, AddAiHost } from "@qixi/workbench";
 import { ZhinuPeople } from "./people.tsx";
 // Notes a person's open gestures from the start, for the Plot that loads later (plot-gestures.ts).
 import "./workbench/plot-gestures.ts";
@@ -128,6 +128,9 @@ const KnowledgePanel = lazyPanel(() => import("./KnowledgePanel.tsx"), "Knowledg
 /** `lines`: 0-based first and last line to highlight (D0142: an agent pointing at lines). */
 type FileParams = { fileId: string; line?: number; key?: number; lines?: [number, number] };
 
+/** A click on a cell in Files. Its code comes with the first one: it is not on the first screen. */
+const openCellAt = (z: ReturnType<typeof useZhinu>, dir: string) => import("./open-there.ts").then((m) => m.openCellAt(z, dir));
+
 /** The file explorer as a dock panel; marks the file whose tab is active. */
 function ExplorerPanel({ containerApi }: Pick<IDockviewPanelProps, "containerApi">) {
   const z = useZhinu();
@@ -169,7 +172,7 @@ function ExplorerPanel({ containerApi }: Pick<IDockviewPanelProps, "containerApi
         .then(() => (!f.folder && designs() ? boardViewer.reveal() : bytes().then(async (data) => {
           const name = path.split("/").pop()!;
           // The KiCad board reader loads with the first board file opened (batch 41 p2).
-          const { board } = (await import("@zhinu/kicad-io")).importBoardFiles([{ name, data }]);
+          const { board } = (await import("@zhinu/kicad-io/board-files")).importBoardFiles([{ name, data }]);
           if (!board) throw new Error(`${name} isn't a board`);
           viewerFor(`board-${Date.now().toString(36)}`).openBoard(board, { from: "file", title: name });
         })))
@@ -256,8 +259,9 @@ function ExplorerPanel({ containerApi }: Pick<IDockviewPanelProps, "containerApi
         const all = withDesign();
         save(moveRoot({ schemaVersion: EXPLORER_ROOTS_VERSION, roots: all }, key, all.findIndex((x) => rootKey(x) === before)).roots);
       } } : {})}
-      {...(z.product && !designOwn && keys.includes("product") ? { reveal: { group: "product", path: z.product.designPath } } : z.designInWorkspace && !designOwn ? { reveal: { group: "kb", path: z.designInWorkspace } } : {})}
+      {...(z.product && !designOwn && keys.includes("product") ? (hasCellExt(z.product.dir) ? {} /* the root is the open cell: its folders start closed */ : { reveal: { group: "product", path: z.product.designPath } }) : z.designInWorkspace && !designOwn ? { reveal: { group: "kb", path: z.designInWorkspace } } : {})}
       onOpen={open}
+      {...(client ? { onOpenCell: (dir: string) => void openCellAt(z, dir) } : {})}
       {...(client ? { browse: (dir?: string) => client.call("folder.browse", dir ? { dir } : {}), openFolder: z.openFolder, canPlot: (f: FileEntry) => readText(client, f.id).then((t) => !plotOpenWhy(t), () => false) } : {})}
       {...(simDecor ? { decorate: simDecor } : {})}
       {...(client && can(client, "edit_design") ? { onDelete: del.onDelete, canDelete: del.canDelete } : {})}
@@ -276,9 +280,9 @@ interface CellParams {
   pathAt?: number;
   cell?: string;
   viewerId?: string;
-  /** View only in this window (batch 28 e3, D0488): kept with the window's layout across reloads. */
+  /** View only in this window (batch 28 e3, D0488): kept with the window's layout across reloads. False: Edit was chosen in a phone's layout, which begins in View (D0554). */
   viewOnly?: boolean;
-  /** The layout window's side panel (Layers) hidden (batch 28 e5, D0489). */
+  /** The layout window's side panel (Layers) hidden (batch 28 e5, D0489). Not chosen yet: shown on a computer, away on a phone. */
   layersHidden?: boolean;
   /** The board side a layout window opened for a step card shows (batch 28 e9, D0493). */
   side?: "top" | "bottom";
@@ -287,13 +291,17 @@ interface CellParams {
 /** A window's own choices (view only, the Layers panel), kept in its dock parameters (D0488, D0489). */
 function useWindowPrefs(p: IDockviewPanelProps<CellParams>): BoardWindowPrefs {
   const { api, params } = p;
+  const phone = usePhoneLayout();
   return useMemo(() => ({
     viewOnly: !!params.viewOnly,
     setViewOnly: (on: boolean) => api.updateParameters({ ...params, viewOnly: on || undefined } as CellParams),
-    layers: !params.layersHidden,
-    setLayers: (on: boolean) => api.updateParameters({ ...params, layersHidden: on ? undefined : true } as CellParams),
+    edits: params.viewOnly === false,
+    // View, which a phone begins with, isn't kept as "view only": that is a guard the chat's AI is told of.
+    setEdits: (on: boolean) => api.updateParameters({ ...params, viewOnly: on ? false : undefined } as CellParams),
+    layers: params.layersHidden === undefined ? !phone : !params.layersHidden,
+    setLayers: (on: boolean) => api.updateParameters({ ...params, layersHidden: on ? (phone ? false : undefined) : true } as CellParams),
     ...(params.side ? { side: params.side } : {}),
-  }), [api, params]);
+  }), [api, params, phone]);
 }
 
 /** A window on a cell of its own (L7, D0456): its cell lives in the dock's parameters, so a saved layout keeps it. */
@@ -1414,11 +1422,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   useEffect(() => {
     const c = src.client;
     if (!c) return;
-    return c.on("local", ({ by, theme, keyStrip, viewCube }) => {
+    return c.on("local", ({ by, theme, keyStrip, clock, viewCube }) => {
       if (theme) setThemeChoice.current(theme);
       if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
+      if (clock) setClockChoice(clock);
       const who = by.kind === "agent" ? by.model : by.id;
-      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ");
+      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", clock ? `the clock to ${clockWords(clock)}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ");
       toast(`${who} set ${what}.`);
     });
   }, [src.client]);
@@ -1628,7 +1637,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
     if (src.mode === "live" && src.client) void beginNotices(src.client.hello.access?.id);
   }, [src.mode, src.client]);
   // "What leaves this computer" beside the connection (D0437), with the session-map add-on.
-  const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client);
+  const sharedAsks = useSharedAsks(src.client), joinAsks = useJoinAsks(src.client), reports = useOpenReports(src.client);
   const visit = useCellVisit(src.designId);
   const leavesMarker = useLeavesMarker(src.client, src.mode === "live" && !lost, src.me?.id, z.has("session-map"));
 
@@ -1671,7 +1680,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         popOut={(p) => api.current && popOut(api.current, p.group, POPOUTS)}
         phoneNote={editor ? undefined : "Technician: browse, comment, mark probes and record measurements"}
         {...(leavesMarker ? { leaves: { ...leavesMarker, open: () => openTab({ tab: "settings", section: "session-map" }) } } : {})}
-        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks + joinAsks } } : {})}
+        {...(src.mode === "live" ? { settings: { on: open.settings, toggle: () => togglePanel("settings"), pending: (z.features?.pending.length ?? 0) + sharedAsks + joinAsks + reports } } : {})}
         chat={{ on: open.chat, toggle: () => togglePanel("chat") }}
         {...(src.mode === "live" && src.client ? { account: { client: src.client } } : {})}
         theme={{ choice: z.themeChoice, set: (c) => z.setThemeChoice(c) }}
@@ -1696,7 +1705,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
         status={src.status}
         kept={kept ? { words: kept, copy: () => void navigator.clipboard.writeText(keptText()).then(() => toast("Copied."), () => toast("The browser didn't allow copying.")) } : undefined}
       />
-      {src.mode === "live" && src.client && <AddAiHost client={src.client} showChat={() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "chat" }))} showSettings={() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "settings" }))} />}
+      {src.mode === "live" && src.client && <AddAiHost client={src.client} showChat={() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "chat" }))} showSettings={() => window.dispatchEvent(new CustomEvent("zhinu-panel", { detail: "settings" }))} example={editor0 ? () => void examples.add("blink") : undefined} />}
       <div className="body">
         <div className="dock">
           <DockviewReact

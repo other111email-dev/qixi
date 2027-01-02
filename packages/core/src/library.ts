@@ -54,9 +54,12 @@ import { parseValue } from "./debug-sim.ts";
 import { styledSymbol } from "./symbol-style.ts";
 import { defaultFieldAt } from "./symbol-edit.ts";
 import { hasPartQuery, partQueryScore, partQueryWords, searchKindOfCell } from "./part-query.ts";
+import { ratingOf, sameWritten } from "./bought-as.ts";
 import { checkDomain, parameterProblem } from "./cell-domain.ts";
 import { cellMpn } from "./cell-family.ts";
 import { type DesignLibraries, type LibraryPolicy, type PartBinding, type StackEntry, defaultLibraries, normalizeStack } from "./library-stack.ts";
+import { makerFootprint } from "./maker-footprint.ts";
+import type { PartFootprint } from "./part-footprint.ts";
 import { isTestbench, KICAD_MODEL_ENTRY, kicadModelEntry, libraryCellDirs, libraryCellFiles, libraryCellFolder, libraryCellFromFiles, libraryCellId, libraryCellToFiles, libraryFilesV4toV5, LibraryLayoutError, libraryReadmeText, LIBRARY_RESERVED, OLD_OWN_PARTS_LIBRARY, OWN_PARTS_LIBRARY, parseFrontMatter, readLibraryReadmeMeta } from "@zhinu/kb";
 
 export * from "./library-stack.ts";
@@ -225,6 +228,10 @@ export const RowIdentity = z.object({
   /** A company part number. */
   companyPn: z.string().optional(),
   lcsc: z.string().optional(),
+  /** JLC's class of this row (D0556); the cell's when none. A word we don't know is none, not a library that can't be read. */
+  jlc: JlcClass.optional().catch(undefined),
+  /** The library's own tags for this part number, "|" between several ("Basic", "Approved|Long-lived"; Qixi Q0580). For people browsing; nothing else reads them. */
+  tags: z.string().optional(),
 });
 export const CellTableRow = z.object({ values: z.record(z.string(), z.string()), identity: RowIdentity.optional() });
 export type CellTableRow = z.infer<typeof CellTableRow>;
@@ -342,7 +349,7 @@ export const CellSource = z.object({
 });
 
 /** One revision's entry (D0347 points 5–6): who changed the function, when and why. */
-export const CellRevision = z.object({ revision: z.number().int().positive(), at: z.string(), by: z.string(), note: z.string().optional() });
+export const CellRevision = z.object({ revision: z.number().int().positive(), at: z.string(), by: z.string(), note: z.string().optional(), /** Found wrong later: one line on what (Q0573). Designs on this version are warned. */ mistake: z.string().optional() });
 export type CellRevision = z.infer<typeof CellRevision>;
 
 export const LibraryCell = z.object({
@@ -428,6 +435,13 @@ export type LibraryCellInput = z.input<typeof LibraryCell>;
 export const LibrarySourcePin = z.object({ name: z.string(), version: z.string(), hash: z.string().optional(), url: z.string().optional(), note: z.string().optional() });
 export type LibrarySourcePin = z.infer<typeof LibrarySourcePin>;
 
+/**
+ * A field of its part numbers that a library offers as tags (Qixi Q0580): the field's name as a part number has it
+ * (a row's identity, else the cell's sourcing), and how its values are shown; a value without a word is shown as it is.
+ */
+export const LibraryTagField = z.object({ field: z.string().min(1), show: z.record(z.string(), z.string()).optional() });
+export type LibraryTagField = z.infer<typeof LibraryTagField>;
+
 export const LibraryMeta = z.object({
   format: z.literal("zhinu-library"),
   schemaVersion: z.number().int(),
@@ -438,6 +452,7 @@ export const LibraryMeta = z.object({
   owner: z.string().optional(),
   version: z.string().optional(),
   pin: LibrarySourcePin.optional(),
+  tagFields: z.array(LibraryTagField).optional().catch(undefined),
 });
 
 export interface Library {
@@ -449,9 +464,15 @@ export interface Library {
   owner?: string;
   version?: string;
   pin?: LibrarySourcePin;
+  /** Which fields of its part numbers it offers as tags (Qixi Q0580). */
+  tagFields?: LibraryTagField[];
   /** Shipped with Zhinü (the generic library); not saved to a folder. */
   builtin?: boolean;
   cells: Record<string, LibraryCell>;
+  /** Cells of other libraries listed here by link, never copied (Qixi Q0009 point 3): name → where it is. From the folder's `links.json`; not saved with the cells. */
+  links?: Record<string, { id: string; library: string }>;
+  /** Cells in the folder that this Qixi doesn't know the kind of: left out of `cells`, each with why. Their files stay as they are. */
+  leftOut?: Record<string, string>;
 }
 
 // ---------- Library folders ----------
@@ -479,7 +500,7 @@ export const saveLibraryCell = (library: string, c: LibraryCell): LibraryFiles =
 
 /** The library folder's files (v5): its README and every cell's folder. Stored models and functions are the host's. */
 export function saveLibrary(lib: Library): LibraryFiles {
-  const files: LibraryFiles = { "README.md": libraryReadmeText({ name: lib.name, title: lib.title, description: lib.description, ...(lib.id ? { id: lib.id } : {}), ...(lib.owner ? { owner: lib.owner } : {}), ...(lib.version ? { version: lib.version } : {}), ...(lib.pin ? { pin: lib.pin } : {}), schemaVersion: LIBRARY_SCHEMA_VERSION }) };
+  const files: LibraryFiles = { "README.md": libraryReadmeText({ name: lib.name, title: lib.title, description: lib.description, ...(lib.id ? { id: lib.id } : {}), ...(lib.owner ? { owner: lib.owner } : {}), ...(lib.version ? { version: lib.version } : {}), ...(lib.pin ? { pin: lib.pin } : {}), ...(lib.tagFields ? { tagFields: lib.tagFields } : {}), schemaVersion: LIBRARY_SCHEMA_VERSION }) };
   for (const c of Object.values(lib.cells)) Object.assign(files, saveLibraryCell(lib.name, c));
   return files;
 }
@@ -745,7 +766,7 @@ export function loadLibrary(filesIn: LibraryFiles): Library {
   }
   const meta = readLibraryReadme(files["README.md"]!);
   if (!meta) throw new LibraryFormatError("README.md: not a library's README (front matter format: zhinu-library, kind: library, name)");
-  const cells: Record<string, LibraryCell> = {};
+  const cells: Record<string, LibraryCell> = {}, leftOut: Record<string, string> = {};
   for (const d of libraryCellDirs(files)) {
     let json: Record<string, unknown> | undefined;
     try {
@@ -754,12 +775,18 @@ export function loadLibrary(filesIn: LibraryFiles): Library {
       throw e instanceof LibraryLayoutError ? new LibraryFormatError(e.message) : e;
     }
     if (!json) continue; // a README that isn't a library cell (a notes folder)
+    // A kind a newer Qixi knows, or a typing mistake: that one cell, not the library.
+    const kind = json["kind"];
+    if (typeof kind === "string" && !PartKind.safeParse(kind).success) {
+      leftOut[String(json["name"])] = `its part kind "${kind.slice(0, 60)}" isn't one this Qixi knows (${PartKind.options.join(", ")})`;
+      continue;
+    }
     const r = LibraryCell.safeParse(json);
     if (!r.success) throw new LibraryFormatError(`${d}/: ${r.error.message}`);
     if (cells[r.data.name]) throw new LibraryFormatError(`${d}/: a second cell named ${r.data.name}`);
     cells[r.data.name] = r.data;
   }
-  return { name: meta.name, title: meta.title, description: meta.description, ...(meta.id ? { id: meta.id } : {}), ...(meta.owner ? { owner: meta.owner } : {}), ...(meta.version ? { version: meta.version } : {}), ...(meta.pin ? { pin: meta.pin } : {}), cells };
+  return { name: meta.name, title: meta.title, description: meta.description, ...(meta.id ? { id: meta.id } : {}), ...(meta.owner ? { owner: meta.owner } : {}), ...(meta.version ? { version: meta.version } : {}), ...(meta.pin ? { pin: meta.pin } : {}), ...(meta.tagFields ? { tagFields: meta.tagFields } : {}), cells, ...(Object.keys(leftOut).length ? { leftOut } : {}) };
 }
 
 /** A cell's domain in short (D0368): what the library view shows as its inputs. */
@@ -910,7 +937,8 @@ export function findParts(libraries: ReadonlyMap<string, Library> | Record<strin
     const lib = get(e.library);
     if (!lib) return;
     const hits: [number, PartMatch][] = [];
-    for (const c of Object.values(lib.cells)) {
+    const linked = Object.entries(lib.links ?? {}).flatMap(([n, l]) => { const from = get(l.library), cell = from?.cells[n]; return from && cell && !lib.cells[n] ? [{ c: cell, home: from.name }] : []; });
+    for (const { c, home } of [...Object.values(lib.cells).map((c) => ({ c, home: lib.name })), ...linked]) {
       // A proposed cell isn't offered until a person keeps it (v3, D0386); a testbench never is (Q0023, b17).
       if (c.proposal || isTestbench(c)) continue;
       const m = matchesCell(c, q);
@@ -918,7 +946,7 @@ export function findParts(libraries: ReadonlyMap<string, Library> | Record<strin
       const fixedHits = Object.keys(q.parameters ?? {}).filter((k) => c.parameters[k]?.fixed).length;
       const pkg = m.package;
       hits.push([fixedHits, {
-        library: lib.name, cell: c.name, kind: c.kind, description: c.description, rank, policy: e.policy,
+        library: home, cell: c.name, kind: c.kind, description: c.description, rank, policy: e.policy,
         fallback: e.policy === "fallback", generic: !c.sourcing?.mpn, allowed: e.policy !== "never",
         ...(pkg ? { package: pkg, footprint: cellPackages(c)[pkg]?.footprint } : {}),
         pinCount: cellPinCount(c),
@@ -948,7 +976,11 @@ export interface PlaceCellOptions {
   pins?: number;
   /** Which of the cell's drawings (symbol-style.ts, D0331): "iec", "bar", …; default the cell's own. */
   style?: string;
+  /** Whose pads (D0556): the maker's where the cell has them complete (default), or KiCad's. */
+  footprint?: FootprintChoice;
 }
+/** Whose pads a placed part gets: its maker's (from the datasheet, in the cell) or KiCad's library's. */
+export type FootprintChoice = "maker" | "kicad";
 
 export interface CellPlacement {
   /** The symbol to place (pins renumbered for the package's pin map; libId per variant). */
@@ -956,10 +988,60 @@ export interface CellPlacement {
   /** Field values for symbol.place: Value, Footprint, Datasheet, sourcing, Sim.* fields. */
   fields: Record<string, string>;
   binding: PartBinding;
+  /** The maker's footprint, when the cell has a complete one: to keep with the design, also when KiCad's is used (D0556). */
+  footprint?: PartFootprint;
+  /** The cell has the maker's pads for this package, but not all of them: why KiCad's are used. */
+  footprintWhy?: string;
+  /** Things to look at in the maker's pads that it got. */
+  footprintNotes?: string[];
 }
 
 /** Fields Zhinü writes for sourcing (the names the BOM and part search read, parts.ts). */
 export const SOURCING_FIELDS = { manufacturer: "Manufacturer", mpn: "MPN", lcsc: "LCSC", jlc: "JLC Class" } as const;
+
+/**
+ * Is this the part the cell's own order number is for? One number is one part: what the cell is as it comes, its default
+ * value, ratings, pin count and package. Another input (where a switch stands, a motor's measured current) doesn't say
+ * which part it is. `label`: the part's Value where the cell has no value parameter: the cell's own, its name or its whole
+ * part number. Part of a number isn't enough: AMS1117-5.0 isn't the AMS1117-3.3 that a cell AMS1117 may be bought as.
+ */
+function asItComes(c: LibraryCell, params: Record<string, string>, pkgName: string | undefined, label: string | undefined): boolean {
+  const first = cellDefaultPackage(c);
+  if (pkgName && first && pkgName !== first) return false;
+  for (const [k, def] of Object.entries(c.parameters)) {
+    if (k === PACKAGE_PARAM || params[k] === undefined || !(def.field === "Value" || k === "value" || k === "pins" || (!def.field && ratingOf(k)))) continue;
+    if (def.default === undefined || !(sameValue(params[k]!, def.default) || sameWritten(params[k]!, def.default))) return false;
+  }
+  const written = (s: string | undefined) => s?.replace(/\s+/g, " ").trim().toLowerCase() ?? "", v = written(label);
+  return !v || v === "~" || [c.symbol.fields["Value"], c.name, c.sourcing?.mpn].some((x) => written(x) === v);
+}
+
+/**
+ * What a point of a cell is when bought, as a placed part's fields: the numbers of the table row its values pick, else
+ * the cell's own where the point is what the cell is as it comes. Never another part's: no number is better (D0557).
+ */
+export function cellSourcing(c: LibraryCell, params: Record<string, string>, pkgName: string | undefined, rowAt: number | undefined, label?: string): Record<string, string> {
+  const fields: Record<string, string> = {}, s = c.sourcing, own = asItComes(c, params, pkgName, label);
+  const row = rowAt !== undefined ? c.table?.rows[rowAt]?.identity : undefined;
+  const maker = row?.manufacturer ?? s?.manufacturer;
+  if (maker) fields[SOURCING_FIELDS.manufacturer] = maker;
+  // Where the rows have numbers of their own, a row without one has none: the cell's would order another part.
+  const cells = (k: "mpn" | "lcsc" | "jlc", mine = own) => (mine && !c.table?.rows.some((r) => r.identity?.[k]) ? s?.[k] : undefined);
+  const mpn = cells("mpn");
+  if (mpn) fields[SOURCING_FIELDS.mpn] = mpn;
+  // A family's MPN for this point, from its template (v3, D0386): what the part is when bought.
+  if (c.mpn) {
+    const m = cellMpn(c, { ...params, ...(pkgName ? { [PACKAGE_PARAM]: pkgName } : {}) });
+    if (m.mpn) fields[SOURCING_FIELDS.mpn] = m.mpn;
+  }
+  if (row?.mpn) fields[SOURCING_FIELDS.mpn] = row.mpn;
+  const lcsc = row?.lcsc ?? cells("lcsc");
+  if (lcsc) fields[SOURCING_FIELDS.lcsc] = lcsc;
+  // The class is no part's number: said once in the cell, it is for every row the cell has.
+  const jlc = row?.jlc ?? cells("jlc", own || !!row);
+  if (jlc) fields[SOURCING_FIELDS.jlc] = jlc;
+  return fields;
+}
 
 /**
  * What placing a cell puts on the sheet: the symbol (for a package with a pin
@@ -1006,24 +1088,21 @@ export function placeCell(lib: Pick<Library, "name">, cell: LibraryCell, opts: P
   }
   const fields: Record<string, string> = {};
   for (const [k, def] of Object.entries(c.parameters)) if (def.field && params[k] !== undefined) fields[def.field] = params[k]!;
-  if (pkg) fields["Footprint"] = pkg.footprint;
+  // The maker's pads where they are complete, else KiCad's (D0556).
+  const pads = makerFootprint(lib.name, c, pkgName);
+  const own = pads.asked && pads.why === undefined ? pads : undefined;
+  const useOwn = own && (opts.footprint !== "kicad" || !pkg?.footprint);
+  if (useOwn) fields["Footprint"] = own.libId;
+  else if (pkg) fields["Footprint"] = pkg.footprint;
   if (c.datasheet) fields["Datasheet"] = c.datasheet;
-  const s = c.sourcing;
-  if (s?.manufacturer) fields[SOURCING_FIELDS.manufacturer] = s.manufacturer;
-  if (s?.mpn) fields[SOURCING_FIELDS.mpn] = s.mpn;
-  // A family's MPN for this point, from its template (v3, D0386): what the part is when bought.
-  if (c.mpn) {
-    const m = cellMpn(c, { ...params, ...(pkgName ? { [PACKAGE_PARAM]: pkgName } : {}) });
-    if (m.mpn) fields[SOURCING_FIELDS.mpn] = m.mpn;
-  }
-  if (s?.lcsc) fields[SOURCING_FIELDS.lcsc] = s.lcsc;
-  if (s?.jlc) fields[SOURCING_FIELDS.jlc] = s.jlc;
+  const sourcing = cellSourcing(c, params, pkgName, domain.row);
+  Object.assign(fields, sourcing);
   for (const [k, v] of Object.entries(c.model?.fields ?? {})) {
     // The model's pins are named by symbol pin number: renumber them with the package's pin map too.
     fields[k] = k === "Sim.Pins" && pkg?.pinMap ? v.replace(/(^|\s)([^=\s]+)=/g, (_m, sp: string, n: string) => `${sp}${pkg.pinMap![n] ?? n}=`) : v;
   }
-  const binding: PartBinding = { library: lib.name, cell: cell.name, ...(pkgName ? { package: pkgName } : {}), parameters: params, revision: cell.revision };
-  return { symbol, fields, binding };
+  const binding: PartBinding = { library: lib.name, cell: cell.name, ...(pkgName ? { package: pkgName } : {}), parameters: params, revision: cell.revision, ...(Object.keys(sourcing).length ? { gave: { ...sourcing, ...(fields["Footprint"] ? { Footprint: fields["Footprint"] } : {}) } } : {}) };
+  return { symbol, fields, binding, ...(own ? { footprint: own.footprint } : {}), ...(useOwn && own.notes.length ? { footprintNotes: own.notes } : {}), ...(pads.asked && pads.why !== undefined ? { footprintWhy: pads.why } : {}) };
 }
 
 /** The binding of a placed part, if it has one. */

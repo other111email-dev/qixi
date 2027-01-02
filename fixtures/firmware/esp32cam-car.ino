@@ -15,6 +15,8 @@ const int AIN1 = 14;
 const int AIN2 = 15;
 const int BIN1 = 13;
 const int BIN2 = 12;
+// The driver's nSLEEP isn't here: it is wired to 3V3 (docs/esp32-cam-first-steps.md). Unwired, the driver sleeps and no motor
+// turns. If yours goes to a pin instead, set that pin high in setup(): pinMode(2, OUTPUT); digitalWrite(2, HIGH); for IO2.
 // 1 kHz: Qixi's run follows every PWM edge. Four pins at 1 kHz took 0.34 s for a second of the program, at 20 kHz 1.98 s
 // (one laptop, 2026-12-28, resistors in place of the motors). A real motor may whine at 1 kHz: then try 20000 on the car.
 const int PWM_HZ = 1000;

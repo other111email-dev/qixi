@@ -88,7 +88,8 @@ test("a popped-out schematic docks back with its zoom: by Dock, and by closing i
     await pop.mouse.wheel(0, -500);
     await expect.poll(() => scaleOf(canvas)).toBeGreaterThan(before * 1.5);
     const zoomed = await scaleOf(canvas);
-    if (how === "Dock") await pop.getByRole("button", { name: "Dock", exact: true }).click();
+    // Dock closes this very window, now and then before Playwright has counted the click as done; that it closed is asked next.
+    if (how === "Dock") await pop.getByRole("button", { name: "Dock", exact: true }).click().catch((e: Error) => { if (!/has been closed/.test(e.message)) throw e; });
     else await pop.close({ runBeforeUnload: true }); // the window's own ×
     await expect.poll(() => pop.isClosed()).toBe(true);
     const back = page.locator("canvas.viewer");

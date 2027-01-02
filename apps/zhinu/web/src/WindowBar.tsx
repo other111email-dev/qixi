@@ -14,8 +14,8 @@
  */
 import { ViewBarChips } from "./view-bar.tsx";
 import { PROBE_BLACK } from "@zhinu/render";
-import { useLibraryCells } from "./library-cells.ts";
-import { type Anchor, agoWords, type PageEntry, PageTree, pageSummary, pagesAtPath, resolveTarget } from "@zhinu/core";
+import { useKbCells, useLibraryCells } from "./library-cells.ts";
+import { type Anchor, agoWords, cellNameOf, type PageEntry, PageTree, pageSummary, pagesAtPath, resolveTarget } from "@zhinu/core";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cellName, paletteAt, PhoneRows, useKbHere } from "@qixi/workbench";
@@ -203,6 +203,10 @@ function useCellSearch(p: SearchModelProps, q: string) {
   const wsCells = useMemo(() => [...new Set([...(mine ?? []), ...openWindows.get().map((w) => w.cell), z.src.designId].filter(Boolean))], [mine, z.src.designId]);
   const [otherPages, setOtherPages] = useState<Record<string, PageEntry[]>>(() => Object.fromEntries(pagesCache));
   const libCells = useLibraryCells(z.src.client, !!p.libraries && p.active);
+  // Cells of a project with no schematic, such as a part in 3D: the Workspace lists them too (Q0084), so it finds them. Read each time the list opens.
+  const [kbRev, setKbRev] = useState(0);
+  useEffect(() => { if (p.libraries && p.active) setKbRev((n) => n + 1); }, [p.libraries, p.active]);
+  const kbCells = useKbCells(p.libraries && kbRev ? z.src.client : undefined, kbRev);
   useEffect(() => {
     const client = z.src.client;
     if (!client || p.kind !== "schematic" || !p.active) return;
@@ -246,6 +250,11 @@ function useCellSearch(p: SearchModelProps, q: string) {
       const usedAt = used.get(id);
       out.push({ key: `cell:${id}`, kind: "cell", cell: id, label: c.name, hint: `Library cell · ${c.library} / ${c.name}${c.description ? ` · ${c.description}` : ""}`, words: [c.library, ...(c.description ? [c.description] : [])], group: inWs.has(id) ? "workspace" : usedAt ? "recent" : "all", note: `library · ${c.library}`, ...(usedAt ? { at: usedAt } : {}) });
     }
+    if (p.libraries) for (const c of kbCells ?? []) {
+      if (!c.dir.startsWith("projects/") || designs.some((d) => d.id === c.id)) continue;
+      const usedAt = used.get(c.id);
+      out.push({ key: `cell:${c.id}`, kind: "cell", cell: c.id, label: c.title, hint: `Mechanical cell · ${c.title}`, words: [c.id, cellNameOf(c.dir.split("/")[1]!)], group: inWs.has(c.id) ? "workspace" : usedAt ? "recent" : "all", note: "3D", ...(usedAt ? { at: usedAt } : {}) });
+    }
     // Pages (schematic windows; a layout window opens cells): the page's cell first, then the Workspace's others.
     if (p.kind === "schematic") {
       const id = z.src.designId;
@@ -260,7 +269,7 @@ function useCellSearch(p: SearchModelProps, q: string) {
       for (const c of wsCells) if (c !== id && (otherPages[c]?.length ?? 0) > 1) out.push(...pageItems({ id: c, label: labelOf(c), group: "workspace" }, otherPages[c]!));
     }
     return out;
-  }, [z.src.designs, ownSummary, typedPath, otherPages, wsCells.join("|"), used, p.cell, p.kind, libCells, hides]);
+  }, [z.src.designs, ownSummary, typedPath, otherPages, wsCells.join("|"), used, p.cell, p.kind, libCells, kbCells, hides]);
   // With nothing typed: this window's cell shows the page it is on and the pages above it, then the first few.
   const shown = useMemo(() => {
     if (q.trim() || !own || !p.path) return items;

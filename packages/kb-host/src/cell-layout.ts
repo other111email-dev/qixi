@@ -37,6 +37,8 @@ import {
   PROJECT_FILE, PROJECTS_DIR, readCellReadme, readProjectReadme, UNITS_DIR, VIEWS_DIR, viewsAgreeWithKind,
   KB_AGENTS_PART, OLD_AGENTS, OLD_PROJECTS_READMES, PROJECTS_README_V6, rewriteOwnershipV6, withZhinuPart,
 } from "@zhinu/kb";
+import { cellFolders } from "./cell-walk.ts";
+export { cellFolders };
 import { librariesStep, technologiesStep } from "./libraries-technologies-v6.ts";
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -322,7 +324,9 @@ export function rewritePaths(text: string, moves: ReadonlyMap<string, string>, e
     let last = 0;
     while (i >= 0) {
       const before = i > 0 ? out[i - 1]! : "";
-      const after = out[i + from.length] ?? "";
+      const next = out[i + from.length] ?? "";
+      // A full stop that ends a sentence is no part of the name.
+      const after = next === "." && !NAME_CHAR.test(out[i + from.length + 1] ?? "") ? "" : next;
       if ((!before || (!NAME_CHAR.test(before) && before !== "/")) && (!after || !NAME_CHAR.test(after)) && !(after === "/" && exact.has(from))) {
         res += out.slice(last, i) + to;
         last = i + from.length;
@@ -352,21 +356,6 @@ function rewriteAll(ctx: StepContext, roots: string[], moves: Map<string, string
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The cells.
-
-/** Cell folders (relative): `projects/<p>/<cell>` and `libraries/<lib>/<cell>` holding a cell file, `hardware/` or `mechanical/`. */
-export function cellFolders(kb: string): string[] {
-  const out: string[] = [];
-  for (const top of [PROJECTS_DIR, "libraries"])
-    for (const g of entries(join(kb, top))) {
-      if (g.startsWith(".") || !isDir(join(kb, top, g))) continue;
-      for (const c of entries(join(kb, top, g))) {
-        const d = `${top}/${g}/${c}`;
-        if (c.startsWith(".") || c.startsWith("_") || !isDir(join(kb, d))) continue;
-        if ([LEGACY_CELL_JSON, LEGACY_ITEM_JSON, LEGACY_HARDWARE_DIR, LEGACY_MECHANICAL_DIR, VIEWS_DIR].some((n) => lexists(join(kb, d, n))) || (isFile(join(kb, d, "README.md")) && !!safeCellReadme(quiet, d, readText(join(kb, d, "README.md")) ?? ""))) out.push(d);
-      }
-    }
-  return out;
-}
 
 /** e8's main-cell rule, Ben's explicit choice for his ecc83-pp (two tops; "main: ecc83-in-enclosure"). */
 const EXPLICIT_MAIN: Record<string, string> = { "project-ecc83-pp": "ecc83-in-enclosure" };

@@ -23,7 +23,7 @@ import type { BetaMessageParam } from "@anthropic-ai/sdk/resources/beta/messages
 import type { ModelAccess } from "../agent.ts";
 import { ChatTools, FIND_TOOLS, FREE_STEPS, type WireTool } from "../tool-search.ts";
 import { Standing } from "./standing.ts";
-import { type ChatImage, type ChatModel, cutShort, takenBack, type TurnContext } from "./types.ts";
+import { type ChatImage, type ChatModel, cutShort, sentOn, takenBack, type TurnContext, WrittenTokens } from "./types.ts";
 
 export interface AnthropicOptions {
   model: string;
@@ -64,7 +64,7 @@ export class AnthropicModel implements ChatModel {
   async send(text: string, ctx: TurnContext, images: ChatImage[] = []): Promise<void> {
     const via = this.opts.access;
     // With `via` nothing comes from the environment: the server's code puts the key in, and tries again by itself.
-    const client = (this.client ??= new (await import("@anthropic-ai/sdk")).default(via ? { apiKey: "added-by-qixi", authToken: null, baseURL: "http://server-ai.invalid", fetch: via.fetch, maxRetries: 0 } : {}));
+    const client = (this.client ??= new (await import("@anthropic-ai/sdk")).default(via ? { apiKey: "added-by-qixi", authToken: null, baseURL: "http://server-ai.invalid", fetch: via.fetch, maxRetries: 0 } : { fetchOptions: { redirect: "manual" } }));
     ctx.signal.throwIfAborted(); // stopped before it began: not kept
     const before = this.history.length, putBack = this.standing.mark();
     const toolsBack = this.tools.mark();
@@ -73,12 +73,14 @@ export class AnthropicModel implements ChatModel {
     const said = [...(note ? [{ type: "text" as const, text: note }] : []), { type: "text" as const, text }];
     this.history.push({ role: "user", content: images.length || note ? [...images.map((i) => ({ type: "image" as const, source: { type: "base64" as const, media_type: i.mediaType, data: i.data } })), ...said] : text });
     const fallbacks = (this.opts.fallbacks ?? true) && FALLBACK_MODELS.has(this.opts.model);
-    let free = FREE_STEPS, most = 0;
+    const written = new WrittenTokens(ctx.tokens);
+    let free = ctx.tokens === undefined ? FREE_STEPS : 0, most = 0;
     for (let step = 0; step < ctx.maxSteps + most; step++) {
+      if (written.left < 1) return ctx.emit(cutShort("tokens", ctx.tokens));
       const res = await client.beta.messages.create(
         {
           model: this.opts.model,
-          max_tokens: 16000,
+          max_tokens: Math.min(16000, written.left),
           // Kept in the API's cache for the next call (prompt caching): a chat sends its long instructions and tools, and
           // all that was said, with every step. The first mark ends what every chat has in common.
           system: [{ type: "text" as const, text: this.standing.system, cache_control: { type: "ephemeral" as const } }],
@@ -93,7 +95,7 @@ export class AnthropicModel implements ChatModel {
       ).catch((e: unknown) => {
         // The server's own words (a limit reached, no answer), which the SDK wraps as a connection error.
         const why = via && (e as { cause?: unknown }).cause;
-        const err = why instanceof Error ? why : e;
+        const err = why instanceof Error ? why : (sentOn((e as { status?: number }).status, (e as { headers?: Headers }).headers?.get?.("location"), process.env.ANTHROPIC_BASE_URL) ?? e);
         if (step === 0 && takenBack(err)) {
           this.history.length = before;
           putBack();
@@ -101,6 +103,7 @@ export class AnthropicModel implements ChatModel {
         }
         throw err;
       });
+      written.wrote(res.usage?.output_tokens, res.content);
       if (res.usage) ctx.usage?.({ input: (res.usage.input_tokens ?? 0) + (res.usage.cache_read_input_tokens ?? 0) + (res.usage.cache_creation_input_tokens ?? 0), output: res.usage.output_tokens ?? 0 });
       // Unchanged, so thinking blocks stay valid for the next request.
       this.history.push({ role: "assistant", content: res.content as Extract<BetaMessageParam["content"], unknown[]> });
@@ -113,7 +116,7 @@ export class AnthropicModel implements ChatModel {
       }
       if (res.stop_reason === "pause_turn") continue; // the API paused a long turn; send again to resume
       if (res.stop_reason !== "tool_use") {
-        if (res.stop_reason === "max_tokens" || res.stop_reason === "model_context_window_exceeded") ctx.emit(cutShort("long"));
+        if (res.stop_reason === "max_tokens" || res.stop_reason === "model_context_window_exceeded") ctx.emit(written.left < 1 ? cutShort("tokens", ctx.tokens) : cutShort("long"));
         return;
       }
       const results: Anthropic.Beta.BetaToolResultBlockParam[] = [], beside: string[] = [];

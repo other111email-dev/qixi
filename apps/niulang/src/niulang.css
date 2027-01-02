@@ -61,6 +61,8 @@
 .nl-ink-unsaved { bottom: 44px; }
 .nl-ink-flat, .nl-ink-read .chip { flex: none; white-space: nowrap; }
 .nl-back-views { position: absolute; z-index: 3; top: 8px; right: 8px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; padding: 4px 8px; border-radius: 12px; background: var(--bar); border: 1px solid var(--border); font-size: 12px; }
+/* A phone's talk and Add to chat stand over the lower part of the 3D: its own words on ink go to the top (Qixi Q0575). */
+:root[data-phone] .nl-ink-read { bottom: auto; top: 8px; max-width: calc(100% - 16px); } :root[data-phone] .nl-ink-unsaved { top: 50px; } :root[data-phone] .nl-ink-read ~ .nl-back-views { top: 50px; } :root[data-phone] .nl-ink-unsaved ~ .nl-back-views { top: 92px; }
 
 /* The feature tree inside Items (batch 12 item 9, option A of docs/mockups/feature-tree.html; Niulang D0031). */
 .nl-filter { width: 100%; margin-bottom: 6px; }
@@ -212,7 +214,7 @@
 .nl-measure .ai-tag { vertical-align: 1px; }
 
 /* Cards at the click (batch 16 item 16, Niulang D0109): the shared .panel.info card, placed in the 3D view. */
-.nl-canvas .nl-card { z-index: 6; box-sizing: border-box; }
+.nl-canvas .nl-card { z-index: 6; box-sizing: border-box; bottom: auto; /* a narrow page's .panel is held at the bottom: with `top` too it was as tall as the view */ }
 .nl-card-type { margin: -2px 40px 2px 0; text-transform: none; }
 .nl-card .info-head h2 { font-size: 15px; }
 .nl-card section { margin-top: 8px; }
@@ -411,6 +413,12 @@
 .nl-motion .nl-drive-value { min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; }
 .nl-motion .nl-tool-row select.field-input { width: auto; max-width: 22em; }
 .nl-tool-row .nl-motion-course { width: 12em; }
+/* Driving by hand (Niulang 0270): four buttons to hold, as the arrow keys lie; a finger on them neither scrolls nor selects. */
+.nl-steer { display: grid; grid-template: ". forward . keys" auto "left back right keys" auto / auto auto auto 1fr; justify-items: stretch; }
+.nl-steer .chip { min-width: 84px; min-height: 36px; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.nl-steer-forward { grid-area: forward; } .nl-steer-left { grid-area: left; } .nl-steer-back { grid-area: back; } .nl-steer-right { grid-area: right; }
+.nl-steer-keys { grid-area: keys; padding-left: 10px; }
+@media (pointer: coarse) { .nl-steer { grid-template-columns: 1fr 1fr 1fr; grid-template-areas: ". forward ." "left back right"; } .nl-steer .chip { min-height: 60px; } .nl-steer-keys { display: none; } }
 .nl-motion-plot { flex: 1 1 100%; min-width: 0; }
 .nl-motion-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-variant-numeric: tabular-nums; }
 .nl-motion-graph { display: flex; height: 110px; margin-top: 4px; }

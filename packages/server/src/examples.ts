@@ -12,8 +12,8 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync,
 import { basename, dirname, join } from "node:path";
 import { ARMS_FILE, armsFile, CODE_DIR, CODE_FILE, type CodeJson, codeVersionFor, type Engine, FIRMWARE_FIELD, type ExampleNewer, type HumanActor, type AgentActor, loadProject, PLACE_FILE, type Project, WIRING_FILE } from "@zhinu/core";
 import { importKicadSchematic } from "@zhinu/kicad-io";
-import { BREADBOARD_VIEW, cellReadmeText, readCellReadme } from "@zhinu/kb";
-import { type CellEntry, cellIdOfEntry, cellIndex } from "@zhinu/kb-host";
+import { BREADBOARD_VIEW, cellFolderOf, cellNameOf, cellReadmeText, readCellReadme } from "@zhinu/kb";
+import { type CellEntry, cellIdOfEntry, cellIndex, isCellInside } from "@zhinu/kb-host";
 import { sourceHashOf } from "./code/programs.ts";
 import { contentHash, drawn, exampleFiles, exampleVersion, sameFiles } from "./example-versions.ts";
 import { itemDir, nameTaken, readProjectDir, scanWorkspace } from "./workspace.ts";
@@ -95,8 +95,8 @@ const EXAMPLES: Example[] = [
   },
 ];
 
-/** Assemblies: `<id>/project` is copied to `projects/<id>`, which holds the cell `<id>`. */
-const ASSEMBLIES = [{ id: "pendulum", title: "Pendulum", text: "Swings by gravity alone: the simplest look at the physics." }, { id: "swing-arm", title: "Arm on a motor", text: "A motor lifts an arm and lays it down: an assembly that moves." }, { id: "box-with-pins", title: "Box with two pins", text: "How a box, its lid and two pins go together, step by step in 3D." }];
+/** Assemblies: `<id>/project` is copied to `projects/<id>`, which holds the cell `<id>.cell`. */
+const ASSEMBLIES = [{ id: "toy-car", title: "Toy car in a yard", text: "Drive a car by hand up a ramp and into boxes, and look through its camera." }, { id: "pendulum", title: "Pendulum", text: "Swings by gravity alone: the simplest look at the physics." }, { id: "swing-arm", title: "Arm on a motor", text: "A motor lifts an arm and lays it down: an assembly that moves." }, { id: "box-with-pins", title: "Box with two pins", text: "How a box, its lid and two pins go together, step by step in 3D." }];
 
 type Copy = { /** The cell's id. */ cell: string; version: number };
 /** The version a cell's README says its example had; 0: added before that was noted. */
@@ -140,6 +140,10 @@ const assemblyAt = (kb: string, id: string, copies = copiesInProjects(kb)): { it
 const TEXT = /\.(json|jsonl|md)$/;
 /** The example's name in a file: its cells', records' and bodies' ids all begin with it. */
 const inWords = (id: string) => new RegExp(`(?<![A-Za-z0-9])${id}(?![A-Za-z0-9])`, "g");
+/** Name the cells of a copied folder as a knowledge base does (Qixi Q0578). */
+function endInCell(dir: string, names: readonly string[]): void {
+  for (const n of names) if (existsSync(join(dir, n))) renameSync(join(dir, n), join(dir, cellFolderOf(n)));
+}
 /** A copied folder under another name, so that two copies share no id: file names, and the texts in them. */
 function renameIn(dir: string, id: string, as: string): void {
   if (as === id) return;
@@ -175,7 +179,8 @@ function addAssembly({ kb, actor }: AddHost & { kb: string }, id: string, anothe
     cpSync(exampleFile(id, "project"), to, { recursive: true });
     renameIn(to, id, as);
     if (n > 1) writeFileSync(join(to, "README.md"), readFileSync(join(to, "README.md"), "utf8").replace(/^title: (.*)$/m, `title: $1 ${n}`));
-    writeFileSync(join(to, as, "README.md"), cellReadmeText({ ...meta, id: as, ...(n > 1 ? { title: `${meta.title ?? id} ${n}` } : {}), example: id, exampleVersion: exampleVersion(id), ...addedBy(actor) }, about));
+    endInCell(to, readdirSync(to, { withFileTypes: true }).filter((e) => e.isDirectory() && isCellInside(join(to, e.name))).map((e) => e.name));
+    writeFileSync(join(to, cellFolderOf(as), "README.md"), cellReadmeText({ ...meta, id: as, ...(n > 1 ? { title: `${meta.title ?? id} ${n}` } : {}), example: id, exampleVersion: exampleVersion(id), ...addedBy(actor) }, about));
   } catch (e) {
     rmSync(to, { recursive: true, force: true });
     throw e;
@@ -230,7 +235,7 @@ async function asToday(id: string, cell: string): Promise<boolean> {
     }
     if (!sameFiles(new Map([[x.program.source, readFileSync(join(FIXTURES, "firmware", x.program.source), "utf8").replace(/\r\n/g, "\n")]]), (p) => read("views", CODE_DIR, x.program.name, p))) return false;
     for (const f of [WIRING_FILE, PLACE_FILE]) if (existsSync(exampleFile(id, f)) && !sameFiles(new Map([[f, exampleFiles(exampleFile(id)).get(f)!]]), (p) => read("views", BREADBOARD_VIEW, p))) return false;
-    if (x.arm && !(sameFiles(exampleFiles(exampleFile(id, "views/assembly")), (p) => read("views/assembly", p)) && sameFiles(exampleFiles(exampleFile(id, "parts")), (p) => read("..", p)))) return false;
+    if (x.arm && !(sameFiles(exampleFiles(exampleFile(id, "views/assembly")), (p) => read("views/assembly", p)) && sameFiles(exampleFiles(exampleFile(id, "parts")), (p) => read("..", p.replace(/^[^/]+/, cellFolderOf))))) return false;
     const files = readProjectDir(join(cell, "views", "schematic"), { remember: false });
     return !!files && drawn(loadProject(files).project) === drawn(await importExample(x));
   } catch {
@@ -288,8 +293,8 @@ const partUuid = (p: Project, ref: string) => {
 export interface AddHost {
   kb: string | undefined;
   actor: HumanActor | AgentActor;
-  /** Make a cell from a schematic (session.ts createDesign, not opened); its id and views/schematic folder. */
-  make(name: string, project: Project, ref: string, build: (e: Engine) => void): Promise<{ designId: string; dir: string }>;
+  /** Make a cell from a schematic (session.ts createDesign, not opened), with `group` in a new folder of its own name; its id and views/schematic folder. */
+  make(name: string, project: Project, ref: string, build: (e: Engine) => void, group: boolean): Promise<{ designId: string; dir: string }>;
   /** Tell every window of cells made beside it (their folders, relative to the knowledge base). */
   told(cells: string[]): void;
 }
@@ -330,7 +335,7 @@ const BUILT_HERE = "**It comes built:** this server made the build itself, with 
 async function addNow(id: string, host: AddHost, another: boolean): Promise<{ designId: string; made: boolean; item?: string }> {
   if (host.kb && ASSEMBLIES.some((x) => x.id === id)) {
     const r = addAssembly({ ...host, kb: host.kb }, id, another);
-    if (r.made) host.told([`projects/${r.item}/${r.item}`]);
+    if (r.made) host.told([`projects/${r.item}/${cellFolderOf(r.item)}`]);
     return r;
   }
   const x = get(id);
@@ -363,7 +368,7 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
   try {
     const { designId, dir } = await host.make(title, project, `Qixi's example ${id}`, (e) => {
       if (hexName) e.dispatch(host.actor, { type: "symbol.setField", args: { uuid: part, name: FIRMWARE_FIELD, value: hexName } }, { why: `${x.program.ref} runs the example's program` });
-    });
+    }, !!arm);
     const cell = itemDir(dir), views = dirname(dir);
 
     const program = join(views, CODE_DIR, x.program.name);
@@ -382,8 +387,8 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
 
     if (arm) {
       for (const p of parts) {
-        cpSync(exampleFile(id, "parts", p), join(dirname(cell), named(p)), { recursive: true });
-        renameIn(join(dirname(cell), named(p)), id, as);
+        cpSync(exampleFile(id, "parts", p), join(dirname(cell), cellFolderOf(named(p))), { recursive: true });
+        renameIn(join(dirname(cell), cellFolderOf(named(p))), id, as);
       }
       cpSync(exampleFile(id, "views/assembly"), join(views, "assembly"), { recursive: true });
       renameIn(join(views, "assembly"), id, as);
@@ -393,9 +398,9 @@ async function addNow(id: string, host: AddHost, another: boolean): Promise<{ de
     }
 
     const readme = join(cell, "README.md");
-    const meta = (existsSync(readme) ? readCellReadme(readFileSync(readme, "utf8"))?.meta : undefined) ?? { id: basename(cell), kind: "cell" as const, schemaVersion: 3, title };
+    const meta = (existsSync(readme) ? readCellReadme(readFileSync(readme, "utf8"))?.meta : undefined) ?? { id: cellNameOf(cell), kind: "cell" as const, schemaVersion: 3, title };
     writeFileSync(readme, cellReadmeText({ ...meta, example: id, exampleVersion: exampleVersion(id), ...addedBy(host.actor) }, about));
-    if (parts.length) host.told([id, ...parts].map((p) => `projects/${as}/${named(p)}`));
+    if (parts.length) host.told([id, ...parts].map((p) => `projects/${as}/${cellFolderOf(named(p))}`));
     return { designId, made: true };
   } catch (e) {
     // All of it or nothing: the project's folder wasn't there before (free).

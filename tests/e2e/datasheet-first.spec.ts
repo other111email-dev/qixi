@@ -77,7 +77,7 @@ test("Parts policy page: reorder a source, then back to the default", async ({ p
     await expect(fp.locator(".policy-order li").first()).toContainText("kicad");
     expect((await c.call("partsPolicy.get", {})).policy.footprint.order).toEqual(["kicad", "generated"]);
     await fp.getByRole("button", { name: "most", exact: true }).click();
-    expect((await c.call("partsPolicy.get", {})).policy.density).toBe("most");
+    await expect.poll(async () => (await c.call("partsPolicy.get", {})).policy.density).toBe("most"); // the click is saved a moment later
     await section.getByRole("button", { name: "Back to the default" }).click();
     await expect(fp.locator(".policy-order li").first()).toContainText("generated");
   } finally {

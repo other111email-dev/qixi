@@ -125,8 +125,10 @@ export async function createUnit(root: string, u: NewUnit, writer: Writer): Prom
   const there = unitHome(root, u.serial);
   if (there && existsSync(join(root, there, "record.md"))) throw new Error(`${u.serial} already has a record`);
   // With its cell (the design folder's cell, `item`), else the old shared place.
-  const cell = u.item ? cellOfDesignDir(u.item) : undefined;
-  const home = there ?? newUnitHome(cell && existsSync(join(root, cell)) ? cell : undefined, u.serial);
+  const asked = u.item ? cellOfDesignDir(u.item) : undefined;
+  // Also by a path from before its folder got the ending, or from before it moved.
+  const cell = asked && (existsSync(join(root, asked)) ? asked : findCellByRef(root, asked)?.dir);
+  const home = there ?? newUnitHome(cell || undefined, u.serial);
   ensureReadme(root, home.slice(0, home.lastIndexOf("/")));
   const node: Record<string, unknown> = {
     id: `unit-${u.serial}`,

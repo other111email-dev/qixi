@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession } from "@zhinu/core";
 import { showWorkspace } from "./workspace.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 const RPC = `ws://localhost:${PORT}/rpc`;
@@ -95,7 +96,7 @@ test("a message from item B carries only B's line, drawn just before Send, folde
     await stroke({ x: mid.x - 60, y: mid.y - 40 }, { x: mid.x + 60, y: mid.y + 40 });
     // No wait for the store: the stroke is still on its way (the 18:39 case).
     const box = page.getByRole("textbox", { name: "Message" });
-    await box.fill("show me this measurement from vertex to vertex");
+    await box.fill(ask("show me this measurement from vertex to vertex"));
     await box.press("Enter");
 
     const mine = chat.locator(".msg-user").last();
@@ -124,7 +125,7 @@ test("a message from item B carries only B's line, drawn just before Send, folde
     expect(sent).not.toContain("Part of one drawing");
 
     // The next message carries nothing (that line went already).
-    await box.fill("and the other side?");
+    await box.fill(ask("and the other side?"));
     await box.press("Enter");
     await expect(chat.locator(".msg-user").last()).toContainText("and the other side?");
     await expect(chat.locator(".msg-user").last().locator("details.chat-ink-fold")).toHaveCount(0);

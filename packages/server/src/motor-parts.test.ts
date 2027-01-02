@@ -45,7 +45,7 @@ describe("the shared motor and driver", () => {
     const ben: Actor = { kind: "human", id: "Ben" }, SHEET = "root.kicad_sch";
     let n = 0;
     const blank: Project = {
-      schemaVersion: 30, name: "t", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+      schemaVersion: 31, name: "t", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
       sheets: { [SHEET]: { file: SHEET, uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
     };
     const e = new Engine(blank, { now: () => "2026-12-28T00:00:00Z", newId: () => `id-${++n}` });

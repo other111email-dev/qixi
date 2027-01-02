@@ -16,7 +16,7 @@ const label = (uuid: string, kind: "local" | "hierarchical", text: string, at: {
  */
 function design(): Project {
   return {
-    schemaVersion: 30, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       "r.kicad_sch": sheet("r.kicad_sch", "root", {
         wires: [{ a: { x: 20, y: 60 }, b: { x: 50, y: 60 }, uuid: "rw" }],

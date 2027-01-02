@@ -11,7 +11,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { DesignBoard } from "@zhinu/core";
-import { type BoardFile, importBoardFiles, importBoardFills, isStepFile } from "@zhinu/kicad-io";
+import { type BoardFile, importBoardFiles, importBoardFills, isStepFile } from "@zhinu/kicad-io/board-files";
 import { boardDirOf } from "./cell-views.ts";
 
 export const BOARD_FOLDER = "board";

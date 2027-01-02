@@ -319,6 +319,10 @@ function InputsMatrix({ cell, values, onPick, marks }: { cell: LibraryCell; valu
 export function footprintCaption(out: CellOutput | undefined): ReactNode {
   const f = out?.footprint;
   if (!f) return "…";
+  // The maker's pads (D0556), or why this package has KiCad's though the cell has some.
+  const pads = out.pads;
+  if (pads?.by === "maker") return <><b>the maker's pads</b> · datasheet page {pads.page}{pads.notes?.map((n) => <span key={n} className="fp-warn"> · {n}</span>)}{pads.kicad && <details><summary>KiCad's {pads.kicad.libId.split(":")[1]} is the other choice</summary>{pads.kicad.differ}</details>}</>;
+  if (pads && f.source === "stored") return <>KiCad's · {f.libId} <span className="muted">(the maker's pads aren't used: {pads.why})</span></>;
   if (f.source === "generated") return <><b>generated: {f.generator} v{f.version}</b> · {f.cached ? "from the cache" : "made now"}{f.libId ? <> · placed as {f.libId}</> : null}</>;
   if (f.source === "stored") return <>stored · {f.libId}</>;
   if (f.source === "error") return <span className="fp-warn">{f.generator} couldn't make it: {f.error}{f.libId ? ` (placed as ${f.libId})` : ""}</span>;

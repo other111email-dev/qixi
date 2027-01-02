@@ -9,7 +9,7 @@
  * `library.*` (protocol.ts) are KiCad's symbol libraries, which stay readable
  * as sources for building parts (D0206 rule 2).
  */
-import type { CellDatasheetFile, CellPackage, CellSourcing, DomainSummary, LibraryCell, LibraryPolicy, PartBinding, PartKind, PartMatch, PartQuery, StackEntry } from "./library.ts";
+import type { FootprintChoice, CellDatasheetFile, CellPackage, CellSourcing, DomainSummary, LibraryCell, LibraryPolicy, PartBinding, PartKind, PartMatch, PartQuery, StackEntry } from "./library.ts";
 import type { LibSymbol, Rotation } from "./model.ts";
 import type { Actor } from "./provenance.ts";
 import type { SymbolEditCheck } from "./symbol-edit.ts";
@@ -18,6 +18,7 @@ import type { SolidRecipe } from "./fasteners.ts";
 import type { CellTableRow } from "./library.ts";
 import type { Footprint } from "./footprints.ts";
 import type { PointDatum } from "./cell-family.ts";
+import type { LibraryTagField } from "./library.ts";
 
 export interface LibraryInfo {
   name: string;
@@ -32,6 +33,10 @@ export interface LibraryInfo {
   policy?: LibraryPolicy;
   /** A folder that couldn't be read (the message). */
   error?: string;
+  /** The fields of its part numbers it offers as tags (Qixi Q0580; additive). */
+  tagFields?: LibraryTagField[];
+  /** Cells left out because this Qixi doesn't know their kind: name → why (additive). */
+  leftOut?: Record<string, string>;
   /**
    * Has 3D parts (additive): the standard hardware (Zhinü D0377), or a workspace library with a cell that has a 3D
    * view (Niulang D0216). Niulang's library view shows only these; Zhinü's leaves out the built-in one and shows a
@@ -57,6 +62,10 @@ export interface CellSummary {
   offBoard?: boolean;
   /** Its symbol, when asked for (`libraries.cells` with `symbols: true`): the library view's cell icons (D0216). */
   symbol?: LibraryCell["symbol"];
+  /** The categories it is under: its kind and its tags (Qixi Q0580 point 4). `kind` stays what part lookup compares. */
+  categories?: string[];
+  /** Its library's tags, each with how many of its part numbers have it (Qixi Q0580). */
+  tags?: Record<string, number>;
   /** Its category when the library has its own (KiCad's library: the KiCad library name, D0335). */
   category?: string;
   /** Library format v2 (D0368; additive in zhinu/v3): a family or a spec, its revision, its domain. */
@@ -74,6 +83,8 @@ export interface SharedPartChange {
    * asked for by name; `gone`: no longer in the shared library, stays here; `refused`: failed the checks, never taken.
    */
   change: "new" | "changed" | "same" | "yours" | "deleted" | "gone" | "refused";
+  /** `gone`: it is in this library now. */
+  movedTo?: string;
   adopt?: boolean;
   description?: string;
   /** `changed`: what in it differs, in words. */
@@ -82,6 +93,33 @@ export interface SharedPartChange {
   why?: string;
   /** What the library's own checks say about it, such as failing ones. */
   notes?: string[];
+  /** `changed`: the library's version, the one here, each newer version's line, and what is wrong with the one here (Q0573). */
+  version?: number;
+  from?: number;
+  changes?: SharedVersionNote[];
+  mistake?: string;
+}
+export interface SharedVersionNote { version: number; note?: string }
+
+/** A shared part in the open design: the version it was made with, and the library's (Q0573). */
+export interface SharedPartVersions {
+  library: string;
+  cell: string;
+  /** The design's parts from it ("D1"). */
+  parts: string[];
+  uses: number;
+  newest: number;
+  /** The version in use is here. Else the design's symbol stays as drawn, and models and 3D come from the library's. */
+  kept: boolean;
+  /** The known mistake of the version in use, and of the newest. */
+  mistake?: string;
+  newestMistake?: string;
+  changes: SharedVersionNote[];
+  /** What differs, in words ("symbol", "simulation model"). */
+  what?: string[];
+  /** Before and after, when there is a newer one. `footprint`: its name in KiCad's libraries, or the id of the maker's own (D0556). */
+  before?: { symbol: LibraryCell["symbol"]; footprint?: string };
+  after?: { symbol: LibraryCell["symbol"]; footprint?: string };
 }
 /** A download that was checked and waits for the person to take it: nothing of it is in the knowledge base yet. */
 export interface SharedLibraryOffer {
@@ -92,7 +130,20 @@ export interface SharedLibraryOffer {
   /** How many parts taking it adds, replaces or adopts. */
   takes: number;
 }
+/** One library that can be got and updated as a whole (Qixi Q0577). */
+export interface PublicLibraryState {
+  library: string;
+  title: string;
+  about: string;
+  folder: string;
+  installed?: { commit: string; at: string; by: string; parts: number };
+  offer?: SharedLibraryOffer;
+  /** Looked for, and not in the download: it isn't published yet. */
+  missing?: boolean;
+}
+/** `folder`, `installed` and `offer` are the shared parts'; `libraries` has every one, the shared parts too. One download holds them all. */
 export interface SharedLibraryState {
+  libraries: PublicLibraryState[];
   /** Where it goes, relative to the knowledge base. */
   folder: string;
   /** Its page, and the one address a download asks. */
@@ -112,11 +163,17 @@ export interface LibraryMethods {
    * Get or update the shared parts (Qixi Q0057, batch 43 l2; additive in zhinu/v5). A person's call without `take`
    * downloads and checks the library and gives the list (`look`, or `current` when there is nothing to take); with `take`
    * (the listed commit) it writes the listed parts, and those of `bringBack` they had deleted. Parts edited here are
-   * never replaced. An agent's call waits until its person has done both in the Library view, or said no.
+   * never replaced. `library`: which one to take (default the shared parts); a part that moved there from another of them
+   * leaves that one, its version kept (Qixi Q0577). An agent's call waits until its person has done both in the Library view, or said no.
    */
-  "libraries.getShared": { params: { take?: string; bringBack?: string[]; why?: string }; result: { status: "look" | "current" | "taken"; text: string; state: SharedLibraryState } };
+  "libraries.getShared": { params: { library?: string; take?: string; bringBack?: string[]; why?: string }; result: { status: "look" | "current" | "taken"; text: string; state: SharedLibraryState } };
   /** Say no: to an agent's request (`ask`), or to the waiting list (dropped from memory). People only. */
   "libraries.declineShared": { params: { ask?: string }; result: SharedLibraryState };
+  /**
+   * The shared parts of the open design with their versions (Q0573; additive). A newer one is taken for the whole design
+   * with `libraries.updateParts`, by a person or their agent (one whose edits wait as proposals asks them); nothing takes it by itself.
+   */
+  "libraries.versions": { params: { cell?: string }; result: { parts: SharedPartVersions[] } };
   /** Every library this workspace has (the generic one first), with each one's place in the open design's stack. */
   "libraries.list": { params: Record<string, never>; result: { libraries: LibraryInfo[]; stack: StackEntry[] } };
   /** A library's cells, optionally of one kind or matching words; `symbols: true` adds each one's symbol (for drawing them, D0216). */
@@ -133,7 +190,9 @@ export interface LibraryMethods {
    */
   "libraries.inferSources": { params: { check?: boolean; why?: string }; result: { found: { uuid: string; reference: string; library: string; cell: string }[]; seq?: number } };
   /** One cell in full: symbol, parameters, model, packages, datasheet, sourcing, provenance. */
-  "libraries.cell": { params: { library: string; cell: string }; result: { cell: LibraryCell } };
+  "libraries.cell": { params: { library: string; cell: string }; result: { cell: LibraryCell; /** Where it is, when that is another library: listed by link, or moved (Qixi Q0577). */ library?: string } };
+  /** List another library's cell in this one by link, never as a copy (Qixi Q0009 point 3); `remove`: no longer. */
+  "libraries.link": { params: { library: string; from: string; cell: string; remove?: boolean }; result: { text: string } };
   /**
    * A cell's output for a set of inputs (the library view's inputs → output → card, Zhinü D0376; additive in
    * zhinu/v3): the inputs as they'd be placed (given over defaults), whether they are a point of the domain
@@ -153,9 +212,9 @@ export interface LibraryMethods {
    * undo step: the stub to the pin end it would have landed on (D0359).
    */
   "libraries.place": {
-    params: { sheet?: string; library: string; cell: string; package?: string; parameters?: Record<string, string>; pins?: number; at: { x: number; y: number }; rotation?: Rotation; reference?: string; why?: string; style?: string; wires?: { a: { x: number; y: number }; b: { x: number; y: number } }[] };
+    params: { sheet?: string; library: string; cell: string; package?: string; parameters?: Record<string, string>; pins?: number; at: { x: number; y: number }; rotation?: Rotation; reference?: string; why?: string; style?: string; /** Whose pads (D0556): the maker's where the cell has them complete (default), or KiCad's. */ footprint?: FootprintChoice; wires?: { a: { x: number; y: number }; b: { x: number; y: number } }[] };
     /** `offBoard` (Q0023, additive): the part is off the board (placed with Exclude from board); what it plugs into and the board-side mate to place. */
-    result: { uuid?: string; reference?: string; library: string; cell: string; fallback: boolean; seq: number; offBoard?: { plugsInto?: string; mate?: { library: string; cell: string } } };
+    result: { uuid?: string; reference?: string; library: string; cell: string; fallback: boolean; seq: number; offBoard?: { plugsInto?: string; mate?: { library: string; cell: string } }; /** Whose pads it got, when the cell has the maker's for this package (D0556): `why` is why they weren't used. */ pads?: PadsUsed };
   };
   /** Make a library folder in the workspace (`libraries/<name>/`). */
   "libraries.create": { params: { name: string; title?: string; description?: string }; result: LibraryInfo };
@@ -196,11 +255,12 @@ export interface LibraryMethods {
   /**
    * Update placed parts to their cell's current symbol and fields (like Altium's "update from library", D0233):
    * `parts` (designators or uuids), default every part bound to the cell. Pins are kept by number; a pin the
-   * cell no longer has leaves its wires where they were. One `libraries.updatePart` per part, one undo step.
+   * cell no longer has leaves its wires where they were. What a person typed (value, footprint, order number) stays,
+   * and `notes` say what became of the order numbers (D0557). One `libraries.updatePart` per part, one undo step.
    */
   "libraries.updateParts": {
     params: { library: string; cell: string; parts?: string[]; check?: boolean; why?: string };
-    result: { updated: { uuid: string; reference: string; removed: string[]; added: string[] }[]; applied: boolean; seq?: number };
+    result: { updated: { uuid: string; reference: string; removed: string[]; added: string[] }[]; applied: boolean; seq?: number; notes?: string[] };
   };
   "libraries.reconfigure": {
     params: { part: string; parameters: Record<string, string>; rows?: { name: string; side: "left" | "right" | "top" | "bottom"; type?: string; was?: string }[]; check?: boolean; why?: string };
@@ -277,6 +337,17 @@ export interface LibraryViewRead {
   benches: { id: string; path: string; test: string; how?: "tests" | "fits"; fits?: string; runs?: number; last?: { path: string; at: string; state: string; points: number; failed: number; name?: string; model?: string } }[];
 }
 
+/** Whose pads a part has, for a cell that has the maker's (D0556). */
+export interface PadsUsed {
+  by: FootprintChoice;
+  /** The datasheet's page of the maker's pads. */
+  page?: number;
+  /** Why the maker's weren't used: incomplete in the cell, or KiCad's were asked for. */
+  why?: string;
+  /** Things to look at in the maker's. */
+  notes?: string[];
+}
+
 export interface CellOutput {
   inputs: Record<string, string>;
   check: DomainCheck;
@@ -290,6 +361,8 @@ export interface CellOutput {
     | { source: "stored"; libId: string }
     | { source: "generated"; generator: string; version: number; cached: boolean; inputsHash: string; name: string; footprint: Footprint; libId?: string; checks: { level: string; ok: boolean; message: string }[] }
     | { source: "error"; generator: string; error: string; libId?: string };
+  /** For a package with the maker's pads in the cell (D0556): whether they are what `footprint` shows, and how KiCad's differ from them. */
+  pads?: PadsUsed & { kicad?: { libId: string; differ: string } };
   symbol: { source: "stored" | "generated"; generator?: string };
   /** A generated 3D model (standard hardware, Zhinü D0377): the fastener recipe Niulang builds and previews. */
   model3d?: { source: "generated"; generator: string; version: number; cached: boolean; inputsHash: string; recipe: SolidRecipe } | { source: "error"; generator: string; error: string }

@@ -9,7 +9,8 @@
  * gets `marks` for the drawing on a board; `SlashCommand.run` gets a context; `ChatHost.attachInk` takes the
  * attachments the ink layer made (pictures and words), and `history` entries may carry attachments.
  */
-import type { ChatAgentState, ClaudeCodeMode, PermissionAnswer, RoomAbout, RoomsMethods, TasksMethods } from "@zhinu/core";
+import type { SafetyClient } from "./safety/safety-host.ts";
+import type { AiChoice, ChatAgentState, ClaudeCodeMode, FromProgram, ToProgram, PermissionAnswer, RoomAbout, RoomsMethods, TasksMethods } from "@zhinu/core";
 import type { ChatAttachment, ChatEvent, ChatFocus, ChatList, InkAcross, InkDescription, InkInfo, InkSpace, KbWhiteboard, SavedAttachment, Stroke } from "@zhinu/core";
 import type { DrawTarget } from "./ink/draw-mode.ts";
 import type { ChatItem } from "./chat/chat-store.ts";
@@ -63,6 +64,20 @@ export interface InkStore {
    * added marks, in order. Without it, the ink layer erases, then adds one by one.
    */
   change?(c: { erase: string[]; add: NewInk[] }): Promise<string[]>;
+  /** Kept by this page alone, so a view that draws its own ink doesn't know it (Qixi Q0575). */
+  onPage?(id: string): boolean;
+  /** False: this person can't take this mark away (others' ink, for who may only look). */
+  erasable?(id: string): boolean;
+  /** A stroke as an undo step remembers it, before it goes: one that only this page has says so itself, so it comes back only here (Qixi Q0575). */
+  asDrawn?(stroke: Stroke): Stroke;
+  /** The ids of the strokes that are saved in this cell, asked now, not as this page last heard; undefined: another cell answered. */
+  saved?(cell: string): Promise<ReadonlySet<string> | undefined>;
+  /** The cell a change would go to now: another as soon as it is asked for, before this store is replaced. */
+  openCell?(): string | undefined;
+  /** Strokes shown though their saving was refused, and why (`maybe`: the answer was lost, so some may be saved); tried again, or let go. */
+  refused?(): { count: number; why: string; maybe?: true } | undefined;
+  saveAgain?(): Promise<void>;
+  discard?(): void;
   /** How many strokes are on their way to where they are kept; `marks` may show them already (Qixi Q0107). What is sent to a chat waits for them. */
   saving?(): number;
   /** The strokes as shown now (Zhinü: sheet ink follows the part it's anchored to, D0128); default the mark's own.
@@ -135,8 +150,12 @@ export interface SlashCommand {
 
 /** A saved exchange as the chat shows it: `design` / `item` / `place` say where it was asked (D0447; older ones don't). */
 export interface SavedExchange {
+  /** When the question was asked; older ones don't say. */
+  askedAt?: string;
   question: string;
   answer: string;
+  /** The model that answered. */
+  model?: string;
   by: string;
   at: string;
   attachments?: SavedAttachment[];
@@ -149,13 +168,30 @@ export interface SavedExchange {
   tools?: string[];
   /** Why the answer isn't whole (Qixi Q0250). */
   ended?: string;
+  /** The AI that was called with an @, by its name (Qixi Q0450). */
+  called?: string;
+  /** Which AI that is. */
+  calledAi?: AiChoice; /** How many answered the same message before (Q0450). */ follows?: number;
+  /** A note to oneself: these words, and no question or answer. */
+  note?: string;
+  /** What was kept with the note. */
+  noteAttachments?: SavedAttachment[];
+  /** The note went to a program of the person's own, or is that one's answer (Qixi Q0490). */
+  toProgram?: ToProgram;
+  fromProgram?: FromProgram;
 }
 
 export interface ChatHost {
   /** Whether a model is set up; without one, only slash commands answer. */
   status(): { model?: string; ready: boolean; offline?: boolean };
   /** `focus`: where the person is (D0447), filled in by the chat. `ask`: the page's own name for the question (Qixi Q0250). */
-  send(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string): Promise<void>;
+  /** `to`: the AI that this message calls (Qixi Q0450); without one it is their chosen one's. */
+  send(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string, to?: { ai?: AiChoice; called?: string; programs?: { id: string; called: string }[] }): Promise<void>;
+  /** A note to oneself, kept in the chat; no AI gets it. Answers with it as saved. */
+  /** `programs`: it goes to these programs of the person's own, and to no other AI (Qixi Q0490, Q0510). */
+  note?(text: string, attachments: ChatAttachment[], focus?: ChatFocus, ask?: string, programs?: { id: string; called: string }[]): Promise<SavedExchange & { beside?: ToProgram[] }>;
+  /** Takes one back that its program hasn't been given. */
+  takeBack?(call: string): Promise<void>;
   /** The connection behind it: the same one is the same conversation, also for a host made anew with the chat's window. */
   connection?: object;
   /** Streamed steps of the answer to this person's question. */
@@ -165,18 +201,21 @@ export interface ChatHost {
   /** After it (Qixi Q0250): an answer that goes on, or ended while the page was away, comes as a `resume` event; `arrived`: whether the question reached Qixi. */
   now?(ask?: string, have?: string): Promise<{ arrived?: boolean; goesOnMs?: number }>;
   slashCommands: SlashCommand[];
-  /** Ink the person sends to chat ("what's this?"): pictures cropped round it and its words, one per place. */
-  attachInk?(list: ChatAttachment[]): void;
+  /** Ink the person sends to chat ("what's this?"): pictures cropped round it and its words, one per place. False: not taken, and why was said. */
+  attachInk?(list: ChatAttachment[]): boolean | ChatAttachment[] | void;
   /** Past chats (Zhinü D0315): with it, the chat has a ☰ list to reopen, rename and delete them. */
   chats?: ChatChatsHost;
   /** Claude Code in the chat (Qixi Q0015): its permission cards and its mode (`chat.permission`, `chat.agent`). */
   agent?: ChatAgentHost;
+  /** Asking before a chat first goes somewhere, reporting and blocking (Qixi Q0420). */
+  safety?: SafetyClient;
   /** Shared rooms (Qixi Q0122), while that add-on is on. */
   rooms?: ChatRoomsHost;
 }
 
 /** The session's shared rooms, and what the app knows of the thing a thread is about. */
 export interface ChatRoomsHost {
+  safety?: SafetyClient;
   call<M extends keyof (RoomsMethods & TasksMethods)>(method: M, params: (RoomsMethods & TasksMethods)[M]["params"]): Promise<(RoomsMethods & TasksMethods)[M]["result"]>;
   /** Something in this room changed. */
   on(fn: (room: string) => void): () => void;

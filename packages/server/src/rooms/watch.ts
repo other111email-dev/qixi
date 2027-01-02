@@ -18,13 +18,16 @@ const ALIVE_MS = 30_000;
 
 /** Whom it is for, now; undefined: nobody any more. */
 export type WatchWho = () => RoomsWho | undefined;
-/** `byAgent`: another agent called, and nobody's person said yes to it. */
-export interface WakingCall { id: string; byAgent: boolean }
+/** Why it is nobody any more, as far as Qixi knows; undefined: it doesn't. */
+export type WatchGone = () => "ended" | "shut" | undefined;
+/** `byAgent`: another agent called, and nobody's person said yes to it. `task`: no call, but a task that was given (Q0125). */
+export interface WakingCall { id: string; byAgent: boolean; task?: true }
 interface Watch {
   /** The connection that asked for it: it has one at a time. */
   of: string;
   was: RoomsWho;
   who: WatchWho;
+  gone: WatchGone | undefined;
   until: number;
   starts: number;
   /** The request held open. */
@@ -50,20 +53,22 @@ export class Watches {
   }
 
   /** A new one; one that this connection had ends. */
-  make(of: string, who: WatchWho): { token: string; until: string } {
+  make(of: string, who: WatchWho, gone?: WatchGone): { token: string; until: string } {
     this.look();
     const was = who();
     if (!was) throw new Error("Qixi doesn't know which person this is for");
     for (const [k, w] of this.all) if (w.of === of) this.end(k, w, "newer");
     const theirs = [...this.all.entries()].filter(([, w]) => sameWhom(w.was, was));
     if (theirs.length >= MOST.watches) {
-      // One that nobody holds open gives way, its command ended or was never started; else the oldest, which is told that there is nothing to do.
-      const [k, w] = theirs.find(([, w]) => !w.res) ?? theirs[0]!;
+      // One of the same program's gives way first, so that a person's programs don't end each other's; of those, or else of all, one that
+      // nobody holds open, its command ended or was never started; else the oldest, which is told that there is nothing to do.
+      const own = theirs.filter(([, w]) => was.programId !== undefined && w.was.programId === was.programId), from = own.length ? own : theirs;
+      const [k, w] = from.find(([, w]) => !w.res) ?? from[0]!;
       this.end(k, w, "newer");
     }
     if (this.all.size >= MOST.allWatches) throw new Error("As many agents listen on this Qixi as may at once. Look now and then with rooms_read");
     const token = `qixi-watch-${randomBytes(32).toString("base64url")}`, until = Date.now() + MOST.watchMinutes * 60_000;
-    this.all.set(hash(token), { of, was, who, until, starts: 0 });
+    this.all.set(hash(token), { of, was, who, gone, until, starts: 0 });
     this.timer ??= setInterval(() => this.look(true), ALIVE_MS).unref();
     return { token, until: new Date(until).toISOString() };
   }
@@ -72,9 +77,9 @@ export class Watches {
   answer(res: ServerResponse, token: string): void {
     this.look();
     const key = ROOM_WATCH_TOKEN.test(token) ? hash(token) : "", w = this.all.get(key);
-    // Wrong, over, taken away: one answer for all.
+    // Wrong, over, taken away: one answer for all, so a guess learns nothing.
     if (!w) return say(res, 401, "stop");
-    if (++w.starts > MOST.watchStarts) return this.end(key, w, "stop"), say(res, 429, "stop");
+    if (++w.starts > MOST.watchStarts) return this.end(key, w, "often"), say(res, 429, "often");
     // The one before is a line that broke and that nobody here noticed.
     const old = w.res;
     w.res = res;
@@ -95,7 +100,9 @@ export class Watches {
     const woken = new Map<string, { now: RoomsWho; calls: WakingCall[] }>();
     for (const [key, w] of [...this.all]) {
       const now = w.who();
-      if (!now || now.program === undefined || !sameWhom(now, w.was) || now.level !== w.was.level) this.end(key, w, "stop");
+      if (!now) this.end(key, w, w.gone?.() ?? "stop");
+      else if (now.program === undefined || !sameWhom(now, w.was)) this.end(key, w, "stop");
+      else if (now.level !== w.was.level) this.end(key, w, "changed");
       else if (Date.now() >= w.until) this.end(key, w, "over");
       else if (w.res) {
         let calls: WakingCall[] = [];
@@ -107,8 +114,9 @@ export class Watches {
         if (calls.length) {
           const res = w.res;
           delete w.res; // the token stays: the same command may listen again
-          finish(res, "called");
-          woken.set(whomKey(now), { now, calls });
+          finish(res, calls.every((c) => c.task) ? "task" : "called");
+          const had = woken.get(whomKey(now)); // two of a person's programs: each call once
+          woken.set(whomKey(now), { now, calls: [...(had?.calls ?? []), ...calls.filter((c) => !had?.calls.some((x) => x.id === c.id))] });
           this.o.changed();
         } else if (alive) {
           if (w.res.writableLength > 0) w.res.destroy(); // not even the last byte went: nobody is there
@@ -126,7 +134,7 @@ export class Watches {
   open(): RoomsWho[] {
     return [...this.all.values()].filter((w) => w.res).map((w) => w.was);
   }
-  close(why: "stop" | "away"): void {
+  close(why: "off" | "away"): void {
     for (const [k, w] of [...this.all]) this.end(k, w, why);
     clearInterval(this.timer);
     this.timer = undefined;

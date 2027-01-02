@@ -10,7 +10,9 @@
  * - **from a fallback library**: a part from a library this design's stack
  *   marks `fallback` (an "all ADI" design with one part from elsewhere);
  * - **unverified library part**: a part whose library cell nobody has
- *   verified yet (D0016), when the caller can look cells up.
+ *   verified yet (D0016), when the caller can look cells up;
+ * - **known mistake**: a part made with a version of its library cell that
+ *   was found wrong later (`revisions[].mistake`, Qixi Q0573).
  *
  * Each item says how to fix it. Still generic and n-port block (not buyable)
  * are blockers; fallback and unverified are warnings, like unverified AI
@@ -25,7 +27,7 @@
  * rules still run.
  */
 import { genericLibrary } from "./generic-library.ts";
-import { GENERIC_KICAD_LIB, GENERIC_LIBRARY, normalizeStack, type PartKind } from "./library.ts";
+import { GENERIC_KICAD_LIB, GENERIC_LIBRARY, normalizeStack, type CellRevision, type PartKind } from "./library.ts";
 import type { Project } from "./model.ts";
 
 /** What the release check needs to know about a library cell. */
@@ -34,12 +36,20 @@ export interface ReleaseCellInfo {
   /** The cell has an MPN. */
   buyable: boolean;
   verification: string;
+  /** Versions found wrong later (Q0573): version → what is wrong. */
+  mistakes?: Record<number, string>;
 }
+
+/** A cell's versions with a known mistake, for `ReleaseCellInfo.mistakes`. */
+export const mistakesOf = (revisions: readonly CellRevision[] | undefined): Pick<ReleaseCellInfo, "mistakes"> => {
+  const bad = (revisions ?? []).filter((r) => r.mistake);
+  return bad.length ? { mistakes: Object.fromEntries(bad.map((r) => [r.revision, r.mistake!])) } : {};
+};
 
 /** Looks up a cell of a workspace library (undefined: not known here). */
 export type ReleaseCells = (library: string, cell: string) => ReleaseCellInfo | undefined;
 
-export type LibraryReleaseKind = "generic-part" | "nport-part" | "fallback-part" | "unverified-part";
+export type LibraryReleaseKind = "generic-part" | "nport-part" | "fallback-part" | "unverified-part" | "mistaken-part";
 
 export interface LibraryReleaseItem {
   kind: LibraryReleaseKind;
@@ -50,7 +60,7 @@ export interface LibraryReleaseItem {
 }
 
 /** What `releaseCellsFor` asks the host for: a workspace library cell (the `libraries.cell` command's answer), undefined when it isn't there. */
-export type FetchReleaseCell = (library: string, cell: string) => Promise<{ kind: PartKind; sourcing?: { mpn?: string }; provenance: { verification: { level: string } } } | undefined>;
+export type FetchReleaseCell = (library: string, cell: string) => Promise<{ kind: PartKind; sourcing?: { mpn?: string }; revisions?: CellRevision[]; provenance: { verification: { level: string } } } | undefined>;
 
 /**
  * Looks up the workspace cells of a design's bound parts once, through the host (the session's
@@ -64,7 +74,7 @@ export async function releaseCellsFor(project: Project, fetch: FetchReleaseCell)
     const k = `${b.library}:${b.cell}`;
     if (b.library === GENERIC_LIBRARY || cells.has(k)) continue;
     const c = await fetch(b.library, b.cell).catch(() => undefined);
-    if (c) cells.set(k, { kind: c.kind, buyable: !!c.sourcing?.mpn, verification: c.provenance.verification.level });
+    if (c) cells.set(k, { kind: c.kind, buyable: !!c.sourcing?.mpn, verification: c.provenance.verification.level, ...mistakesOf(c.revisions) });
   }
   return (l, c) => cells.get(`${l}:${c}`);
 }
@@ -114,6 +124,10 @@ export function libraryReleaseItems(project: Project, cells?: ReleaseCells): Lib
           text: `${ref}${value ? ` ${value}` : ""} is still a generic part (${shown}), not a buyable one${notApplied ? ` (its binding to ${what} was dropped)` : ""}${pol === "fallback" && b.library === GENERIC_LIBRARY ? "; the stack has the generic library as a fallback" : ""}. Fix: bind it to a real part with an MPN and LCSC number from a library in this design's stack (ask the chat, or the bind_part tool).`,
         });
         continue;
+      }
+      const mistake = c?.mistakes?.[b.revision ?? 1];
+      if (mistake) {
+        out.push({ kind: "mistaken-part", severity: "warning", id: s.uuid, where: [ref], text: `${ref} is version ${b.revision ?? 1} of ${what}, which has a known mistake: ${mistake}. Fix: look at the newer version in the Library view and take it, or check that the mistake doesn't matter here.` });
       }
       if (pol === "fallback") {
         out.push({ kind: "fallback-part", severity: "warning", id: s.uuid, where: [ref], text: `${ref} is ${what}, from ${b.library}, which this design's stack uses only as a fallback. Fix: bind it to a part from a preferred library, or make ${b.library} preferred in the Library view's Library column (the stack) if that's what you want.` });

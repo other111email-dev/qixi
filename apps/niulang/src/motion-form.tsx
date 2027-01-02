@@ -12,6 +12,8 @@ import { LINES, MotionPlot, num4 } from "./motion-plot.tsx";
 import { cancelMotion, lengthOf, motionNow, patchMotion, playMotion, putMotion, useMotion } from "./motion-open.tsx";
 import { ServoArms } from "./servo-arms.tsx";
 import { useNiulang } from "./state.tsx";
+import type { LiveAssembly } from "@zhinu/core";
+import { WORLD_WHAT, WorldAdd, WorldBadges, WorldRows, type WorldWhat } from "./world-rows.tsx";
 
 const DOWN = { "-z": "down is −Z", "+z": "down is +Z", "-y": "down is −Y", "+y": "down is +Y", "-x": "down is −X", "+x": "down is +X" } as const;
 const axisOf = (w: string): Vec3 => { const x = w[0] === "-" ? -1 : 1; return [w[1] === "x" ? x : 0, w[1] === "y" ? x : 0, w[1] === "z" ? x : 0]; };
@@ -26,8 +28,9 @@ const courseWords = (v: MotionCourse) => (typeof v === "number" ? num4(v) : v.ma
 
 const FORCES: MotionTrack["what"][] = ["motor", "load", "touch"];
 
-type What = "motor" | "spring" | "damper" | "limit" | "touch" | "hold";
-const WHAT: Record<What, string> = { motor: "Motor", spring: "Spring", damper: "Damping, friction", limit: "Limits", touch: "Parts that touch", hold: "Held still" };
+type What = "motor" | "spring" | "damper" | "limit" | "touch" | "hold" | WorldWhat;
+const WHAT: Record<What, string> = { motor: "Motor", spring: "Spring", damper: "Damping, friction", limit: "Limits", touch: "Parts that touch", hold: "Held still", ...WORLD_WHAT };
+const ofWorld = (w: What): w is WorldWhat => w in WORLD_WHAT;
 const QUANTITY: Record<MotionTrack["what"], (unit: string) => string> = { position: (u) => (u === "°" ? "Angle" : "Position"), speed: (u) => (u === "°/s" ? "Turning speed" : "Speed"), motor: (u) => (u === "N·mm" ? "Motor torque" : "Motor force"), load: () => "Joint load", touch: () => "Touch force" };
 const groupOf = (t: MotionTrack) => `${t.what}|${t.unit}`;
 const groupWords = (t: MotionTrack) => `${QUANTITY[t.what](t.unit)} (${t.unit})`;
@@ -43,6 +46,7 @@ export function MotionForm() {
   const saving = useRef<Promise<unknown>>(Promise.resolve());
   const [group, setGroup] = useState<string>();
   const [slots, setSlots] = useState<(string | undefined)[]>([]); // the joints drawn, each keeping its colour
+  const [worldly, setWorldly] = useState<Record<string, string | undefined>>({}), [driven, setDriven] = useState(false), [asked, setAsked] = useState(0);
   const item = s.model?.kind === "assembly" ? s.model.id : undefined;
   useEffect(() => { const now = motionNow(); if (now && now.item !== item) putMotion(undefined); }, [item]);
   // Driving a joint by hand moves the same parts.
@@ -73,17 +77,20 @@ export function MotionForm() {
     void s.call("motion.frames", { item: who }).then((x) => { if (motionNow()?.item === who && x.frames) { const f = x.frames; if (first && s.model) { const start = Object.fromEntries(viewOf(s.model).instances.map((i) => [i.id, i.transform])); s.viewer.current?.keepInSight(Array.from({ length: 25 }, (_, k) => motionPose(f, start, (lengthOf(f) * k) / 24))); } patchMotion({ frames: x.frames, t: 0, playing: false, ...(show ? { setting: false } : {}) }); } }, (e: Error) => s.setError(e.message));
   }, [who, result?.at, busy]);
 
+  const live = useRef<(a: LiveAssembly | undefined) => void>(undefined);
+  const drivenRef = useRef(false);
+  drivenRef.current = driven;
   // The parts moved since the run: its movements would start from the wrong places.
   const moved = !!o?.view?.stale?.includes("assembly");
   const frames = o?.frames && !moved && result?.at === o.frames.at ? o.frames : undefined;
   const end = lengthOf(frames), t = Math.min(o?.t ?? 0, end);
   useEffect(() => {
     const v = s.viewer.current;
-    if (!v || !frames || !s.model) return;
+    if (!v || !frames || !s.model || driven) return;
     const start: Record<string, Transform> = Object.fromEntries(viewOf(s.model).instances.map((i) => [i.id, i.transform]));
     v.setPose(t > 0 ? motionPose(frames, start, t) : undefined);
-  }, [frames, t, s.model, s.loaded]);
-  useEffect(() => () => { s.viewer.current?.setPose(undefined); }, [who, frames]);
+  }, [frames, t, s.model, s.loaded, driven]);
+  useEffect(() => () => { if (!drivenRef.current) s.viewer.current?.setPose(undefined); }, [who, frames]);
   useEffect(() => {
     if (!o?.playing || !frames) return;
     let was = performance.now(), raf = 0;
@@ -201,8 +208,9 @@ export function MotionForm() {
         {!view && <span className="nl-small muted">Reading the joints…</span>}
         <button type="button" className="mini nl-strength-close" onClick={() => cancelMotion()}>Close</button>
       </div>
-      {view && <ServoArms key={o.item} item={o.item} joints={free.filter((x) => x.kind === "turn")} onRun={() => { if (motionNow()?.playing) patchMotion({ playing: false }); }} />}
-      {view && setup && setting && !running && (
+      {view && <ServoArms key={o.item} item={o.item} joints={free.filter((x) => x.kind === "turn")} onRun={() => { if (motionNow()?.playing) patchMotion({ playing: false }); }} onPose={(a) => live.current?.(a)} />}
+      {view && <WorldRows key={`world-${o.item}`} item={o.item} view={view} frames={frames} t={t} live={live} onDriving={setDriven} />}
+      {view && setup && setting && !running && !driven && (
         <>
           <div className="nl-tool-row">
             <span className="nl-small">gravity</span>
@@ -242,10 +250,11 @@ export function MotionForm() {
             {setup.limits.map((m) => badge(`limit-${m.joint}`, `${word(m.joint)}: ${num4(m.min)} to ${num4(m.max)} ${ju(m.joint).u}`, undefined, undefined, () => void set("Removing the limits…", { limit: { joint: m.joint, min: null, max: null } })))}
             {setup.touch.map((m) => badge(m.id, `${nameOf(m.a)} and ${nameOf(m.b)} touch, ${m.friction !== undefined ? `friction ${m.friction}` : "no friction given"}`, m.from, () => edit("touch", m.id, "", { friction: m.friction, from: m.from }), () => void set("Removing…", { remove: [m.id] })))}
             {setup.held.map((h) => badge(`held-${h}`, `${nameOf(h)}: held still`, undefined, undefined, () => void set("Letting it go…", { free: [h] })))}
+            <WorldBadges view={view} set={set} badge={badge} edit={(w, values) => { clear(); setWhat(w); setWorldly(values); setAsked((n) => n + 1); }} />
             {!setup.motors.length && !setup.springs.length && !setup.touch.length && <span className="nl-small muted">Only {down ? "gravity moves it" : "nothing moves it"} so far.</span>}
           </div>
           <div className="nl-tool-row" data-testid="motion-add">
-            <select className="field-input nl-strength-way" aria-label="What to add" value={what} disabled={!!editing} onChange={(e) => { setWhat(e.target.value as What); setF({}); setJoint(""); setOther(""); }}>{(Object.keys(WHAT) as What[]).map((w) => <option key={w} value={w}>{WHAT[w]}</option>)}</select>
+            <select className="field-input nl-strength-way" aria-label="What to add" value={what} disabled={!!editing} onChange={(e) => { setWhat(e.target.value as What); setWorldly({}); setAsked((n) => n + 1); setF({}); setJoint(""); setOther(""); }}>{(Object.keys(WHAT) as What[]).map((w) => <option key={w} value={w}>{WHAT[w]}</option>)}</select>
             {balls(what) && <><span className="nl-small">on</span><select className="field-input nl-motion-joint" aria-label="Joint" value={j?.id ?? ""} disabled={!!editing || !usable.length} onChange={(e) => setJoint(e.target.value)}>{usable.length ? usable.map((x) => <option key={x.id} value={x.id}>{x.label}</option>) : <option value="">no joint yet</option>}</select></>}
             {(what === "hold" || (what === "touch" && !editing)) && (
               <>
@@ -265,8 +274,9 @@ export function MotionForm() {
             {what === "damper" && <>{box("damping", "damping", `${n} per ${u}/s`, add)}{box("friction", "dry friction", n, add)}</>}
             {what === "limit" && <>{box("min", "from", u, add)}{box("max", "to", u, add)}<span className="nl-small muted">0 is where it stands in the design</span></>}
             {what === "touch" && box("friction", "friction coefficient", "", add)}
-            {what !== "limit" && what !== "hold" && <input className="field-input nl-strength-from" type="text" value={f.from ?? ""} aria-label="Where the values are from" placeholder="where the values are from" onChange={(e) => setF({ ...f, from: e.target.value })} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); add(); } }} />}
-            <button type="button" className="mini" onClick={add}>{editing ? "Save" : "Add"}</button>
+            {ofWorld(what) && <WorldAdd key={asked} what={what} view={view} start={worldly} set={set} onDone={() => { setWorldly({}); setAsked((n) => n + 1); }} />}
+            {!ofWorld(what) && what !== "limit" && what !== "hold" && <input className="field-input nl-strength-from" type="text" value={f.from ?? ""} aria-label="Where the values are from" placeholder="where the values are from" onChange={(e) => setF({ ...f, from: e.target.value })} onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); add(); } }} />}
+            {!ofWorld(what) && <button type="button" className="mini" onClick={add}>{editing ? "Save" : "Add"}</button>}
             {editing && <button type="button" className="mini" onClick={clear}>Cancel</button>}
           </div>
           <div className="nl-tool-row"><div className="nl-strength-lines nl-small muted" data-testid="motion-left-out">{view.leftOut.map((x) => <p key={x}>{x}.</p>)}</div></div>

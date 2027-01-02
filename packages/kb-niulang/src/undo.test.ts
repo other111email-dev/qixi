@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { type NiulangSessionMethods, rectangleSketch } from "@niulang/core";
 import { serverEngine } from "@niulang/engine";
 import { type Actor, connectSession, type Methods } from "@zhinu/core";
+import { cellIndex } from "@zhinu/kb-host";
 import { serve } from "@zhinu/server";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NIULANG_ADDON_ID, niulangAddon } from "./session-addon.ts";
@@ -128,6 +129,47 @@ describe("undo your own changes in Niulang (D0107)", () => {
     // Without cells, as before: the newest.
     expect(await b.call("niulang.undo", {})).toMatchObject({ text: expect.stringMatching(/^Undid: padded /) });
     expect(existsSync(join(dir, "projects/washer/washer/views/3d/3d.jsonl"))).toBe(false);
+  }, 240_000);
+
+  it("two people's agents of one model are two: neither undoes nor redoes the other's work (Qixi Q0572)", async () => {
+    const as = (id: string, onBehalfOf: string) => join_(url, { ...agent, id, onBehalfOf } as Actor);
+    const [hers, his] = [await as("mei-agent", "Mei"), await as("george-agent", "George")];
+    await his.call("niulang.pad", { item: "plate-g", itemTitle: "Plate G", sketch: plate as never, length: 3, reason: "a plate" });
+    const there = () => existsSync(join(dir, "projects/plate-g/plate-g/views/3d/3d.jsonl"));
+    expect(await hers.call("niulang.undo", {})).toBeNull();
+    expect(await hers.call("niulang.undo", { anyway: true })).toBeNull();
+    expect(there()).toBe(true);
+    expect(await his.call("niulang.undo", {})).toMatchObject({ text: expect.stringMatching(/^Undid: padded .* \(you\)/) });
+    expect(there()).toBe(false);
+    expect(await hers.call("niulang.redo", {})).toBeNull();
+    expect(there()).toBe(false);
+    await his.call("niulang.redo", {});
+    // Hers on top of his: his is refused, naming another agent and not himself.
+    await hers.call("niulang.pad", { item: "plate-g", body: (await his.call("niulang.item.get", { item: "plate-g" })).bodies[0]!.body.id, title: "Hers", sketch: plate as never, length: 9, reason: "a boss" });
+    const r = await his.call("niulang.undo", {});
+    expect(r?.refused ?? r?.text).toMatch(/Claude \(another agent\) has since/);
+  }, 240_000);
+
+  it("redo brings back no part whose id another has by now", async () => {
+    const [b, g] = [await join_(url, { kind: "human", id: "Redo B" }), await join_(url, { kind: "human", id: "Redo G" })];
+    const cells = () => cellIndex(dir).filter((c) => c.id === "p3").map((c) => c.dir);
+    await b.call("niulang.pad", { item: "p3", itemTitle: "P3", sketch: plate as never, length: 3 });
+    const [was] = cells();
+    await b.call("niulang.undo", {});
+    expect(cells()).toEqual([]);
+    // Somebody else makes one of that name.
+    await g.call("niulang.pad", { item: "p3", itemTitle: "P3", sketch: plate as never, length: 5 });
+    expect(cells()).toEqual(["projects/p3-2/p3"]);
+    for (const anyway of [false, true]) {
+      const r = await b.call("niulang.redo", { anyway }).catch((e: Error) => ({ text: e.message, refused: undefined }));
+      expect(r?.refused ?? r?.text).toMatch(/p3.*projects\/p3-2\/p3/);
+      expect(cells()).toEqual(["projects/p3-2/p3"]);
+      expect(existsSync(join(dir, was!))).toBe(false);
+    }
+    // It is kept: once the other is gone, redo brings it back.
+    await g.call("niulang.undo", {});
+    expect(await b.call("niulang.redo", {})).toMatchObject({ text: expect.stringMatching(/^Redid/) });
+    expect(cells()).toEqual([was]);
   }, 240_000);
 
   it("a feature takes no sketch of another part", async () => {

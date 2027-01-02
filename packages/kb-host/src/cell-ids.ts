@@ -4,12 +4,13 @@
  * the knowledge base (Q0007), links and units already use it, and it stays when the cell moves.
  *
  *  - `cellIdAt` says a cell's id. Two cells that carry the same id (a folder copied by hand) are each called by their
- *    folder, `projects/<project>/<cell>`: a name that means two cells never opens one of them by chance.
+ *    folder, `projects/<project>/<cell>.cell`: a name that means two cells never opens one of them by chance.
  *  - `resolveCell` finds a cell by what is written down about it and never guesses: calls, saves and stored lists go
  *    through it. `cellOfOldLink` also tries the folder's name, for opening an old link, and nothing else.
  */
 import { basename } from "node:path";
-import { cellIndex, cellIndexOnce, type CellEntry } from "./cell-index.ts";
+import { cellNameOf } from "@zhinu/kb";
+import { cellAtPath, cellIndex, cellIndexOnce, type CellEntry } from "./cell-index.ts";
 
 /** Every cell's id by its folder, worked out once per index (`cellIndex` gives the same one while nothing changed). */
 const idsOf = new WeakMap<readonly CellEntry[], Map<string, string>>();
@@ -58,7 +59,7 @@ export function resolveCell(kb: string, ref: string, index = cellIndex(kb)): Cel
   if (r.startsWith("lib:")) {
     const [library, ...rest] = r.slice(4).split("/");
     const name = rest.join("/"), inLib = index.filter((c) => c.top === "libraries" && c.home === library);
-    return only(inLib.filter((c) => c.folder === name)) ?? only(inLib.filter((c) => c.name === name));
+    return only(inLib.filter((c) => c.folder === cellNameOf(name))) ?? only(inLib.filter((c) => c.name === name));
   }
   if (OLD_NAME.test(r)) {
     const made = index.filter((c) => c.source === r);
@@ -66,7 +67,7 @@ export function resolveCell(kb: string, ref: string, index = cellIndex(kb)): Cel
   }
   const byId = index.filter((c) => c.id === r);
   if (byId.length) return only(byId);
-  return index.find((c) => r === c.dir || r.startsWith(`${c.dir}/`)) ?? only(index.filter((c) => (c.formerPaths ?? []).some((f) => r === f || r.startsWith(`${f}/`))));
+  return cellAtPath(r, index);
 }
 
 /**
@@ -80,7 +81,7 @@ export function cellOfOldLink(kb: string, ref: string, index = cellIndex(kb)): (
   if (known) return known;
   if (!ref.startsWith("my/")) return undefined;
   const folder = ref.slice(3).replace(/\/+$/, "");
-  const c = only(index.filter((e) => e.folder === folder)) ?? (index.some((e) => e.folder === folder) ? undefined : only(index.filter((e) => (e.formerPaths ?? []).some((f) => basename(f) === folder))));
+  const c = only(index.filter((e) => e.folder === folder)) ?? (index.some((e) => e.folder === folder) ? undefined : only(index.filter((e) => (e.formerPaths ?? []).some((f) => cellNameOf(f) === folder))));
   return c && { ...c, guess: true };
 }
 
@@ -91,7 +92,7 @@ export function cellOfOldLink(kb: string, ref: string, index = cellIndex(kb)): (
 export function cellToWrite(kb: string, ref: string, index = cellIndex(kb)): CellEntry {
   const c = resolveCell(kb, ref, index);
   if (c) return c;
-  const folder = ref.replace(/\/+$/, "").split("/").pop();
+  const folder = cellNameOf(ref);
   const like = index.filter((e) => e.folder === folder).map((e) => `"${cellIdOfEntry(e, index)}" (${e.dir})`);
   throw new Error(`No cell "${ref}" in this knowledge base${like.length ? `. By its folder's name it could be ${like.join(" or ")}: name it by its id` : ""}`);
 }
@@ -119,8 +120,8 @@ export const CELL_PARAMS: ReadonlyMap<string, readonly string[]> = new Map<strin
     walkthrough.get walkthrough.set walkthrough.play sketch.list sketch.edit step.import direct pad measure measurements.get measurements.clear measurements.set
     params.get params.set tolerance.get colour.set make.get make.check mass.get export.mesh export.parts slicer.slice slicer.stop slicer.now slicer.save slicer.open sheet.flat strength.get strength.field strength.set
     strength.run vibration.get vibration.field vibration.set vibration.run heat.get heat.field heat.time heat.set heat.run motion.get motion.frames motion.set
-    motion.run library.add`).map((m) => [`niulang.${m}`, ["item"]] as const),
-  ...list(`assembly.supplied assembly.remove assembly.mirror drive interface.add interface.propose fit.check across mates.get mate.hit mate.propose mate.add
+    motion.run motion.export motion.scene motion.drive motion.steer motion.driving library.add`).map((m) => [`niulang.${m}`, ["item"]] as const),
+  ...list(`assembly.supplied assembly.remove assembly.mirror assembly.place assembly.shape drive interface.add interface.propose fit.check across mates.get mate.hit mate.propose mate.add
     mate.edit mate.decide mate.remove mate.suggest route.get route.set route.remove route.decide route.length route.lengthDecide route.drive clash.check
     clash.sweep clash.settings explode library.place`).map((m) => [`niulang.${m}`, ["assembly"]] as const),
   ["niulang.assembly.add", ["assembly", "item"]],

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type AccessLevel, type Actor, connectSession, ROOM_WATCH_SAYS as SAYS, type SessionClient } from "@zhinu/core";
+import { saysOk } from "../../server/src/safety/says-ok.fixture.ts";
 import { afterAll, beforeAll, expect, it } from "vitest";
 
 const kb = (process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-watch-kb-")));
@@ -22,7 +23,7 @@ async function person(name: string, level: AccessLevel): Promise<SessionClient> 
   const { token } = store.redeem(store.invite({ person: name, level, by: "test" }).code, "")!;
   const c = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "human", id: name } as Actor, withHeaders({ cookie: `qixi_device_${new URL(base).port}=${token}`, origin: base }), 5000);
   open.push(c);
-  return c;
+  return saysOk(c);
 }
 /** Its first call without asking for the list of tools, as a program does that knows them. */
 async function agent(of: SessionClient): Promise<{ c: Client; key: string }> {
@@ -95,7 +96,27 @@ it.skipIf(!hasCurl)("the command ends when its agent is called, and with the key
   await expect.poll(b.out, { timeout: 10_000 }).toContain(SAYS.listening);
   for (const p of (await ben.call("ai.programs", {})).programs) await ben.call("ai.program.end", { id: p.id });
   expect(await b.ended).toBe(0);
-  expect(b.out().trim().split("\n").at(-1)).toBe(SAYS.stop);
+  expect(b.out().trim().split("\n").at(-1)).toBe(SAYS.ended);
+  // What its program gets from then on, as an MCP client shows it: the same for a key that never was one.
+  const refused = await said(c, "rooms_read").then((r) => r.text, (e: Error) => e.message);
+  expect(refused).toContain("Add an AI");
+  const plain = (k?: string) => fetch(`${base}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(k ? { authorization: `Bearer ${k}` } : {}) }, body: "{}" }).then(async (r) => [r.status, r.headers.get("content-type"), await r.text()]);
+  const ended = await plain(key);
+  expect(ended).toEqual([401, expect.stringMatching(/^text\/plain/), expect.stringMatching(/missing, wrong or has ended.*Your account, Add an AI/)]);
+  for (const k of ["x".repeat(43), undefined]) expect(await plain(k)).toEqual(ended);
+}, 40_000);
+
+it.skipIf(!hasCurl)("signed out everywhere, or with another permission, it says which", async () => {
+  const lou = await person("Lou", "editor"), { c } = await agent(lou), a = run(commandIn((await said(c, "rooms_watch")).text));
+  await expect.poll(a.out, { timeout: 10_000 }).toContain(SAYS.listening);
+  await ben.call("access.setLevel", { person: "Lou", level: "viewer" });
+  await a.ended;
+  expect(a.out().trim().split("\n").at(-1)).toBe(SAYS.changed);
+  const b = run(commandIn((await said(c, "rooms_watch")).text));
+  await expect.poll(b.out, { timeout: 10_000 }).toContain(SAYS.listening);
+  await ben.call("access.signOutPerson", { person: "Lou" });
+  await b.ended;
+  expect(b.out().trim().split("\n").at(-1)).toBe(SAYS.ended);
 }, 40_000);
 
 it.skipIf(!hasCurl)("a call told to a computer that sleeps is told again to the same command, until it is read", async () => {
@@ -142,6 +163,6 @@ it.skipIf(!hasCurl)("turning the add-on off ends it; a line that is cut frees it
   await expect.poll(b.out, { timeout: 10_000 }).toContain(SAYS.listening);
   await ben.call("features.set", { id: "rooms", on: false });
   await b.ended;
-  expect(b.out().trim().split("\n").at(-1)).toBe(SAYS.stop);
+  expect(b.out().trim().split("\n").at(-1)).toBe(SAYS.off);
   await ben.call("features.set", { id: "rooms", on: true });
 }, 40_000);

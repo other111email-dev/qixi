@@ -9,7 +9,7 @@ import type { Agent, Ask } from "./agent.ts";
 import { connect, pair, type Client } from "./client.ts";
 import { startByItself, dontStartByItself, unitFile, unitText, wontStay } from "./service.ts";
 import { shownLines } from "./shown.ts";
-import { knowsConversation, loadLink, pastedAddress, rememberConversation, sameQixi, saveLink } from "./store.ts";
+import { knowsConversation, loadLink, pastedAddress, rememberConversation, sameQixi, saidYes, saveLink, sayNo, sayYes } from "./store.ts";
 
 const LINK = `qixi-computer-${"a".repeat(43)}`, KEY = "qixi-key-0123456789abcdef";
 let server: Server, qixi: string, dir: string, client: Client | undefined, log: string[];
@@ -186,7 +186,7 @@ it("an AI that is off isn't started", async () => {
   start();
   offer({ jobs: [job({ ai: "antigravity" })] });
   await until(() => said().some((s) => s.type === "error"));
-  expect(said()).toContainEqual({ type: "error", kind: "failed", says: expect.stringContaining("off in Qixi Connect") });
+  expect(said()).toContainEqual({ type: "error", kind: "failed", says: expect.stringContaining("allow antigravity") });
 });
 
 it("goes on only with a conversation that was begun here", async () => {
@@ -278,4 +278,153 @@ it("starts by itself with a unit of its own, which goes again", () => {
     if (before === undefined) delete process.env["XDG_CONFIG_HOME"];
     else process.env["XDG_CONFIG_HOME"] = before;
   }
+});
+
+/** One that would answer as Claude Code; how often it was looked for. */
+const second = () => {
+  let looks = 0;
+  const agent: Agent = { ...fake, ai: "claude", look: async () => (looks++, { ai: "claude", state: "ready" }) };
+  return { agent, looks: () => looks };
+};
+const both = (agent: Agent) => (client = connect({ dir, host: { home: dir, own: dir }, link: loadLink(dir)!, agents: [fake, agent], log: (s) => log.push(s), pace: { retry: 20, tell: 5 } }));
+const spoken = () => seen.filter((s) => s.path === "/computer/next").map((s) => (s.body as NextRequest).ais.map((a) => a.ai).join());
+
+it("a Qixi that doesn't offer Claude Code, or is from before it, never hears of it, and it is neither looked for nor started (Q0470)", async () => {
+  const c = second();
+  both(c.agent);
+  offer({ jobs: [job({ ai: "claude" })] });
+  await until(() => said().some((s) => s.type === "error"));
+  expect(said().at(-1)).toMatchObject({ kind: "failed", says: "Not started: it is off in Qixi Connect on this computer." });
+  await until(() => spoken().length > 1);
+  expect([...new Set(spoken())]).toEqual(["codex"]);
+  expect([c.looks(), asked.length]).toEqual([0, 0]);
+});
+
+it("where it is offered it is looked for, said and started, and no more once it isn't", async () => {
+  const c = second();
+  sayYes(dir, qixi, "claude");
+  both(c.agent);
+  offer({ more: ["claude", "something-newer" as never] });
+  await until(() => spoken().at(-1) === "codex,claude");
+  expect(loadLink(dir)?.more).toEqual(["claude"]);
+  offer({ more: ["claude"], jobs: [job({ ai: "claude" })] });
+  await until(() => said().some((s) => s.type === "done"));
+  expect(log).toContain("A message for Claude Code.");
+  await until(() => held);
+  offer({});
+  await until(() => spoken().at(-1) === "codex");
+  expect(loadLink(dir)?.more).toBeUndefined();
+  offer({ jobs: [job({ id: "j2", ai: "claude" })] });
+  await until(() => said("j2").some((s) => s.type === "error"));
+  expect(asked).toHaveLength(1);
+});
+
+it("a server that names Claude Code can't have it started: only a yes at this computer, for this Qixi, does, and it counts at once", async () => {
+  const c = second();
+  sayYes(dir, "https://another.test", "claude");
+  both(c.agent);
+  offer({ more: ["claude"], jobs: [job({ ai: "claude" })] });
+  await until(() => said().some((s) => s.type === "error"));
+  expect(said().at(-1)).toMatchObject({ kind: "failed", says: expect.stringMatching(/^Not started: .*say yes.*qixi-connect allow claude$/) });
+  await until(() => spoken().length > 1);
+  expect([[...new Set(spoken())], c.looks(), asked.length]).toEqual([["codex"], 0, 0]);
+  expect(client!.status().ais.find((l) => l.ai === "claude")?.off).toContain("allow claude");
+  // Codex goes on without a question.
+  offer({ more: ["claude"], jobs: [job({ id: "j2" })] });
+  await until(() => said("j2").some((s) => s.type === "done"));
+  sayYes(dir, qixi, "claude");
+  offer({ more: ["claude"], jobs: [] });
+  await until(() => spoken().at(-1) === "codex,claude");
+  offer({ more: ["claude"], jobs: [job({ id: "j3", ai: "claude" })] });
+  await until(() => said("j3").some((s) => s.type === "done"));
+  expect(client!.status().ais).toHaveLength(2);
+});
+
+it("a question from a shared room goes without Qixi, key and conversation, is counted apart, and leaves the person's own chat its places (Q0570)", async () => {
+  rememberConversation(dir, "conversation-0");
+  start();
+  await until(() => held);
+  offer({ jobs: [job({ id: "r1", chat: "room", text: "wait", words: true, conversation: "conversation-0", minutes: 20 }), job({ id: "r2", chat: "room 2", text: "wait", words: true }), job({ id: "r3", chat: "room 3", text: "wait", words: true })] });
+  await until(() => asked.length === 2);
+  for (const a of asked) expect([a.qixi, a.conversation, a.ms]).toEqual([undefined, undefined, expect.any(Number)]);
+  expect(asked[0]!.ms).toBe(120_000);
+  // Both of the person's own places are free all the same.
+  offer({ jobs: [job({ id: "j1", text: "hello" }), job({ id: "j2", chat: "d", text: "wait" })] });
+  await until(() => asked.length === 4);
+  expect(asked.slice(2).every((a) => a.qixi?.key === KEY)).toBe(true);
+  await until(() => said("j1").some((s) => s.type === "done"));
+  expect(said("j1").some((s) => s.type === "conversation")).toBe(true);
+  expect(said("r1").some((s) => s.type === "conversation")).toBe(false);
+  expect(said("r3")).toEqual([]); // One too many: never taken.
+  offer({ stop: ["r1", "r2", "j2"] });
+  await until(() => said("r1").at(-1)?.type === "error" && said("r2").at(-1)?.type === "error");
+  // The place is free again.
+  offer({ jobs: [job({ id: "r4", chat: "room", text: "hello", words: true })] });
+  await until(() => said("r4").some((s) => s.type === "done"));
+  expect(seen.find((s) => s.path === "/computer/next")!.body.program).toBe("0.6.0");
+});
+
+/** One that would answer as Antigravity. */
+const agy = () => both({ ...fake, ai: "antigravity", there: () => true, look: async () => ({ ai: "antigravity", state: "ready" }) });
+const asksNow = () => (seen.findLast((s) => s.path === "/computer/next")!.body as NextRequest).asks;
+
+it("no word of a server starts Antigravity: only a yes at this computer, for this Qixi, does (Q0571)", async () => {
+  sayYes(dir, "https://another.test", "antigravity");
+  agy();
+  // All that a server could say of it: nothing is off, and names that no Qixi has.
+  offer({ more: ["antigravity" as never], off: [], ...({ on: ["antigravity"], yes: ["antigravity"] } as object), jobs: [job({ ai: "antigravity" }), job({ id: "r1", ai: "antigravity", words: true })] });
+  await until(() => said().some((s) => s.type === "error") && said("r1").some((s) => s.type === "error"));
+  expect(said().at(-1)).toMatchObject({ says: expect.stringMatching(/^Not started: .*say yes.*qixi-connect allow antigravity$/) });
+  await until(() => spoken().length > 1);
+  expect([[...new Set(spoken())], asked.length, asksNow()]).toEqual([["codex"], 0, ["antigravity"]]);
+  sayYes(dir, qixi, "antigravity");
+  offer({});
+  await until(() => spoken().at(-1) === "codex,antigravity");
+  expect(asksNow()).toBeUndefined();
+  offer({ jobs: [job({ id: "j2", ai: "antigravity" })] });
+  await until(() => said("j2").some((s) => s.type === "done"));
+});
+
+it("turned off in Qixi it isn't looked for or started, also after a restart, until it is turned on there (Q0571)", async () => {
+  sayYes(dir, qixi, "antigravity");
+  agy();
+  await until(() => held && spoken().at(-1) === "codex,antigravity");
+  offer({ off: ["antigravity", "codex" as never, "something-newer" as never] });
+  await until(() => spoken().at(-1) === "codex");
+  expect([loadLink(dir)?.off, asksNow()]).toEqual([["antigravity"], undefined]);
+  expect(client!.status().ais.find((a) => a.ai === "antigravity")?.off).toMatch(/turned off in Qixi/);
+  offer({ off: ["antigravity"], jobs: [job({ ai: "antigravity" })] });
+  await until(() => said().some((s) => s.type === "error"));
+  expect(said().at(-1)).toMatchObject({ says: expect.stringMatching(/^Not started: turned off in Qixi/) });
+  client!.stop();
+  await client!.over;
+  seen = [], held = undefined;
+  agy();
+  await until(() => held);
+  expect(spoken()[0]).not.toContain("antigravity");
+  offer({});
+  await until(() => spoken().at(-1) === "codex,antigravity");
+  expect(loadLink(dir)?.off).toBeUndefined();
+  expect(asked).toHaveLength(0);
+});
+
+it("a yes is for one Qixi, whichever of its knowledge bases the line came from, and can be taken back (Q0571)", () => {
+  sayYes(dir, "https://qixi.test/k/one", "antigravity");
+  expect(["https://qixi.test", "https://qixi.test/k/two", "https://qixi.test:8443", "https://other.test", "http://qixi.test"].map((q) => saidYes(dir, q, "antigravity"))).toEqual([true, true, false, false, false]);
+  expect(saidYes(dir, "https://qixi.test", "claude")).toBe(false);
+  sayNo(dir, "https://qixi.test/k/two", "antigravity");
+  expect(saidYes(dir, "https://qixi.test/k/one", "antigravity")).toBe(false);
+});
+
+it("a no in a terminal ends the answer that runs, and no other one (Q0571)", async () => {
+  sayYes(dir, qixi, "antigravity");
+  agy();
+  await until(() => held);
+  offer({ jobs: [job({ ai: "antigravity", text: "wait" }), job({ id: "j2", chat: "d", text: "wait" })] });
+  await until(() => asked.length === 2);
+  sayNo(dir, qixi, "antigravity");
+  await until(() => asked.find((a) => a.signal.aborted));
+  await until(() => said().at(-1)?.type === "error");
+  expect(asked.filter((a) => a.signal.aborted)).toHaveLength(1);
+  expect(said("j2").some((s) => s.type === "error")).toBe(false);
 });

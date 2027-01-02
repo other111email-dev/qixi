@@ -34,7 +34,8 @@ export function ThreeDHost({ api }: { api: RefObject<DockviewApi | null> }) {
         const also = view ? { view, viewOf: cell, asked: Date.now() } : { asked: Date.now() };
         // The window that follows the open cell takes the page along; a cell only Niulang opens (a mechanical part) stays
         // this window's own, and the page's cell stays open.
-        if (!follows) return put(id, { cell, ...also });
+        // The open cell picked in a window on its own cell: it follows again, unless another one does already.
+        if (!follows) return put(id, cell === pageCell && !Object.values(open.views).some((x) => x.cell === undefined) ? also : { cell, ...also });
         if (cell === pageCell) return put(id, also);
         if (!z.src.designs.some((d) => d.id === cell)) return put(id, { cell, ...also });
         put(id, also);

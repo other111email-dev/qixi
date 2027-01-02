@@ -6,6 +6,8 @@
 import type { SpokenWord } from "@zhinu/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { pageBusy } from "../reconnect.ts";
+import { talkInk } from "./talk-ink.ts";
+import { talkPoints } from "./talk-points.ts";
 
 /** What the recorder needs of a session client: `voice.transcribe` (Zhinü's session, which Niulang's app uses too). */
 export interface VoiceClient {
@@ -29,7 +31,15 @@ export function useVoice(client: VoiceClient | undefined) {
   // What is said is nowhere else until its words are there: no reload meanwhile (D0534).
   const busy = useRef<(() => void) | undefined>(undefined);
   const free = () => (busy.current?.(), void (busy.current = undefined));
-  useEffect(() => free, []);
+  useEffect(() => () => {
+    free();
+    if (!rec.current) return;
+    // The chat went away while one was speaking: nobody listens or looks on any more.
+    for (const t of rec.current.stream.getTracks()) t.stop();
+    rec.current = undefined;
+    talkPoints.end();
+    talkInk.end();
+  }, []);
 
   const start = useCallback(async () => {
     if (rec.current || !client) return;

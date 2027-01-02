@@ -18,7 +18,7 @@
  * each with Plot, and Plot all. The folder is one link at the bottom. Only the cell's own runs.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { BrowseListing, Methods, OpenPlaces, PlaceCell, RecentCapture, RecentRun, RunPoint } from "@zhinu/core";
+import { type BrowseListing, cellNameOf, type Methods, type OpenPlaces, type PlaceCell, type RecentCapture, type RecentRun, type RunPoint } from "@zhinu/core";
 
 /** What the person chose: a file in the knowledge base (relative path) or on This computer (absolute). */
 export type OpenChoice =
@@ -211,8 +211,8 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
         return { kind: "cell" as const, cell: c, runs: own.length, captures, ...(own[0] ? { last: stamp(own[0]) } : {}) };
       });
       const shown = withResults ? all.filter((c) => c.runs || c.captures) : all;
-      const nearProject = near ? places.cells.find((c) => c.path === near || near.startsWith(`${c.path}/`))?.project ?? near.split("/")[1] : undefined;
-      const groupOf = (c: PlaceCell) => c.project ?? (c.path.startsWith("libraries/") ? `libraries/${c.path.split("/")[1] ?? ""}` : c.path.split("/")[0]!);
+      const nearProject = near ? places.cells.find((c) => c.path === near || near.startsWith(`${c.path}/`))?.project ?? cellNameOf(near.split("/")[1] ?? "") : undefined;
+      const groupOf = (c: PlaceCell) => c.project ?? (c.path.startsWith("libraries/") ? `libraries/${c.path.split("/")[1] ?? ""}` : cellNameOf(c.path));
       const groups = [...new Set(shown.map((c) => groupOf(c.cell)))].sort((a, b) => Number(b === nearProject) - Number(a === nearProject) || Number(a.startsWith("libraries/")) - Number(b.startsWith("libraries/")) || a.localeCompare(b));
       const out: Row[] = [];
       for (const g of groups) {

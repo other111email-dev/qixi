@@ -57,6 +57,11 @@ if (severalKbs() && !isBehind) {
 }
 // One of several, started by such a front.
 const behind = isBehind && server ? await (await import("./front/behind.ts")).behindFront() : undefined;
+if (sockets && behind?.begin.empty) {
+  // Nobody is left in it (Q0400): it is never opened again.
+  (await import("./front/leaving.ts")).emptyOwn(process.env);
+  process.exit(0);
+}
 const signIn = !!server || process.env["QIXI_SIGN_IN"] === "1";
 if (behind?.begin.freeMb) process.env["QIXI_LIMIT_FREE_MB"] ??= behind.begin.freeMb;
 const http = sockets && behind ? join(sockets, "http") : undefined;
@@ -109,7 +114,7 @@ if (behind) {
     s.session.discordBridge = d.attach("shared", s.session.discordRooms()).side;
   }
 }
-behind?.serves(s.port, () => s.session.working(), s.session.carrier());
+behind?.serves(s.port, () => s.session.working(), s.session.carrier(), (who) => s.session.leaveForGood(who));
 const base = `http://localhost:${s.port}`;
 console.log(`Qixi server on ${base}: Zhinü at ${base}/, Niulang at ${base}${NIULANG_BASE}, the session at ws://localhost:${s.port}/rpc, over ${s.workspace} (pages: ${s.pages === "built" ? "built, dist/" : s.pages === "dev" ? "Vite dev mode" : "none"})`);
 if (signIn) {

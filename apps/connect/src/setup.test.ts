@@ -43,12 +43,26 @@ describe("after the line", () => {
     expect(none.did).not.toContain("start");
     expect(none.did).toContain("dont"); // also when an earlier yes made it start by itself
   });
+  it("an update starts by itself again without a question; another Qixi asks (Q0571)", async () => {
+    const same = steps(0, [], { asBefore: () => true }), other = steps(0, [false], { asBefore: () => false });
+    await setUp(same.s);
+    expect(same.did.filter((d) => !d.startsWith("say"))).toEqual(["pair", "start"]);
+    await setUp(other.s);
+    expect(other.did.some((d) => d.startsWith("ask Start by itself"))).toBe(true);
+  });
   it("without Codex it connects first, since the code ends, and goes on by itself when Codex is there", async () => {
     const { s, did } = steps(3, [true]);
     expect(await setUp(s)).toBe(true);
     expect(did.indexOf("pair")).toBeLessThan(did.indexOf("wait"));
     expect(did.filter((d) => d === "wait")).toHaveLength(3);
     expect(did).toContain("say Codex: ready");
+  });
+  it("looks again when the Qixi it is connected to now offers another one, and says which one answers", async () => {
+    let looks = 0;
+    const { s, did } = steps(0, [true], { another: () => true, look: async () => (looks++ ? { ready: true, says: "Codex: not found\nClaude Code: ready", answers: "Claude Code" } : { ready: false, says: "Codex: not found", wants: "Codex" }) });
+    expect(await setUp(s)).toBe(true);
+    expect([looks, did.includes("wait")]).toEqual([2, false]);
+    expect(did.at(-1)).toMatch(/Claude Code answers there now/);
   });
   it("a no to the connection changes nothing, and one that ran goes on", async () => {
     const { s, did } = steps(0, [], { pair: async () => false });

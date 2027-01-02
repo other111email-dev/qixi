@@ -22,7 +22,7 @@ import { type Dirent, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, 
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type FileMap, isV24SchematicFile } from "@zhinu/core";
-import { cellOfDesignDir, cellPaths, combinedKnowledgeText, designFilePlace, designKeyOfCellPath, jsonlSpecFor, readKnowledgeFile, mergeJsonl, readJsonl, writeJsonl, DEFAULT_KB_NAME, KB_CONFIG_PATH, KB_LOCAL_CELLS, newKbFiles, readCellReadme, cellReadmeText, CELL_README_SCHEMA_VERSION } from "@zhinu/kb";
+import { bareCellPath, cellOfDesignDir, cellPaths, combinedKnowledgeText, designFilePlace, designKeyOfCellPath, jsonlSpecFor, readKnowledgeFile, mergeJsonl, readJsonl, writeJsonl, cellFolderOf, cellNameOf, hasCellExt, DEFAULT_KB_NAME, KB_CONFIG_PATH, KB_LOCAL_CELLS, newKbFiles, readCellReadme, cellReadmeText, CELL_README_SCHEMA_VERSION } from "@zhinu/kb";
 import { type CellEntry, cellIdAt, cellIndex, invalidateCellIndex, resolveCell, expandHome, isInside, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
 import { boardsHome, dropTrashedBoardProv, readBoards, splitBoards, writeBoards } from "./cell-whiteboards.ts";
 import { readCellInkFiles, splitInk, writeCellInkFiles } from "./cell-ink-files.ts";
@@ -277,8 +277,8 @@ export function ownDesignDir(workspace: string, rel: string): string {
   if (hasDesignFile(legacy) && !(item && (hasDesignFile(join(item, DESIGN_VIEW_DIR)) || hasDesignFile(join(item, "hardware"))))) return legacy;
   // A cell not migrated yet (an older Zhinü wrote it since) keeps its hardware/ until the next start migrates it.
   if (item && !hasDesignFile(join(item, DESIGN_VIEW_DIR)) && hasDesignFile(join(item, "hardware"))) return join(item, "hardware");
-  // Not made yet: where a new design of its own project would go (createDesign makes the project first, D0364).
-  return join(item ?? join(workspace, "projects", rel, rel), DESIGN_VIEW_DIR);
+  // Not made yet: where a new cell of no folder would go (Qixi Q0577).
+  return join(item ?? join(workspace, "projects", cellFolderOf(rel)), DESIGN_VIEW_DIR);
 }
 
 /**
@@ -287,12 +287,14 @@ export function ownDesignDir(workspace: string, rel: string): string {
  * anything else there (a leftover source.json, the person's own folder) doesn't.
  */
 export const nameTaken = (workspace: string, folder: string) =>
-  itemNames(workspace).has(folder) || (isKb(workspace) && cellIndex(workspace).some((c) => c.id === folder)) || existsSync(join(workspace, "projects", folder)) || libraryFolderTaken(workspace, folder) || (isKb(workspace) ? hasDesignFile(join(workspace, folder)) : existsSync(join(workspace, folder)));
+  itemNames(workspace).has(folder) || (isKb(workspace) && cellIndex(workspace).some((c) => c.id === folder)) || existsSync(join(workspace, "projects", folder)) || existsSync(join(workspace, "projects", cellFolderOf(folder))) || libraryFolderTaken(workspace, folder) || (isKb(workspace) ? hasDesignFile(join(workspace, folder)) : existsSync(join(workspace, folder)));
 
 /** Folders under the workspace with a Zhinü project.json (found by content, D0108 §4), skipping Zhinü's own subfolders. */
 function designFolders(workspace: string): string[] {
   const out: string[] = [];
   const skip = new Set(["sheets", "history", "sketches", "whiteboards", "knowledge", "exports", "kicad", "board", "chat", "sim", "datasheets", "node_modules", "_kb", "derived", "imported", "production"]);
+  // Folders under projects/ go to any depth (Qixi Q0577); a cell's own drawing is in one of two places.
+  const inCell = (cell: string) => { const d = [DESIGN_VIEW_DIR, "hardware"].map((v) => join(cell, v)).find(isZhinuDesignDir); if (d) out.push(d); };
   const walk = (dir: string, depth: number) => {
     let entries: Dirent[];
     try {
@@ -305,13 +307,13 @@ function designFolders(workspace: string): string[] {
       out.push(dir);
       return;
     }
-    if (depth >= 6) return;
+    if (depth >= (dir.startsWith(join(workspace, "projects")) ? 40 : 6)) return;
     for (const e of entries) {
       const n = e.name;
       if (n.startsWith(".") || skip.has(n)) continue;
       const sub = join(dir, n);
       try {
-        if (e.isDirectory() || (e.isSymbolicLink() && statSync(sub).isDirectory())) walk(sub, depth + 1);
+        if (e.isDirectory() || (e.isSymbolicLink() && statSync(sub).isDirectory())) hasCellExt(n) ? inCell(sub) : walk(sub, depth + 1);
       } catch {
         /* gone */
       }
@@ -400,7 +402,7 @@ export function scanWorkspace(workspace: string | undefined, index?: CellEntry[]
       continue;
     }
     const rel = relative(workspace, item).replace(/\\/g, "/");
-    const folder = rel.startsWith("products/") ? rel.slice("products/".length) : /^(projects|libraries)\/[^/]+\/[^/]+$/.test(rel) ? basename(rel) : rel;
+    const folder = rel.startsWith("products/") ? rel.slice("products/".length) : /^(projects|libraries)\//.test(rel) ? cellNameOf(rel) : rel;
     let design: WorkspaceDesign | undefined;
     try {
       const meta = designMeta(dir);
@@ -468,7 +470,7 @@ export function writeCellMeta(cellDir: string, change: Record<string, unknown>):
     /* new */
   }
   const r = readCellReadme(text);
-  const meta: Record<string, unknown> = { id: basename(cellDir), kind: "cell", schemaVersion: CELL_README_SCHEMA_VERSION, title: basename(cellDir), ...(r?.meta ?? {}), ...change };
+  const meta: Record<string, unknown> = { id: cellNameOf(cellDir), kind: "cell", schemaVersion: CELL_README_SCHEMA_VERSION, title: cellNameOf(cellDir), ...(r?.meta ?? {}), ...change };
   for (const [k, v] of Object.entries(meta)) if (v === undefined) delete meta[k];
   mkdirSync(cellDir, { recursive: true });
   writeFileSync(join(cellDir, "README.md"), cellReadmeText(meta, r ? r.body : text));
@@ -492,7 +494,7 @@ export function readSourceInfo(dir: string, workspace?: string): { id?: string; 
   const r = readCellMeta(cell);
   const f = r?.meta.importedFrom as { id?: string; linked?: boolean } | undefined;
   if (!f || typeof f.id !== "string") return undefined;
-  const id = typeof r!.meta.id === "string" ? r!.meta.id : basename(cell);
+  const id = typeof r!.meta.id === "string" ? r!.meta.id : cellNameOf(cell);
   const from = readLocalCells(workspace ?? kbOfDesign(dir))[id]?.importedFrom;
   return { id: f.id, ...(typeof from === "string" ? { from } : {}), ...(f.linked === false ? { linked: false } : {}) };
 }
@@ -605,10 +607,10 @@ export function makeSourceFolder(workspace: string, id: string, name: string, fr
   const cell = join(workspace, newItemPath(workspace, folder, { title: name, ...made }));
   const dir = join(cell, DESIGN_VIEW_DIR);
   mkdirSync(dir, { recursive: true });
-  writeCellMeta(cell, { id: basename(cell), title: name, importedFrom: { id } });
+  writeCellMeta(cell, { id: folder, title: name, importedFrom: { id }, ...(made.by ? { provenance: { by: made.by, ...(made.onBehalfOf ? { on_behalf_of: made.onBehalfOf } : {}), date: new Date().toISOString() } } : {}) });
   if (from) {
     const local = readLocalCells(workspace);
-    local[basename(cell)] = { ...(local[basename(cell)] ?? {}), importedFrom: from };
+    local[folder] = { ...(local[folder] ?? {}), importedFrom: from };
     writeLocalCells(workspace, local);
   }
   return dir;
@@ -931,8 +933,10 @@ export function migrateToKb(workspace: string): string[] {
     const from = join(workspace, f);
     if (existsSync(join(workspace, "projects", f))) continue;
     cpSync(from, join(backup, f), { recursive: true });
-    const rel = newItemPath(workspace, f, { by: "zhinu" });
+    // Without the ending: these go in as they were before kbSchemaVersion 6, and the later migrations bring them up to date.
+    const made = newItemPath(workspace, f, { by: "zhinu", group: true }), rel = bareCellPath(made);
     const item = join(workspace, rel);
+    renameSync(join(workspace, made), item);
     for (const sub of ["knowledge", "sim"]) {
       if (!existsSync(join(from, sub))) continue;
       const to = sub === "knowledge" ? join(item, "knowledge") : join(item, "knowledge", "sim");

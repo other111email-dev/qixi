@@ -22,6 +22,7 @@
  * shown through the part, and the Older-ink pills are named by where their camera looks from, with colour dots and a
  * description on hover that also lights that view's ink.
  */
+import { clockTime } from "@qixi/workbench";
 import { type CameraView, inkSpaceKey, type InkSpace, type InkWorld, type Stroke, type ViewInkSpace } from "@zhinu/core";
 import { anchorStored, type BodyMoves, followWorld, type InkBody, type InkTextBox, isMoved, projectPoint, showMoved, viewFromName } from "@niulang/core";
 import type { DrawTarget, InkMark } from "@qixi/workbench";
@@ -136,7 +137,7 @@ export function otherViews(marks: InkMark[], now: ViewInkSpace): OtherView[] {
     const who = [...new Set(g.all.map((x) => (x.origin === "ai" ? `agent ${x.by}` : x.by)))].join(", ");
     const words = g.all.flatMap((x) => ((x as ViewInkMark).world ?? []).filter((w) => inModel(w) && w.words).map((w) => w.words));
     const texts = g.all.flatMap((x) => x.strokes.filter((st) => (st.shape === "text" || st.shape === "step") && st.text && !inModel(worldOf(x, st.id))).map((st) => `${st.shape === "step" ? "step" : "text"} "${st.text}"`));
-    const when = newest.at ? new Date(newest.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+    const when = newest.at ? clockTime(newest.at, { dateStyle: "medium", timeStyle: "short" }) : "";
     const description = [
       `${dir[i]}: ${g.strokes} stroke${g.strokes === 1 ? "" : "s"}${who ? ` by ${who}` : ""}${when ? `, ${when}` : ""}`,
       ...[...words, ...texts].slice(0, 4).map((w) => `- ${w}`),

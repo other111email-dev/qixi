@@ -39,8 +39,11 @@ function uuidFrom(seed: string): string {
 const stroke = (w: number) => L("stroke", L("width", w), L("type", "solid"));
 const font = (size: number) => L("effects", L("font", L("size", size, size), L("thickness", r4(size * 0.15))));
 
+/** What the file needs of a footprint: a generated one (D0242), or one a design carries (D0556). */
+export type WritableFootprint = Pick<GeneratedFootprint, "name" | "description" | "tags" | "pads" | "paste" | "lines" | "polys" | "courtyard" | "text" | "datasheet">;
+
 /** The `.kicad_mod` text of a generated footprint. */
-export function writeFootprint(fp: GeneratedFootprint, opts: { generatorVersion?: string } = {}): string {
+export function writeFootprint(fp: WritableFootprint, opts: { generatorVersion?: string } = {}): string {
   const seed = (s: string) => S(uuidFrom(`${fp.name}:${s}`));
   let n = 0;
   const prop = (name: string, value: string, at: [number, number], layer: string, hide: boolean, size = 1) =>

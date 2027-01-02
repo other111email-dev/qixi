@@ -20,7 +20,7 @@ const none = (state: DiscordState): Discord => {
     throw new Error("Discord isn't connected to this Qixi");
   };
   return {
-    attach: () => ({ side: { state: async () => state, code: no, unlink: async () => undefined, changed: async () => undefined, gone: async () => undefined }, gone: () => undefined }),
+    attach: () => ({ side: { state: async () => state, code: no, me: no, unlink: async () => undefined, changed: async () => undefined, gone: async () => undefined, agents: async () => undefined }, gone: () => undefined }),
     forget: () => undefined, linkedKbs: () => [], close: () => undefined,
   };
 };

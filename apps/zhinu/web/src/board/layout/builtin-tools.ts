@@ -146,6 +146,20 @@ registerLayoutTool({
   pointer: (ctx) => ({
     cursor: "default",
     hover: (p) => void (cursor = p),
+    // A finger, as on the schematic (D0050): it pans wherever it lands; only what was tapped first moves. A tap a little
+    // beside something means it.
+    finger(p, drag) {
+      const s = ctx.state();
+      if (drag) return ctx.viewOnly?.() ? undefined : nearFinger(ctx, p, (q) => {
+        // What a press there would take (`down`), so it is that which has to be picked already: a text over a part, not the part.
+        if (measurementAt(ctx, q) || viaUnder(ctx, q) !== undefined) return false;
+        const text = textUnder(ctx, q);
+        if (text) return selTexts().includes(text);
+        const inst = ctx.instancesAt(q)[0];
+        return inst ? s.selected.includes(inst) : s.shapes.includes(ctx.shapesAt(q)[0] ?? "");
+      });
+      return nearFinger(ctx, p, (q) => !!measurementAt(ctx, q) || !!(ctx.instancesAt(q)[0] ?? ctx.shapesAt(q)[0] ?? ctx.labelsAt?.(q)[0]));
+    },
     down(p, e) {
       cursor = p;
       const s = ctx.state();
@@ -161,8 +175,7 @@ registerLayoutTool({
       // A via under the pointer before the texts, part or track around it (the smaller item): picked for the card
       // (e6, D0492); it isn't dragged here.
       const nm = { x: p.x * 1e6, y: p.y * 1e6 };
-      const pickable = (l: string) => !s.unpickable.has(l) && ctx.shown?.(l) !== false;
-      const via = viaAt(ctx.layout(), nm, 2 * ctx.mmPerPx() * 1e6, pickable);
+      const via = viaUnder(ctx, p);
       if (via !== undefined) {
         const had = s.vias ?? [];
         ctx.set(e.shiftKey ? { vias: had.includes(via) ? had.filter((k) => k !== via) : [...had, via] } : { vias: [via], selected: [], shapes: [], texts: [], zone: undefined, pad: undefined });
@@ -170,14 +183,7 @@ registerLayoutTool({
       }
       // A footprint's text on silkscreen is picked before its part (KiCad: the smaller item under the
       // pointer); texts on other layers (the value on F.Fab, inside the body) only off the part.
-      const under = ctx.labelsAt?.(p) ?? [];
-      const onPart = ctx.instancesAt(p)[0];
-      const silkText = (k: string) => {
-        const { name, index } = textKey(k);
-        const l = topCell(ctx.layout()).instances.find((i) => i.name === name)?.pcb?.labels[index]?.layer ?? "";
-        return ctx.layout().technology.layers.find((x) => x.id === l)?.role === "silk";
-      };
-      const text = under.find(silkText) ?? (onPart ? undefined : under[0]);
+      const onPart = ctx.instancesAt(p)[0], text = textUnder(ctx, p);
       if (text) {
         const isSel = selTexts().includes(text);
         const texts = isSel ? selTexts() : e.shiftKey ? [...selTexts(), text] : [text];
@@ -274,6 +280,29 @@ registerLayoutTool({
     if (rubber) box(g, v, rubber.a, rubber.b, ACCENT, [4, 3]);
   },
 });
+
+const viaUnder = (ctx: ToolContext, p: { x: number; y: number }) => viaAt(ctx.layout(), { x: p.x * 1e6, y: p.y * 1e6 }, 2 * ctx.mmPerPx() * 1e6, (l) => !ctx.state().unpickable.has(l) && ctx.shown?.(l) !== false);
+/** The text that a press takes there: silkscreen before the part it lies on, any other only off the part. */
+function textUnder(ctx: ToolContext, p: { x: number; y: number }): string | undefined {
+  const under = ctx.labelsAt?.(p) ?? [];
+  const silk = (k: string) => {
+    const { name, index } = textKey(k);
+    const l = topCell(ctx.layout()).instances.find((i) => i.name === name)?.pcb?.labels[index]?.layer ?? "";
+    return ctx.layout().technology.layers.find((x) => x.id === l)?.role === "silk";
+  };
+  return under.find(silk) ?? (ctx.instancesAt(p)[0] ? undefined : under[0]);
+}
+
+/** The nearest point within a fingertip (12 px) where `ok` holds, or undefined. */
+function nearFinger(ctx: ToolContext, p: { x: number; y: number }, ok: (q: { x: number; y: number }) => boolean): { x: number; y: number } | undefined {
+  if (ok(p)) return p;
+  for (const r of [4, 8, 12])
+    for (let i = 0; i < 8; i++) {
+      const q = { x: p.x + r * ctx.mmPerPx() * Math.cos((i * Math.PI) / 4), y: p.y + r * ctx.mmPerPx() * Math.sin((i * Math.PI) / 4) };
+      if (ok(q)) return q;
+    }
+  return undefined;
+}
 
 /** What a plain click elsewhere unpicks besides parts, shapes and texts (e6, D0492). */
 const NO_PICKS = { vias: [] as number[], zone: undefined, pad: undefined };
@@ -456,6 +485,7 @@ registerLayoutTool({
     cursor: "crosshair",
     down: (p, e) => ((drag = { a: ctx.snap(p, e.altKey), b: ctx.snap(p, e.altKey) }), true),
     move: (p, e) => drag && ((drag.b = ctx.snap(p, e.altKey)), ctx.redraw()),
+    cancel: () => ((drag = undefined), ctx.redraw()),
     up(p, e) {
       if (!drag) return;
       const b = ctx.snap(p, e.altKey), a = drag.a;
@@ -498,6 +528,7 @@ registerLayoutTool({
   pointer: (ctx) => ({
     cursor: "crosshair",
     down: (p, e) => ((circ = { c: ctx.snap(p, e.altKey), r: 0 }), true),
+    cancel: () => ((circ = undefined), ctx.redraw()),
     move(p, e) {
       if (!circ) return;
       const q = ctx.snap(p, e.altKey);

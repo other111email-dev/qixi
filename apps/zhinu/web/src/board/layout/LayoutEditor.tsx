@@ -11,8 +11,8 @@
 import type { ReactNode } from "react";
 import { type Board, type TechLayer, labelsAt as dbLabelsAt, ratsnestSummary, shapesAt as dbShapesAt, textBox, instancesAt as dbInstancesAt, topCell, type Side, type Instance, type Layout } from "@zhinu/board";
 import { actionIn, comboOf, keymapOf, LAYOUT_ACTIONS, type LayoutAction, showCombo } from "@zhinu/core";
-import { type CommandDef, KeyStrip, registerCommands, setSituation, drawMode, typingIn } from "@qixi/workbench";
-import { type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CommandDef, KeyStrip, registerCommands, setSituation, drawMode, touchOnly, PhoneRows, typingIn, usePhoneLayout } from "@qixi/workbench";
+import { type PointerEvent as ReactPointerEvent, type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useZhinu } from "../../context.tsx";
 import { can } from "../../role.ts";
@@ -31,9 +31,32 @@ import { pickCount } from "./layout-card.ts";
 import { MeasureCard, useMeasures } from "./measure-tool.tsx";
 import { openLayoutSettings } from "./LayoutSettings.tsx";
 import { layoutOverlays, layoutStatusItems, layoutTool, layoutTools, onLayoutToolsChanged, type LayoutTool, type ToolContext, toolEdits } from "./tools.ts";
+import { UndoRedo } from "../../UndoRedo.tsx";
 import { useConnectivity } from "./connectivity.ts";
+import { useSideWidth } from "./side-width.ts";
 import { toggleRatsnest } from "./ratsnest-tool.ts";
 import { forgetRatsnestCache, ratsnestLines } from "./ratsnest-lines.ts";
+
+/** With the computer's layout (a tablet), a finger that swipes the side panel to the right puts it away; it follows the finger meanwhile (up and down still scrolls). */
+let from: { id: number; x: number; y: number } | undefined; // outside: the editor draws again while a finger is down
+function swipeAway(close: () => void) {
+  const back = (el: HTMLElement) => ((from = undefined), (el.style.transform = ""));
+  return {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => void (from = e.pointerType === "touch" && e.isPrimary ? { id: e.pointerId, x: e.clientX, y: e.clientY } : undefined),
+    onPointerMove(e: ReactPointerEvent<HTMLElement>) {
+      if (from?.id !== e.pointerId) return;
+      const dx = e.clientX - from.x;
+      if (dx > 10 && dx > 2 * Math.abs(e.clientY - from.y)) e.currentTarget.style.transform = `translateX(${dx}px)`;
+    },
+    onPointerUp(e: ReactPointerEvent<HTMLElement>) {
+      if (from?.id !== e.pointerId) return;
+      const dx = e.clientX - from.x, dy = Math.abs(e.clientY - from.y);
+      back(e.currentTarget);
+      if (dx > 60 && dx > 2 * dy) close();
+    },
+    onPointerCancel: (e: ReactPointerEvent<HTMLElement>) => void back(e.currentTarget),
+  };
+}
 
 export interface LayoutEditorProps {
   board: Board;
@@ -53,6 +76,8 @@ export interface LayoutEditorProps {
    * menus; Select (for info), Measure, Fit, the layers and outputs that only read stay. A guard against slips, not a permission.
    */
   viewOnly?: boolean;
+  /** Viewed only, but the person may still keep or drop what an AI proposed: a decision, no slip of a finger (a phone's View, D0554). */
+  mayDecide?: boolean;
   /** A board with no cell layout behind it (a board file, fab files, a KiCad board read in): shown as this layout, always view only. */
   fixed?: Layout;
   /** A click on a fixed board (no tool): picks as the board viewer does, for the schematic link (D0067). */
@@ -64,6 +89,8 @@ export interface LayoutEditorProps {
   onMenu?(hit: { refdes: string; pad?: string; net?: string } | { net: string }, client: { x: number; y: number }, extra?: { remove?: () => void }): void;
   /** Show the side panel (the Layers chip in the row, e5). Default: shown. */
   sidePanel?: boolean;
+  /** Put the side panel away: its ×, or a swipe to the right. */
+  closeSidePanel?(): void;
 }
 
 /** A technology layer's colour, as the board view draws it. */
@@ -80,6 +107,11 @@ const darkBoard = (bg: string) => {
 /** Keys the Checks card handles itself while it has focus (CheckPane.tsx `onKey`): the editor leaves them to it. */
 const CARD_KEYS = new Set(["n", "shift+n", "ctrl+alt+c", "ctrl+alt+w"]);
 const FIXED_TOOLS = new Set(["select", "measure", "fit", "layerUp", "layerDown", "ratsnest"]);
+
+/** What a phone's menu has to draw with (D0554): the most basic, since the AI does most of it. The others are under All commands. */
+const PHONE_TOOLS = ["select", "path", "via", "pour"];
+/** On a board, Path is what routes a track. */
+const phoneWord = (t: LayoutTool, pcb: boolean) => (t.id === "path" && pcb ? "Route" : (t.short ?? t.title));
 
 const keyOf = (t: LayoutTool, km: Record<string, readonly string[]>) => (t.key && t.key in LAYOUT_ACTIONS ? km[t.key]?.[0] : t.key);
 
@@ -121,6 +153,9 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
     else if (p.viewRef) (p.viewRef as { current: ViewHandle | null }).current = h;
   }, [p.viewRef]);
   const root = useRef<HTMLDivElement>(null);
+  const mayDecide = !!p.mayDecide && !p.fixed && !!client && can(client, "edit_design"), mayDecideRef = useRef(mayDecide);
+  mayDecideRef.current = mayDecide;
+  const decides = (t: LayoutTool) => mayDecideRef.current && (t.id === "keepProposal" || t.id === "dropProposal");
   const canEdit = !viewOnly && !!client && can(client, "edit_design");
   const km = useMemo(() => keymapOf(z.prefs, "layout"), [z.prefs]);
 
@@ -150,6 +185,10 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
   useEffect(() => (shared ? () => void client?.call("selection.show", { parts: [] }).catch(() => undefined) : undefined), [client, shared]);
 
   const layout = s.layout;
+  // On a phone the layer list takes the width a finger gives it, slim at first (D0553).
+  const phone = usePhoneLayout();
+  const sideWidth = useSideWidth(phone && !!p.closeSidePanel, () => p.closeSidePanel?.());
+  const slim = sideWidth.slim;
   // Connectivity in the background (batch 29 f1, D0496): the board draws now, the pads' copper pieces follow from a worker.
   const conn = useConnectivity(layout);
   const pieces = conn.pieces;
@@ -225,7 +264,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
   const use = useCallback((t: LayoutTool) => {
     const c = ctxRef.current!;
     if (!editor.get().layout) return;
-    if (viewOnlyRef.current && (toolEdits(t) || (fixedRef.current && !FIXED_TOOLS.has(t.id)))) return c.toast("View only");
+    if (viewOnlyRef.current && ((toolEdits(t) && !decides(t)) || (fixedRef.current && !FIXED_TOOLS.has(t.id)))) return c.toast("View only");
     if (t.pcbOnly && !c.pcb()) return c.toast(`${t.title}: PCB only`);
     const off = t.disabled?.(c);
     if (off) return c.toast(`${t.title}: ${off}`);
@@ -239,7 +278,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
   useEffect(() => {
     if (!layout || !front) return;
     // A fixed board (a board file) has no cell layout behind it: only the tools that look at what's shown.
-    const shown = (t: LayoutTool) => (p.fixed ? FIXED_TOOLS.has(t.id) : !viewOnly || !toolEdits(t));
+    const shown = (t: LayoutTool) => (p.fixed ? FIXED_TOOLS.has(t.id) : !viewOnly || !toolEdits(t) || decides(t));
     const defs: CommandDef[] = layoutTools().filter(shown).map((t) => ({
       id: `layout.${t.id}`,
       // Fit's title names every key it has (F or Home, batch 27 e21), as the viewer's Fit did.
@@ -250,7 +289,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
       where: "Layout",
       ...(t.again ? { again: true } : {}),
       strip: [...(t.strip ?? []), ...(t.pointer && t.id !== "select" ? [`layout.tool.${t.id}`] : [])],
-      disabled: () => (!canEdit && t.id !== "measure" && t.id !== "fit" && t.id !== "select" ? "Needs the right to edit the cell" : t.pcbOnly && ctxRef.current?.pcb() === false ? "PCB only" : t.disabled?.(ctxRef.current!) || false),
+      disabled: () => (!canEdit && !decides(t) && t.id !== "measure" && t.id !== "fit" && t.id !== "select" ? "Needs the right to edit the cell" : t.pcbOnly && ctxRef.current?.pcb() === false ? "PCB only" : t.disabled?.(ctxRef.current!) || false),
       active: () => editor.get().tool === t.id,
       run: () => use(t),
     }));
@@ -264,7 +303,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
     // Layout settings… (e7, D0492): also from the Workspace tree and the layer panel's header; read only in view only.
     const settings: CommandDef[] = p.fixed ? [] : [{ id: "layout.settings", title: "Layout settings… (technology, stackup, board settings, rules)", words: ["stackup", "technology", "layers count", "copper layers", "board settings", "rules", "net classes", "fab", "pdk"], where: "Layout", run: () => openLayoutSettings(viewOnlyRef.current) }];
     return registerCommands(viewOnly ? [...defs, ...settings] : [...defs, ...modeDefs, ...settings]);
-  }, [layout, km, use, canEdit, setTool, front, viewOnly, p.fixed]);
+  }, [layout, km, use, canEdit, setTool, front, viewOnly, p.fixed, mayDecide]);
   useEffect(() => {
     if (front) setSituation(situation);
   }, [situation, front]);
@@ -510,12 +549,13 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
           if (left !== cardsLeft) setCardsLeft(left);
         }}>
           <Board2D ref={setView} board={shownBoard} side={p.side} visible={visible} highlight={p.highlight} background={p.background} grid={!!z.prefs.gridBackground?.layout} highlightColor="#ffffff" onHover={p.onHover} onPick={p.fixed && p.onPick ? p.onPick : () => undefined} keepView dim={dim} {...(s.active ? { onTop: s.active } : {})} {...(pointer ? { tool: pointer } : {})} {...(p.onMenu ? { onMenu: menuAt } : {})} />
-          <LayoutProposalCard changes={changes} props={pendingProps} failed={after?.failed ?? []} hot={hotChange} setHot={setHotChange} km={km} ctx={ctx} view={view} />
+          <LayoutProposalCard mayDecide={mayDecide} changes={changes} props={pendingProps} failed={after?.failed ?? []} hot={hotChange} setHot={setHotChange} km={km} ctx={ctx} view={view} />
           <div className="layout-hud" aria-live="polite">
-            {activeL && <span className="layout-hud-layer" style={{ borderLeftColor: colorOf(activeL, copperIdx) }}>{activeL.name} · active</span>}
-            {s.tool !== "select" && <span>{tool?.title}</span>}
-            <span>{layout.technology.name}</span>
-            {s.note && <span className="layout-hud-note">{s.note}</span>}
+            {activeL && <span className="layout-hud-layer" style={{ borderLeftColor: colorOf(activeL, copperIdx) }}>{activeL.name}{phone ? "" : " · active"}</span>}
+            {/* On a phone the tool in hand is on the Tools button and the technology in the layer list (D0554). */}
+            {!phone && s.tool !== "select" && <span>{tool?.title}</span>}
+            {!phone && <span>{layout.technology.name}</span>}
+            {s.note && !(phone && s.note.startsWith("Active layer:")) && <span className="layout-hud-note">{s.note}</span>}
           </div>
           {tool?.prompt && s.tool === tool.id && <div className="layout-tool-prompt-wrap">{tool.prompt(ctx)}</div>}
           {/* The selection card where the schematic's sits, and the Checks card under it (e6 / e7, D0492). */}
@@ -525,17 +565,19 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
             {p.checks}
           </div>
         </div>
-        {p.sidePanel !== false && <aside className="layout-side" aria-label="Layers">
+        {p.sidePanel !== false && phone && p.closeSidePanel && <div className="layout-side-grip" aria-hidden {...sideWidth.grip} />}
+        {p.sidePanel !== false && <aside className={`layout-side${slim ? " slim" : ""}`} aria-label="Layers" {...(!p.closeSidePanel ? {} : phone ? sideWidth.side : swipeAway(p.closeSidePanel))}>
           <section className="layout-layers" aria-label="Layers">
             {/* The technology's name stays visible; it opens Layout settings… (Stackup left the side panel, e7, D0492). */}
-            <h3>Layers {p.fixed ? <span className="muted">{layout.technology.name}</span> : <button type="button" className="link muted layout-tech" onClick={() => openLayoutSettings(viewOnly)} title="Layout settings…: technology, stackup, board settings, rules">{layout.technology.name}</button>}</h3>
-            <div className="layout-layer-head" role="row">
+            <h3>Layers {slim ? null : p.fixed ? <span className="muted">{layout.technology.name}</span> : <button type="button" className="link muted layout-tech" onClick={() => openLayoutSettings(viewOnly)} title="Layout settings…: technology, stackup, board settings, rules">{layout.technology.name}</button>}
+              {p.closeSidePanel && <button type="button" className="mini layout-side-close" onClick={p.closeSidePanel} aria-label="Close the layer list" title="Close (Layers in the window's row opens it again; on a touch screen: swipe it to the right)">×</button>}</h3>
+            {!slim && <div className="layout-layer-head" role="row">
               <span title="Shown on the board">👁 Show</span>
               <span title="Picked by clicks and box select (shown layers can be for reference only)">👆 Select</span>
               <span />
               <span>Layer</span>
               <span>Key</span>
-            </div>
+            </div>}
             <div className="layout-layer-list" role="listbox" aria-label="Active layer">
               {rows.map((l, i) => {
                 const shown = !p.hidden.has(l.id), pick = !s.unpickable.has(l.id);
@@ -550,7 +592,7 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
                     <button type="button" className={`chip layout-pick${pick ? " on" : ""}`} aria-pressed={pick} aria-label={`Select on ${l.name}`} title={pick ? `Don't pick things on ${l.name} (keep it for reference)` : `Pick things on ${l.name}`} onClick={(e) => (e.stopPropagation(), editor.set({ unpickable: toggle(s.unpickable, l.id) }))}>{pick ? "👆" : "–"}</button>
                     <span className="layout-swatch" style={{ background: col }} aria-hidden />
                     <span className="layout-layer-name" title={`${l.id} · ${l.role}${l.side ? ` · ${l.side}` : ""}`}>{l.name}</span>
-                    <span className="muted layout-layer-key">{i < 9 ? i + 1 : ""}</span>
+                    {!slim && <span className="muted layout-layer-key">{i < 9 ? i + 1 : ""}</span>}
                   </div>
                 );
               })}
@@ -560,14 +602,26 @@ function LayoutEditorBody(p: LayoutEditorProps & { store: EditorStore }) {
                 <span />
                 <span className="layout-swatch" style={{ background: dark ? "#b7b0d8" : "#8a82b8" }} aria-hidden />
                 <span className="layout-layer-name">Ratsnest</span>
-                <span className="muted layout-layer-key" />
+                {!slim && <span className="muted layout-layer-key" />}
               </div>
             </div>
-            <p className="muted layout-hint">Click = active · 👁 show · 👆 selectable · Alt-click = only this one · + / − step · {showCombo(km.ratsnest?.[0] ?? "shift+n")} ratsnest</p>
+            <p className="muted layout-hint">{phone && touchOnly() ? "Tap = active · 👁 show · 👆 selectable · drag sideways to resize or close" : touchOnly() ? "Tap = active · 👁 show · 👆 selectable · swipe right to close" : <>Click = active · 👁 show · 👆 selectable · Alt-click = only this one · + / − step · {showCombo(km.ratsnest?.[0] ?? "shift+n")} ratsnest</>}</p>
           </section>
         </aside>}
       </div>
-      <KeyStrip situation={situation} {...(label ? { label } : {})} />
+      {phone && canEdit && s.tool === "select" &&
+        <PhoneRows order={1}>
+          <div className="key-strip phone-even" role="toolbar" aria-label="Edit">
+            {PHONE_TOOLS.map((id) => layoutTool(id)).filter((t) => !!t).map((t) => (
+              <button key={t.id} type="button" className={`chip${s.tool === t.id ? " on" : ""}`} aria-pressed={s.tool === t.id} disabled={!!t.disabled?.(ctx)} onClick={() => use(t)}>{phoneWord(t, pcb)}</button>
+            ))}
+          </div>
+          <div className="key-strip phone-even">
+            <UndoRedo canUndo={!!s.undo} canRedo={!!s.redo} undo={() => use(layoutTool("undo")!)} redo={() => use(layoutTool("redo")!)} />
+          </div>
+        </PhoneRows>
+      }
+      {!(phone && situation === "layout.idle") && <KeyStrip situation={situation} held={situation !== "layout.idle" && situation !== "layout.proposals"} {...(label ? { label } : {})} {...(phone ? { elsewhere: ["layout.fit", "layout.measure"], tool: s.tool !== "select" && tool ? phoneWord(tool, pcb) : undefined } : {})} />}
       {p.statusSlot && createPortal(<LayoutStatus ctx={ctx} pieces={pieces} error={conn.error} fixed={!!p.fixed} />, p.statusSlot)}
       {!pcb && <span hidden data-ic />}
     </div>
@@ -612,10 +666,10 @@ function LayoutStatus({ ctx, pieces, error, fixed }: { ctx: ToolContext; pieces:
  * The schematic's proposals card on the board (D0310): who proposes what, Keep / Drop (all pending),
  * Before / After held ([ / ]), the ▾ list of each part, track, via and pour (hover lights it, click shows it).
  */
-function LayoutProposalCard(p: { changes: ReturnType<typeof layoutChanges>; props: ReturnType<typeof useEditor>["proposals"]; failed: string[]; hot: string | undefined; setHot(k: string | undefined): void; km: Record<string, readonly string[]>; ctx: ToolContext; view: { current: ViewHandle | null } }) {
+function LayoutProposalCard(p: { mayDecide: boolean; changes: ReturnType<typeof layoutChanges>; props: ReturnType<typeof useEditor>["proposals"]; failed: string[]; hot: string | undefined; setHot(k: string | undefined): void; km: Record<string, readonly string[]>; ctx: ToolContext; view: { current: ViewHandle | null } }) {
   const s = useEditor();
   const editor = useEditorStore();
-  const viewOnly = !!p.ctx.viewOnly?.();
+  const viewOnly = !!p.ctx.viewOnly?.() && !p.mayDecide;
   const [hiddenFor, setHiddenFor] = useState<Set<string>>();
   const ids = p.props.map((x) => x.id);
   const hidden = !!hiddenFor && ids.every((id) => hiddenFor.has(id));

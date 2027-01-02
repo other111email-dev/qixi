@@ -390,10 +390,10 @@ describe("JLC rows the technology files lacked (batch 22 item D, D0414–D0416)"
     expect(constraint(resolveRules(jlc(() => {})), "track_width", { net: "X", layer: "F.Cu" })?.min).toBe(100_000);
   });
 
-  it("the layout format is 10 (blocks to any depth and on the other side, batch 49), and v5 reads as 10", async () => {
-    expect(LAYOUT_SCHEMA_VERSION).toBe(10);
+  it("the layout format is 11 (teardrop settings and sets of stitching vias, D0551), and v5 reads as 11", async () => {
+    expect(LAYOUT_SCHEMA_VERSION).toBe(11);
     const { migrateLayout } = await import("./model.ts");
-    expect(migrateLayout({ ...jlc(() => {}), layoutSchemaVersion: 5 }).layoutSchemaVersion).toBe(10);
+    expect(migrateLayout({ ...jlc(() => {}), layoutSchemaVersion: 5 }).layoutSchemaVersion).toBe(11);
   });
 });
 

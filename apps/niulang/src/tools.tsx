@@ -17,7 +17,7 @@
  * The tool's own row (its number box) sits between the view and the strip; it is the tool's input, not a panel.
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { type CommandDef, drawMode, KeyStrip, lazyPanel, registerCommands, setLookOnlyStrips, setSituation, typingIn, useDrawing } from "@qixi/workbench";
+import { type CommandDef, drawMode, KeyStrip, lazyPanel, registerCommands, setLookOnlyStrips, setSituation, typingIn, useDrawing, usePhoneLayout } from "@qixi/workbench";
 import { type BodyAnswer, DIRECT_TITLES, type EdgePick, type FaceOp, type KeptMeasurement, type MeasureAt, type Measurement, type MeasureTarget, measureOne, measureThree, measureTwo, mm, sizeOf, type Vec3 } from "@niulang/core";
 import { askInChat, CardShell } from "./cards.tsx";
 import { useKeymap } from "./keys.tsx";
@@ -51,7 +51,7 @@ export type Tool = { kind: "measure"; three?: boolean } | { kind: "edges"; featu
 /** Something picked for a measurement: what to draw lit, what to measure, and how to send it to the server. */
 interface Picked { target: MeasureTarget; words: string; at: MeasureAt; hit: Hit }
 /** A measurement of the person's on this view, not (yet) kept with the item. */
-export interface Shown { id: string; m: Measurement; between: string[]; a: MeasureAt; b?: MeasureAt; c?: MeasureAt }
+export interface Shown { id: string; m: Measurement; between: string[]; a: MeasureAt; b?: MeasureAt; c?: MeasureAt; /** Asked by one tap: the next one takes its place. */ tap?: true }
 /** The fillet / chamfer tool's picks: an edge (by its two faces) or a face (every edge around it). */
 export interface EdgeSel { body: string; key: string; words: string; pick?: EdgePick; edge?: number; face?: number }
 
@@ -60,6 +60,10 @@ interface ToolState {
   first?: Picked;
   /** A three-point angle's second pick, the vertex (batch 17 item 9.2). */
   second?: Picked;
+  /** The corner before `first`, once there is a distance between them: a third corner gives the angle at `first`. */
+  from?: Picked | undefined;
+  /** The thing the last tap measured: a distance can go on from it. */
+  last?: Picked | undefined;
   /** The dimension whose card is open (yours or a kept one's id), batch 17 item 9.1. */
   open?: string;
   /** More measurements selected with Shift+click beside the open one (batch 18 item 6): Delete removes them all. */
@@ -105,6 +109,8 @@ export function startTool(t: Tool | undefined, item?: string) {
     toolItem: next && item,
     first: undefined,
     second: undefined,
+    from: undefined,
+    last: undefined,
     ...(next ? { edgeFor: undefined } : {}),
     ...(next?.kind === "edges" && (st.tool?.kind !== "edges" || !there) ? { picks: [], amount: "1", amount2: "" } : {}),
     ...(next?.kind === "edges" ? {} : { picks: [] }),
@@ -122,16 +128,16 @@ export function pickEdgesFor(x: EdgeFor | undefined, own?: { item: string; sketc
   set({ edgeFor: x, ...(x ? { tool: undefined, first: undefined, picks: [] } : {}) });
 }
 
-/** Esc: the measurement in progress first, then the tool. True when it did something. */
+/** Esc: the measurement in progress first (not a distance that could go on: that one is done), then the tool. True when it did something. */
 export function cancelTool(): boolean {
   if (st.edgeFor) { set({ edgeFor: undefined }); return true; }
-  if (st.tool?.kind === "measure" && st.first) { set({ first: undefined, second: undefined }); return true; }
-  if (st.tool) { set({ tool: undefined, first: undefined, second: undefined, picks: [] }); return true; }
+  if (st.tool?.kind === "measure" && st.first && !st.from) { set(none); return true; }
+  if (st.tool) { set({ tool: undefined, ...none, last: undefined, picks: [] }); return true; }
   return false;
 }
 
 export function clearMeasurements(): void {
-  set({ mine: [], first: undefined, second: undefined, ...(st.open?.startsWith("m") ? { open: undefined } : {}) });
+  set({ mine: [], ...none, last: undefined, ...(st.open?.startsWith("m") ? { open: undefined } : {}) });
 }
 
 /** Open a dimension's card (a click on its words), or close it (undefined). */
@@ -201,49 +207,66 @@ function describe(s: ReturnType<typeof useNiulang>, hit: Hit): { words: string; 
   return { words: hit.ref?.name ?? `face ${hit.face}`, at: hit.ref ? { ref: hit.ref.id, ...inst } : { body: spec.view.body.id, face: hit.face, ...inst } };
 }
 
-/** A click with Measure on. */
-function measureClick(s: ReturnType<typeof useNiulang>, hit: Hit | undefined) {
+/** Your dimensions without the one of the last tap: a tap only asks, so the next one takes its place (Keep, or a distance from it, stays). */
+const lasting = () => st.mine.filter((x) => !x.tap);
+const shownBy = (ps: Picked[], m: Measurement, tap?: true): Shown => ({ id: `m${++seq}`, m, between: ps.map((p) => p.words), a: ps[0]!.at, ...(ps[1] ? { b: ps[1].at } : {}), ...(ps[2] ? { c: ps[2].at } : {}), ...(tap ? { tap } : {}) });
+const none = { first: undefined, second: undefined, from: undefined };
+
+/**
+ * A click with Measure on (Niulang 0271; Ben, 2026-12-31: "simply tapping a side, hole rim, etc can tell you dim"). An edge,
+ * a hole or a face says its own number at once. A corner starts from there: a second one gives the distance, a third the
+ * next distance and the angle at the second. `more` (Shift), or the card's "Distance from here": from the last thing to this.
+ */
+function measureClick(s: ReturnType<typeof useNiulang>, hit: Hit | undefined, more = false) {
   const v = s.viewer.current;
-  if (!v || !hit) return;
+  if (!v) return;
+  const three = st.tool?.kind === "measure" && st.tool.three;
+  // Beside the part: the next click starts anew.
+  if (!hit) return three || !st.first ? undefined : set(none);
   const t = v.targetOf(hit);
   const d = describe(s, hit);
   if (!t || !d) return;
   const p: Picked = { target: { ...t, label: d.words }, words: d.words, at: d.at, hit };
-  // The first pick's card takes the corner (batch 17 item 9.4): any other card there closes.
+  // The card takes the corner (batch 17 item 9.4): any other card there closes.
   s.setCard(undefined);
-  if (!st.first) return set({ first: p, open: undefined });
-  if (st.tool?.kind === "measure" && st.tool.three) {
+  if (three) {
+    if (!st.first) return set({ first: p, open: undefined });
     if (!st.second) return set({ second: p });
-    const m = measureThree(st.first.target, st.second.target, p.target);
-    const id = `m${++seq}`;
-    return set({ first: undefined, second: undefined, open: id, mine: [...st.mine, { id, m, between: [st.first.words, st.second.words, d.words], a: st.first.at, b: st.second.at, c: d.at }] });
+    const x = shownBy([st.first, st.second, p], measureThree(st.first.target, st.second.target, p.target));
+    return set({ ...none, open: x.id, mine: [...st.mine, x] });
   }
-  const m = measureTwo(st.first.target, p.target);
-  const id = `m${++seq}`;
-  // The second click turns the first pick's card into the dimension's.
-  set({ first: undefined, open: id, mine: [...st.mine, { id, m, between: [st.first.words, d.words], a: st.first.at, b: d.at }] });
+  const point = hit.kind === "vertex", first = st.first ?? (more ? st.last : undefined);
+  const again = first && JSON.stringify(first.at) === JSON.stringify(p.at);
+  // The same corner, or back to the first of three: done.
+  if (again || (st.from && point && JSON.stringify(st.from.at) === JSON.stringify(p.at))) return set(none);
+  if (first && st.from && point) {
+    const x = shownBy([first, p], measureTwo(first.target, p.target)), y = shownBy([st.from, first, p], measureThree(st.from.target, first.target, p.target));
+    return set({ ...none, last: undefined, open: y.id, mine: [...lasting(), x, y] });
+  }
+  // After a distance only a corner goes on with it; anything else is asked for itself.
+  if (first && !st.from) {
+    const x = shownBy([first, p], measureTwo(first.target, p.target));
+    const on = point && first.hit.kind === "vertex";
+    return set({ ...none, last: undefined, ...(on ? { from: first, first: p } : {}), open: x.id, mine: [...lasting(), x] });
+  }
+  if (point) return set({ ...none, first: p, last: undefined, open: undefined, mine: lasting() });
+  const x = shownBy([p], measureOne(p.target), true);
+  set({ ...none, last: p, open: x.id, mine: [...lasting(), x] });
 }
 
-/** One thing's own number (Enter with one picked): a hole's Ø, an edge's length; a flat face: the body's size. */
-function measureFirst(s: ReturnType<typeof useNiulang>) {
-  const f = st.first;
-  const v = s.viewer.current;
-  if (!f || !v) return;
-  const flat = f.target.kind === "face" && f.target.face.surface !== "cylinder";
-  const body = "body" in f.hit ? f.hit.body : undefined;
-  const box = flat && body ? v.bodyBox(body) : undefined;
-  const spec = body ? v.bodySpec(body) : undefined;
-  if (box && spec) {
-    const m = sizeOf(box, `${spec.view.body.title} is`);
-    const id = `m${++seq}`;
-    return set({ first: undefined, second: undefined, open: id, mine: [...st.mine, { id, m, between: [spec.view.body.title], a: { body: spec.view.body.id, ...(spec.instance === "self" ? {} : { instance: spec.instance }) } }] });
-  }
-  const id = `m${++seq}`;
-  set({ first: undefined, second: undefined, open: id, mine: [...st.mine, { id, m: measureOne(f.target), between: [f.words], a: f.at }] });
+/** The size of the whole body a flat face is on (Enter, or the card's "Whole part"). */
+function measureWhole(s: ReturnType<typeof useNiulang>): boolean {
+  const f = st.last, v = s.viewer.current;
+  const body = f && "body" in f.hit ? f.hit.body : undefined;
+  const box = body ? v?.bodyBox(body) : undefined, spec = body ? v?.bodySpec(body) : undefined;
+  if (!box || !spec || f!.target.kind !== "face") return false;
+  const x: Shown = { id: `m${++seq}`, m: sizeOf(box, `${spec.view.body.title} is`), between: [spec.view.body.title], a: { body: spec.view.body.id, ...(spec.instance === "self" ? {} : { instance: spec.instance }) } };
+  set({ ...none, last: undefined, open: x.id, mine: [...lasting(), x] });
+  return true;
 }
 
 /** Where a dimension's words go on screen: the middle of its line; a size: the middle of each of its three edges. */
-export function dimLabels(m: Pick<Measurement, "from" | "to" | "box" | "via" | "text" | "kind" | "value" | "unit">): { at: Vec3; text: string }[] {
+export function dimLabels(m: Pick<Measurement, "from" | "to" | "box" | "via" | "text" | "kind" | "value" | "unit" | "size">): { at: Vec3; text: string }[] {
   if (m.box) {
     const [lo, hi] = m.box;
     return [0, 1, 2].map((k) => {
@@ -255,8 +278,7 @@ export function dimLabels(m: Pick<Measurement, "from" | "to" | "box" | "via" | "
   const mid: Vec3 = [(m.from[0] + m.to[0]) / 2, (m.from[1] + m.to[1]) / 2, (m.from[2] + m.to[2]) / 2];
   // A three-point angle: its words inside the angle, near the vertex.
   if (m.via) for (let k = 0; k < 3; k++) mid[k] = m.via[k]! * 0.6 + mid[k]! * 0.4;
-  const short = m.unit === "°" ? `${m.value.toFixed(1)}°` : m.kind === "diameter" ? `Ø${mm(m.value)} mm` : m.unit === "mm²" ? `${m.value.toFixed(1)} mm²` : `${mm(m.value)} mm`;
-  return [{ at: mid, text: short }];
+  return [{ at: mid, text: short(m) }];
 }
 
 /** The words of every dimension on the view, placed where the camera puts them (inside the 3D canvas). */
@@ -327,14 +349,14 @@ export function measureFrom(s: ReturnType<typeof useNiulang>, hit: Hit): void {
 }
 
 /** True when a tool took the click. */
-export function toolClick(s: ReturnType<typeof useNiulang>, hit: Hit | undefined): boolean {
+export function toolClick(s: ReturnType<typeof useNiulang>, hit: Hit | undefined, more = false): boolean {
   if (st.edgeFor) { sketchEdgeClick(s, hit); return true; }
   const on = hit && toolPicksIn();
   if (on && on !== s.model?.id) {
     s.setError(clickThere(s, st.tool!.kind === "edges" ? (st.tool!.feature === "fillet" ? "Fillet" : "Chamfer") : "Measure", on));
     return true;
   }
-  if (st.tool?.kind === "measure") { measureClick(s, hit); return true; }
+  if (st.tool?.kind === "measure") { measureClick(s, hit, more); return true; }
   if (st.tool?.kind === "edges") { edgeClick(s, hit); return true; }
   if (walkClick(s, hit)) return true; // a walkthrough's step takes the part (Niulang 0260)
   // A feature form waiting for its axis or plane (Niulang 0240).
@@ -381,6 +403,7 @@ export function useToolView() {
   useEffect(() => { v?.setPickMode(t.edgeFor ? "edges" : t.tool?.kind === "measure" ? "measure" : t.tool?.kind === "edges" ? "edges" : s.model?.kind === "item" ? "edges" : "faces"); }, [t.tool, t.edgeFor, v, s.loaded, s.model?.kind]);
   // Corners outside Measure (batch 18 item 5): not while Fillet / Chamfer or a direct edit wants edges and faces.
   useEffect(() => { v?.setCornerPick(t.tool?.kind !== "edges" && t.tool?.kind !== "direct" && !pickWanted(ff)); }, [t.tool, v, s.loaded, ff]);
+  useEffect(() => { v?.setCornersFirst(t.tool?.kind === "measure" && !t.tool.three && (!t.first || !!t.from)); }, [t.tool, t.first, t.from, v, s.loaded]);
   useEffect(() => { v?.setCornerDots(s.corners.map((c) => c.at)); }, [s.corners, v, s.loaded]);
   // Lit edges: the one under the pointer, and the fillet tool's.
   useEffect(() => {
@@ -450,7 +473,7 @@ export function useViewCommands(): string {
       // Draw from the 3D window's own strip: the same Draw as the top bar's and D since Qixi Q0088 (a stroke started on this
       // window is in 3D whichever is on). While drawing, Shift+D switches in 3D / flat (outside Draw it is Draft).
       { id: "view.draw", draws: true, title: "Ink on the part: strokes started on the 3D window are in 3D, as with Draw (D); while drawing, Shift+D makes them flat", short: "Ink", where: "3D view", kind: "view", words: ["ink", "sketch", "pen", "draw", "faces"], strip: ["niulang.idle", "niulang.assembly"], active: () => drawMode.on && drawMode.scope === "in3d", run: () => (drawMode.on && drawMode.scope === "in3d" ? drawMode.set(false) : drawMode.set(true, "in3d")) },
-      { id: "view.measure", title: "Measure: click two things (a hole, an edge, a face, a corner)", short: "Measure", where: "3D view", kind: "view", words: ["dimension", "distance", "size", "diameter", "length", "ruler"], ...(k("measure") ? { key: k("measure") } : {}), strip: ["niulang.idle", "niulang.assembly", "niulang.measure", "niulang.review"], disabled: () => (S().model ? false : "Open a cell first"), active: () => st.tool?.kind === "measure", run: () => startTool({ kind: "measure" }, S().model?.id) },
+      { id: "view.measure", title: "Measure: click an edge, a hole or a face for its size; two corners for a distance, a third for the angle", short: "Measure", where: "3D view", kind: "view", words: ["dimension", "distance", "size", "diameter", "length", "ruler"], ...(k("measure") ? { key: k("measure") } : {}), strip: ["niulang.idle", "niulang.assembly", "niulang.measure", "niulang.review"], disabled: () => (S().model ? false : "Open a cell first"), active: () => st.tool?.kind === "measure", run: () => startTool({ kind: "measure" }, S().model?.id) },
       { id: "view.measureAngle", title: "Angle from three points: click a point, the vertex, then another point", short: "3-point angle", where: "3D view", words: ["angle", "vertex", "degrees", "three points"], ...(k("measureAngle") ? { key: k("measureAngle") } : {}), strip: ["niulang.measure"], disabled: () => (S().model ? false : "Open a cell first"), active: () => st.tool?.kind === "measure" && !!st.tool.three, run: () => startTool(st.tool?.kind === "measure" && st.tool.three ? { kind: "measure" } : { kind: "measure", three: true }, S().model?.id) },
       { id: "view.mate", title: "Draw a mate (an arrow from the part that moves onto where it goes)", short: "Mate", where: "3D view", kind: "build", words: ["joint", "constraint", "assembly"], ...(k("mate") ? { key: k("mate") } : {}), disabled: () => (S().model?.kind === "assembly" ? false : "Assemblies only"), active: () => S().mate.drawing, run: () => S().mate.setDrawing((x) => !x) },
       direct("push-pull", "pushPull", k("pushPull"), "Push/pull"),
@@ -656,7 +679,7 @@ export function ViewTools() {
     window.addEventListener("niulang-direct-run", on);
     return () => window.removeEventListener("niulang-direct-run", on);
   }, [index]);
-  // Enter with one thing measured: its own number ("Just this").
+  // Enter with a flat face measured: the whole part.
   const sRef = useRef(s);
   sRef.current = s;
   useEffect(() => {
@@ -729,16 +752,15 @@ export function ViewTools() {
       {s.slot.front && vibration && <VibrationForm />}
       {s.slot.front && heat && <HeatForm />}
       {front && <><ToleranceForm /><ExactForm /><FeatureForm /><MoreForm /><SurfaceForm /><SheetForm /></>}
-      {s.model && <div data-testid="key-strip" className="nl-key-strip"><KeyStrip situation={situation} {...(label ? { label } : {})} /></div>}
+      {s.model && <div data-testid="key-strip" className="nl-key-strip"><KeyStrip situation={situation} held={/\.(measure|edges|form|mate|surface|picked)$/.test(situation)} {...(label ? { label } : {})} /></div>}
     </>
   );
 }
 
-/** Enter while measuring with one thing picked: its own number (the view's keys call this). */
+/** Enter while a flat face is measured: the size of the whole part (the view's keys call this). */
 export function measureEnter(s: ReturnType<typeof useNiulang>): boolean {
-  if (st.tool?.kind !== "measure" || !st.first || st.tool.three || (st.toolItem && st.toolItem !== s.model?.id)) return false;
-  measureFirst(s);
-  return true;
+  if (st.tool?.kind !== "measure" || !st.last || st.tool.three || (st.toolItem && st.toolItem !== s.model?.id)) return false;
+  return measureWhole(s);
 }
 
 // ── Details: the measurements, as information ──────────────────────────────────
@@ -781,7 +803,7 @@ export function MeasurementsSection() {
 
 // ── The measure card (batch 17 items 9.1 and 9.4): in the view's top-right corner ─────────────────────────
 
-const short = (m: Pick<Measurement, "unit" | "value" | "kind">) => (m.unit === "°" ? `${m.value.toFixed(1)}°` : m.kind === "diameter" ? `Ø${mm(m.value)} mm` : m.unit === "mm²" ? `${m.value.toFixed(1)} mm²` : `${mm(m.value)} mm`);
+const short = (m: Pick<Measurement, "unit" | "value" | "kind" | "size">) => (m.size ? `${mm(m.size[0])} × ${mm(m.size[1])} mm` : m.unit === "°" ? `${m.value.toFixed(1)}°` : m.kind === "diameter" ? `Ø${mm(m.value)} mm` : m.unit === "mm²" ? `${m.value.toFixed(1)} mm²` : `${mm(m.value)} mm`);
 
 /** The card's lines for a dimension: what it's between, ΔX / ΔY / ΔZ, a pair of holes' centres and rims. */
 export function dimensionLines(m: Measurement, between: string[]): string[] {
@@ -799,24 +821,17 @@ export function dimensionLines(m: Measurement, between: string[]): string[] {
 export function MeasureCard({ host }: { host: React.RefObject<HTMLDivElement | null> }) {
   const s = useNiulang();
   const t = useTools();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), phone = usePhoneLayout();
   // Another card opening (a face, the item) closes this one.
   useEffect(() => { if (s.card && st.open) set({ open: undefined }); }, [s.card]);
   if (!s.model) return null;
   const el = host.current;
   const item = s.model.id;
-  if (t.tool?.kind === "measure" && t.first && (!t.toolItem || t.toolItem === item)) {
-    const three = !!t.tool.three;
-    const own = measureOne(t.first.target).text;
+  const here = t.tool?.kind === "measure" && (!t.toolItem || t.toolItem === item), three = t.tool?.kind === "measure" && !!t.tool.three;
+  if (here && t.first && !t.from) {
     return (
       <CardShell testid="measure-card" type={three ? "Angle from three points" : "Measuring"} title={t.second ? `${t.first.words}, at ${t.second.words}` : t.first.words} host={el} onClose={() => cancelTool()}
-        lines={[three ? (t.second ? "Click the third point." : "Click the vertex next (the middle point of the angle).") : own]}>
-        {!three && (
-          <div className="info-line" data-testid="measure-next">
-            Click a second thing, or <button type="button" className="mini" onClick={() => measureFirst(s)}>Just this <kbd>Enter</kbd></button>
-          </div>
-        )}
-      </CardShell>
+        lines={[three ? (t.second ? "Click the third point." : "Click the vertex next (the middle point of the angle).") : t.first.hit.kind === "vertex" ? "Now another corner: the distance." : "Now the other thing: the distance from here."]} />
     );
   }
   if (!t.open) return null;
@@ -825,7 +840,7 @@ export function MeasureCard({ host }: { host: React.RefObject<HTMLDivElement | n
   if (!mine && !kept) return null;
   const m: Measurement = mine ? mine.m : kept!;
   const between = mine ? mine.between : kept!.between;
-  const close = () => set({ open: undefined });
+  const close = () => set({ open: undefined, ...(t.from ? none : {}) });
   const keep = () => {
     if (!mine) return;
     setBusy(true);
@@ -840,15 +855,19 @@ export function MeasureCard({ host }: { host: React.RefObject<HTMLDivElement | n
     void s.run("Removing…", async () => set({ kept: await s.call("measurements.clear", { item, id: kept!.id }), open: undefined }));
   };
   const lines = dimensionLines(m, between);
-  const where = mine ? "Yours, on this view (measured on the view's mesh: edges FITTED). Keep it to follow the part" : `${kept!.name} · kept with the cell, re-measured on the server after every change · by ${kept!.by}${kept!.at ? `, ${kept!.at.slice(0, 16).replace("T", " ")}` : ""}`;
+  const tapped = here && !three && !!mine?.tap && !!t.last;
+  if (here && t.from && mine) lines.push("A third corner gives the angle here.");
+  const where = mine?.tap ? undefined : mine ? "Yours, on this view (measured on the view's mesh: edges FITTED). Keep it to follow the part" : `${kept!.name} · kept with the cell, re-measured on the server after every change · by ${kept!.by}${kept!.at ? `, ${kept!.at.slice(0, 16).replace("T", " ")}` : ""}`;
   const status = kept && kept.state !== "ok" ? [`${kept.state === "lost" ? "Lost" : "Not available"}: ${kept.why ?? ""} (the last numbers)`] : [];
   if (kept?.fixed) lines.push([kept.uses.a, kept.uses.b, kept.uses.c].some((x) => x && "point" in x) ? "A picked point stays where it was: that end doesn't follow the part" : kept.why ?? "");
   const setHidden = (hidden: boolean) => void s.run(hidden ? "Hiding…" : "Showing…", async () => set({ kept: await s.call("measurements.set", { item, id: kept!.id, hidden }) }));
   return (
     <CardShell testid="measure-card" type={m.unit === "°" ? "Angle" : m.kind === "size" ? "Size" : "Dimension"} title={<>{kept?.label ? `${kept.label}: ` : ""}{short(m)}{kept?.writer === "agent" ? <span className="ai-tag">AI</span> : null}</>} host={el} onClose={close}
       lines={[...lines, where]} status={status}
-      ask={{ label: "Ask about this measurement", run: () => void askInChat(s, `the measurement ${short(m)}`, [m.text, ...lines.slice(1)]) }}>
+      {...(phone ? {} : { ask: { label: "Ask about this measurement", run: () => void askInChat(s, `the measurement ${short(m)}`, [m.text, ...lines.slice(1)]) } })}>
       <div className="info-line" data-testid="measure-actions">
+        {tapped && <button type="button" className="mini" onClick={() => set({ first: t.last, last: undefined, open: undefined, mine: lasting() })} title="Then click another edge, hole or face (Shift+click does the same)">Distance from here</button>}{" "}
+        {tapped && t.last!.target.kind === "face" && t.last!.target.face.surface === "plane" && <button type="button" className="mini" onClick={() => measureWhole(s)} title="How big the whole part is (Enter)">Whole part</button>}{" "}
         {mine && <button type="button" className="mini" disabled={busy} onClick={keep} title="Keep it with the cell, so it's there next time (and the chat sees it)">Keep</button>}{" "}
         {kept && <button type="button" className={`chip${kept.hidden ? "" : " on"}`} aria-pressed={!kept.hidden} onClick={() => setHidden(!kept.hidden)} title="Show or hide it on the 3D view (it stays in Workspace › Measurements)">{kept.hidden ? "Hidden" : "Shown"}</button>}{" "}
         <button type="button" className="mini" onClick={remove}>Remove</button>

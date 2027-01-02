@@ -55,14 +55,14 @@ it("an agent's contradicting fact is reported to it and measured; the app finds 
   const onNet = await human.call("kb.about", { net });
   expect(onNet.title).toBe(`net ${net}`);
   expect(onNet.groups.find((g) => g.kind === "probe")!.items.map((i) => i.title).sort()).toEqual(["2.5 V here", "3.3 V here"]);
-  expect(onNet.groups[0]!.items[0]!.path).toBe("projects/rc_filter/rc_filter/knowledge/probes.jsonl"); // the cell's knowledge (Qixi Q0037), a probe's file (Q0042)
+  expect(onNet.groups[0]!.items[0]!.path).toBe("projects/rc_filter.cell/knowledge/probes.jsonl"); // the cell's knowledge (Qixi Q0037), a probe's file (Q0042)
   await bot.call("dispatch", { commands: { type: "knowledge.add", args: { target: { type: "symbol", id: r1 }, kind: "role", text: "Series resistor" } } });
   const listing = await human.call("files.list", {});
-  expect(listing.kb!.files.map((f) => f.path)).toEqual(expect.arrayContaining(["_kb/kb.json", "projects/rc_filter/rc_filter/views/schematic/schematic.jsonl"]));
+  expect(listing.kb!.files.map((f) => f.path)).toEqual(expect.arrayContaining(["_kb/kb.json", "projects/rc_filter.cell/views/schematic/schematic.jsonl"]));
   expect(listing.kb!.files.some((f) => f.path.startsWith(`${KB_INDEX_DIR}/`) || f.path.startsWith(`${KB_METRICS_DIR}/`))).toBe(false);
   expect(existsSync(join(ws, KB_INDEX_DIR))).toBe(true); // there, just not listed
   expect((await human.call("kb.about", { part: r1 })).groups.map((g) => g.kind)).toEqual(["role"]);
-  expect((await human.call("files.read", { root: "workspace", path: "projects/rc_filter/rc_filter/knowledge/roles.jsonl" })).text).toContain("Series resistor");
+  expect((await human.call("files.read", { root: "workspace", path: "projects/rc_filter.cell/knowledge/roles.jsonl" })).text).toContain("Series resistor");
   expect((await human.call("kb.check", {})).text).toMatch(/contradiction/);
   human.close();
   bot.close();
@@ -89,16 +89,16 @@ it("a part's points here: only this design's R1, not mentions of R1 in other des
   await human.call("dispatch", { commands: { type: "knowledge.add", args: { target: { type: "symbol", id: r1 }, kind: "note", text: "Filter resistor" } } }); // gives the design its folder
   const ws = process.env.ZHINU_KB!;
   // Another design in the workspace, whose notes talk about its own R1.
-  mkdirSync(join(ws, "projects/other/other/hardware"), { recursive: true });
-  mkdirSync(join(ws, "projects/other/other/knowledge"), { recursive: true });
-  writeFileSync(join(ws, "projects/other/other/hardware/project.json"), JSON.stringify({ format: "zhinu", name: "other", rootFile: "other.kicad_sch" }));
-  writeFileSync(join(ws, "projects/other/other/knowledge/led.md"), "# LED current\n\nR1 sets the current of the second LED.\n");
-  mkdirSync(join(ws, "projects/rc_filter/rc_filter/knowledge"), { recursive: true });
-  writeFileSync(join(ws, "projects/rc_filter/rc_filter/knowledge/filter.md"), "# Filter corner\n\nR1 and C1 set the corner.\n");
+  mkdirSync(join(ws, "projects/other.cell/hardware"), { recursive: true });
+  mkdirSync(join(ws, "projects/other.cell/knowledge"), { recursive: true });
+  writeFileSync(join(ws, "projects/other.cell/hardware/project.json"), JSON.stringify({ format: "zhinu", name: "other", rootFile: "other.kicad_sch" }));
+  writeFileSync(join(ws, "projects/other.cell/knowledge/led.md"), "# LED current\n\nR1 sets the current of the second LED.\n");
+  mkdirSync(join(ws, "projects/rc_filter.cell/knowledge"), { recursive: true });
+  writeFileSync(join(ws, "projects/rc_filter.cell/knowledge/filter.md"), "# Filter corner\n\nR1 and C1 set the corner.\n");
   const about = await human.call("kb.about", { part: r1 });
   const from = about.pointsHere.map((p) => p.from.path);
-  expect(from).toContain("projects/rc_filter/rc_filter/knowledge/filter.md");
-  expect(from).not.toContain("projects/other/other/knowledge/led.md");
+  expect(from).toContain("projects/rc_filter.cell/knowledge/filter.md");
+  expect(from).not.toContain("projects/other.cell/knowledge/led.md");
   human.close();
 });
 
@@ -121,11 +121,11 @@ it("records observations, doubts and attempts at the lowest level that holds the
   const ws = process.env.ZHINU_KB!;
   // The schematic view: through the open cell, saved with it in its knowledge.jsonl.
   const obs = await bot.call("knowledge.record", { kind: "observation", about: [{ subject: `part:${r1}`, alias: "R1" }], text: "R1 looks scorched", fields: { method: "qualitative", instrument: "A-0412", at: "2026-03-10" } });
-  expect(obs.path).toBe("projects/rc_filter/rc_filter/knowledge/notes.jsonl");
+  expect(obs.path).toBe("projects/rc_filter.cell/knowledge/notes.jsonl");
   expect((await human.call("state.get", {}))!.project.knowledgeNodes?.[obs.id]).toMatchObject({ kind: "observation", text: "R1 looks scorched" });
   // The cell (spans views) and the knowledge base (an instrument): through the engine, provenance on the line.
   const att = await bot.call("knowledge.record", { kind: "attempt", level: "cell", about: [{ subject: `part:${r1}`, alias: "R1" }], text: "Tried 4.7k", fields: { where: "tried/4k7", outcome: "too much ripple" } });
-  expect(att.path).toBe("projects/rc_filter/rc_filter/knowledge/notes.jsonl");
+  expect(att.path).toBe("projects/rc_filter.cell/knowledge/notes.jsonl");
   const doubt = await bot.call("knowledge.record", { kind: "doubt", level: "kb", about: [{ subject: "instrument:A-0412" }], text: "Out of calibration", fields: { window: ["2026-03-01", "2026-05-15"] } });
   expect(doubt.path).toBe("knowledge/notes.jsonl");
   const line = readFileSync(join(ws, att.path), "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((l) => l.id === att.id);

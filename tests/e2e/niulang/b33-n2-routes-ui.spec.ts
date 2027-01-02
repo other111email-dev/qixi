@@ -17,8 +17,8 @@ const RPC = `ws://localhost:${PORT}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
 const root = () => readFileSync(join(tmpdir(), `niulang-e2e-root-${PORT}`), "utf8").trim();
 const ASM = "ecc83-in-enclosure";
-const CABLE = "projects/ecc83-pp/e2e-n2-lead";
-const SYSTEM = "projects/ecc83-pp/e2e-n2-system";
+const CABLE = "projects/ecc83-pp/e2e-n2-lead.cell";
+const SYSTEM = "projects/ecc83-pp/e2e-n2-system.cell";
 type Hooks = { niulangTest: { routes(): number; routeHandles(): number; project(p: [number, number, number]): { x: number; y: number } } };
 
 function sheet(name: string, symbols: unknown[], labels: unknown[], libs: Record<string, unknown>): Project {

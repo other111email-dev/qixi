@@ -14,6 +14,7 @@ import { applyRow, bomTable, checksLine, csvTable, datasheetTarget, type DataTab
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useZhinu } from "../../context.tsx";
 import { can } from "../../role.ts";
+import { lostWords } from "@qixi/workbench";
 import { fileIdOf, isDesignBom, type OpenTab, openDatasheet, readText } from "../../workbench/tabs.ts";
 import { type PlacedPart, PlacedPartViews, placedPart } from "../../PartViews.tsx";
 import { TableView, toast } from "../TableView.tsx";
@@ -107,7 +108,7 @@ export function DesignTableSource(p: OpenTab) {
         }
         if (!commands.length || !client) return;
         const who = r.parts?.map((x) => x.ref).join(", ") ?? r.id;
-        void client.call("dispatch", { commands: commands as never, why: `table edit: ${who} ${c.key} = ${value}` }).then(() => toast(`${who}: ${c.key} = ${value || "(empty)"}. Undo puts it back.`), (e: Error) => toast(e.message));
+        void client.call("dispatch", { commands: commands as never, why: `table edit: ${who} ${c.key} = ${value}` }).then(() => toast(`${who}: ${c.key} = ${value || "(empty)"}. Undo puts it back.`), (e: Error) => value.trim() ? lostWords(value, `${who} ${c.key}: ${e.message}`) : toast(e.message));
       }}
       cell={(r, c) => {
         const v = r.cells[c.key] ?? "";

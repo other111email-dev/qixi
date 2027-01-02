@@ -11,6 +11,7 @@ import type { ChatAttachment } from "@zhinu/core";
 import { kbPrefix } from "@zhinu/core/kb-address";
 import { keepOverReload } from "../reconnect.ts";
 import { type PhoneBack, phoneNow, phoneSide } from "../shell/phone-side.ts";
+import type { CallTo } from "./at-call.ts";
 import { boxText } from "./box-text.ts";
 import type { AskedNow, ChatItem, ChatStore } from "./chat-store.ts";
 import type { Attached } from "./rooms/files.ts";
@@ -39,11 +40,13 @@ export interface ChatKept {
 }
 interface Words {
   text?: string;
+  /** Its filled-in @ was taken out (Q0450): it is a note, or calls another AI itself. */
+  plain?: true;
   /** What was said of it: not sent, and why. */
   line?: string;
   unsent?: { kind: "user" | "error"; text: string; told?: true }[];
   rooms?: Record<string, { text: string; err?: string }>;
-  queued?: { text: string; why: string }[];
+  queued?: { text: string; why: string; to?: CallTo }[];
   extra?: unknown[];
   /** The question that is being answered, or may be (Q0250). */
   asked?: AskedNow;
@@ -70,6 +73,11 @@ const all = (): string[] => {
   const l = JSON.parse(sessionStorage.getItem(ALL) ?? "[]") as unknown;
   return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string" && x.startsWith(HERE)) : [];
 };
+/** `name` (it begins as `HERE` does) is kept in this tab from now: signing out takes it away. */
+export function keptInTab(name: string): void {
+  if (!all().includes(name)) sessionStorage.setItem(ALL, JSON.stringify([...all(), name]));
+}
+export const isSignedOut = (): boolean => gone;
 function forgetHere(): void {
   gone = true;
   try {
@@ -125,7 +133,7 @@ export function keepChat(store: ChatStore): ChatKept {
       rooms: Object.fromEntries([...roomBoxes.all()].flatMap(([id, b]) => (b.files.length ? [[id, b.files]] : []))),
     };
     let size = 0;
-    for (const x of f.mine) size += (x.a.image?.data.length ?? 0) + (x.a.text?.length ?? 0);
+    for (const x of f.mine) size += (x.a.image?.data.length ?? 0) + (x.a.video?.data.length ?? 0) + (x.a.text?.length ?? 0);
     for (const l of Object.values(f.rooms)) for (const x of l) size += x.data.length;
     if (size > MOST_FILES) return void (it.is = "no");
     inFiles("readwrite", (s) => s.put(f)).then(() => (it.is = "there"), () => (it.is = "no"));
@@ -141,6 +149,7 @@ export function keepChat(store: ChatStore): ChatKept {
     if (line && (text.trim() || store.pending.length || boxText.sending())) w.line = line;
     if (text.trim()) {
       w.text = text;
+      if (boxText.plain()) w.plain = true;
       const more = extra?.get();
       if (more?.length) w.extra = more;
     }
@@ -151,7 +160,7 @@ export function keepChat(store: ChatStore): ChatKept {
       return b.text.trim() || (err && b.files.length) ? [[id, { text: b.text, ...(err ? { err } : {}) }] as const] : [];
     });
     if (rooms.length) w.rooms = Object.fromEntries(rooms);
-    const queued = [...(store.sendingQueued && store.queuedGoing !== undefined ? [{ text: store.queuedGoing, why: MAYBE_SENT }] : []), ...store.queued.map((q) => ({ text: q.text, why: q.why ?? BEFORE_ITS_TURN }))];
+    const queued = [...(store.sendingQueued && store.queuedGoing !== undefined ? [{ text: store.queuedGoing, why: MAYBE_SENT, ...(store.queuedTo ? { to: store.queuedTo } : {}) }] : []), ...store.queued.map((q) => ({ text: q.text, why: q.why ?? BEFORE_ITS_TURN, ...(q.to ? { to: q.to } : {}) }))];
     if (queued.length) w.queued = queued;
     if (took && boxText.sending() && !store.pending.length) w.lost = true;
     // Until they are in the box they are only there.
@@ -284,7 +293,8 @@ export function keepChat(store: ChatStore): ChatKept {
         if (boxed) {
           items = items.filter((x) => x !== boxed);
           store.notSent = undefined;
-          boxText.set((t) => (t.startsWith(a.raw) ? t.slice(a.raw.length).replace(/^\n/, "") : t));
+          const t = boxText.get();
+          if (t.startsWith(a.raw)) boxText.left(t.slice(a.raw.length).replace(/^\n/, ""));
           if (bringing !== undefined) wentWith = a.files;
           else store.pending = store.pending.slice(a.files);
           store.seen.pending = store.pending.length;
@@ -321,12 +331,13 @@ export function keepChat(store: ChatStore): ChatKept {
       name = at;
       extra = more;
       try {
-        if (!all().includes(at)) sessionStorage.setItem(ALL, JSON.stringify([...all(), at]));
+        keptInTab(at);
       } catch { /* full, or a private window: it keeps nothing then */ }
       const had = read(at);
       if (had.asked) store.asked = had.asked;
       if (had.extra?.length) extra?.set(had.extra);
-      if (had.text) boxText.set((t) => (t.trim() ? `${had.text}\n${t}` : had.text!)); // typed before the page was connected
+      const typed = boxText.get(); // before the page was connected
+      if (had.text) boxText.put(typed.trim() ? `${had.text}\n${typed}` : had.text, !!had.plain || (!!typed.trim() && boxText.plain()));
       const items: ChatItem[] = (had.unsent ?? []).map((x) => ({ kind: x.kind, text: x.text }));
       items.forEach((x, i) => {
         store.unsent.add(x);

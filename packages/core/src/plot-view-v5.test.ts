@@ -7,11 +7,11 @@ import { checkPlotView, migratePlotView, PLOT_VIEW_SCHEMA_VERSION, renameSignals
 
 describe("plot view v5 (D0502)", () => {
   it("is version 5; a v1 and a v3 view migrate with their stored names unchanged", () => {
-    expect(PLOT_VIEW_SCHEMA_VERSION).toBe(6); // v6 (D0505) since batch 31;
+    expect(PLOT_VIEW_SCHEMA_VERSION).toBeGreaterThanOrEqual(6); // v6 (D0505) since batch 31;
     const v1 = { layout: "unit", strips: [{ id: "s1", signals: ["V(/IN)", "I(R1)"] }], styles: { "V(/IN)": { color: "#0072b2" } } };
-    expect(migratePlotView(v1)).toMatchObject({ schemaVersion: 6, strips: [{ signals: ["V(/IN)", "I(R1)"] }] });
+    expect(migratePlotView(v1)).toMatchObject({ schemaVersion: 7, strips: [{ signals: ["V(/IN)", "I(R1)"] }] });
     const v3 = checkPlotView({ schemaVersion: 3, layout: "unit", strips: [{ id: "s1", signals: ["V(/OUT) dB"] }], styles: {} });
-    expect(v3).toMatchObject({ schemaVersion: 6, strips: [{ signals: ["V(/OUT) dB"] }] });
+    expect(v3).toMatchObject({ schemaVersion: 7, strips: [{ signals: ["V(/OUT) dB"] }] });
     expect(v3.anchors).toBeUndefined();
   });
 

@@ -14,6 +14,7 @@
  * when it is on again. Knowledge kinds stay known to the knowledge base engine
  * either way, so `kb check` never flags an add-on's nodes as unknown.
  */
+import { cellDirOfPath } from "@zhinu/kb";
 
 import type { Actor } from "./provenance.ts";
 
@@ -246,7 +247,9 @@ const pathMatches = (pattern: string, path: string): boolean => {
 export function moduleOfPath(path: string): ModuleManifest | undefined {
   // Production lives with its cell from kbSchemaVersion 6 (batch 27 e10): `projects/<p>/<cell>/production/units/…`
   // is the add-ons' `production/units/…` (units, lab captures, bring-up).
-  const rel = path.replace(/^projects\/[^/]+\/[^/]+\/(?=production\/)/, "");
+  // A cell in folders of one's own, or straight under projects/ (Qixi Q0577), reads as `projects/<p>/<cell>/…`.
+  const cell = path.startsWith("projects/") ? cellDirOfPath(path) : undefined;
+  const rel = (cell ? `projects/p/c${path.slice(cell.length)}` : path).replace(/^projects\/p\/c\/(?=production\/)/, "");
   let best: { m: ModuleManifest; len: number } | undefined;
   for (const m of ADDON_MODULES)
     for (const p of m.knowledge.paths) if (pathMatches(p, rel) && (!best || p.length > best.len)) best = { m, len: p.length };

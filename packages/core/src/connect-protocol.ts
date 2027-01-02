@@ -17,6 +17,8 @@
  */
 
 export const CONNECT_VERSION = 1;
+/** The program's own version, as this Qixi hands it out. */
+export const CONNECT_PROGRAM = "0.6.0";
 export const CONNECT_PATHS = { page: "/computer", setup: "/computer/setup", who: "/computer/who", pair: "/computer/pair", next: "/computer/next", tell: "/computer/tell", end: "/computer/end" } as const;
 
 /** In Qixi's words when nobody knows how far a job came: the page then offers to go on, not to ask again (Q0250). */
@@ -42,13 +44,29 @@ export const CONNECT_LIMITS = {
   nextPerMinute: 60, tellPerMinute: 300,
   /** Jobs of one person at once (one for each chat), and in an hour. */
   jobsAtOnce: 2, jobsPerHour: 60,
+  /** The same for answers in shared rooms (`ConnectJob.words`), counted apart, so that a room never takes the place of the person's own chat. */
+  wordsAtOnce: 2, wordsPerHour: 30, wordsMinutes: 2,
   /** Computers of one person. */
   computers: 3,
 } as const;
 
 /** The coding agents it can start. */
-export type ConnectAi = "codex" | "antigravity";
-export const CONNECT_AIS: Record<ConnectAi, string> = { codex: "Codex", antigravity: "Antigravity" };
+export type ConnectAi = "codex" | "antigravity" | "claude";
+export const CONNECT_AIS: Record<ConnectAi, string> = { codex: "Codex", antigravity: "Antigravity", claude: "Claude Code" };
+/**
+ * Those that came later (Q0470). A Qixi from before refuses a whole `next` with a name in it that it doesn't know, and another may not offer
+ * it to this person: so the program looks for one of these, starts it and speaks of it only while `NextReply.more` names it.
+ */
+export const CONNECT_LATER: readonly ConnectAi[] = ["claude"];
+/** Those that the program starts only after a yes on the computer itself, whatever Qixi says (Q0470, Q0571). */
+export const CONNECT_YES: readonly ConnectAi[] = ["claude", "antigravity"];
+/** Those that their person turns on and off in Your account (Q0571). On: once the yes was said. */
+export const CONNECT_SWITCHED: readonly ConnectAi[] = ["antigravity"];
+
+/** The first program that knows `ConnectJob.words`. */
+export const CONNECT_WORDS_FROM = [0, 5, 0] as const;
+/** The first that knows `NextRequest.asks` and `NextReply.off`. */
+export const CONNECT_SWITCH_FROM = [0, 6, 0] as const;
 
 /** Every credential of a link looks so. It is good for next, tell and end, and for nothing else in Qixi. */
 export const CONNECT_LINK = /^qixi-computer-[\w-]{43}$/;
@@ -89,6 +107,13 @@ export interface PairRequest {
   code: string;
   /** What the person knows this computer by, for their list. */
   name: string;
+  /**
+   * The `link` that this computer has for this Qixi (Q0571). Of the same person's it goes on, with its `key` and what was off, and the reply says
+   * `goesOn`. Of one that Qixi doesn't find nothing is known: this is a new one, and all that can be off is off.
+   */
+  replaces?: string;
+  /** To be off from the start: what a yes is kept for on the computer though its connection is gone, and with it what its person had set. */
+  off?: ConnectAi[];
 }
 export interface PairReply {
   v: number;
@@ -100,7 +125,12 @@ export interface PairReply {
   /** Whose Qixi it is and what they may do there, to be shown: "Connected as Ben". */
   person: string;
   level: "edit" | "look";
+  /** As in `NextReply`. */
+  more?: ConnectAi[];
+  off?: ConnectAi[];
 }
+/** The connection that `PairRequest.replaces` names goes on: the computer keeps its `link` and `key`. */
+export type PairGoesOn = Omit<PairReply, "link" | "key"> & { goesOn: true };
 
 export interface NextRequest {
   v: number;
@@ -110,6 +140,8 @@ export interface NextRequest {
   program: string;
   /** What is on the computer now. */
   ais: { ai: ConnectAi; state: ConnectAiState; /** The model it will use, if the AI's own program says so. */ model?: string }[];
+  /** On the computer, and not started before its person says yes there (`CONNECT_YES`). Optional; an older Qixi passes over it. */
+  asks?: ConnectAi[];
   /** The jobs it works on. */
   jobs: string[];
 }
@@ -126,6 +158,12 @@ export interface ConnectJob {
   conversation?: string;
   /** The program ends the AI after this many minutes and says `tooLong`. */
   minutes: number;
+  /**
+   * An answer for a shared room (Qixi Q0570): `text` has words of others, strangers among them. The AI gets no Qixi, no key, no tool and no
+   * conversation; it answers in words, and nothing of it is kept. Only for a program from `CONNECT_WORDS_FROM` on: one before
+   * would start it as for the person's own chat.
+   */
+  words?: true;
 }
 export interface NextReply {
   v: number;
@@ -133,6 +171,10 @@ export interface NextReply {
   jobs: ConnectJob[];
   /** End these now, whether taken or not. */
   stop: string[];
+  /** Which of `CONNECT_LATER` this Qixi offers to this person, in every reply. Without it: none. */
+  more?: ConnectAi[];
+  /** Which their person turned off for this computer in Your account, in every reply: not looked for, not started. Without it: none. It never turns one on. */
+  off?: ConnectAi[];
 }
 
 /**

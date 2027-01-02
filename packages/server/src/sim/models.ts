@@ -174,6 +174,23 @@ function readEntry(ws: string, rel: string, sidecar: string, skipped?: string[])
   }
 }
 
+/** One cell folder's model entries (`d`: from the knowledge base's top). */
+export function modelsIn(ws: string, d: string, skipped?: string[]): SimModelEntry[] {
+  const view = join(ws, d, "views", MODELS_VIEW);
+  if (!existsSync(view)) return [];
+  if (isLink(view) || isLink(join(ws, d, "views"))) {
+    skipLink(`${d}/views${isLink(view) ? `/${MODELS_VIEW}` : ""}`, skipped);
+    return [];
+  }
+  let names: string[];
+  try {
+    names = readdirSync(view).sort();
+  } catch {
+    return [];
+  }
+  return names.filter((e) => existsSync(join(view, e, MODEL_ENTRY_FILE))).flatMap((e) => readEntry(ws, `${d}/views/${MODELS_VIEW}/${e}`, MODEL_ENTRY_FILE, skipped) ?? []);
+}
+
 /**
  * Every model entry in the knowledge base (Qixi Q0020): each cell's `views/models/<entry>/entry.json` (libraries and
  * projects), then the old `common/sim-models/<slug>/` (D0122, read for one version). A `link` entry gets the model of
@@ -183,25 +200,7 @@ function readEntry(ws: string, rel: string, sidecar: string, skipped?: string[])
 export function loadModels(ws: string | undefined, skipped?: string[]): SimModelEntry[] {
   if (!ws) return [];
   const out: SimModelEntry[] = [];
-  for (const d of cellFolders(ws)) {
-    const view = join(ws, d, "views", MODELS_VIEW);
-    if (!existsSync(view)) continue;
-    if (isLink(view) || isLink(join(ws, d, "views"))) {
-      skipLink(`${d}/views${isLink(view) ? `/${MODELS_VIEW}` : ""}`, skipped);
-      continue;
-    }
-    let names: string[];
-    try {
-      names = readdirSync(view).sort();
-    } catch {
-      continue;
-    }
-    for (const e of names) {
-      if (!existsSync(join(view, e, MODEL_ENTRY_FILE))) continue;
-      const x = readEntry(ws, `${d}/views/${MODELS_VIEW}/${e}`, MODEL_ENTRY_FILE, skipped);
-      if (x) out.push(x);
-    }
-  }
+  for (const d of cellFolders(ws)) out.push(...modelsIn(ws, d, skipped));
   const root = join(ws, SIM_MODELS_DIR);
   const rootLink = isLink(root) ? SIM_MODELS_DIR : isLink(dirname(root)) ? dirname(SIM_MODELS_DIR) : undefined;
   if (rootLink) skipLink(rootLink, skipped);

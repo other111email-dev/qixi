@@ -29,6 +29,11 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+/** An open field with half a name in it. */
+const half = () => {
+  const el: Record<string, unknown> = { tagName: "INPUT", type: "text", value: "half a na", isConnected: true, parentElement: null, ownerDocument: { defaultView: { closed: false } }, getAttribute: (a: string) => (a === "aria-label" ? "Thread title" : null), getRootNode: () => ({}) };
+  return Object.assign(el, { closest: (q: string) => (q.includes("data-kept") ? null : el) });
+};
 const gaps = () => asked.slice(1).map((t, i) => (t - asked[i]!) / 1000);
 
 it("asks with growing pauses, not taken in by a proxy's own page, and reloads once when the server is back", async () => {
@@ -62,7 +67,7 @@ it("keeps what isn't saved first and waits while a person types; the tab's quest
 });
 
 it("stays when something was typed in any field, or can't be kept, until the person reloads", async () => {
-  const field = { closest: () => null }, kept = { closest: () => ({}) };
+  const field = half(), kept = { closest: () => ({}) };
   answer = () => json(200, {});
   for (const how of ["typed", "popped out", "a page inside", "not kept", "kept"] as const) {
     reload.mockClear();
@@ -73,7 +78,7 @@ it("stays when something was typed in any field, or can't be kept, until the per
     if (how === "typed") on["input"]!({ target: field });
     if (how === "kept") on["input"]!({ target: kept });
     if (how === "not kept") keepOverReload({ keep: () => false });
-    const its: Record<string, (e?: unknown) => void> = {}, win = { addEventListener: (e: string, f: () => void) => void (its[e] = f), document: { activeElement: { tagName: "IFRAME" } } } as never;
+    const its: Record<string, (e?: unknown) => void> = {}, win = { addEventListener: (e: string, f: () => void) => void (its[e] = f), document: { activeElement: { tagName: "IFRAME", isConnected: true } } } as never;
     watchTyping(win);
     if (how === "popped out") its["input"]!({ target: field });
     if (how === "a page inside") its["blur"]!();
@@ -173,10 +178,10 @@ it("several lines: the note stays while one is silent, and another that is lost 
 it("the button: Connection lost again when Qixi went away meanwhile, else it reloads", async () => {
   const m = await load();
   answer = () => json(200, {});
-  on["input"]!({ target: { closest: () => null } });
+  on["input"]!({ target: half() });
   m.connectionLost();
   await vi.advanceTimersByTimeAsync(2000);
-  expect(m.lostNow()!.words).toBe(m.BACK);
+  expect(m.lostNow()!.words).toBe(`${m.BACK} It is in “Thread title”.`);
   const { run } = m.lostNow()!.button!;
   answer = () => { throw new TypeError("fetch failed"); };
   run();
@@ -229,12 +234,12 @@ it("popped-out windows hold the page, which would close them; it goes when the l
       popoutWindows.remove(a);
       await vi.advanceTimersByTimeAsync(5000);
       expect(reload, how).not.toHaveBeenCalled();
-      if (how === "typed, then closed") on["input"]!({ target: { closest: () => null } });
+      if (how === "typed, then closed") on["input"]!({ target: half() });
       popoutWindows.remove(b);
     }
     await vi.advanceTimersByTimeAsync(5000);
     expect(reload, how).toHaveBeenCalledTimes(how === "typed, then closed" ? 0 : 1);
-    if (how === "typed, then closed") expect(m.lostNow()!.words).toBe(m.BACK);
+    if (how === "typed, then closed") expect(m.lostNow()!.words).toContain(m.BACK);
   }
 });
 
@@ -345,7 +350,7 @@ it("a list of files opened right after coming back isn't reloaded away", async (
 it("the server is away again when Reload is pressed: said, also when the line went while nobody looked", async () => {
   const m = await load(), doc = document as { visibilityState: string };
   doc.visibilityState = "hidden";
-  on["input"]!({ target: { closest: () => null } });
+  on["input"]!({ target: half() });
   answer = () => json(200, {});
   m.connectionLost();
   await vi.advanceTimersByTimeAsync(4000);
@@ -409,4 +414,44 @@ it("words that come in without a key, by dictation or a swipe, aren't cut off", 
   expect(reload).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(3000);
   expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("a page that stays for a field goes by itself once the field is saved, emptied or closed, and not while it is typed in", async () => {
+  const m = await load(), field = half();
+  answer = () => json(200, {});
+  on["input"]!({ target: field });
+  m.connectionLost();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(reload).not.toHaveBeenCalled();
+  field["value"] = "";
+  on["input"]!({ target: field });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(reload).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("a name typed and saved long ago holds no page back (Ben, 2026-12-31)", async () => {
+  const m = await load(), field = half();
+  answer = () => json(200, {});
+  on["input"]!({ target: field });
+  field["value"] = "";
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  m.connectionLost();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+it("words that no field shows hold the page as long as there are any: half a task, a refused one said under the bar", { timeout: 30_000 }, async () => { // it loads much code
+  const m = await load(), { taskPlace } = await import("./chat/rooms/task-place.ts"), { lostWords, closeLostWords, lostWordsNow } = await import("./settings/not-saved.ts");
+  answer = () => json(200, {});
+  taskPlace.write({ title: "Print the st" });
+  lostWords("A note", "The disk is full.");
+  m.connectionLost();
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(m.lostNow()!.button).toBeDefined();
+  taskPlace.closeForm();
+  closeLostWords(lostWordsNow()[0]!);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(reload).toHaveBeenCalledTimes(1); // by itself
 });

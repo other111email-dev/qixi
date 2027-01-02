@@ -1,8 +1,9 @@
 /**
  * The page's connection is gone: the server was restarted (an update, the nightly backup, Q0059), the network was away,
  * or this device was signed out. The page asks for the server again, with growing pauses. Once it is back, the page
- * loads itself again, so that it has the server's own version of itself and of everything open, but only when nobody has
- * typed into any field since it was loaded. Else it stays as it is, says that Qixi is back, and the person reloads it.
+ * loads itself again, so that it has the server's own version of itself and of everything open, unless a field that somebody
+ * typed in is still open with their words (typed-fields.ts). Then it stays as it is, says that Qixi is back and which field
+ * it is, and the person reloads it; once the field is saved, emptied or closed the page goes by itself.
  * Programs, notes, and what waits in the chat's boxes (chat/chat-kept.ts) don't stand in the way: they are kept over a reload
  * (`keepOverReload`). Somebody who comes back to the page (a phone, another app) is asked for at once, and told of it only
  * when it takes longer than a moment (Q0126). Signed out: to the sign-in
@@ -13,6 +14,7 @@ import { kbAddress } from "@zhinu/core/kb-address";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { SessionClient } from "@zhinu/core";
 import { popoutWindows } from "./shell/popout-windows.ts";
+import { beforeTyping, stillTyped, typedIn, wentInto, wentIntoFrame } from "./typed-fields.ts";
 
 /** Seconds between two tries; the last one stays. */
 const PAUSES = [1, 2, 4, 8, 15, 30];
@@ -27,11 +29,12 @@ export const QUIET_LOSS_MS = 2000;
 const CAME_BACK_MS = 10_000;
 /** What is being put away for the reload (photos) gets this long; then the page stays, with its button. */
 const KEEP_MS = 20_000;
+/** A page that stays for a field looks this often whether the field still holds it. */
+const LOOK_MS = 1000;
 
 /** Around a field whose text is kept over a reload, or is no work (a search): typing there doesn't hold the page back. */
 export const KEPT_FIELD = "data-kept";
-/** Something was typed or chosen in a field on this page, which a reload would throw away. */
-let typed = false, lastKey = 0;
+let lastKey = 0;
 /** A button or a finger is down: a stroke being drawn, a part being dragged. */
 let held = false;
 /** A list of files or the camera is open for a field here: what is picked comes a moment after the page is in sight again, and a reload would throw it away. */
@@ -68,17 +71,22 @@ export function watchTyping(win: Window): void {
   for (const e of ["change", "cancel"] as const) win.addEventListener(e, () => (picking = false), { capture: true, passive: true });
   win.addEventListener("input", (e) => {
     lastKey = Date.now(); // dictation and a swipe come without a key
-    if (!(e.target as Element | null)?.closest?.(`[${KEPT_FIELD}], input[type="search"]`)) typed = true;
+    if (!(e.target as Element | null)?.closest?.(`[${KEPT_FIELD}], input[type="search"]`)) typedIn(e);
   }, { capture: true });
+  for (const e of ["focusin", "pointerdown"] as const) win.addEventListener(e, wentInto, { capture: true, passive: true });
+  win.addEventListener("beforeinput", beforeTyping, { capture: true, passive: true });
   win.addEventListener("keydown", () => ((lastKey = Date.now()), (picking = false)), { capture: true });
   for (const e of ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const) win.addEventListener(e, (x) => ((held = e !== "pointercancel" && x.buttons !== 0), e === "pointerdown" && (picking = false)), { capture: true, passive: true });
   // What is typed in a page shown inside this one can't be seen from here: someone went into it, that is enough.
   win.addEventListener("blur", () => {
-    if (/^(iframe|webview|object|embed)$/i.test(win.document.activeElement?.tagName ?? "")) typed = true;
+    const el = win.document.activeElement;
+    if (el && /^(iframe|webview|object|embed)$/i.test(el.tagName)) wentIntoFrame(el);
   });
 }
 
 interface Keeper {
+  /** Words that only the page has: once there are none any more, the page goes by itself. */
+  words?: true;
   /** Puts what isn't saved where the reloaded page finds it. False when it can't: the page stays. "wait": in a moment. */
   keep(): boolean | "wait";
   /** The page reloads now. */
@@ -97,8 +105,19 @@ export function keepOverReload(k: Keeper): () => void {
 }
 /** While `unsaved`, the page stays when Qixi is back: for windows whose work isn't in a field, or was there before. */
 export function useStayWhile(unsaved: boolean): void {
-  useEffect(() => (unsaved ? keepOverReload({ keep: () => false }) : undefined), [unsaved]);
+  useEffect(() => (unsaved ? keepOverReload({ keep: () => false, words: true }) : undefined), [unsaved]);
 }
+
+/** The same outside of React, for words that are kept while no field shows them: call it with whether there are any. */
+export function holder(): (unsaved: boolean) => void {
+  let off: (() => void) | undefined;
+  return (unsaved) => {
+    if (unsaved) off ??= keepOverReload({ keep: () => false, words: true });
+    else off = void off?.();
+  };
+}
+const typedNow = () => stillTyped([window, ...popoutWindows.list()], `[${KEPT_FIELD}], input[type="search"]`);
+const wordsHeld = () => [...keepers].some((k) => k.words);
 
 export interface Lost {
   words: string;
@@ -236,8 +255,8 @@ export function connectionLost(): void {
   sayLater({ words: cameBack ? CONNECTING : LOST });
   /** `turn`: an answer to a question asked before the page came back counts no more: it may have hung since then. */
   let timer: ReturnType<typeof setTimeout> | undefined, asking = false, turn = 0, keeping: number | undefined;
-  /** Only popped-out windows hold the page: once the last one is closed, it goes. */
-  let popped = false;
+  /** Only popped-out windows, or a field, hold the page: once the last window is closed, or nothing is typed there any more, it goes. */
+  let popped = false, forField = false;
   // Each coming back is a new start: a person who goes to and fro between apps never waits longer for it.
   const again = !cameBack && justReloaded() ? read()!.n + 1 : 0;
   let n = again;
@@ -249,7 +268,7 @@ export function connectionLost(): void {
   // The last moment: until now, closing the tab still asked.
   const go = (is: "back" | "signed-out") => void leavePage(is, again);
   const tryNow = async () => {
-    if (asking || (says?.button && !popped)) return;
+    if (asking || (says?.button && !popped && !forField)) return;
     // Another of the page's lines may still carry something (an upload): it is heard again, or its note has the way on.
     if (silentLines.size) return wait(1000);
     asking = true;
@@ -260,23 +279,25 @@ export function connectionLost(): void {
     const quiet = QUIET_MS - (Date.now() - lastKey);
     if (quiet > 0 || held || picking || busy.size || silentLines.size) return wait(Math.max(quiet, 500));
     // A window nobody watched: someone may have typed in it.
-    const kept = typed || !watched.has(window) ? [false] : [...keepers].map((k) => k.keep());
+    const typed = typedNow(), kept = typed || !watched.has(window) ? [false] : [...keepers].map((k) => k.keep());
     if (!kept.includes(false) && kept.includes("wait") && Date.now() - (keeping ??= Date.now()) < KEEP_MS) return wait(300);
     keeping = undefined;
     const free = kept.every((k) => k === true);
     popped = free && popoutWindows.list().length > 0;
+    forField = !!typed || wordsHeld();
     if (free && !popped) return go(is);
+    if (forField) look();
     const goes = [...keepers].flatMap((k) => k.loses?.() ?? []).join(" and ");
     say({
       words: popped ? (is === "back" ? BACK_POPPED : SIGNED_OUT_POPPED)
         : is === "back" && goes && !typed ? `Qixi is back. Loading this page again loses ${goes}, so it stays as it is: copy what you need, then reload.`
-        : `${is === "back" ? BACK : SIGNED_OUT}${goes ? ` Leaving this page also loses ${goes}.` : ""}`,
+        : `${is === "back" ? BACK : SIGNED_OUT}${typed?.name ? ` It is in “${typed.name}”.` : ""}${goes ? ` Leaving this page also loses ${goes}.` : ""}`,
       button: {
         label: is === "back" ? "Reload" : "To the sign-in page", title: LEAVES,
         run: () => void askServer().then((now) => {
           if (now !== "away") return go(now);
           // Away again: a reload would end on the browser's own error page.
-          popped = false;
+          popped = forField = false;
           // At once: a button was pressed. What was to be said later, to a page nobody looked at, is over.
           clearTimeout(hush);
           hush = undefined;
@@ -285,6 +306,12 @@ export function connectionLost(): void {
         }),
       },
     });
+  };
+  let looks: ReturnType<typeof setTimeout> | undefined;
+  /** Until the field that holds the page is saved, emptied or closed, and the words that no field shows are gone. */
+  const look = () => {
+    clearTimeout(looks);
+    looks = setTimeout(() => forField && (typedNow() || wordsHeld() ? look() : wait(0)), LOOK_MS);
   };
   // A laptop that wakes up, or a network that is back: now, not after the rest of a pause.
   const soon = () => {

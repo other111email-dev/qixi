@@ -259,7 +259,9 @@ export function checkFootprints(project: Project, lookup?: FootprintPadLookup, r
         row.issues.push({ kind: "bad_lib_id", severity: "error", message: `"${footprint}" isn't a footprint id (Library:Name)` });
         continue;
       }
-      const pads = lookup?.(footprint);
+      // One the design carries itself (D0556) is known without any library.
+      const own = project.libraries?.footprints?.[footprint];
+      const pads = own ? { padNumbers: [...new Set(own.pads.map((p) => p.number))] } : lookup?.(footprint);
       if (pads === undefined && lookup) {
         row.issues.push({ kind: "not_in_library", severity: "error", message: `${footprint} isn't in the footprint libraries` });
         continue;
@@ -301,6 +303,17 @@ export function partNumbersOf(project: Project, ref: string): string[] {
     }
   }
   return [];
+}
+
+/** The library cell a placed part is bound to (D0214), by its designator. */
+export function partCellOf(project: Project, ref: string): { library: string; cell: string } | undefined {
+  for (const inst of sheetInstances(project))
+    for (const s of project.sheets[inst.file]!.symbols) {
+      if ((s.annotations.find((a) => a.path === inst.path)?.reference ?? s.fields["Reference"]) !== ref) continue;
+      const b = project.libraries?.bindings[s.uuid];
+      return b && { library: b.library, cell: b.cell };
+    }
+  return undefined;
 }
 
 /** KiCad's unique pad numbers of a parsed footprint (pcbnew/footprint.cpp GetUniquePadNumbers, NPTH excluded). */

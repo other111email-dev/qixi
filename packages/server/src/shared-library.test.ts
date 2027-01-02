@@ -30,8 +30,17 @@ const GL = "GL55-GL56", COPY = "GL55-B";
 const git = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { encoding: "utf8" }).trim();
 const at = (...p: string[]) => join(repo, "parts", ...p);
 
-/** Commit the repo as it is and archive it, as GitHub's download is made. */
-function publish(): string {
+/** A part's next version, with its line (Q0573). */
+function nextVersion(part: string, note = "Changed in a test", more = "") {
+  const v = Number(/^revision: (\d+)$/m.exec(readFileSync(at(part, "README.md"), "utf8"))![1]) + 1;
+  edit(at(part, "README.md"), /^revision: \d+$/m, `revision: ${v}`);
+  edit(at(part, "README.md"), /^provenance:$/m, `  - revision: ${v}\n    at: 2026-12-31T00:00:00.000Z\n    by: someone\n    note: ${note}\n${more}provenance:`);
+}
+/** Commit the repo as it is and archive it, as GitHub's download is made. A changed part gets its next version, as the library's check asks. */
+function publish(bump = true): string {
+  git("add", "-A");
+  const changed = git("diff", "--cached", "--name-only", "--diff-filter=MDA", "HEAD", "--", "parts").split("\n").flatMap((f) => f.split("/").length > 2 ? [f.split("/")[1]!] : []);
+  if (bump) for (const p of new Set(changed)) if (existsSync(at(p)) && git("ls-tree", "HEAD", `parts/${p}/README.md`) && !/^[+]revision:/m.test(git("diff", "--cached", "HEAD", "--", `parts/${p}/README.md`))) nextVersion(p);
   git("add", "-A");
   git("commit", "-qm", "x", "--allow-empty");
   writeFileSync(tarball, gzipSync(execFileSync("git", ["-C", repo, "archive", "--prefix=qixi-library-main/", "HEAD"], { maxBuffer: 1e8 })));
@@ -62,7 +71,8 @@ const connect = async (a: Actor) => {
   open.push(c);
   return c;
 };
-const here = (...p: string[]) => join(kb, "libraries/shared", ...p);
+/** In the knowledge base a cell's folder ends in .cell (Qixi Q0578). */
+const here = (name?: string, ...p: string[]) => join(kb, "libraries/shared", ...(name ? [`${name}.cell`] : []), ...p);
 const changes = (st: SharedLibraryState) => Object.fromEntries(st.offer!.parts.map((p) => [p.name, p.change])) as Record<string, SharedPartChange["change"]>;
 const look = () => s.call("libraries.getShared", {});
 const take = async (more: { bringBack?: string[] } = {}) => s.call("libraries.getShared", { take: (await look()).state.offer!.commit, ...more });
@@ -73,6 +83,7 @@ beforeEach(async () => {
   cpSync(join(FIX, "parts"), join(repo, "parts"), { recursive: true });
   writeFileSync(join(repo, "README.md"), "the repository's own page\n");
   git("init", "-q");
+  git("commit", "-qm", "empty", "--allow-empty");
   publish();
   process.env["QIXI_SHARED_LIBRARY"] = tarball;
   process.env["ZHINU_CONFIG_DIR"] = mkdtempSync(join(tmp, "cfg-"));
@@ -107,12 +118,12 @@ describe("a person gets the shared parts", () => {
     const commit = git("rev-parse", "HEAD");
     expect(await s.call("libraries.getShared", { take: commit })).toMatchObject({ status: "taken", text: expect.stringContaining(GL), state: { installed: { commit, by: "Ben", parts: 1 } } });
     expect(await heard).toBe("shared");
-    for (const f of readdirSync(at(), { recursive: true, encoding: "utf8" })) if (statSync(at(f)).isFile()) expect(readFileSync(here(f)).equals(readFileSync(at(f))), f).toBe(true);
+    for (const f of readdirSync(at(), { recursive: true, encoding: "utf8" })) if (statSync(at(f)).isFile()) expect(readFileSync(join(here(), f.replace(GL, `${GL}.cell`))).equals(readFileSync(at(f))), f).toBe(true);
     expect(JSON.parse(readFileSync(join(kb, SHARED_RECORD), "utf8"))).toMatchObject({ schemaVersion: 1, source: tarball, commit, parts: { [GL]: { commit } } });
     const cell = (await s.call("libraries.cell", { library: "shared", cell: GL })).cell;
     expect(cell.provenance.verification.level).toBe("unverified");
     // Only parts/ of the repository is taken.
-    expect(readdirSync(here()).sort()).toEqual([GL, "README.md"]);
+    expect(readdirSync(here()).sort()).toEqual([`${GL}.cell`, "README.md"]);
     expect(await look()).toMatchObject({ status: "current", state: { offer: { takes: 0 } } });
   });
 
@@ -184,13 +195,14 @@ describe("a person gets the shared parts", () => {
     secondPart();
     publish();
     mkdirSync(here(), { recursive: true });
-    cpSync(at(), here(), { recursive: true });
-    edit(here(COPY, "README.md"), "## Known gaps\n", "## Known gaps\n\nMine.\n");
+    cpSync(at(), here(), { recursive: true }); // as the library has them, without .cell: read as they are
+    const mine = join(here(), COPY, "README.md");
+    edit(mine, "## Known gaps\n", "## Known gaps\n\nMine.\n");
     const r = await look();
     expect(r.state.offer).toMatchObject({ takes: 1 });
     expect(changes(r.state)).toEqual({ [GL]: "same", [COPY]: "yours" });
     await take();
-    expect(readFileSync(here(COPY, "README.md"), "utf8")).toContain("Mine.");
+    expect(readFileSync(mine, "utf8")).toContain("Mine.");
     expect(Object.keys(JSON.parse(readFileSync(join(kb, SHARED_RECORD), "utf8")).parts)).toEqual([GL]);
   });
 
@@ -266,7 +278,7 @@ describe("a person gets the shared parts", () => {
     await expect(look()).rejects.toThrow(/isn't a folder inside/);
     rmSync(here(), { recursive: true });
     mkdirSync(here());
-    writeFileSync(here("README.md"), "---\nformat: zhinu-library\nkind: library\nname: other\n---\n");
+    writeFileSync(join(here(), "README.md"), "---\nformat: zhinu-library\nkind: library\nname: other\n---\n");
     await expect(look()).rejects.toThrow(/already holds something else/);
     rmSync(here(), { recursive: true });
     await take();
@@ -331,7 +343,7 @@ describe("what is refused, before anything runs or is written", () => {
     expect(changes(r.state)).toEqual({ [GL]: "refused", [COPY]: "new" });
     expect(r.state.offer!.parts.find((p) => p.name === GL)!.why).toMatch(/fitted\.lib: .*command/);
     await take({ bringBack: [GL] });
-    expect(readdirSync(here()).sort()).toEqual([COPY, "README.md"]);
+    expect(readdirSync(here()).sort()).toEqual([`${COPY}.cell`, "README.md"]);
   });
 
   it("a bad update leaves the part that is here alone", async () => {

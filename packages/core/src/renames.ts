@@ -93,6 +93,8 @@ export const ARG_ALIASES: Readonly<Record<string, Readonly<Record<string, string
   niulang_motion: NIULANG_ITEM,
   niulang_motion_setup: NIULANG_ITEM,
   niulang_motion_run: NIULANG_ITEM,
+  niulang_motion_drive: NIULANG_ITEM,
+  niulang_motion_export: NIULANG_ITEM,
   niulang_vibration: NIULANG_ITEM,
   niulang_vibration_setup: NIULANG_ITEM,
   niulang_vibration_run: NIULANG_ITEM,
@@ -181,7 +183,12 @@ export function aliasToolCalls<T extends AliasableTransport>(transport: T): T {
     return { ...m, params: { ...p, name, ...(p.arguments !== undefined ? { arguments: args } : {}) } };
   };
   let inner: ((message: never, extra?: never) => void) | undefined = transport.onmessage;
-  Object.defineProperty(transport, "onmessage", {
+  // Connected already: set as anybody would. The HTTP transport hands it on to another object, which a property of our own
+  // on this one never reaches (old names weren't known at /mcp until 2026-12-30).
+  if (inner) {
+    const was = inner;
+    transport.onmessage = (message: never, extra?: never) => was(rewrite(message as RpcMessage) as never, extra);
+  } else Object.defineProperty(transport, "onmessage", {
     configurable: true,
     get: () => inner && ((message: never, extra?: never) => inner!(rewrite(message as RpcMessage) as never, extra)),
     set: (f) => { inner = f; },

@@ -4,10 +4,10 @@
  * (circuit-layout.ts), draws it with the same tools as before, and checks it, all in one answer. Each change is recorded
  * as any other, with the drawing's reason.
  */
-import { computeNetlist, contentBox, type LibSymbol, PartKind, pinLocation, type Project } from "@zhinu/core";
+import { bareCellPath, computeNetlist, contentBox, KICAD_LIBRARY, type LibSymbol, PartKind, pinLocation, type Project } from "@zhinu/core";
 import { z } from "zod";
 import { type CircuitNet, type CircuitPart, isRail, layCircuit, MOST, wiresOf } from "./circuit-layout.ts";
-import { symbolFor } from "./library-tools.ts";
+import { addToStack, symbolFor } from "./library-tools.ts";
 import { asksToKeep } from "./agent-changes.ts";
 import { nameAsValue } from "./part-value.ts";
 import { drawnWhole } from "./undo-whole.ts";
@@ -18,7 +18,10 @@ interface Found { ref: string; symbol: LibSymbol; place: { library: string; cell
 
 async function find(ctx: ToolContext, p: { ref: string; part: string; value?: string | undefined; pins?: number | undefined }): Promise<Found> {
   const kind = PartKind.safeParse(p.part.trim().toLowerCase());
-  const own = kind.success ? (await ctx.call("libraries.find", { kind: kind.data, ...(p.pins ? { pins: p.pins } : {}), limit: 5 })).matches.find((m) => m.allowed) : await stackCellFor(ctx, p.part);
+  const [, inLib, inCell] = /^([^:]+):(.+)$/.exec(p.part.trim()) ?? [];
+  // A part of one of the knowledge base's own libraries, by its id: "car-parts:ESP32-CAM".
+  const named = inLib && inLib !== KICAD_LIBRARY && (await ctx.call("libraries.list", {}).catch(() => undefined))?.libraries.some((l) => l.name === inLib) ? { library: inLib, cell: inCell! } : undefined;
+  const own = named ?? (kind.success ? (await ctx.call("libraries.find", { kind: kind.data, ...(p.pins ? { pins: p.pins } : {}), limit: 5 })).matches.find((m) => m.allowed) : await stackCellFor(ctx, p.part));
   const rest = { ref: p.ref, value: p.value, pins: p.pins };
   if (own) {
     const { cell } = await ctx.call("libraries.cell", { library: own.library, cell: own.cell });
@@ -70,7 +73,7 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
       project: z.string().optional().describe("With new_cell: its project, as create_cell takes it"),
       parts: z.array(z.object({
         ref: z.string().regex(/^[A-Za-z]+\d+$/).describe("R1, D1, U1"),
-        part: z.string().describe('A kind: resistor, capacitor, inductor, led, diode, zener, bjt-npn, bjt-pnp, mosfet-n, mosfet-p, opamp, switch, battery, connector, potentiometer, crystal, fuse; or an id from search_parts ("Timer:NE555P")'),
+        part: z.string().describe('A kind: resistor, capacitor, inductor, led, diode, zener, bjt-npn, bjt-pnp, mosfet-n, mosfet-p, opamp, switch, battery, connector, potentiometer, crystal, fuse; or an id from search_parts ("Timer:NE555P", or "my-parts:ESP32-CAM" from a library of the knowledge base)'),
         value: z.string().optional().describe('"330", "100n"; an LED: its colour (red, green, blue, yellow, orange, white)'),
         pins: z.number().int().min(1).max(40).optional().describe("A connector: how many"),
       })).min(1).max(MOST),
@@ -105,6 +108,13 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
       const refs = new Set(Object.values(before?.sheets ?? {}).flatMap((d) => d.symbols.flatMap((s) => s.annotations.map((x) => x.reference))));
       for (const r of found.keys()) if (refs.has(r)) throw new Error(`${r} is in the open cell already: use other designators`);
 
+      // An agent places parts only from the cell's own stack of libraries (D0206): a new cell gets the ones it is drawn from.
+      const libraries = [...new Set([...found.values()].flatMap((f) => ("library" in f.place ? [f.place.library] : [])))];
+      if (!a.new_cell) {
+        const { stack } = await ctx.call("libraries.stack", {}), not = libraries.filter((l) => !stack.some((e) => e.library === l));
+        if (not.length) throw new Error(`The open cell's library stack doesn't have ${not.join(", ")}, and agents place parts only from its libraries. Draw it in a new cell (new_cell), or ask the person to add ${not.length > 1 ? "them" : "it"} to the stack in the session map`);
+      }
+
       const why = a.why ?? `drew ${a.new_cell ?? "a circuit"}`, said: string[] = [], problems: string[] = [];
       const run = async (name: string, args: Record<string, unknown>) => {
         const r = await runTool(name, args, ctx);
@@ -121,6 +131,7 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
         }
       };
       if (a.new_cell) said.push((await run("create_cell", { name: a.new_cell, ...(a.project ? { project: a.project } : {}) })).replace(" It's empty: place parts with place_part / place_array.", ""));
+      if (a.new_cell) for (const l of libraries) await addToStack(ctx, l, why);
       const file = (await ctx.project())!.rootFile, had = before && contentBox(before.sheets[file]!);
       const units = [...found.values()].flatMap(unitsOf), start = await ctx.call("state.get", {});
       const unitPin = (p: string) => {
@@ -202,7 +213,7 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
   {
     name: "make_box",
     description:
-      "Makes a solid block or plate in 3D, in millimetres, as a new mechanical part, in one call: optional round holes straight through it. It opens in the person's 3D window by itself; nothing has to be looked up or checked before or after. " +
+      "Makes a solid block, cube or plate in 3D, in millimetres, in one call: optional round holes straight through it. In a new cell of its own, or with `cell` in one that is there (any cell can have a 3D view, one with a schematic too). It opens in the person's 3D window by itself; nothing has to be looked up or checked before or after. " +
       "For any other shape, a hollow box or a change to a part, find_tools niulang.",
     input: z.object({
       name: z.string().min(1).max(80).describe("What the person would call it"),
@@ -211,20 +222,31 @@ export const CIRCUIT_TOOLS: ToolDef[] = [
       height: z.number().positive().describe("mm, up"),
       holes: z.array(z.object({ x: z.number(), y: z.number(), diameter: z.number().positive() })).max(200).optional().describe("Centres in mm from the middle of the block"),
       project: z.string().optional().describe("The project's folder it goes in; without it a project of its own"),
+      cell: z.string().optional().describe("A cell that is there, by its id: the block goes into its 3D view as a body of its own. Without it a new cell is made"),
       why: z.string().optional(),
     }) as unknown as ToolDef["input"],
-    run: (async (a: { name: string; width: number; depth: number; height: number; holes?: { x: number; y: number; diameter: number }[]; project?: string; why?: string }, ctx: ToolContext) => {
+    run: (async (a: { cell?: string; name: string; width: number; depth: number; height: number; holes?: { x: number; y: number; diameter: number }[]; project?: string; why?: string }, ctx: ToolContext) => {
       for (const h of a.holes ?? []) {
         const r = h.diameter / 2;
         if (Math.abs(h.x) + r >= a.width / 2 || Math.abs(h.y) + r >= a.depth / 2) throw new Error(`The hole of ${h.diameter} mm at (${h.x}, ${h.y}) isn't wholly inside the block, which goes from ${-a.width / 2} to ${a.width / 2} and from ${-a.depth / 2} to ${a.depth / 2} mm: nothing was made. x and y are from the middle of the block. Mend it, or ask the person`);
       }
-      const there = new Set([...(await ctx.call("cells.list", {})).map((c) => c.id), ...(await ctx.call("projects.list", {}).catch(() => [])).flatMap((p) => p.items)].flatMap((x) => x.split("/")));
+      const known = (await ctx.call("cells.list", {})).map((c) => c.id), projects = await ctx.call("projects.list", {}).catch(() => []);
+      const there = new Set([...known, ...projects.flatMap((p) => p.items)].flatMap((x) => x.split("/")));
+      // The knowledge base's cells by their whole id, or by their one folder: a project's name, or an example's, is no cell to put it in.
+      // (A folder that is no cell is in `items` and not in `cells`: which id is whose isn't known there, so only the id will do.)
+      const ids = new Set([...known.filter((id) => !id.includes("/")), ...projects.flatMap((p) => p.cells ?? p.items)]);
+      const asked = a.cell?.trim(), byFolder = projects.filter((p) => p.cells?.length === p.items.length).flatMap((p) => p.items.flatMap((f, i) => {
+        const at = bareCellPath(p.dirs?.[i] ?? `projects/${p.folder}/${f}`);
+        return asked?.includes("/") && [at, at.replace(/^projects\//, "")].includes(bareCellPath(asked)) ? [p.cells![i]!] : [];
+      }));
+      const into = asked && (ids.has(asked) ? asked : byFolder.length === 1 ? byFolder[0] : undefined);
+      if (asked && !into) throw new Error(`There is no cell "${a.cell}": nothing was made. Leave cell out to make a new one, or take an id from list_cells`);
       const base = a.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "part";
       // Two cells of one name in a project are nobody's friend (cell-there.ts), and asking again costs a request: the next free name, said.
       let cell = base, title = a.name;
-      for (let n = 2; there.has(cell); n++) (cell = `${base}-${n}`), (title = `${a.name} ${n}`);
+      for (let n = 2; !into && there.has(cell); n++) (cell = `${base}-${n}`), (title = `${a.name} ${n}`);
       const args = {
-        cell, cellTitle: title, length: a.height, ...(a.project ? { project: a.project } : {}), ...(a.why ? { reason: a.why } : {}),
+        ...(into ? { cell: into, newBody: true, title: a.name } : { cell, cellTitle: title }), length: a.height, ...(a.project && !into ? { project: a.project } : {}), ...(a.why ? { reason: a.why } : {}),
         // Its middle at the origin.
         rectangle: { width: a.width, height: a.depth, at: [-a.width / 2, -a.depth / 2] as [number, number], ...(a.holes?.length ? { holes: a.holes.map((h) => ({ center: [h.x, h.y] as [number, number], diameter: h.diameter })) } : {}) },
       };

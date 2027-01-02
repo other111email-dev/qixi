@@ -25,3 +25,28 @@ it.each([
     if (why) expect((short[0] as { text: string }).text).toMatch(why);
   }
 });
+
+it("writes no more tokens than one answer may, all its steps together, and is given no step beyond", async () => {
+  const call = { type: "tool_use", id: "t", name: "x", input: {} }, of = (out: number | undefined) => ({ ...claude("tool_use", [call]), usage: out === undefined ? undefined : { input_tokens: 1, output_tokens: out } });
+  const their = (out: number | undefined) => ({ ...compat("tool_calls", { content: null, tool_calls: [{ id: "t", type: "function", function: { name: "x", arguments: "{}" } }] }), ...(out === undefined ? {} : { usage: { prompt_tokens: 1, completion_tokens: out } }) });
+  for (const claudes of [true, false])
+    for (const [out, asked] of [[400, [1000, 600, 200]], [1000, [1000]]] as const) {
+      const caps: unknown[] = [], events: ChatEvent[] = [];
+      const fetch = (async (_url: unknown, init: RequestInit) => {
+        const b = JSON.parse(String(init.body)) as Record<string, unknown>;
+        // As a service that knows the older name alone.
+        if (b["max_completion_tokens"] !== undefined) return new Response('{"error":"unknown field max_completion_tokens"}', { status: 400 });
+        caps.push(b["max_tokens"]);
+        return new Response(JSON.stringify(claudes ? of(out) : their(out)), { headers: { "content-type": "application/json" } });
+      }) as typeof globalThis.fetch;
+      const model = claudes ? new AnthropicModel({ model: "x", access: { fetch } } as never) : new OpenAICompatModel({ baseUrl: "http://x/v1", model: "x", fetch });
+      await model.send("Q", { system: "s", tools: [], runTool: async () => ({ text: "", isError: false }), emit: (e) => events.push(e), signal: new AbortController().signal, maxSteps: 50, tokens: 1000 });
+      expect(caps).toEqual(asked);
+      expect(events.filter((e) => e.type === "info" && e.short).map((e) => (e as { text: string }).text)).toEqual([expect.stringMatching(/at most 1,000 tokens/)]);
+    }
+  // A service that doesn't say how much it was: counted by length, so it ends too.
+  let n = 0;
+  await new OpenAICompatModel({ baseUrl: "http://x/v1", model: "x", fetch: (async () => (n++, new Response(JSON.stringify(their(undefined)), { headers: { "content-type": "application/json" } }))) as typeof globalThis.fetch })
+    .send("Q", { system: "s", tools: [], runTool: async () => ({ text: "", isError: false }), emit: () => undefined, signal: new AbortController().signal, maxSteps: 500, tokens: 1000 });
+  expect(n).toBeLessThan(60);
+});

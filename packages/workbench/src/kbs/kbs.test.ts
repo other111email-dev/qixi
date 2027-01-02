@@ -88,9 +88,16 @@ it("a browser that is new says of the others, without buttons, and how to go on;
     expect(text).toContain("Firefox on Linux");
     expect([text.includes(">Yes, mine<"), text.includes("This browser is new too")]).toEqual([!newHere, !!newHere]);
   }
+  // By the person's own account: said, not asked. What a no ends is named.
+  await at("/k/abc/");
+  vi.doMock("./kbs.ts", () => ({ useKbs: () => ({ ...all, newDevices: [{ ...devices[0]!, may: true, by: "google" }, { ...devices[0]!, id: "d2", label: "Old one", by: "google", idle: true }] }), askKbs: async () => all }));
+  const { NewDevices, whatEnds } = await import("./NewDevices.tsx"), told = await new Response((await prerender(createElement(NewDevices))).prelude).text();
+  expect([told.includes("New sign-in"), told.includes("Is this you?"), told.includes("Old one")]).toEqual([true, false, false]);
+  expect(whatEnds({ label: "Chrome on Android", ends: { key: "a d", links: 1, accounts: [{ service: "google", name: "a@b.c" }], browsers: ["Firefox on Linux"], programs: 1 } })).toMatch(/signs out Chrome on Android\. It signs out Firefox on Linux too\. It unlinks Google \(a@b\.c\).*program's key ends\. An unused link made there ends/);
+  expect(whatEnds({ label: "Chrome on Android" })).not.toMatch(/unlinks|too|key/);
   // Where to say yes, by name where one can answer; or one's own account here.
   const { whereToSayYes, NewHere } = await import("./NewHere.tsx");
-  expect(whereToSayYes({ ...all, newDevices: [{ ...devices[0]!, may: true }, { id: "d2", label: "Safari on macOS", at: devices[0]!.at, idle: true }] })).toMatch(/^Open Qixi in Firefox on Linux \(signed in [^)]+\), and/);
+  expect(whereToSayYes({ ...all, newDevices: [{ ...devices[0]!, may: true }, { id: "d2", label: "Safari on macOS", at: devices[0]!.at, idle: true }] })).toMatch(/^Open Qixi in Firefox on Linux \(signed in [^)]+\), then Your account there, and/);
   expect(whereToSayYes(undefined)).toMatch(/an earlier browser of yours/);
   const text = await new Response((await prerender(createElement(NewHere, { kbs: { ...all, newHere: true, provenAt: ["google"] } }))).prelude).text();
   expect([text.includes("Google"), text.includes("ask the server admin")]).toEqual([true, false]);

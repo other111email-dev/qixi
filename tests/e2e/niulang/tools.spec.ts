@@ -61,32 +61,32 @@ test("Niulang: the key strip, Measure on M, Details shows information", async ({
   await expect(strip.getByRole("button", { name: /^Measure/ })).toContainText("M");
   await expect(page.locator(".nl-canvas .hint")).toHaveCount(0);
 
-  // M, the bore's rim, then the middle of the top's right edge: 10 mm from the axis.
+  // M, the bore's rim (its diameter at once), then with Shift the top's right edge: 10 mm from the axis.
   await page.keyboard.press("m");
   await expect(strip).toContainText("Clear measurements");
   await clickAt(page, [0, -3, 20]);
   await expect(page.getByTestId("measure-card")).toContainText("Ø6.00 mm circle"); // the first pick's card (batch 17 item 9.4)
   const mid = await at(page, [10, 0, 20]);
   await page.mouse.move(mid.x, mid.y);
-  await expect(page.getByTestId("hover-tip")).toHaveText("Edge middle");
+  await page.keyboard.down("Shift");
   await page.mouse.click(mid.x, mid.y);
+  await page.keyboard.up("Shift");
   // The item's card lists them (Niulang D0109; the Details window went): open it from the item's name in Items.
   await page.getByTestId("item-header").click();
   const list = page.getByTestId("item-card").getByTestId("measurements");
   await expect(list).toContainText("10.00 mm between");
   await expect(page.getByTestId("dim").first()).toHaveText("10.00 mm");
-  // The rim alone: Enter gives its diameter; a flat face alone: the cube's size.
+  // The rim alone: its diameter; a flat face: its own size, and Enter the cube's, in its place.
   // (A Measure click closes the item card: the measure card takes the corner, batch 17 item 9.4; reopened below.)
   await clickAt(page, [3, 0, 20]);
-  await page.keyboard.press("Enter");
   await expect(page.getByTestId("measure-card")).toContainText("Ø6.00 mm circle");
   await clickAt(page, [6, -6, 20]);
+  await expect(page.getByTestId("measure-card")).toContainText("20.00 × 20.00 mm");
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("measure-card")).toContainText("X 20.00 · Y 20.00 · Z 20.00 mm");
   await page.getByTestId("item-header").click();
-  await expect(list).toContainText("Ø6.00 mm circle");
   await expect(list).toContainText("is 20.00 × 20.00 × 20.00 mm (X × Y × Z)");
-  await expect(page.getByTestId("dims")).toHaveAttribute("data-count", "3");
+  await expect(page.getByTestId("dims")).toHaveAttribute("data-count", "2");
   if (process.env.NIULANG_SHOTS) await page.screenshot({ path: `${process.env.NIULANG_SHOTS}/measure.png` });
   // Keep the first: it's on the item, by Ben.
   await list.locator(".nl-measure", { hasText: "10.00 mm between" }).getByRole("button", { name: "Keep" }).click();

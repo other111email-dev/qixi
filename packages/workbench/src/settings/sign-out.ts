@@ -9,10 +9,7 @@ const after = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export async function signOut(client: Pick<SettingsClient, "call">, say: (text: string) => void): Promise<void> {
   try {
-    const r = await client.call("access.signOut", {});
-    // More would end than one expects, in a browser that is new (Q0290).
-    if (r?.ask && !window.confirm(r.ask)) return;
-    if (r?.ask) await client.call("access.signOut", { anyway: true });
+    await client.call("access.signOut", {});
   } catch (e) {
     // The connection closes with the device, so the answer may just not have come any more: the server knows.
     const is = await askServer(5000), why = plainError(e);

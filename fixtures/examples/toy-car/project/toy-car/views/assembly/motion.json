@@ -1,0 +1,122 @@
+{
+  "motion-toy-car": {
+    "id": "motion-toy-car",
+    "kind": "motion",
+    "schemaVersion": 2,
+    "assembly": "toy-car",
+    "gravity": [
+      0,
+      0,
+      -1
+    ],
+    "seconds": 3,
+    "motors": [
+      {
+        "id": "motor-1",
+        "joint": "mate-toy-car-front-left-axle",
+        "drive": "speed",
+        "value": 720,
+        "limit": 60,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "id": "motor-2",
+        "joint": "mate-toy-car-front-right-axle",
+        "drive": "speed",
+        "value": 720,
+        "limit": 60,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "id": "motor-3",
+        "joint": "mate-toy-car-rear-left-axle",
+        "drive": "speed",
+        "value": 720,
+        "limit": 60,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "id": "motor-4",
+        "joint": "mate-toy-car-rear-right-axle",
+        "drive": "speed",
+        "value": 720,
+        "limit": 60,
+        "from": "chosen for this example, not a real car's"
+      }
+    ],
+    "springs": [],
+    "dampers": [],
+    "touch": [],
+    "limits": [],
+    "release": [],
+    "held": [],
+    "masses": [],
+    "surfaces": [
+      {
+        "part": "toy-car-wheel",
+        "friction": 0.8,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-wheel-2",
+        "friction": 0.8,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-wheel-3",
+        "friction": 0.8,
+        "from": "chosen for this example, not a real car's"
+      },
+      {
+        "part": "toy-car-wheel-4",
+        "friction": 0.8,
+        "from": "chosen for this example, not a real car's"
+      }
+    ],
+    "world": {
+      "assembly": "toy-car-yard",
+      "at": [
+        0,
+        0,
+        0
+      ],
+      "turn": 0,
+      "front": [
+        1,
+        0,
+        0
+      ]
+    },
+    "camera": {
+      "part": "toy-car-chassis",
+      "at": [
+        61,
+        0,
+        45
+      ],
+      "look": [
+        1,
+        0,
+        -0.15
+      ],
+      "angle": 50,
+      "from": "chosen for this example, not a real car's"
+    },
+    "about": [
+      {
+        "subject": "cell:toy-car"
+      }
+    ],
+    "provenance": {
+      "origin": "ai",
+      "by": "claude-opus-5-6",
+      "model": "claude-opus-5-6",
+      "provider": "anthropic (cloud)",
+      "on_behalf_of": "Ben",
+      "date": "2026-12-31T07:53:17.374Z",
+      "verification": {
+        "level": "unverified"
+      }
+    }
+  }
+}

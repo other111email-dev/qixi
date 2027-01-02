@@ -347,6 +347,8 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
       }),
       client.on("presence", setPresence),
       client.on("movedAfterYou", (m) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: movedText(m) }))),
+      // After the answer to the edit itself, whose own line ("R1: Value = 4k7") would take its place.
+      client.on("orderFollowed", (m) => void setTimeout(() => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: m.text })), 300)),
     ];
     if (client.hello.designId) void reload();
     let over = false;

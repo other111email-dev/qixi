@@ -63,7 +63,7 @@ it("the knob dimmer is added whole, opens, and a second time gives back the same
     expect((await s.call("examples.list", {})).examples).toMatchObject([{ id: "blink", title: "Blink", from: "fixture/blink" }, { id: "knob-dimmer", title: "Knob dimmer", from: "fixture/knob_dimmer" }, { id: "knob-servo", title: "Knob servo", from: "fixture/knob_servo" }, { id: "knob-arm", title: "Knob arm", from: "fixture/knob_arm" }, { id: "knob-motor", title: "Knob motor", from: "fixture/knob_motor" }, { id: "thermometer", from: "fixture/uno_tmp36" }, { id: "distance-meter", from: "fixture/uno_hcsr04" }, { id: "room-climate", from: "fixture/uno_dht22" }, { id: "display", title: "Display", from: "fixture/uno_lcd" }, { id: "oled", title: "OLED", from: "fixture/uno_oled" }, { id: "pico-button", title: "Pico button", from: "fixture/pico_button" }]);
     const r = await s.call("examples.add", { id: "knob-dimmer" });
     expect(r).toEqual({ designId: "knob-dimmer", made: true });
-    const cell = join(WS, "projects/knob-dimmer/knob-dimmer");
+    const cell = join(WS, "projects/knob-dimmer.cell");
     const at = (p: string) => join(cell, p);
     expect(readFileSync(at("README.md"), "utf8")).toMatch(/example: knob-dimmer[\s\S]*A knob dims an LED/);
 
@@ -144,7 +144,7 @@ it("the Pico's button example comes built for a Pico, and plays with no Arduino 
   try {
     const { designId } = await s.call("examples.add", { id: "pico-button" });
     await s.call("cell.open", { id: designId });
-    const p = (await s.call("code.list", {})).programs[0]!, views = join(WS, "projects/pico-button/pico-button/views");
+    const p = (await s.call("code.list", {})).programs[0]!, views = join(WS, "projects/pico-button.cell/views");
     expect(p).toMatchObject({ name: "pico-button", ref: "A1", buildState: "current", code: { target: "pico", summary: { sourceHash: p.sourceHash } } });
     expect(p.pins.filter((x) => ["GP2", "GP16"].includes(x.pin)).map((x) => [x.pin, x.verdict]).sort()).toEqual([["GP16", "match"], ["GP2", "match"]]);
     expect(readFileSync(join(views, "code/pico-button/build/pico-button.elf"), "latin1")).not.toContain(homedir());
@@ -186,7 +186,7 @@ it("what an example ships built is what its record is about: the bytes, and the 
 it("a copy without a number that a migration wrote again is as it was: not \"you changed it\"", { timeout: 60_000 }, async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   try {
-    const { item } = await s.call("examples.add", { id: "swing-arm" }), project = join(WS, "projects/swing-arm"), readme = join(project, "swing-arm/README.md");
+    const { item } = await s.call("examples.add", { id: "swing-arm" }), project = join(WS, "projects/swing-arm"), readme = join(project, "swing-arm.cell/README.md");
     writeFileSync(readme, readFileSync(readme, "utf8").replace(/^exampleVersion: .*\n/m, ""));
     // As a format's next step leaves files: another schemaVersion, keys and lines in another order, other spaces.
     const turned = (v: unknown): unknown => Array.isArray(v) ? v.map(turned) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, k === "schemaVersion" ? 99 : turned(x)])) : v;
@@ -202,7 +202,7 @@ it("a copy without a number that a migration wrote again is as it was: not \"you
     expect(listed.filter((x) => x.cells?.includes(item!))).toHaveLength(1);
     expect((await s.call("examples.list", { app: "zhinu" })).examples.some((x) => x.cells)).toBe(false);
     // One number changed is a change.
-    const motion = join(project, "swing-arm/views/assembly/motion.json");
+    const motion = join(project, "swing-arm.cell/views/assembly/motion.json");
     writeFileSync(motion, readFileSync(motion, "utf8").replace('"limit":200', '"limit":201'));
     expect((await s.call("examples.newer", { cell: item! })).newer).toMatchObject({ text: expect.stringContaining("it was changed here, or the example was updated") as string });
     rmSync(project, { recursive: true });
@@ -221,11 +221,11 @@ it("a breadboard or a pin moved in the assembly is a change; the day a file was 
   const s = await connectSession(url, ben, WebSocket as never);
   try {
     for (const p of readdirSync(join(WS, "projects")).filter((x) => x.startsWith("knob-arm"))) rmSync(join(WS, "projects", p), { recursive: true });
-    const { designId } = await s.call("examples.add", { id: "knob-arm" }), project = join(WS, "projects/knob-arm"), readme = join(project, "knob-arm/README.md");
+    const { designId } = await s.call("examples.add", { id: "knob-arm" }), project = join(WS, "projects/knob-arm"), readme = join(project, "knob-arm.cell/README.md");
     writeFileSync(readme, readFileSync(readme, "utf8").replace(/^exampleVersion: .*\n/m, ""));
     await s.call("cell.open", { id: designId });
     expect(await s.call("examples.newer", {})).toEqual({});
-    for (const f of ["knob-arm/views/breadboard/place.json", "knob-arm-servo/views/3d/connect.json"]) {
+    for (const f of ["knob-arm.cell/views/breadboard/place.json", "knob-arm-servo.cell/views/3d/connect.json"]) {
       const was = readFileSync(join(project, f), "utf8"), moved = was.replace(/("at":\s*\[\s*)(-?[\d.]+)/, (_, a: string, n: string) => `${a}${Number(n) + 1}`);
       expect(moved, f).not.toBe(was);
       writeFileSync(join(project, f), moved);
@@ -245,7 +245,7 @@ it("an older copy of an example says so, the new one comes beside it, and the ol
   try {
     const { designId: old } = await s.call("examples.add", { id: "distance-meter" });
     await s.call("cell.open", { id: old });
-    const cell = join(WS, "projects/distance-meter/distance-meter"), readme = join(cell, "README.md"), fresh = readFileSync(readme, "utf8");
+    const cell = join(WS, "projects/distance-meter.cell"), readme = join(cell, "README.md"), fresh = readFileSync(readme, "utf8");
     expect(fresh).toMatch(/^exampleVersion: \d+$/m);
     expect(await s.call("examples.newer", {})).toEqual({});
     // Added before a copy had a number, and as today's: nothing to say.
@@ -261,14 +261,14 @@ it("an older copy of an example says so, the new one comes beside it, and the ol
     expect(newer).toMatchObject({ text: "Qixi's example Distance meter was updated after this one was added." });
     expect(newer!.have).toBeUndefined();
 
-    const before = bytes(join(WS, "projects/distance-meter"));
+    const before = bytes(join(WS, "projects/distance-meter.cell"));
     expect(await s.call("examples.add", { id: "distance-meter" })).toEqual({ designId: old, made: false }); // the menu opens what is there
     // A double click makes one.
     const two = await Promise.all([s.call("examples.add", { id: "distance-meter", another: true }), s.call("examples.add", { id: "distance-meter", another: true })]);
     expect(two.map((x) => x.designId)).toEqual(["distance-meter-2", "distance-meter-2"]);
     expect(two.filter((x) => x.made)).toHaveLength(1);
-    expect(bytes(join(WS, "projects/distance-meter"))).toEqual(before);
-    expect(readCellReadme(readFileSync(join(WS, "projects/distance-meter-2/distance-meter-2/README.md"), "utf8"))!.meta).toMatchObject({ id: "distance-meter-2", title: "Distance meter 2", example: "distance-meter", exampleVersion: expect.anything() as string });
+    expect(bytes(join(WS, "projects/distance-meter.cell"))).toEqual(before);
+    expect(readCellReadme(readFileSync(join(WS, "projects/distance-meter-2.cell/README.md"), "utf8"))!.meta).toMatchObject({ id: "distance-meter-2", title: "Distance meter 2", example: "distance-meter", exampleVersion: expect.anything() as string });
     // The menu now opens the new one, and the old one's line leads there too.
     expect((await s.call("examples.add", { id: "distance-meter" })).designId).toBe("distance-meter-2");
     expect((await s.call("examples.add", { id: "distance-meter", another: true }))).toEqual({ designId: "distance-meter-2", made: false });
@@ -299,7 +299,7 @@ it("the knob servo comes with its source and summary, unbuilt, and says so when 
     const { parts } = await s.call("wiring.get", {});
     expect(parts.map((x) => x.kind)).toEqual(expect.arrayContaining(["servo", "buzzer", "pot"]));
     // Nothing of the Servo library comes with it.
-    expect(existsSync(join(WS, "projects/knob-servo/knob-servo/views/code/knob-servo/build"))).toBe(false);
+    expect(existsSync(join(WS, "projects/knob-servo.cell/views/code/knob-servo/build"))).toBe(false);
   } finally {
     s.close();
   }
@@ -312,13 +312,13 @@ it("the knob arm brings its assembly and the parts it is made of, says which ser
     await expect(s.call("examples.add", { id: "knob-arm" })).rejects.toThrow(/already a project folder "knob-arm"/);
     rmSync(join(WS, "projects/knob-arm"), { recursive: true });
     // A cell of a person's with the id of one of its parts: refused by name, and nothing of the example is left.
-    const other = join(WS, "projects/other/my-own-stand");
+    const other = join(WS, "projects/other/my-own-stand.cell");
     mkdirSync(other, { recursive: true });
     writeFileSync(join(other, "README.md"), "---\nid: knob-arm-stand\nkind: cell\nschemaVersion: 3\ntitle: Mine\n---\n");
-    await expect(s.call("examples.add", { id: "knob-arm" })).rejects.toThrow(/already a cell "knob-arm-stand" \(projects\/other\/my-own-stand\)/);
+    await expect(s.call("examples.add", { id: "knob-arm" })).rejects.toThrow(/already a cell "knob-arm-stand" \(projects\/other\/my-own-stand\.cell\)/);
     expect(existsSync(join(WS, "projects/knob-arm"))).toBe(false);
     rmSync(join(WS, "projects/other"), { recursive: true });
-    const { designId } = await s.call("examples.add", { id: "knob-arm" }), views = join(WS, "projects/knob-arm/knob-arm/views");
+    const { designId } = await s.call("examples.add", { id: "knob-arm" }), views = join(WS, "projects/knob-arm/knob-arm.cell/views");
     expect(designId).toBe("knob-arm");
     await s.call("cell.open", { id: designId });
     const m1 = Object.values((await s.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).find((x) => x.annotations[0]?.reference === "M1")!;
@@ -333,10 +333,10 @@ it("the knob arm brings its assembly and the parts it is made of, says which ser
     // What is assembled is a cell each, in the same project; the assembling cell has no solids of its own.
     const project = join(WS, "projects/knob-arm"), PARTS = ["knob-arm-arm", "knob-arm-servo", "knob-arm-stand", "knob-arm-weight"];
     expect(existsSync(join(views, "3d"))).toBe(false);
-    expect(readdirSync(project).sort()).toEqual(["README.md", "knob-arm", ...PARTS]);
+    expect(readdirSync(project).sort()).toEqual(["README.md", ...PARTS.map((p) => `${p}.cell`), "knob-arm.cell"].sort());
     for (const p of PARTS) {
-      expect(readFileSync(join(project, p, "README.md"), "utf8")).toMatch(new RegExp(`id: ${p}\n[\\s\\S]*example Knob arm`));
-      expect(existsSync(join(project, p, "views/3d/3d.jsonl"))).toBe(true);
+      expect(readFileSync(join(project, `${p}.cell`, "README.md"), "utf8")).toMatch(new RegExp(`id: ${p}\n[\\s\\S]*example Knob arm`));
+      expect(existsSync(join(project, `${p}.cell`, "views/3d/3d.jsonl"))).toBe(true);
     }
     const placed = readFileSync(join(views, "assembly/assembly.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { kind: string; cell?: string; body?: string }).filter((x) => x.kind === "instance");
     expect(placed.map((x) => x.cell).sort()).toEqual(PARTS);
@@ -344,13 +344,13 @@ it("the knob arm brings its assembly and the parts it is made of, says which ser
     expect((await s.call("code.list", {})).programs[0]).toMatchObject({ name: "knob-arm", buildState: "none", code: { summary: { sourceHash: expect.any(String) } } });
 
     // Again: the same one, a changed part left as it is.
-    writeFileSync(join(project, "knob-arm-arm/README.md"), "mine");
+    writeFileSync(join(project, "knob-arm-arm.cell/README.md"), "mine");
     expect(await s.call("examples.add", { id: "knob-arm" })).toEqual({ designId, made: false });
-    expect(readFileSync(join(project, "knob-arm-arm/README.md"), "utf8")).toBe("mine");
+    expect(readFileSync(join(project, "knob-arm-arm.cell/README.md"), "utf8")).toBe("mine");
     // One added before the parts were cells has none beside it: given back too, and nothing is put there.
-    for (const p of PARTS) rmSync(join(project, p), { recursive: true });
+    for (const p of PARTS) rmSync(join(project, `${p}.cell`), { recursive: true });
     expect(await s.call("examples.add", { id: "knob-arm" })).toEqual({ designId, made: false });
-    expect(readdirSync(project).sort()).toEqual(["README.md", "knob-arm"]);
+    expect(readdirSync(project).sort()).toEqual(["README.md", "knob-arm.cell"]);
   } finally { s.close(); }
 });
 
@@ -366,9 +366,13 @@ it("the arm on a motor is offered in Niulang only, copied whole, once, and never
     expect((await s.call("examples.list", { app: "niulang" })).examples).toContainEqual(expect.objectContaining({ id: "swing-arm", kind: "assembly" }));
     // The one with a walkthrough (Niulang 0260).
     expect(await s.call("examples.add", { id: "box-with-pins" })).toEqual({ designId: "", made: true, item: "box-with-pins" });
-    expect(readFileSync(join(WS, "projects/box-with-pins/box-with-pins/knowledge/answers.jsonl"), "utf8")).toContain('"kind":"assembly-walkthrough"');
+    expect(readFileSync(join(WS, "projects/box-with-pins/box-with-pins.cell/knowledge/answers.jsonl"), "utf8")).toContain('"kind":"assembly-walkthrough"');
+    // One that moves in another assembly brings that one with it (Niulang 0270).
+    expect(await s.call("examples.add", { id: "toy-car" })).toEqual({ designId: "", made: true, item: "toy-car" });
+    expect(JSON.parse(readFileSync(join(WS, "projects/toy-car/toy-car.cell/views/assembly/motion.json"), "utf8"))).toMatchObject({ "motion-toy-car": { world: { assembly: "toy-car-yard" } } });
+    expect(existsSync(join(WS, "projects/toy-car/toy-car-yard.cell/views/assembly/assembly.jsonl"))).toBe(true);
     expect(await s.call("examples.add", { id: "swing-arm" })).toEqual({ designId: "", made: true, item: "swing-arm" });
-    const cell = join(WS, "projects/swing-arm/swing-arm"), motion = join(cell, "views/assembly/motion.json");
+    const cell = join(WS, "projects/swing-arm/swing-arm.cell"), motion = join(cell, "views/assembly/motion.json");
     expect(JSON.parse(readFileSync(motion, "utf8"))).toMatchObject({ "motion-swing-arm": { kind: "motion", motors: [{ limit: 200 }] } });
     expect(readFileSync(join(cell, "README.md"), "utf8")).toContain("not a real motor");
     writeFileSync(motion, "{}");
@@ -379,9 +383,9 @@ it("the arm on a motor is offered in Niulang only, copied whole, once, and never
     mkdirSync(join(WS, "projects/swing-arm"), { recursive: true });
     await expect(s.call("examples.add", { id: "swing-arm" })).rejects.toThrow(/already a project folder/);
     // A person's own cell of the same name, in another project: refused, not a second cell with that id.
-    mkdirSync(join(WS, "projects/clock/pendulum"), { recursive: true });
-    writeFileSync(join(WS, "projects/clock/pendulum/README.md"), "---\nid: pendulum\nkind: cell\nschemaVersion: 3\ntitle: My pendulum\n---\n");
-    await expect(s.call("examples.add", { id: "pendulum" })).rejects.toThrow(/already a cell "pendulum" \(projects\/clock\/pendulum\)/);
+    mkdirSync(join(WS, "projects/clock/pendulum.cell"), { recursive: true });
+    writeFileSync(join(WS, "projects/clock/pendulum.cell/README.md"), "---\nid: pendulum\nkind: cell\nschemaVersion: 3\ntitle: My pendulum\n---\n");
+    await expect(s.call("examples.add", { id: "pendulum" })).rejects.toThrow(/already a cell "pendulum" \(projects\/clock\/pendulum\.cell\)/);
     expect(existsSync(join(WS, "projects/pendulum"))).toBe(false);
     rmSync(join(WS, "projects/clock"), { recursive: true });
   } finally { s.close(); }
@@ -416,7 +420,7 @@ it("Blink ships built with its guide: the cell says which example it is, and the
     expect(of.shipped).toBe(p.sourceHash);
     const v = await s.call("view.play", { walkthrough: "guide", step: 0 });
     expect(v).toBeTruthy();
-    writeFileSync(join(WS, "projects/blink/blink/views/code/blink/blink.ino"), "// mine\n");
+    writeFileSync(join(WS, "projects/blink.cell/views/code/blink/blink.ino"), "// mine\n");
     expect((await s.call("examples.of", {})).shipped).not.toBe((await s.call("code.list", {})).programs[0]!.sourceHash);
   } finally {
     s.close();

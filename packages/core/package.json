@@ -10,7 +10,9 @@
     ".": "./src/index.ts",
     "./ink-arrows": "./src/ink-arrows.ts",
     "./get-app": "./src/get-app.ts",
-    "./kb-address": "./src/kb-address.ts"
+    "./kb-address": "./src/kb-address.ts",
+    "./agent-access": "./src/agent-access.ts",
+    "./room-tools-allowed": "./src/room-tools-allowed.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

@@ -22,7 +22,8 @@ import { kicadCli } from "./kicad-cli.ts";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Board, type BoardComparison, compareBoards, importFabPackage, netPins, parseIpcD356 } from "@zhinu/board";
+import { type Board, netPins } from "@zhinu/board";
+import { type BoardComparison, compareBoards, importFabPackage, parseIpcD356 } from "@zhinu/board/fab";
 import { describe, expect, it } from "vitest";
 import { referencePads } from "./board-reference.ts";
 

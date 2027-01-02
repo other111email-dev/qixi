@@ -123,7 +123,13 @@ export interface LiveArm {
   words: string;
 }
 /** An assembly in a run: where its moving parts are, as displacements from the design (x y z in mm, then the turn x y z w). */
-export interface LiveAssembly { assembly: string; title: string; groups: { parts: string[]; move: number[] }[] }
+export interface LiveAssembly {
+  assembly: string;
+  title: string;
+  groups: { parts: string[]; move: number[] }[];
+  /** In a world (Niulang 0270): its middle of mass there (mm), which way its front looks (°, from the world's x, + to the left), its speed over the ground (mm/s). */
+  where?: { at: [number, number, number]; heading: number; speed: number };
+}
 /** What happened to a servo's arm, in words, by the run's time. */
 export interface ArmEvent { t: number; ref: string; text: string }
 export interface ArmsState { arms: Record<string, LiveArm>; assemblies: LiveAssembly[]; events: ArmEvent[] }

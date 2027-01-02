@@ -9,10 +9,16 @@ export const newLink = (me: AccessMe | undefined): string => `a new link${(me?.l
 /** Why signing out here needs a thought: nothing else lets them back in. */
 export const comeBack = (me: AccessMe | undefined): string | undefined => (waysIn(me).length ? undefined : `To come back you need ${newLink(me)}`);
 
-/** The linked accounts that end when these browsers are signed out. */
-export function endsToo(devices: readonly OwnDevice[]): string | undefined {
-  const names = [...new Set(devices.flatMap((d) => d.ends ?? []))].map((s) => SERVICE_NAME[s]);
-  return names.length ? `${names.join(" and ")} was linked in a browser that nobody has said is yours, so signing it out ends ${names.join(" and ")} too: you can't sign in with ${names.length > 1 ? "them" : "it"} then. To keep ${names.length > 1 ? "them" : "it"}, first say that the browser is yours.` : undefined;
+/** Accounts that were linked in browsers nobody has said are theirs yet: signing those out leaves the accounts, and Qixi then asks about them. */
+export function staysLinked(devices: readonly OwnDevice[]): string | undefined {
+  const names = [...new Set(devices.flatMap((d) => d.added ?? []))].map((s) => SERVICE_NAME[s]);
+  return names.length ? `${names.join(" and ")} was linked there and stays linked. If it isn't your account, unlink it under Signing in.` : undefined;
+}
+/** The list on the page: the newest of each kind of browser, and the earlier ones of the same kind. Idle ones sign nobody in and aren't shown. */
+export function earlierOnes(devices: readonly OwnDevice[]): { now: OwnDevice[]; earlier: OwnDevice[] } {
+  const all = devices.filter((d) => d.current || !d.idle).sort((a, b) => +!!b.current - +!!a.current || b.at.localeCompare(a.at)), now: OwnDevice[] = [], earlier: OwnDevice[] = [];
+  for (const d of all) (d.connected || !now.some((x) => x.label === d.label) ? now : earlier).push(d);
+  return { now, earlier };
 }
 
 /**

@@ -3,6 +3,7 @@
  * base's, in its `chat/`, which git leaves alone and no index reads:
  *
  *   <settings>/rooms/people.json              each person's setting and how far they and their agent have read
+ *   <settings>/rooms/ais.json                 what became of calls of AIs (Q0220, members-store.ts)
  *   <settings>/rooms/general/                 a room
  *   <knowledge base>/chat/rooms/<id>/         a room
  *     room.json        { schemaVersion, id, title, about?, finished?, history: who made, renamed, finished it }
@@ -22,7 +23,8 @@
 import { randomUUID } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { type Actor, ROOM_LIMITS, type RoomAbout, type RoomCallState, type RoomFile } from "@zhinu/core";
+import { type Actor, type AgentAccess, ROOM_LIMITS, type RoomAbout, type RoomCallState, type RoomFile } from "@zhinu/core";
+import { oldAccess, samePerson } from "@zhinu/core/agent-access";
 
 export const ROOMS_SCHEMA_VERSION = 1;
 /**
@@ -33,6 +35,8 @@ export const ROOMS_SCHEMA_VERSION = 1;
 export const LINKED_ROOM_VERSION = 2;
 /** The one share that everybody from Discord has together in a room. */
 const DISCORD_SHARE = "discord";
+/** A room from its first answer of an AI on (Q0220), linked or not. A Qixi from before would take those for the words of a program of somebody who left, so it leaves such a room alone. */
+export const WITH_AI_VERSION = 3;
 /** Threads, in a knowledge base. */
 export const THREADS_DIR = "chat/rooms";
 
@@ -40,11 +44,21 @@ export const THREADS_DIR = "chat/rooms";
 export interface Whom { name: string; person?: string }
 export interface KeptCall extends Whom {
   agent?: true;
+  /** With `agent`: the one program that the words named ("@Ben's Codex"), the others of that person aren't meant. None: whichever of theirs looks first. */
+  program?: { id: string; name: string };
+  /** One of this person's AIs that answer from the server (Q0220), and never with `agent`: its id among the room's AIs, which one it is for them, its name there. */
+  ai?: { id: string; ai: string; name: string };
+  /** Of an agent or an AI: how the words call it. */
+  as?: string[];
   state?: RoomCallState;
   /** Who said yes or no, and when; none: by the person's setting. */
   by?: string;
   at?: string;
-  /** Not named in the words: its own person wrote again soon after its answer (Q0124). A Qixi from before reads it as a call. */
+  /** With a yes of its person: it may change designs for this message, this once (Q0572). Gone with the yes. */
+  design?: true;
+  /** Of an AI's call of its own person's program that isn't made, or one that waited until a rule said No (Q0572): why, for that person. */
+  why?: string;
+  /** Only in messages from before 2026-12-30: not named in the words, its own person wrote again soon after its answer (Q0124). */
   follow?: true;
 }
 export interface KeptMessage {
@@ -52,17 +66,28 @@ export interface KeptMessage {
   at: string;
   by: string;
   person?: string;
-  /** What was connected, for an agent's message. */
+  /** What was connected, for an agent's message: its name, and which of its person's programs it is. */
   program?: string;
+  programId?: string;
+  /** An answer of a person's AI (Q0220): `by` is its name and `person` "ai:" and its id; whose it is, and the message that called it. */
+  ai?: { of: Whom; to: string };
   /** Provenance (D0016): the actor the server gave the connection. */
   actor: Actor;
   text: string;
   files?: RoomFile[];
   helpers?: string[];
   calls?: KeptCall[];
+  /** From a browser that nobody had said is this person's, or by a program whose key was made in one (Q0572). Never because of somebody else's. */
+  fresh?: true;
+  /** Of a program that calls another one of its person's: who else had called it before that, by name (Q0570). */
+  asked?: string[];
+  /** A person's @everyone. */
+  everyone?: true;
   removed?: { at: string; by: string };
+  /** People's reactions, one each. An older Qixi passes over them. */
+  reactions?: (Whom & { emoji: string; at: string })[];
   /** Written in Discord (Q0340): its id there, when it was written and changed, and what each of `files` is there. `person` is then `discord:<their id>`, which no id of this Qixi's list can be. */
-  discord?: { id: string; at: string; edited?: string; files?: string[] };
+  discord?: { id: string; at: string; edited?: string; files?: string[]; /** Whose account it was then, of the people here (Q0380). */ is?: Whom; /** What it answers there: another's words. */ quote?: string };
   /** What Qixi itself says about the link; `discord` is there too. */
   note?: true;
   /** Written here and copied to Discord: the messages it became there. */
@@ -118,6 +143,8 @@ export function alone<T>(dir: string, run: () => T): T {
     rmSync(lock, { force: true });
   }
 }
+/** Nothing an agent or an AI writes makes room here. */
+export class RoomFull extends Error {}
 const BUSY = "Another Qixi over the same folder wrote at the same moment: try again";
 
 export function write(file: string, data: string | Uint8Array): void {
@@ -147,7 +174,7 @@ export class Room {
     if (this.kept && stamp === this.stamp) return this.kept;
     const out: KeptMessage[] = [], byId = new Map<string, KeptMessage>();
     for (const line of stamp ? readFileSync(this.file, "utf8").split("\n") : []) {
-      let x: Partial<Omit<KeptMessage, "sent">> & { set?: string; call?: Whom & { state: RoomCallState; by: string; at: string }; sent?: string | string[]; to?: string[] };
+      let x: Partial<Omit<KeptMessage, "sent">> & { set?: string; call?: Whom & { ai?: string; state: RoomCallState; by: string; at: string }; sent?: string | string[]; to?: string[]; react?: string; who?: Whom; emoji?: string };
       try {
         x = JSON.parse(line);
       } catch {
@@ -155,6 +182,7 @@ export class Room {
       }
       if (!x || typeof x !== "object") continue;
       if (x.set !== undefined) decide(byId.get(x.set), x.call);
+      else if (typeof x.react === "string") react(byId.get(x.react), x.who, x.emoji, x.at);
       else if (typeof x.sent === "string") {
         const m = byId.get(x.sent);
         if (m && Array.isArray(x.to)) m.sent = x.to;
@@ -260,7 +288,7 @@ export class Room {
     const done = new Set<string>();
     while (sum > most) {
       const left = [...of].filter(([who, o]) => o.bytes > 0 && !done.has(who)), agents = left.filter(([, o]) => o.agent);
-      if (!agents.length && lesser(m)) throw new Error("This room is full of what people wrote, and an agent's message doesn't take the place of those: write in another room, or tell your person");
+      if (!agents.length && lesser(m)) throw new RoomFull("This room is full of what people wrote, and an agent's message doesn't take the place of those: write in another room, or tell your person");
       if (!left.length) break;
       const [who, o] = (agents.length ? agents : left).reduce((a, b) => (b[1].bytes > a[1].bytes ? b : a)), had = o.bytes;
       drop(who, ROOM_LIMITS.shareBytes / 4);
@@ -274,18 +302,36 @@ export class Room {
     for (const m of gone) for (const f of m.files ?? []) rmSync(join(this.dir, "files", f.id), { force: true });
   }
 
-  /** `id`: the message's; false: the call is that already. */
-  decide(id: string, call: Whom & { state: RoomCallState; by: string; at: string }): boolean {
-    const c = this.messages().find((x) => x.id === id)?.calls?.find((x) => x.agent && sameWhom(x, call));
-    if (!c || c.state === call.state) return false;
+  /** Just those calls of the message `id` that `which` takes get this answer, and no other one of the same person's. False: none does. */
+  decide(id: string, which: (c: KeptCall) => boolean, to: { state: RoomCallState; by: string; at: string; why?: string; design?: true }): boolean {
+    const hit = (m: KeptMessage | undefined) => (m?.calls ?? []).filter((c) => (c.state !== to.state || c.design !== to.design) && which(c));
+    if (!hit(this.messages().find((x) => x.id === id)).length) return false;
     this.change((all) => {
-      const m = all.find((x) => x.id === id);
-      if (!m) return;
-      decide(m, call);
+      const m = all.find((x) => x.id === id), now = hit(m);
+      if (!m || !now.length) return;
+      // A line about a person's agent is for all of theirs that the message calls, in an older Qixi too: where not all are meant, the message itself is written anew.
+      const lines = new Map<string, object>(), some = now.some((c) => !c.ai && m.calls!.some((x) => x.agent && sameWhom(x, c) && !now.includes(x)));
+      for (const c of now) lines.set(`${whomKey(c)} ${c.ai?.id ?? ""}`, { set: id, call: { name: c.name, ...(c.person !== undefined ? { person: c.person } : {}), ...(c.ai ? { ai: c.ai.id } : {}), ...to } });
+      for (const c of now) set(c, to);
       this.sizes.delete(m);
       // Answers are lines of their own; many of them are put into their messages.
+      if (some || statSync(this.file).size > this.bytes().words + SPARE) this.rewrite(all);
+      else for (const l of lines.values()) this.append(l);
+    });
+    return true;
+  }
+
+  /** `emoji`: undefined takes theirs off. False: it is that already. */
+  react(id: string, who: Whom, emoji: string | undefined, at = new Date().toISOString()): boolean {
+    const has = this.messages().find((x) => x.id === id);
+    if (!has || has.removed || has.reactions?.find((x) => sameWhom(x, who))?.emoji === emoji) return false;
+    this.change((all) => {
+      const m = all.find((x) => x.id === id);
+      if (!m || m.removed) return;
+      react(m, who, emoji, at);
+      this.sizes.delete(m);
       if (statSync(this.file).size > this.bytes().words + SPARE) this.rewrite(all);
-      else this.append({ set: id, call });
+      else this.append({ react: id, who, ...(emoji ? { emoji } : {}), at });
     });
     return true;
   }
@@ -295,7 +341,7 @@ export class Room {
       const m = all.find((x) => x.id === id);
       if (!m) return;
       // Whom it called stays: a thread's title may still have its words (`Rooms.withheld`), and calls are counted.
-      const { text: _t, files: _f, helpers: _h, ...rest } = m;
+      const { text: _t, files: _f, helpers: _h, reactions: _r, ...rest } = m;
       this.rewrite(all.map((x) => (x === m ? { ...rest, text: "", removed: { at: new Date().toISOString(), by } } : x)), [m]);
     });
   }
@@ -329,19 +375,27 @@ export class Room {
     return readFileSync(join(this.dir, "files", id));
   }
 
-  edit(by: string, person: string | undefined, actor: Actor, did: string, to: Partial<Pick<RoomMeta, "title">> & { finished?: boolean }): void {
+  edit(by: string, person: string | undefined, actor: Actor, did: string, to: Partial<Pick<RoomMeta, "title">> & { finished?: boolean }, at = new Date().toISOString()): void {
     alone(this.dir, () => {
-    const { finished, ...rest } = to, [first, ...later] = [...this.meta.history, { at: new Date().toISOString(), by, ...(person ? { person } : {}), actor, did }];
+    const { finished, ...rest } = to, [first, ...later] = [...this.meta.history, { at, by, ...(person ? { person } : {}), actor, did }];
     const next: RoomMeta = { ...this.meta, ...rest, history: [first!, ...later.slice(-HISTORY)] };
     if (finished === true) next.finished = true;
     else if (finished === false) delete next.finished;
     this.save(next);
     });
   }
-  /** From now on it may hold what came from Discord. */
-  linked(by: string, person: string | undefined, actor: Actor, did: string): void {
-    this.meta = { ...this.meta, schemaVersion: LINKED_ROOM_VERSION };
-    this.edit(by, person, actor, did, {});
+  /** From now on it may hold what came from Discord. Its time comes after every message that is there, also if the clock was set back. */
+  linked(by: string, actor: Actor): void {
+    this.meta = { ...this.meta, schemaVersion: Math.max(this.meta.schemaVersion, LINKED_ROOM_VERSION) };
+    this.edit(by, undefined, actor, LINKED, {}, this.nextAt());
+  }
+  /** When the newest link with Discord was made; undefined: never, or that isn't kept any more. A title that somebody gave can't pass for it. */
+  linkedAt(): string | undefined {
+    return this.meta.history.findLast((h) => h.did === LINKED && h.actor?.id === "discord")?.at;
+  }
+  /** From here on it has calls of AIs, and answers of theirs. */
+  withAi(): void {
+    if (this.meta.schemaVersion < WITH_AI_VERSION) alone(this.dir, () => this.save({ ...this.meta, schemaVersion: WITH_AI_VERSION }));
   }
   save(meta = this.meta): void {
     write(join(this.dir, "room.json"), `${JSON.stringify(meta, null, 2)}\n`);
@@ -352,18 +406,31 @@ export class Room {
 const SPARE = 1024 * 1024;
 /** Changes of a thread's title and state that are kept, beside who started it. */
 const HISTORY = 50;
+const LINKED = "linked it with Discord";
 
+/** Whose words they are among the people here: the person whose AI it is, or the writer, also when they wrote with their linked account on Discord (Q0380). */
+export const author = (m: KeptMessage): Whom => m.discord?.is ?? m.ai?.of ?? writer(m);
 /** Who wrote it, or whose agent did. */
 export const writer = (m: KeptMessage): Whom => ({ name: m.by, ...(m.person !== undefined ? { person: m.person } : {}) });
 
-function decide(m: KeptMessage | undefined, call: (Whom & { state: RoomCallState; by: string; at: string }) | undefined): void {
-  const c = m?.calls?.find((x) => x.agent && sameWhom(x, call));
-  if (c && call) Object.assign(c, { state: call.state, by: call.by, at: call.at });
+const meant = (c: KeptCall, call: (Whom & { ai?: string }) | undefined): boolean => (call?.ai === undefined ? !!c.agent && sameWhom(c, call) : c.ai?.id === call.ai);
+function decide(m: KeptMessage | undefined, call: (Whom & { ai?: string; state: RoomCallState; by: string; at: string; why?: string; design?: true }) | undefined): void {
+  if (call) for (const c of m?.calls ?? []) if (meant(c, call)) set(c, call);
+}
+function set(c: KeptCall, { state, by, at, why, design }: { state: RoomCallState; by: string; at: string; why?: string; design?: true }): void {
+  delete c.design;
+  Object.assign(c, { state, by, at, ...(why !== undefined ? { why } : {}), ...(design === true && c.ai && state === "yes" ? { design } : {}) });
+}
+
+function react(m: KeptMessage | undefined, who: Whom | undefined, emoji: string | undefined, at = ""): void {
+  if (!m || m.removed || !who || typeof who.name !== "string") return;
+  const rest = (m.reactions ?? []).filter((x) => !sameWhom(x, who)), next = emoji ? [...rest, { ...who, emoji, at }] : rest;
+  if (next.length) m.reactions = next;
+  else delete m.reactions;
 }
 
 const fold = (s: string) => s.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
-/** By id where there is one: a new person under a removed one's name is somebody else. */
-export const sameWhom = (a: Whom | undefined, b: Whom | undefined): boolean => !!a && !!b && a.person === b.person && (a.person !== undefined || fold(a.name) === fold(b.name));
+export const sameWhom: (a: Whom | undefined, b: Whom | undefined) => boolean = samePerson;
 export const whomKey = (w: Whom): string => w.person ?? `name:${fold(w.name)}`;
 
 /** The rooms of one place: General's folder, or a knowledge base's threads. */
@@ -384,7 +451,7 @@ export class RoomFolder {
       if (have && this.stamps.get(id) === stamp) return have;
       const meta = JSON.parse(readFileSync(join(dir, "room.json"), "utf8")) as RoomMeta;
       // One that a newer Qixi wrote is left alone: written by this one, it might lose something.
-      if (![ROOMS_SCHEMA_VERSION, LINKED_ROOM_VERSION].includes(meta.schemaVersion) || meta.id !== id || typeof meta.title !== "string" || !Array.isArray(meta.history)) return undefined;
+      if (![ROOMS_SCHEMA_VERSION, LINKED_ROOM_VERSION, WITH_AI_VERSION].includes(meta.schemaVersion) || meta.id !== id || typeof meta.title !== "string" || !Array.isArray(meta.history)) return undefined;
       const r = have ?? new Room(dir, meta);
       r.meta = meta;
       this.open.set(id, r);
@@ -435,6 +502,22 @@ export class RoomFolder {
 export interface PersonState {
   name: string;
   whenCalled?: "ask" | "itself" | "off";
+  /** Q0380, optional: for who is only on Discord ("off" if none), who may always, and the person's own account there. An older Qixi leaves them as they are and lets nobody more in. */
+  fromDiscord?: "ask" | "itself" | "off";
+  allow?: Whom[];
+  discord?: { id: string; name: string; at: string };
+  /** Q0220, optional: whom they let call their agent may call their AIs that answer from the server too. Until they say so those answer only them. */
+  chatAis?: true;
+  /** Q0570, optional: their own agents may call each other. An older Qixi leaves it as it is and lets none. */
+  agentsCall?: true;
+  /** Q0572, optional: all of the above as rules (`accessOf` reads those until this is there). With it they are only what comes nearest, for an older Qixi. */
+  access?: AgentAccess;
+  /** Beside `access`: the five as they were written with it. Others there now mean that the person chose again in an older Qixi, which counts. */
+  accessWith?: string;
+  /** Beside `access`: the rows that the person has set since. Until then nobody is shown the names of their AIs with a key by that row, unless `chatAis` had opened them. */
+  accessSaid?: ("here" | "discord")[];
+  /** Q0570, optional: something was written in a room from a browser that nobody has said is theirs, and nothing since from one that is. */
+  fromNew?: true;
   /** By room: the time of the last message read. */
   read: Record<string, string>;
   agentRead: Record<string, string>;
@@ -442,6 +525,23 @@ export interface PersonState {
   told?: string[];
   /** By room, "agent <room>" for their agent's: their oldest messages go or are about to; `true` once they know. */
   makesRoom?: Record<string, boolean>;
+}
+/** The rules, and beside them what an older Qixi reads, which lets in nobody more. */
+export function setAccess(p: PersonState, access: AgentAccess): void {
+  for (const k of BEFORE) delete p[k];
+  Object.assign(p, oldAccess(access), { access });
+  // It would show the names of their AIs with a key, in both places.
+  const said = (k: "here" | "discord") => !!p.accessSaid?.includes(k);
+  if (!said("here") || (access.discord.is !== "off" && !said("discord"))) delete p.chatAis;
+  p.accessWith = before(p);
+}
+const BEFORE = ["whenCalled", "fromDiscord", "allow", "chatAis", "agentsCall"] as const;
+const before = (p: PersonState): string => JSON.stringify(BEFORE.map((k) => p[k] ?? null));
+/** An older Qixi was put back for a while and its person set something there: the rules, which it couldn't show, don't open again what was closed. */
+function newest(p: PersonState): PersonState {
+  if (!p.access || p.accessWith === before(p)) return p;
+  const { access: _a, accessWith: _w, accessSaid: _s, ...rest } = p;
+  return rest;
 }
 export class PeopleState {
   private readonly file: string;
@@ -458,12 +558,28 @@ export class PeopleState {
     if (existsSync(this.file)) {
       const raw = JSON.parse(readFileSync(this.file, "utf8")) as { schemaVersion?: number; people?: Record<string, PersonState> };
       if (raw.schemaVersion !== ROOMS_SCHEMA_VERSION) throw new Error("The rooms' settings were written by another version of Qixi: update Qixi");
-      for (const [k, p] of Object.entries(raw.people ?? {})) m.set(k, { ...p, read: p.read ?? {}, agentRead: p.agentRead ?? {} });
+      for (const [k, p] of Object.entries(raw.people ?? {})) m.set(k, { ...newest(p), read: p.read ?? {}, agentRead: p.agentRead ?? {} });
     }
     return (this.people = m);
   }
   get(w: Whom): Readonly<PersonState> {
     return this.all().get(whomKey(w)) ?? { name: w.name, read: {}, agentRead: {} };
+  }
+  /** Their account is deleted (Q0400): what they read, what they set for their agent, and their account at Discord. */
+  forget(w: Whom): void {
+    const names = (p: PersonState) => !!p.access && [p.access.here, p.access.discord].some((r) => r.rules.some((x) => "who" in x.who && sameWhom(x.who.who, w)));
+    if (this.all().has(whomKey(w)) || [...this.all().values()].some(names)) alone(dirname(this.file), () => {
+      const people = this.all();
+      people.delete(whomKey(w));
+      for (const [k, p] of people) if (names(p)) {
+        const next = structuredClone(p), a = next.access!;
+        for (const r of [a.here, a.discord]) r.rules = r.rules.filter((x) => !("who" in x.who && sameWhom(x.who.who, w)));
+        setAccess(next, a);
+        people.set(k, next);
+      }
+      write(this.file, `${JSON.stringify({ schemaVersion: ROOMS_SCHEMA_VERSION, people: Object.fromEntries(people) }, null, 1)}\n`);
+      this.stamp = stampOf(this.file);
+    });
   }
   set(w: Whom, change: (p: PersonState) => void): void {
     alone(dirname(this.file), () => {
@@ -486,7 +602,7 @@ export function isRoomFile(file: string): boolean {
   }
   let dir = dirname(at);
   if (basename(dir) === "files") dir = dirname(dir);
-  if (basename(dir) === "rooms") return ["people.json", "tasks.json"].includes(basename(at));
+  if (basename(dir) === "rooms") return ["people.json", "tasks.json", "ais.json"].includes(basename(at));
   // The shared task list (Q0125) keeps words from an agent too.
   if (basename(dir) === "tasks" && basename(dirname(dir)) === "chat") return existsSync(join(dir, "list.json"));
   return basename(dirname(dir)) === "rooms" && existsSync(join(dir, "room.json"));

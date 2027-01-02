@@ -23,6 +23,8 @@ export function boxes<T extends { text: string }>(about: (b: T) => string | unde
   };
   return {
     shown: (page: string): B | undefined => shown.get(page),
+    /** Words in a box that isn't on this page: no field shows them. */
+    elsewhere: (page: string | undefined): boolean => [...shown].some(([p, b]) => p !== page && !!b.text.trim()) || [back, sent].some((m) => [...m.values()].some((l) => l.some((b) => !!b.text.trim()))),
     open(page: string, b: B | undefined) {
       const now = shown.get(page);
       if (!b) {

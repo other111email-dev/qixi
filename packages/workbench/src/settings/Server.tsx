@@ -3,6 +3,7 @@
  * sign in: what needs a look, the people and which server AI each may use, the server's AIs with their keys and limits,
  * what runs now, and the machine. Every change is one session command a page makes; agents only read (server_status).
  */
+import { clockTime } from "./clock.ts";
 import { type AccessLevel, type AccessLink, type AccessList, type AccessMe, AI_SPAN_NAMES, AI_SPANS, aiAmount, type AiKeyInfo, type AiLimits, type AiModelInfo, type AiOffered, type AiPersonInfo, type AiState, type AiWhere, kbPrefix, parseAiAmount, type ServerLook, type ServerState } from "@zhinu/core";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { UseBar } from "../chat/AiPicker.tsx";
@@ -22,7 +23,7 @@ const REFRESH_MS = 5000;
 /** Loaded when a link is made. */
 const SignInCode = lazyPanel(() => import("./SignInCode.tsx"), "SignInCode", null);
 const LEVELS: [AccessLevel, string][] = [["editor", "Editor"], ["viewer", "Viewer"], ["owner", "Server admin"]];
-const time = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => clockTime(iso, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 /** When a device was last seen is written once a day. */
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 const since = (iso: string) => {
@@ -107,7 +108,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
 
       <div className="server-head"><h4>People</h4><button type="button" className="primary" onClick={() => setInviting(true)}>Invite someone…</button></div>
       {inviting && <Invite client={client} invites={access.invites} ai={ai} me={me} act={act} allow={allow} close={() => setInviting(false)} toast={toast} />}
-      {access.asking && <Asking asking={access.asking} client={client} act={act} toast={toast} />}
+      {access.asking && <Asking me={access.devices.find((d) => d.current)?.person} asking={access.asking} client={client} act={act} toast={toast} />}
       {access.bringing !== undefined && (
         <div className="chat-actions">
           <button type="button" className={`chip${access.bringing ? " on" : ""}`} aria-pressed={access.bringing} onClick={() => void act(client.call("access.bringing", { on: !access.bringing }))}>People may bring others</button>
@@ -141,7 +142,7 @@ export function ServerSection({ client, me, toast }: { client: SettingsClient; m
               ))}
               {leaving === p.name && (
                 <div className="server-open" role="alertdialog" aria-label={`${nowhere ? "Remove" : "Sign out"} ${p.name}?`}>
-                  {!nowhere && <p><strong>Sign out everywhere:</strong> {p.name} needs a new link to come back. Their server AI and limits stay for then.</p>}
+                  {!nowhere && <p><strong>Sign out everywhere:</strong> {p.name} needs a new link to come back, and the programs they connected need a new key. Their server AI and limits stay for then.</p>}
                   <p><strong>Remove:</strong> {nowhere ? "takes" : "also takes"} {p.name} off this list, with their server AI, limits and a key of theirs kept here, and stops what they have running. Their designs stay; their chats stay on the disk, and nobody opens them here again.</p>
                   <div className="chat-actions">
                     {!nowhere && <button type="button" className="mini" onClick={() => void act(client.call("access.signOutPerson", { person: p.name })).then(() => setLeaving(undefined))}>Sign out everywhere</button>}

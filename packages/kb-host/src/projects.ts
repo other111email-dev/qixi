@@ -1,15 +1,20 @@
 /**
  * Projects on disk (Zhinü D0364, Niulang D0115): finding a project's items, making a new item in a project, and
  * the one-time migration of a knowledge base from `products/<item>/` (kbSchemaVersion 1) to
- * `projects/<project>/<item>/` (kbSchemaVersion 2). The names and the grouping rule are portable, in @zhinu/kb.
+ * `projects/<project>/<item>/` (kbSchemaVersion 2). Since kbSchemaVersion 22 folders are free (Qixi Q0577) and a cell's
+ * ends in `.cell` (Q0578); where the cells are: cell-walk.ts. The names and the grouping rule are portable, in @zhinu/kb.
  */
 import { cpSync, existsSync, inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, statSync, writeFileSync } from "./confined-fs.ts";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
   BACKUPS_DIR,
   KB_BACKUPS_DIR,
   LIBRARIES_DIR,
   CELL_PRODUCTION_DIR,
+  cellFolderOf,
+  cellNameOf,
+  hasCellExt,
+  readCellReadme,
   frontMatterText,
   readProjectReadme,
   KB_CONFIG_PATH,
@@ -26,6 +31,8 @@ import {
   rewriteItemPaths,
   rewriteOwnershipHomes,
 } from "@zhinu/kb";
+import { isCellInside, projectCellDirs } from "./cell-walk.ts";
+import { libraryCellDir } from "./library-folder.ts";
 import { relKey } from "./os-path.ts";
 
 /** The kbSchemaVersion that brought projects (D0364). */
@@ -53,9 +60,6 @@ const subdirs = (p: string) => {
     return [];
   }
 };
-/** A project's cell folders: its subfolders, but not its shared `production/` (Q0005, e10). */
-const cellDirsOf = (p: string) => subdirs(p).filter((n) => n !== CELL_PRODUCTION_DIR);
-
 /**
  * A project's node (Qixi Q0005): its README's front matter (kbSchemaVersion 6), else `_project.json` (before; read
  * for one version).
@@ -89,33 +93,58 @@ export function writeProjectMeta(dir: string, change: Partial<ProjectNode> & Rec
 }
 
 export interface ProjectOnDisk {
-  /** Folder name under projects/. */
+  /** Its folder's name under projects/: a folder with cells in it, at any depth, or one cell that stands there by itself (`blink.cell`, `lone`). */
   folder: string;
   id: string;
   title: string;
   main?: string;
   /** Absolute. */
   dir: string;
-  /** Item folders in it (names), sorted. */
+  /** Its cells' names (their folders' without `.cell`), sorted. */
   items: string[];
+  /** The same cells' folders, relative to the knowledge base, in the same order. */
+  dirs: string[];
+  /** A cell straight under projects/, in no folder (Qixi Q0577): its own entry wherever projects are listed, and nothing can be put in it. */
+  lone?: true;
 }
 
-/** The projects of a knowledge base, by title. Projects without a `_project.json` still count (title = folder). */
+const readCellTitle = (dir: string): string | undefined => {
+  try {
+    const t = readCellReadme(readFileSync(join(dir, "README.md"), "utf8"))?.meta.title;
+    return typeof t === "string" ? t : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * What is straight under projects/, by title (Qixi Q0577): each folder with the cells in it, at any depth, and each cell that
+ * stands there by itself. A folder needs no README (its title is then its name), and one with no cell in it counts too.
+ */
 export function listProjects(kb: string): ProjectOnDisk[] {
-  const root = join(kb, PROJECTS_DIR);
+  const root = join(kb, PROJECTS_DIR), cells = new Map<string, string[]>();
+  for (const d of projectCellDirs(kb, { links: true })) {
+    const top = d.split("/")[1]!;
+    (cells.get(top) ?? cells.set(top, []).get(top)!).push(d);
+  }
   return subdirs(root)
-    .map((folder) => {
-      const dir = join(root, folder);
-      const node = readProjectMeta(dir);
-      return { folder, id: node?.id ?? `project-${folder}`, title: node?.title ?? folder, ...(node?.main ? { main: node.main } : {}), dir, items: cellDirsOf(dir) };
+    .map((folder): ProjectOnDisk => {
+      const dir = join(root, folder), mine = cells.get(folder) ?? [];
+      if (mine[0] === `${PROJECTS_DIR}/${folder}`) {
+        const name = cellNameOf(folder);
+        return { folder, id: `project-${name}`, title: readCellTitle(dir) ?? name, main: name, dir, items: [name], dirs: mine, lone: true };
+      }
+      const node = readProjectMeta(dir), sorted = mine.map((d) => [cellNameOf(d), d] as const).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : 1));
+      return { folder, id: node?.id ?? `project-${folder}`, title: node?.title ?? folder, ...(node?.main ? { main: cellNameOf(node.main) } : {}), dir, items: sorted.map((x) => x[0]), dirs: sorted.map((x) => x[1]) };
     })
     .sort((a, b) => a.title.localeCompare(b.title) || a.folder.localeCompare(b.folder));
 }
 
-/** An item's folder (absolute) by its folder name: in a project, or (not migrated yet) in products/. */
+/** An item's folder (absolute) by its name (its folder's, without `.cell`): in a project, or (not migrated yet) in products/. */
 export function findItemDir(kb: string, name: string): string | undefined {
   if (name === CELL_PRODUCTION_DIR) return undefined;
-  for (const p of subdirs(join(kb, PROJECTS_DIR))) if (isDir(join(kb, PROJECTS_DIR, p, name))) return join(kb, PROJECTS_DIR, p, name);
+  const d = projectCellDirs(kb, { links: true }).find((x) => cellNameOf(x) === name);
+  if (d) return join(kb, d);
   const legacy = join(kb, LEGACY_ITEMS_DIR, name);
   if (isDir(legacy)) return legacy;
   // A designed cell kept in a library (a part's bench beside it, Qixi Q0023, Zhinü D0514): one with a schematic view.
@@ -128,18 +157,21 @@ export function findItemDir(kb: string, name: string): string | undefined {
  */
 export function libraryDesignDir(kb: string, name: string): string | undefined {
   if (!isSafeFolderName(name)) return undefined;
-  for (const l of subdirs(join(kb, LIBRARIES_DIR))) if (isDir(join(kb, LIBRARIES_DIR, l, name, "views", "schematic"))) return join(kb, LIBRARIES_DIR, l, name);
+  for (const l of subdirs(join(kb, LIBRARIES_DIR))) {
+    const d = libraryCellDir(join(kb, LIBRARIES_DIR, l), name);
+    if (isDir(join(d, "views", "schematic"))) return d;
+  }
   return undefined;
 }
 
 /** Whether any library has a folder of this name (a part or a designed cell): a new cell's folder must not take it. */
 export function libraryFolderTaken(kb: string, name: string): boolean {
-  return subdirs(join(kb, LIBRARIES_DIR)).some((l) => existsSync(join(kb, LIBRARIES_DIR, l, name)));
+  return subdirs(join(kb, LIBRARIES_DIR)).some((l) => existsSync(libraryCellDir(join(kb, LIBRARIES_DIR, l), name)));
 }
 
 /**
  * Where a new designed cell goes in a library (Zhinü D0514; batch 33 m1 For Ben 2: "cell.create in a library"):
- * `libraries/<library>/<folder>`, its schematic view's folder made so findItemDir finds it. The library must exist
+ * `libraries/<library>/<folder>.cell`, its schematic view's folder made so findItemDir finds it. The library must exist
  * (its README); the folder must be free in every library and project (folder names were a cell's `my/<folder>` id before Qixi Q0084, and old links still use it).
  */
 export function newLibraryItemPath(kb: string, library: string, folder: string): string {
@@ -148,11 +180,11 @@ export function newLibraryItemPath(kb: string, library: string, folder: string):
   const libs = resolve(kb, LIBRARIES_DIR);
   const lib = join(libs, library);
   if (!isUnder(libs, lib) || !existsSync(join(lib, "README.md"))) throw new Error(`No library ${library} in this knowledge base (create_library makes one)`);
-  const dir = join(lib, folder);
+  const dir = libraryCellDir(lib, folder), rel = `${LIBRARIES_DIR}/${library}/${basename(dir)}`;
   if (!isUnder(lib, dir)) throw new Error(`"${folder}" can't be a cell folder name`);
-  if (existsSync(dir)) throw new Error(`${LIBRARIES_DIR}/${library}/${folder} is taken`);
+  if (existsSync(dir)) throw new Error(`${rel} is taken`);
   mkdirSync(join(dir, "views", "schematic"), { recursive: true });
-  return `${LIBRARIES_DIR}/${library}/${folder}`;
+  return rel;
 }
 
 /**
@@ -163,15 +195,15 @@ export function newLibraryItemPath(kb: string, library: string, folder: string):
  */
 export function itemDirMap(kb: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const p of subdirs(join(kb, PROJECTS_DIR))) for (const i of cellDirsOf(join(kb, PROJECTS_DIR, p))) if (!out.has(i)) out.set(i, join(kb, PROJECTS_DIR, p, i));
+  for (const d of projectCellDirs(kb, { links: true })) if (!out.has(cellNameOf(d))) out.set(cellNameOf(d), join(kb, d));
   for (const i of subdirs(join(kb, LEGACY_ITEMS_DIR))) if (!out.has(i) && i !== CELL_PRODUCTION_DIR) out.set(i, join(kb, LEGACY_ITEMS_DIR, i));
   return out;
 }
 
-/** Every item folder name in the knowledge base (projects, and products/ if not migrated). */
+/** Every item's name in the knowledge base (projects, and products/ if not migrated). */
 export function itemNames(kb: string): Set<string> {
   const out = new Set(subdirs(join(kb, LEGACY_ITEMS_DIR)));
-  for (const p of subdirs(join(kb, PROJECTS_DIR))) for (const i of cellDirsOf(join(kb, PROJECTS_DIR, p))) out.add(i);
+  for (const d of projectCellDirs(kb, { links: true })) out.add(cellNameOf(d));
   return out;
 }
 
@@ -183,39 +215,82 @@ export function projectOfDir(kb: string, dir: string): string | undefined {
 }
 
 /**
- * Where a new item goes, relative to the knowledge base: `projects/<project>/<name>` in the given project, or a
- * new project of that name when it doesn't exist yet (`projects/<project>/<name>`), or a new project of its own
- * (`projects/<name>/<name>`) when none is given; a new project's `README.md` (front matter, Qixi Q0005) is written
- * here, its folder a slug of the name (D0471's rule, e8) and the words kept as its title. Makes the (empty) item
- * folder, so findItemDir finds it.
+ * The folder a cell is in, relative to projects/ (`robot`, `robot/boards`; "" for one straight under it), from its folder or
+ * anything in it (absolute); undefined for one that isn't under projects/.
  */
-export function newItemPath(kb: string, name: string, opts: { project?: string; title?: string; by?: string; onBehalfOf?: string; now?: string } = {}): string {
+export function cellHomeOf(kb: string, dir: string): string | undefined {
+  const rel = relKey(kb, dir);
+  if (!rel.startsWith(`${PROJECTS_DIR}/`)) return undefined;
+  const parts = rel.split("/"), ext = parts.findIndex(hasCellExt);
+  let at = ext > 0 ? ext : undefined;
+  for (let i = 2; at === undefined && i <= parts.length; i++) if (isCellInside(join(kb, ...parts.slice(0, i)))) at = i - 1;
+  return parts.slice(1, at ?? 2).join("/");
+}
+
+/** A folder under projects/ that a cell can go in, from what was asked: `robot`, `robot/boards`, or `.` for straight under projects/. Undefined: it can't be one. */
+export function projectFolderParts(asked: string): string[] | undefined {
+  const t = asked.trim();
+  if (t === ".") return [];
+  const parts = t.split("/");
+  return parts.every((p) => isSafeFolderName(p) && !hasCellExt(p)) ? parts : undefined;
+}
+
+/**
+ * The folder under projects/ a name asked for means (Qixi Q0577), relative to projects/ ("" for straight under it): the one
+ * that is there, else a new one, each of its new parts a slug (D0471's rule, e8). Refuses a cell: a cell never holds a cell.
+ */
+export function projectFolderFor(kb: string, asked: string): { folder: string; there: boolean } {
+  const parts = projectFolderParts(asked);
+  if (!parts) throw new Error(`"${asked}" can't be a project folder name (${hasCellExt(asked.trim()) ? "it is a cell, and a cell can't hold another" : "no folder of it empty, hidden, or starting with _"})`);
+  let at = "", there = true;
+  for (const p of parts) {
+    const as: string = there && isDir(join(kb, PROJECTS_DIR, at, p)) ? p : folderSlug(p);
+    there = there && isDir(join(kb, PROJECTS_DIR, at, as));
+    at = at ? `${at}/${as}` : as;
+    if (there && projectCellDirs(kb, { links: true }).includes(`${PROJECTS_DIR}/${at}`)) throw new Error(`${PROJECTS_DIR}/${at} is a cell, and a cell can't hold another`);
+  }
+  return { folder: at, there };
+}
+
+/**
+ * Where a new item goes, relative to the knowledge base (Qixi Q0577): in the folder given (`project`: `robot`, or
+ * `robot/boards`), made when it isn't there yet; straight under projects/ when none is given (`projects/<name>.cell`), or,
+ * with `group`, in a new folder of its own name, for a cell made of others that will stand beside it. The README a new
+ * folder gets (front matter, Qixi Q0005) keeps the words of its title and who made it. Makes the (empty) item folder, so
+ * findItemDir finds it.
+ */
+export function newItemPath(kb: string, name: string, opts: { project?: string; group?: boolean; title?: string; by?: string; onBehalfOf?: string; now?: string } = {}): string {
   // Names checked before anything is made (batch 32 review, Y finding 1: `project: "../../outside"` made folders
   // outside the knowledge base, because the existing-project branch ran before the check).
   if (!isSafeFolderName(name, true)) throw new Error(`"${name}" can't be a cell folder name (no slashes, and not starting with .)`);
   const asked = opts.project?.trim();
-  if (opts.project !== undefined && (!asked || !isSafeFolderName(asked))) throw new Error(`"${opts.project}" can't be a project folder name (no slashes, and not starting with . or _)`);
+  if (opts.project !== undefined && !projectFolderParts(opts.project)) throw new Error(`"${opts.project}" can't be a project folder name (no folder of it empty, hidden, a cell's, or starting with _)`);
   const projects = resolve(kb, PROJECTS_DIR);
-  if (asked && isDir(join(projects, asked))) {
-    const dir = join(projects, asked, name);
-    if (!isUnder(projects, dir)) throw new Error(`"${asked}" is not a project folder in this knowledge base`);
+  const made = (folder: string): string => {
+    const dir = join(projects, folder, cellFolderOf(name));
+    if (!isUnder(projects, dir)) throw new Error(`"${folder}" is not a project folder in this knowledge base`);
     mkdirSync(dir, { recursive: true });
-    return `${PROJECTS_DIR}/${asked}/${name}`;
+    return relKey(kb, dir);
+  };
+  if (!asked && !opts.group) return made("");
+  let folder: string, there = false;
+  if (asked) ({ folder, there } = projectFolderFor(kb, asked));
+  else {
+    const base = folderSlug(name);
+    folder = base;
+    for (let n = 2; existsSync(join(projects, folder)); n++) folder = `${base}-${n}`;
   }
-  // A project named that doesn't exist yet is made under that name (batch 17 item 17: `project: "scissor-test"`
-  // put the part in a project named after it); without one, a project of its own named after the item.
-  const base = folderSlug(asked ?? name);
-  let folder = base;
-  if (!asked) for (let n = 2; existsSync(join(kb, PROJECTS_DIR, folder)); n++) folder = `${base}-${n}`;
-  const dir = join(kb, PROJECTS_DIR, folder);
-  if (!isUnder(projects, join(dir, name))) throw new Error(`"${folder}" is not a project folder in this knowledge base`);
-  mkdirSync(dir, { recursive: true });
-  if (!readProjectMeta(dir)) {
-    const node = projectNode(folder, asked ?? (opts.title?.trim() || name), name, opts.by ?? "zhinu", opts.now ?? new Date().toISOString(), asked ? "made for its first item, by the name asked for" : "made with its first item", opts.onBehalfOf);
-    writeFileSync(join(dir, "README.md"), frontMatterText({ ...node, schemaVersion: 2 }, `# ${node.title}\n`));
+  if (!there && folder) {
+    const dir = join(projects, folder);
+    if (!isUnder(projects, dir)) throw new Error(`"${folder}" is not a project folder in this knowledge base`);
+    mkdirSync(dir, { recursive: true });
+    // Only the folder straight under projects/ is a project, with a README; those in it are plain folders.
+    if (!folder.includes("/") && !readProjectMeta(dir)) {
+      const node = projectNode(folder, asked ?? (opts.title?.trim() || name), name, opts.by ?? "zhinu", opts.now ?? new Date().toISOString(), asked ? "made for its first item, by the name asked for" : "made with its first item", opts.onBehalfOf);
+      writeFileSync(join(dir, "README.md"), frontMatterText({ ...node, schemaVersion: 2 }, `# ${node.title}\n`));
+    }
   }
-  mkdirSync(join(dir, name), { recursive: true });
-  return `${PROJECTS_DIR}/${folder}/${name}`;
+  return made(folder);
 }
 
 /** A single folder name: no slashes, not `.`/`..`, not hidden, and (unless `underscore`) not `_`-led (`_kb` is the knowledge base's own). */

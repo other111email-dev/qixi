@@ -38,7 +38,7 @@ beforeEach(async () => {
   id = `pull-${++n}`;
   a = await connect();
   expect((await a.call("cell.create", { name: id, project: "p" })).designId).toBe(id);
-  cell = `projects/p/${id}`;
+  cell = `projects/p/${id}.cell`;
   root = (await state()).project.rootFile;
   await label(a, "FIRST");
   await until(() => disk().includes("FIRST"));
@@ -188,7 +188,7 @@ it("only a KiCad copy or a simulation text changed: seen too, never written over
   root = (await state()).project.rootFile;
   await label(a, "KEEP");
   await until(async () => (await state()).designId === "opamp_units");
-  cell = "projects/opamp_units/opamp_units";
+  cell = "projects/opamp_units.cell";
   await until(() => disk().includes("KEEP"));
   await wait(400);
   notes.length = 0;
@@ -211,7 +211,7 @@ it("Qixi's own writes don't count: edits, undo, a cell moved, a KiCad file cut l
   await wait(1200);
   await a.call("cell.move", { cell: id, project: "moved" } as never);
   await label(a, "MOVED");
-  await until(() => disk(`projects/moved/${id}`).includes("MOVED"));
+  await until(() => disk(`projects/moved/${id}.cell`).includes("MOVED"));
   await wait(600);
   expect([notes, said]).toEqual([[], []]);
   await a.call("cell.open", { id: "fixture/rc_filter" });
@@ -219,7 +219,7 @@ it("Qixi's own writes don't count: edits, undo, a cell moved, a KiCad file cut l
   notes.length = 0;
   await wait(600);
   await label(a, "LOOSE");
-  await until(() => disk("projects/rc_filter/rc_filter").includes("LOOSE"));
+  await until(() => disk("projects/rc_filter.cell").includes("LOOSE"));
   await wait(600);
   expect([notes, said]).toEqual([[], []]);
 }, 30_000);
@@ -228,7 +228,7 @@ it("a KiCad file open with nothing changed goes on in the cell a pull brings fro
   const b = await connect("Mei");
   const bring = (file: string, to: string) => {
     mkdirSync(at("projects/came"), { recursive: true });
-    const dir = at(`projects/came/${to}`);
+    const dir = at(`projects/came/${to}.cell`);
     cpSync(at(cell), dir, { recursive: true });
     const readme = join(dir, "README.md");
     writeFileSync(readme, readFileSync(readme, "utf8").replace(`id: ${id}`, `id: ${to}\nimportedFrom: ${JSON.stringify({ id: file })}`));
@@ -245,10 +245,10 @@ it("a KiCad file open with nothing changed goes on in the cell a pull brings fro
   await b.call("cell.open", { id: "fixture/rc_filter" });
   await label(b, "CHANGED");
   bring("fixture/rc_filter", "rc_came");
-  await until(() => disk("projects/rc_filter/rc_filter").includes("CHANGED"));
+  await until(() => disk("projects/rc_filter.cell").includes("CHANGED"));
   await wait(600);
   expect([(await state(b)).designId, await shown("CHANGED", b), await shown("FIRST", b)]).toEqual(["rc_filter", true, false]);
-  expect(disk("projects/came/rc_came")).toBe(disk());
+  expect(disk("projects/came/rc_came.cell")).toBe(disk());
 });
 
 it("a call that began before the cell was read again: its change is kept", async () => {

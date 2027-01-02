@@ -5,6 +5,7 @@
  * touches; Ctrl+Shift takes away; Esc clears; middle-drag pans; the explorer deletes exports to the trash and
  * the Trash dialog restores them. Written in daytime (no Playwright then); the coordinator runs it.
  */
+import { openFolders } from "./cell-row.ts";
 import { byCell, cellIdRe } from "./cell-id.ts";
 import { expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
@@ -183,6 +184,10 @@ test("the explorer deletes a design's exports to the trash, and the Trash dialog
   await page.locator('[data-files-tab="files"]').click();
   // rc_filter's own exports: with the knowledge base the only root (D0448), other designs' folders (and their exports) show too.
   const design = page.locator(".explorer div:has(> .tree-dir.tree-revealed)").first();
+  // The cell's row is shown, its files only once its arrow is opened (Qixi Q0578).
+  const files = design.locator(".tree-arrow").first();
+  if ((await files.getAttribute("aria-expanded")) !== "true") await files.click();
+  await openFolders(design, "views", "schematic", "derived");
   const dir = design.locator(".tree-dir", { hasText: /^▸ exports$|^▾ exports$/ }).first();
   await expect(dir).toBeVisible({ timeout: 15_000 });
   await dir.click({ button: "right" });

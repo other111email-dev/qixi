@@ -1,10 +1,10 @@
 /** What a project file would write here (Qixi Q0063): each cell, library part and technology against what is here. Writes nothing here. */
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { type CopyChoice, type CopyItem, type CopyPlan, type CopyState, parseCellInk, simFileRisks } from "@zhinu/core";
-import { CHAT_DIR, CHAT_INK_DIR, extractFile, isIgnored, MODEL_FILE_RE, TECHNOLOGIES_DIR } from "@zhinu/kb";
+import { cellFolderOf, CHAT_DIR, CHAT_INK_DIR, extractFile, isIgnored, MODEL_FILE_RE, TECHNOLOGIES_DIR } from "@zhinu/kb";
 import { type CellEntry, cellIndex, invalidateCellIndex, isInside, listProjects, rewritePaths } from "@zhinu/kb-host";
 import { checkEditorParams } from "../access/methods.ts";
 import { isChatId, readIndex } from "../chat-folder.ts";
@@ -44,6 +44,7 @@ const PAST = /(^|\/)(history|releases|runs|scratch)\//;
 /** Rename a folder in the unpacked file, and the paths its files say (never its history: that stays as written). */
 export async function renameStaged(kb: string, from: string, to: string): Promise<void> {
   if (from === to) return;
+  await mkdir(dirname(join(kb, to)), { recursive: true });
   await rename(join(kb, from), join(kb, to));
   const w = await walk(kb);
   for (const f of w.files) {
@@ -207,10 +208,11 @@ export async function planProject(kb: string, un: Unpacked, o: { id: string; sto
   const there = listProjects(un.kb), first = there.find((p) => p.id === un.manifest.project.id) ?? there.find((p) => p.folder === un.manifest.project.folder) ?? there[0];
   if (!first || there.length !== 1) return refuseFile("there is no single project in it");
   // The same project here (by its id, whatever its folder is called), else a free folder name.
-  const mine = listProjects(kb), same = mine.find((p) => p.id === first.id);
-  const folder = same?.folder ?? free(first.folder, (n) => mine.some((p) => sameName(p.folder) === sameName(n)) || existsSync(join(kb, "projects", n)));
+  // A cell that stands by itself under projects/ (Qixi Q0577) is taken in as one: no folder is made for it.
+  const mine = listProjects(kb), lone = !!first.lone, same = mine.find((p) => p.id === first.id && !!p.lone === lone);
+  let folder = lone ? first.folder : same?.folder ?? free(first.folder, (n) => mine.some((p) => sameName(p.folder) === sameName(n)) || existsSync(join(kb, "projects", n)));
   await renameStaged(un.kb, `projects/${first.folder}`, `projects/${folder}`);
-  const top = `projects/${folder}`;
+  const top = lone ? "projects" : `projects/${folder}`;
   staysInside(kb, top);
 
   const here = cellIndex(kb), staged: Staged[] = [], stamp: unknown[] = [], warnings = [...un.warnings];
@@ -250,9 +252,9 @@ export async function planProject(kb: string, un: Unpacked, o: { id: string; sto
 
   // The project's cells, by id.
   for (const c0 of cellIndex(un.kb).filter((c) => c.top === "projects")) {
-    const have = here.find((h) => h.id === c0.id), inProject = have && have.top === "projects" && have.home === folder;
+    const have = here.find((h) => h.id === c0.id), inProject = have && have.top === "projects" && (lone ? have.dir === `projects/${have.home}` : have.home === folder);
     let c = c0;
-    if (inProject && have.folder !== c0.folder && !existsSync(join(un.kb, top, have.folder))) {
+    if (inProject && have.dir !== c0.dir && !existsSync(join(un.kb, have.dir))) {
       // The same cell under another folder name here: compared, and taken in, under the name here.
       await renameStaged(un.kb, c0.dir, have.dir);
       c = { ...c0, dir: have.dir, folder: have.folder };
@@ -261,8 +263,9 @@ export async function planProject(kb: string, un: Unpacked, o: { id: string; sto
     const name = inProject ? c.folder : free(c.folder, (n) => (n === c.folder ? nameTaken(kb, n) || here.some((h) => sameName(h.folder) === sameName(n)) : taken(n)));
     const title = plainWords(c.title) || c.folder;
     warnings.push(...(await reach(un.kb, c.dir, title)));
+    if (lone) folder = have ? have.home : name === c.folder ? c.home : cellFolderOf(name);
     await add({
-      kind: "cell", key: `cell:${c.id}`, title, from: c.dir, cell: c, path: have ? have.dir : `${top}/${name}`,
+      kind: "cell", key: `cell:${c.id}`, title, from: c.dir, cell: c, path: have ? have.dir : name === c.folder ? c.dir : `${dirname(c.dir)}/${cellFolderOf(name)}`,
       ...(inProject ? { here: have.dir } : have ? { elsewhere: have.dir } : {}),
       ...(have ? { otherName: free(`${c.folder}-2`, taken) } : name !== c.folder ? { note: `Another cell here is called ${c.folder}, so this one becomes ${name}` } : {}),
     });
@@ -270,7 +273,7 @@ export async function planProject(kb: string, un: Unpacked, o: { id: string; sto
 
   // The project's own page and loose files.
   const cells = cellIndex(un.kb).filter((c) => c.top === "projects").map((c) => c.dir), cellsHere = here.filter((c) => c.home === folder && c.top === "projects").map((c) => sameName(c.dir));
-  const loose = (await walk(un.kb, top)).files.map((f) => f.path).filter((p) => !cells.some((d) => p.startsWith(`${d}/`)));
+  const loose = lone ? [] : (await walk(un.kb, top)).files.map((f) => f.path).filter((p) => !cells.some((d) => p.startsWith(`${d}/`)));
   // A loose folder with a cell's name here would add files to that cell without saying so.
   const ok = loose.filter((p) => !cellsHere.some((d) => sameName(p).startsWith(`${d}/`)));
   if (ok.length < loose.length) warnings.push(`${loose.length - ok.length} loose files are left out: their folder is a cell here`);

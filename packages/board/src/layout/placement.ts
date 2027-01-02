@@ -33,7 +33,8 @@
 import { z } from "zod";
 import { applyLayoutCommand, type LayoutCommand, type LayoutProvenance } from "./commands.ts";
 import { followCommands, followingTracks, followSummary } from "./drag.ts";
-import type { RuleSet } from "./rules.ts";
+import { resolveRules, type RuleSet } from "./rules.ts";
+import { syncTeardrops } from "./teardrops.ts";
 import { instanceXform, kiround, rotateExact } from "./geometry.ts";
 import { blockCannotFlip, blockOf, expandBlocks } from "./blocks.ts";
 import { flippedFootprint, flipPlaced } from "./flip.ts";
@@ -381,14 +382,25 @@ export function misplacedLabels(db: Layout, names?: string[]): { name: string; i
  * Apply placement ops in order; throws (nothing changed) if any one doesn't fit: a missing name, a
  * locked instance (unless `force`), a flip on an IC. The result's `inverse` undoes them all.
  */
-export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenance, opts: { force?: boolean; /** The project's rules for a drag's clearance check (default: the layout's own, resolveRules). */ rules?: RuleSet } = {}): PlaceResult {
-  let db = db0;
+export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenance, opts: { force?: boolean; /** The design check's rules, for a drag's clearance check and for teardrops made again (default: the layout's own, resolveRules); a function is asked only when they are needed. */ rules?: RuleSet | ((db: Layout) => RuleSet) } = {}): PlaceResult {
+  let db = db0, known: RuleSet | undefined;
+  const rules = (): RuleSet => (known ??= typeof opts.rules === "function" ? opts.rules(db) : (opts.rules ?? resolveRules(db)));
   const commands: LayoutCommand[] = [], inverse: LayoutCommand[] = [], text: string[] = [], shapeIds: string[] = [];
+  // Teardrops and stitching vias come by the hundred: told as one line each (D0551).
+  const many = { dropsOn: 0, dropsOff: 0, viasOn: 0, viasOff: 0 };
+  const tallied = (c: LayoutCommand): boolean => {
+    const cell = "cell" in c && typeof c.cell === "string" ? db.cells.find((x) => x.name === c.cell) : undefined;
+    if (c.op === "add_zone" && c.zone.teardrop) return !!++many.dropsOn;
+    if (c.op === "remove_zone" && cell?.zones?.[c.index]?.teardrop) return !!++many.dropsOff;
+    if (c.op === "add_vias") return (many.viasOn += c.vias.length), true;
+    if (c.op === "remove_vias") return (many.viasOff += c.indices.length), true;
+    return false;
+  };
   const run = (c: LayoutCommand) => {
     const r = applyLayoutCommand(db, c, prov);
     db = r.db;
     commands.push(c);
-    inverse.unshift(r.inverse);
+    inverse.push(r.inverse);
     if (r.shapeId) shapeIds.push(r.shapeId);
   };
   const cellOf = (name?: string): Cell => {
@@ -433,13 +445,17 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
     }
     if (op.op === "command") {
       const before = db.technology;
-      run(op.command);
+      // A zone set whole is the one with its id (a teardrop taken off in between moves the places in the list, D0551).
+      const c = op.command;
+      const at = c.op === "set_zone" && c.zone.id ? (cellOf(c.cell).zones ?? []).findIndex((x) => x.id === c.zone.id) : -1;
+      const quiet = tallied(c);
+      run(c.op === "set_zone" && at >= 0 ? { ...c, index: at } : c);
       if (op.command.op === "set_technology") {
         const cu = (t: typeof before) => t.layers.filter((l) => l.role === "conductor").length;
         const added = db.technology.layers.filter((l) => l.role === "conductor" && !before.layers.some((x) => x.id === l.id)).map((l) => l.id);
         const removed = before.layers.filter((l) => l.role === "conductor" && !db.technology.layers.some((x) => x.id === l.id)).map((l) => l.id);
         text.push(`Technology ${before.name} → ${db.technology.name} (${cu(before)} → ${cu(db.technology)} copper layers${added.length ? `; added ${added.join(", ")}, empty` : ""}${removed.length ? `; removed ${removed.join(", ")}` : ""}).`);
-      } else text.push(`Did ${op.command.op}.`);
+      } else if (!quiet) text.push(`Did ${op.command.op}.`);
       continue;
     }
     const cell = cellOf(op.cell);
@@ -459,7 +475,7 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
         const list = op.names.map((n) => inst(cell, n));
         // Tracks are the top cell's: work them out on the pads where they are now, then move the parts.
         // The reshaped pieces are checked for clearance (s5): a breach goes in the history line, the drop goes through.
-        const follow = cname === db.top ? followingTracks(db, op.names, op.by, shapeMoved, opts.rules) : [];
+        const follow = cname === db.top ? followingTracks(db, op.names, op.by, shapeMoved, opts.rules ? rules() : undefined) : [];
         for (const i of list) run({ op: "move_instance", cell: cname, name: i.name, at: { x: i.at.x + op.by.x, y: i.at.y + op.by.y } });
         for (const c of followCommands(cname, follow)) run(c);
         const { bent, whole, gone, clashes } = followSummary(follow);
@@ -680,7 +696,16 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
         break;
     }
   }
-  return { db, commands, inverse, text, shapeIds };
+  const list = (on: number, off: number, what: string) => {
+    if (on || off) text.push(`${what}: ${[on ? `${on} put on` : "", off ? `${off} taken off` : ""].filter(Boolean).join(", ")}.`);
+  };
+  list(many.dropsOn, many.dropsOff, "Teardrops");
+  list(many.viasOn, many.viasOff, "Stitching vias");
+  // Teardrops follow what they sit on (D0551), in this same step.
+  const synced = syncTeardrops(db0, db, () => ((known = undefined), rules()));
+  for (const c of synced.ops) run(c);
+  if (synced.text) text.push(synced.text);
+  return { db, commands, inverse: inverse.reverse(), text, shapeIds };
 }
 
 /** Undo or redo a batch: apply its commands in order (they're checked again). */
@@ -690,9 +715,9 @@ export function applyCommands(db0: Layout, commands: LayoutCommand[], prov: Layo
   for (const c of commands) {
     const r = applyLayoutCommand(db, c, prov);
     db = r.db;
-    inverse.unshift(r.inverse);
+    inverse.push(r.inverse);
   }
-  return { db, inverse };
+  return { db, inverse: inverse.reverse() };
 }
 
 export function moveGeom(g: Geom, t: (p: NmPoint) => NmPoint): Geom {

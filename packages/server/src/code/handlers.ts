@@ -85,8 +85,6 @@ const TOOLS = {
   esp32: { find: findEsp32Toolchain, name: "compiler for the ESP32", it: "it" },
 } as const;
 type ToolsFor = keyof typeof TOOLS;
-/** A server's install brings the Uno's and the Pico's compilers (Q0113), not the ESP32's. */
-const NOT_YET = "Qixi can't add it to a server yet";
 
 /**
  * Why somebody who isn't the owner can't build here, in words for them: building is the owner's (access/methods.ts), and
@@ -97,7 +95,7 @@ export function visitorSays(o: { server: boolean; fence: boolean; tools: boolean
   const here = o.server ? "this server" : "this Qixi", This = o.server ? "This server" : "This Qixi";
   const missing = o.fence && !o.tools;
   const why = !o.fence ? `Programs can't be built on ${here} as it is set up. Its owner can change that`
-    : missing ? `${This} has no ${TOOLS[o.chip].name}, so programs can't be built here. ${o.server && o.chip === "esp32" ? NOT_YET : `Its owner can add ${TOOLS[o.chip].it}`}`
+    : missing ? `${This} has no ${TOOLS[o.chip].name}, so programs can't be built here. Its owner can add ${TOOLS[o.chip].it}`
     : `Only the server admin can build programs. Ask them to open this cell and press Build`;
   if (!unbuilt) return why;
   return `${why}${missing && unbuilt.servo ? "; this program also needs Arduino's Servo library" : ""}. The example Knob dimmer comes built and plays here right away`;
@@ -495,7 +493,7 @@ export class CodeHost {
     if (this.env.signIn() && !fenced()) return NO_FENCE;
     const kind = TOOLS[chipOf(target)], t = await kind.find();
     if (typeof t !== "string" || !this.env.signIn()) return t;
-    return `This server has no ${kind.name}, so programs can't be built here.${chipOf(target) === "esp32" ? ` ${NOT_YET}` : ` Whoever runs the server adds ${kind.it} with one line in its terminal: sudo qixi-server arduino`}`;
+    return `This server has no ${kind.name}, so programs can't be built here. Whoever runs the server adds ${kind.it} with one line in its terminal: sudo qixi-server arduino${chipOf(target) === "esp32" ? " --esp32" : ""}`;
   }
 
   private async build(name: string, actor: Actor, why?: string): Promise<CodeProgram> {

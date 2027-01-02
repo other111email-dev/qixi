@@ -7,9 +7,11 @@
  */
 import { createServer, type Server } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
+import { showCellFiles } from "../cell-row.ts";
 import { type Actor, connectSession } from "@zhinu/core";
 import { openFilesWindow, showWorkspace } from "./workspace.ts";
 import { HAS_ECC83_BOARD, NO_ECC83_BOARD } from "../standalone.ts";
+import { ask } from "../ask.ts";
 
 const PORT = Number(process.env.NIULANG_E2E_PORT ?? 5203);
 const RPC = `ws://localhost:${PORT}/rpc`;
@@ -90,7 +92,7 @@ test("Niulang chat: /fit with no model, then a scripted model answers fit and P5
     await form.getByPlaceholder("http://localhost:11434/v1").fill(model.url);
     await form.getByRole("button", { name: "Save" }).click();
     await expect(chat.locator(".chat-model")).toHaveText("scripted"); // the model sits under the box (D0444)
-    await box.fill("does the board fit, and what's on the other side of P5?");
+    await box.fill(ask("does the board fit, and what's on the other side of P5?"));
     await box.press("Enter");
     const answer = chat.locator(".msg-ai").last();
     await expect(answer).toContainText("From the tools:", { timeout: 30_000 });
@@ -116,15 +118,16 @@ test("Niulang explorer: the bad enclosure's 3d.jsonl as Preview and as text, its
   await page.goto("/");
   await openFilesWindow(page); // not open at first (batch 25 L9)
   await page.getByRole("tab", { name: "Files" }).click(); // "Files", as in Zhinü (batch 10, Niulang D0020)
-  await page.locator('.nl-explorer button[title="projects/ecc83-pp/ecc83-enclosure-bad/views/3d/3d.jsonl"]').click();
-  const file = page.locator('[data-testid="file"][data-path="projects/ecc83-pp/ecc83-enclosure-bad/views/3d/3d.jsonl"]');
+  await showCellFiles(page.locator(".nl-explorer"), "ecc83-enclosure-bad"); // a cell starts closed (Qixi Q0578)
+  await page.locator('.nl-explorer button[title="projects/ecc83-pp/ecc83-enclosure-bad.cell/views/3d/3d.jsonl"]').click();
+  const file = page.locator('[data-testid="file"][data-path="projects/ecc83-pp/ecc83-enclosure-bad.cell/views/3d/3d.jsonl"]');
   await expect(file).toContainText("read-only");
   // A .jsonl opens as its readable Preview (batch 31 f9, Q0017); Source shows its lines (Niulang keeps the choice per tab).
   await expect(file.locator(".nl-md")).toBeVisible();
   await file.getByRole("button", { name: "Source", exact: true }).click();
   await expect(file.locator(".nl-pre")).toContainText('"Standoff 2"');
   await shot(page, "explorer-refs-json-light");
-  await page.locator('.nl-explorer button[title="projects/ecc83-pp/ecc83-enclosure-bad/views/3d/imported/base.step"]').click();
+  await page.locator('.nl-explorer button[title="projects/ecc83-pp/ecc83-enclosure-bad.cell/views/3d/imported/base.step"]').click();
   await expect(page.getByTestId("cell-pill")).toContainText("ECC83 enclosure (bad)"); // the 3D window's cell pill (batch 26 d14)
   await loaded(page);
   // "Named by you" is in the 3D window's feature pane (batch 25 L9).
@@ -291,7 +294,7 @@ test("Niulang talk while drawing: releasing the talk key sends the words, the ch
 
     // Talking again with nothing new drawn: the words alone (the arrow went already).
     await page.evaluate(() => (window as unknown as { qixiTalkTest: { start(): Promise<void>; release(t: string): Promise<void> } }).qixiTalkTest.start().then(() => (window as unknown as { qixiTalkTest: { release(t: string): Promise<void> } }).qixiTalkTest.release("and deeper")));
-    await expect(chat.locator(".msg-user").last()).toHaveText("🎤 and deeper");
+    await expect(chat.locator(".msg-user .said-words").last()).toHaveText("@scripted 🎤 and deeper");
     await page.getByRole("button", { name: "Done" }).click();
   } finally {
     await c.call("chat.reset", {}).catch(() => undefined);

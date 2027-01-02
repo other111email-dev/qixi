@@ -2,6 +2,7 @@
  * scripts/server-setup.sh (Q0059) rehearsed in a throwaway folder (--rehearse): nothing outside it is written, nothing
  * of the system is run. The "source" is a stand-in whose build is a stand-in `pnpm`; its data files are Qixi's own.
  */
+import { FOR_NEWER } from "../../../packages/server/src/safety/kept.ts";
 import { FRONT_FILES } from "./front/own-settings.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -9,6 +10,8 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { writeZip, type ZipEntry } from "../../../packages/server/src/zip.ts";
+import { LEAVE_DAYS } from "@zhinu/core";
 import { REPO } from "./qixi-server.ts";
 
 const SCRIPT = join(REPO, "scripts/server-setup.sh");
@@ -387,6 +390,45 @@ describe.skipIf(process.platform !== "linux")("the server's setup script, rehear
     file(at("bad.tar.gz"), "no");
     expect(run("restore", at("bad.tar.gz")).out).toMatch(/damaged/);
     expect(readFileSync(note, "utf8")).toBe("first");
+  });
+
+  /** Who asked for their account to be deleted (Q0400): one is just being taken away, the others wait. */
+  const leaving = at("var/lib/qixi/config/leaving.json"), SOON = "2026-01-02T00:00:00.000Z";
+  const waits = (id: string, more = {}) => ({ id, name: id, at: "2025-12-26T00:00:00.000Z", until: SOON, seen: SOON, done: [], ...more });
+  const asked = () => file(leaving, JSON.stringify({ schemaVersion: 1, leaving: [waits("mei", { wait: "2026-01-03T00:00:00.000Z" }), waits("ann"), waits("gus", { gone: true, done: ["shared"] })] }), 0o600);
+  const all7 = (from: number) => {
+    const f = JSON.parse(readFileSync(leaving, "utf8")) as { schemaVersion: number; leaving: { id: string; until: string; seen: string }[] }, [mei, ann, gus] = f.leaving;
+    expect([f.schemaVersion, f.leaving.length, gus]).toEqual([1, 3, waits("gus", { gone: true, done: ["shared"] })]);
+    for (const [l, id] of [[mei!, "mei"], [ann!, "ann"]] as const) {
+      expect(l).toEqual(waits(id, { until: l.until, seen: l.seen }));
+      expect(Date.parse(l.until) - Date.parse(l.seen)).toBe(LEAVE_DAYS * 86_400_000);
+      expect(Date.parse(l.seen)).toBeGreaterThanOrEqual(from);
+    }
+    expect(statSync(leaving).mode & 0o777).toBe(0o600);
+  };
+
+  it("a backup from somebody's days before their account is deleted gives them all of those again, before Qixi starts; designs alone change none (Q0400)", async () => {
+    const pack = (name: string, ...what: string[]) => (expect(spawnSync("tar", ["-C", at("var/lib/qixi"), "-czf", join(tmp, name), ...what]).status).toBe(0), join(tmp, name));
+    asked();
+    const whole = pack("waits.tar.gz", "kb", "config"), designs = pack("waits-designs.tar.gz", "kb");
+    file(leaving, '{"schemaVersion": 1, "leaving": []}'); // both kept theirs since
+    const from = Date.now(), r = run("restore", whole);
+    expect([r.code, r.out]).toEqual([0, expect.stringMatching(/2 account\(s\) waited to be deleted when that backup was made[^\n]*each has 7 days from now again/)]);
+    all7(from);
+    asked();
+    await second();
+    expect(run("restore", designs).out).not.toMatch(/waited to be deleted/);
+    expect(readFileSync(leaving, "utf8")).toContain(SOON);
+    // Where giving the days again fails, Qixi stays stopped: only after it does the way out start it.
+    expect(readFileSync(SCRIPT, "utf8")).toMatch(/days_again; fi[^\n]*\n  trap 'drop_unfinished; start' EXIT\n/);
+    // One that can't be read, and one that would never end: nobody's is deleted by it, and it is kept.
+    file(leaving, "{");
+    const broken = pack("broken.tar.gz", "kb", "config");
+    unlinkSync(leaving);
+    await second();
+    expect(run("restore", broken)).toMatchObject({ code: 0, out: expect.stringMatching(/they have to ask again/) });
+    expect(existsSync(leaving)).toBe(false);
+    expect(readdirSync(at("var/lib/qixi")).filter((d) => existsSync(at("var/lib/qixi", d, "leaving.json-of-the-backup")))).toHaveLength(1);
   });
 
   it.skipIf(!["/usr/bin/rrsync", "/usr/bin/rsync"].every(existsSync))("another machine fetches the backups as docs/server.md says, and its key does nothing else (Q0065)", () => {
@@ -967,6 +1009,121 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     commands();
   }, 120_000);
 
+  it("what builds for an ESP32 comes only when asked for, stays over updates and back, and can be taken away again (Q0500)", async () => {
+    const system = `linux-${process.arch === "arm64" ? "arm64" : "x64"}`, asked = join(tmp, "asked-esp32"), list = join(source, "scripts/server-esp32.tsv"), store = join(tmp, "espressif");
+    const tools = at("opt/qixi/esp32"), env = at("etc/qixi/server.env"), settings = readFileSync(env, "utf8");
+    const pack = (n: number, more: ZipEntry[] = []) => {
+      const text = (name: string, data: string) => ({ name, data: Buffer.from(data) });
+      mkdirSync(store, { recursive: true });
+      writeFileSync(join(store, "core.zip"), writeZip([text("esp32-core/", ""), text("esp32-core/boards.txt", `core ${n}`), text("esp32-core/cores/esp32/a.c", "a"), ...more]));
+      writeFileSync(join(store, "libs.zip"), writeZip([text("esp32-libs/lib/libc.a", "c"), text("esp32-libs/lib/libzboss_stack.a", "z")]));
+      const gcc = join(tmp, "gcc-box/xtensa-esp-elf");
+      file(join(gcc, "bin/xtensa-esp-elf-gcc"), `#!/bin/sh\n[ ! -e "${tmp}/dead-xtensa" ]\n`, 0o755);
+      for (const f of ["picolibc/x", "lib/xtensa_esp32.so", "lib/xtensa_esp32s3.so", "xtensa-esp-elf/lib/esp32s2/libc.a", "xtensa-esp-elf/lib/esp32/libc.a"]) file(join(gcc, f), "");
+      spawnSync("tar", ["-C", join(tmp, "gcc-box"), "-czf", join(store, "gcc.tar.gz"), "xtensa-esp-elf"]);
+      const rows = [["hardware/esp32/3.3.8", "core.zip", "all"], ["tools/esp32-libs/3.3.8", "libs.zip", "all"], ["tools/esp-x32/2601", "gcc.tar.gz", system]] as const;
+      file(list, `# a list\n${rows.map(([into, f, s]) => [into, `https://made.example/${f}`, s, createHash("sha256").update(readFileSync(join(store, f))).digest("hex")].join("\t")).join("\n")}\n`);
+    };
+    const net = (on: boolean) => file(join(bin, "curl"), on ? `#!/bin/sh\necho "$*" >>"${asked}"\nwhile [ "$1" != -o ]; do shift; done\nexec cp "${store}/\${3##*/}" "$2"\n` : "#!/bin/sh\necho 'no way there' >&2\nexit 6\n", 0o755);
+    const did = () => { const t = existsSync(asked) ? readFileSync(asked, "utf8") : ""; spawnSync("rm", ["-f", asked]); return t; };
+    const update = async (...more: string[]) => { await second(); return run("update", "--from", source, ...more); };
+    const left = () => [...readdirSync(at("opt/qixi")), ...readdirSync(at("var/cache/qixi-build"))].filter((n) => n.startsWith(".esp32"));
+    file(join(source, "packages/server/src/zip.ts"), readFileSync(join(REPO, "packages/server/src/zip.ts"), "utf8"));
+
+    // A version from before says so. With the list there, an update that nobody asked fetches nothing.
+    expect(run("arduino", "--esp32")).toMatchObject({ code: 1, out: expect.stringMatching(/update Qixi first/) });
+    // The Arduino tools are left out here: these don't need them, and don't bring them.
+    file(join(source, "scripts/server-arduino.tsv"), "# none\n");
+    file(at("etc/qixi/no-arduino"), "");
+    pack(1);
+    net(true);
+    expect((await update()).code).toBe(0);
+    expect([did(), existsSync(tools)]).toEqual(["", false]);
+    expect(run("arduino", "--esp23").out).toMatch(/arduino \[--esp32 \| --no-esp32\]/);
+
+    // What can go wrong leaves Qixi running and nothing behind: no network, another file, a path out of the folder, a compiler that doesn't start.
+    net(false);
+    const off = run("arduino", "--esp32");
+    expect(off).toMatchObject({ code: 1, out: expect.stringMatching(/couldn't be fetched[^]*Again: sudo qixi-server arduino --esp32/) });
+    expect(off.out).toContain("no way there");
+    net(true);
+    const good = readFileSync(list, "utf8");
+    file(list, good.replace(/[0-9a-f]{64}(?=\n)/, "0".repeat(64)));
+    const other = await update(); // asked for already: the update tries by itself
+    expect(other.out).toMatch(/Qixi stops twice[^]*couldn't be fetched/);
+    expect(other.out).toContain("core.zip is not the file that Qixi names");
+    expect(other.code).toBe(0);
+    pack(1, [{ name: "esp32-core/../../../../out", data: Buffer.from("x") }]);
+    expect((await update()).out).toMatch(/is no plain file/);
+    pack(1);
+    file(join(tmp, "dead-xtensa"), "");
+    expect((await update()).out).toMatch(/can't be used on this machine/);
+    unlinkSync(join(tmp, "dead-xtensa"));
+    expect([existsSync(tools), left()]).toEqual([false, []]);
+    file(join(bin, "df"), "#!/bin/sh\nprintf 'h\\nx 1 1 1000\\n'\n", 0o755);
+    did();
+    expect(run("arduino", "--esp32").out).toMatch(/need 2 GB free/);
+    unlinkSync(join(bin, "df"));
+    expect(did()).toBe("");
+    expect(readFileSync(env, "utf8")).toBe(settings);
+
+    // They come: with one restart, named in the settings, readable to everyone and only what a build uses.
+    commands();
+    expect(run("arduino", "--esp32").out).toMatch(/Qixi restarts/);
+    expect(commands().filter((c) => c.startsWith("systemctl"))).toEqual([STOP, ...START]);
+    expect(did().match(/--proto =https --proto-redir =https .*https:\/\/made\.example\//g)).toHaveLength(3);
+    expect(readFileSync(join(tools, "hardware/esp32/3.3.8/boards.txt"), "utf8")).toBe("core 1");
+    expect(readdirSync(join(tools, "tools/esp32-libs/3.3.8/lib"))).toEqual(["libc.a"]);
+    const gcc = join(tools, "tools/esp-x32/2601");
+    expect([readdirSync(gcc).sort(), readdirSync(join(gcc, "lib")), readdirSync(join(gcc, "xtensa-esp-elf/lib"))]).toEqual([["bin", "lib", "xtensa-esp-elf"], ["xtensa_esp32.so"], ["esp32"]]);
+    expect([statSync(join(gcc, "bin/xtensa-esp-elf-gcc")).mode & 0o777, statSync(join(tools, "hardware/esp32/3.3.8/boards.txt")).mode & 0o777]).toEqual([0o755, 0o644]);
+    expect(readFileSync(env, "utf8").match(/^QIXI_ESP32_TOOLS=.*$/gm)).toEqual(["QIXI_ESP32_TOOLS=/opt/qixi/esp32"]);
+    expect(left()).toEqual([]);
+
+    // An update and `back` leave them as they are. Another list fetches again, and a failure keeps the old.
+    const was = statSync(tools).ino;
+    expect((await update()).code).toBe(0);
+    expect(run("back").code).toBe(0);
+    expect([did(), statSync(tools).ino]).toEqual(["", was]);
+    pack(2);
+    net(false);
+    expect((await update()).code).toBe(0);
+    expect(statSync(tools).ino).toBe(was);
+    net(true);
+    expect((await update()).code).toBe(0);
+    expect(readFileSync(join(tools, "hardware/esp32/3.3.8/boards.txt"), "utf8")).toBe("core 2");
+    // A run that died between taking the old ones away and putting the new ones there.
+    did();
+    spawnSync("mv", [tools, at("opt/qixi/.esp32-old")]);
+    expect(run("arduino", "--esp32").code).toBe(0);
+    expect([did(), existsSync(join(tools, "QIXI"))]).toEqual(["", true]);
+
+    // Taken away: gone from the disk and the settings, and no update brings them back.
+    expect(run("arduino", "--no-esp32").code).toBe(0);
+    expect([existsSync(tools), readFileSync(env, "utf8").includes("ESP32")]).toEqual([false, false]);
+    expect((await update()).code).toBe(0);
+    expect(did()).toBe("");
+    // Asked for with an update.
+    expect((await update("--esp32")).code).toBe(0);
+    expect(existsSync(join(tools, "QIXI"))).toBe(true);
+    expect(run("arduino", "--no-esp32").code).toBe(0);
+    expect(existsSync(at("etc/qixi/no-arduino"))).toBe(true);
+    writeFileSync(env, settings);
+    spawnSync("rm", ["-rf", list, at("etc/qixi/no-arduino"), at("opt/qixi/current/server-arduino.tsv"), join(source, "scripts/server-arduino.tsv"), at("opt/qixi/current/server-esp32.tsv"), join(source, "packages/server/src/zip.ts"), join(bin, "curl")]);
+    commands();
+  }, 120_000);
+
+  it("the list of the ESP32's tools is well formed, and lays them where a build looks", () => {
+    const rows = readFileSync(join(REPO, "scripts/server-esp32.tsv"), "utf8").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t"));
+    for (const r of rows) {
+      expect(r, r.join(" ")).toHaveLength(4);
+      expect(r[1]).toMatch(/^https:\/\/github\.com\/espressif\/\S+\.(zip|tar\.gz)$/);
+      expect(r[2]).toMatch(/^(all|linux-x64|linux-arm64)$/);
+      expect(r[3]).toMatch(/^[0-9a-f]{64}$/);
+    }
+    expect(rows.map((r) => r[0]!.split("/").slice(0, 2).join("/")).sort()).toEqual(["hardware/esp32", "tools/esp-x32", "tools/esp32-libs"]);
+  });
+
   it("the list of Arduino tools itself is well formed, for both kinds of server", () => {
     const rows = readFileSync(join(REPO, "scripts/server-arduino.tsv"), "utf8").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t"));
     for (const r of rows) {
@@ -1024,7 +1181,10 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     const one = version("current")!;
     await second();
     commands();
+    asked();
     expect(run("update", "--from", source).out).toMatch(/runs\. If something is wrong/);
+    expect(readFileSync(leaving, "utf8")).toContain(SOON);
+    unlinkSync(leaving);
     expect(commands()).toEqual([ENDS, ENDS, ENDS, STOP, ...START]);
     const two = version("current")!;
     expect(two).not.toBe(one);
@@ -1041,8 +1201,11 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     kb(22);
     expect(run("back").out).toMatch(/--with-data/);
     expect(version("current")).toBe(two);
-    const back = run("back", "--with-data");
+    const from = Date.now(), back = run("back", "--with-data");
     expect(back.code).toBe(0);
+    expect(back.out).toMatch(/2 account\(s\) waited to be deleted/);
+    all7(from);
+    unlinkSync(leaving);
     expect(back.out).toMatch(/someone you removed since/);
     expect(version("current")).toBe(one);
     expect(readFileSync(kbFile, "utf8")).toContain("21");
@@ -1260,6 +1423,21 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
       file(own("access.json.lock"), "");
       file(own("knowledge-bases.json"), "made up");
     };
+    // What people said once and their reports (Q0420), with a version that moves them into the shared one's folder in between: put aside for the next that knows them.
+    const settings = join(source, "apps/qixi/src/front/own-settings.ts"), aside = (f: string) => data(FOR_NEWER, f);
+    file(settings, "an older one");
+    expect(await update()).toMatchObject({ code: 0 });
+    file(settings, 'export const FRONT_FILES = ["safety.json", "reports.json", "reports", "leaving.json"];');
+    expect(await update()).toMatchObject({ code: 0 });
+    file(aside("safety.json"), "from an earlier time");
+    for (const f of ["safety.json", "reports.json", "reports/a-0", "leaving.json"]) file(data(f), `now ${f}`);
+    expect(run("back").code).toBe(0);
+    expect(["safety.json", "reports.json", "reports/a-0", "leaving.json"].map((f) => [read(aside(f)), existsSync(data(f))])).toEqual([["now safety.json", false], ["now reports.json", false], ["now reports/a-0", false], ["now leaving.json", false]]);
+    expect(readdirSync(data(FOR_NEWER)).filter((f) => f.startsWith("safety.json.before-")).map((f) => read(aside(f)))).toEqual(["from an earlier time"]);
+    expect(FRONT_FILES.some((f) => FOR_NEWER.startsWith(`${f}.`))).toBe(true); // which every version leaves where it is
+    spawnSync("rm", ["-rf", data(FOR_NEWER), settings]);
+    expect(await update()).toMatchObject({ code: 0 });
+
     const before = version("current")!;
     file(join(source, "apps/qixi/src/front/own-settings.ts"), "");
     expect(await update()).toMatchObject({ code: 0 });
@@ -1572,7 +1750,9 @@ writeFileSync(out + "/program.json", JSON.stringify({ build: { ok: true } }, nul
     unlinkSync(at("no-nft"));
     const again2 = run("kbs", "on");
     expect([again2.code, several(), /walls between knowledge bases: up/.test(again2.out), read(v("settings/shared/ai.json"))], again2.out).toEqual([0, true, true, "shared keys"]);
+    asked(); // with one, nobody deletes their account themselves (Q0400): who had asked keeps it
     expect([run("kbs", "off").code, several(), read(v("config/ai.json")), existsSync(unit("qixi-kb@.service"))]).toEqual([0, false, "shared keys", false]);
+    expect([existsSync(leaving), JSON.parse(readFileSync(`${leaving}-not-done`, "utf8")).leaving.length]).toEqual([false, 3]);
     expect(run("kbs", "on").code).toBe(0); // the tests below read its units
   }, 240_000);
 

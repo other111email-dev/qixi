@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { constraintLabel, DIMENSIONAL, ellipsePoint, splineControl, splinePoint, type ExternalSource, type Sketch, type SketchAnswer, type SketchConstraint, type SketchOp, type SketchSupport, solveSketch, type SolveReport, sketchPoints, sourceWords, type Vec2 } from "@niulang/core";
 import { fitView, freedomOf, okView, type SketchView, sketchLines3d } from "./sketch-view.ts";
 import { partBlocked } from "./sketch-part.tsx";
+import { useFlatPointers } from "./people-pointers.tsx";
 import { useNiulang } from "./state.tsx";
 import { askBeforeClose, type CommandDef, currentSituation, openHotkeyIndex, registerCommands, setSituation } from "@qixi/workbench";
 import { BESIDE_VIEW_EVENT } from "./sketch-open.tsx";
@@ -52,6 +53,7 @@ const PX_SNAP = 8;
 
 export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose }: { sketch: string; item: string; support?: SketchSupport; title?: string; onTitle(t: string): void; onClose(): void }) {
   const s = useNiulang();
+  const others = useFlatPointers(`sketch:${item}/${id}`);
   const [answer, setAnswer] = useState<SketchAnswer>();
   const [preview, setPreview] = useState<Sketch>();
   const [tool, setTool] = useState<Tool>("select");
@@ -469,6 +471,7 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
 
   function onMove(e: React.MouseEvent) {
     const [px, py] = local(e);
+    others.point(toSk(px, py));
     if (pan.current) { userView.current = true; setView((v) => ({ ...v, cx: pan.current!.cx - (px - pan.current!.x) / v.scale, cy: pan.current!.cy + (py - pan.current!.y) / v.scale })); return; }
     if (drag.current && sk && answer) {
       drag.current.moved = true;
@@ -548,13 +551,14 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
     <div className="nl-sketch" data-testid="sketcher">
       <div className="nl-sketch-main">
         <div ref={box} className="nl-sketch-canvas" tabIndex={0} data-own-keys onKeyDown={onKey} aria-label={`Sketch on ${onWhat}: ${TOOL_WORDS[tool]}. ${TOOL_HELP[tool]}`}>
-          <svg ref={svg} width={size.w} height={size.h} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => setCursor(undefined)} onWheel={onWheel} onContextMenu={(e) => e.preventDefault()} data-scale={view.scale} data-cx={view.cx} data-cy={view.cy}>
+          <svg ref={svg} width={size.w} height={size.h} onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { setCursor(undefined); others.point(undefined); }} onWheel={onWheel} onContextMenu={(e) => e.preventDefault()} data-scale={view.scale} data-cx={view.cx} data-cy={view.cy}>
             <Grid view={view} size={size} toPx={toPx} />
             {sk && <Geometry sk={sk} toPx={toPx} lit={lit} conflicts={conflicts} scale={view.scale} report={preview ? undefined : report} />}
             {sk && <Dimensions sk={sk} toPx={toPx} lit={lit} conflicts={conflicts} onEdit={(c) => setAsk({ words: constraintLabel(c), value: c.expr ?? fmt(c.value ?? 0), expr: true, make: (v) => [{ op: "set", constraint: c.id, value: v }] })} />}
             {points.map((p) => { const [x, y] = toPx(p.at); return <circle key={p.ref} cx={x} cy={y} r={sel.includes(p.ref) ? 4.5 : 2.6} className={`nl-sk-pt ${p.element === "origin" ? "full" : freedomOf(preview ? undefined : report, p.element)}${sel.includes(p.ref) ? " sel" : ""}`} data-ref={p.ref} />; })}
             <Rubber tool={tool} clicks={clicks} cursor={cursor} toPx={toPx} />
           </svg>
+          {others.layer((p) => { const [x, y] = toPx(p); return { x, y }; })}
           <div className="nl-sketch-hud" role="status" aria-live="polite">
             <span data-testid="sketch-status">{report ? `Sketch: ${report.text}` : "Sketch: nothing drawn yet. Press L, B, C or A and click."}</span>
             {report && <span>{status === "fully" || status === "under" ? "solver ✓" : "solver ✕"}</span>}

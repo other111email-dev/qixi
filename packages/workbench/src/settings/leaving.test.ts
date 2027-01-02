@@ -1,10 +1,10 @@
 import type { AccessMe, OwnDevice } from "@zhinu/core";
 import { expect, it } from "vitest";
-import { comeBack, endsToo, signOutOthers, waysIn } from "./leaving.ts";
+import { comeBack, earlierOnes, signOutOthers, staysLinked, waysIn } from "./leaving.ts";
 
 const me: AccessMe = { person: "Mei", level: "editor", signIn: true, via: "device", device: "d" } as AccessMe;
 const google = { id: "a", person: "Mei", service: "google" as const, at: "2026-12-29T00:00:00Z" };
-const d = (id: string, ends?: OwnDevice["ends"]): OwnDevice => ({ id, label: id, at: google.at, lastSeen: google.at, ...(ends ? { ends } : {}) });
+const d = (id: string, added?: OwnDevice["added"]): OwnDevice => ({ id, label: id, at: google.at, lastSeen: google.at, ...(added ? { added } : {}) });
 
 it("who has no account that signs them in now is told how they come back", () => {
   expect(comeBack(me)).toBe("To come back you need a new link from the server admin");
@@ -14,9 +14,16 @@ it("who has no account that signs them in now is told how they come back", () =>
   expect([waysIn({ ...me, accounts: [google], services: ["github"] }), comeBack({ ...me, accounts: [google] })]).toEqual([[], "To come back you need a new link from the server admin"]);
 });
 
-it("the accounts that end are named, once each", () => {
-  expect(endsToo([d("a"), d("b")])).toBeUndefined();
-  expect(endsToo([d("a", ["google"]), d("b", ["google"])])).toMatch(/^Google was linked .* ends Google too: you can't sign in with it then/);
+it("the accounts that were linked there are named, once each, and stay", () => {
+  expect(staysLinked([d("a"), d("b")])).toBeUndefined();
+  expect(staysLinked([d("a", ["google"]), d("b", ["google"])])).toBe("Google was linked there and stays linked. If it isn't your account, unlink it under Signing in.");
+});
+
+it("the newest of each kind of browser stands on the page, and any that is open; older ones of the kind are folded, idle ones aren't there", () => {
+  const b = (id: string, label: string, day: number, more: Partial<OwnDevice> = {}): OwnDevice => ({ id, label, at: `2026-12-${day}T00:00:00Z`, lastSeen: google.at, ...more });
+  const ids = (l: OwnDevice[]) => l.map((x) => x.id), chrome = "Chrome on Android";
+  const { now, earlier } = earlierOnes([b("old", chrome, 28), b("laptop", "Firefox on Linux", 20), b("gone", chrome, 10, { idle: true }), b("new", chrome, 30), b("open", chrome, 25, { connected: true })]);
+  expect([ids(now), ids(earlier)]).toEqual([["new", "open", "laptop"], ["old"]]);
 });
 
 it("a browser that ended with another one isn't an error; one that stays is", async () => {

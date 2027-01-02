@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type AccessLevel, type Actor, connectSession, type SessionClient, type Task, type TaskMay } from "@zhinu/core";
+import { saysOk } from "../../server/src/safety/says-ok.fixture.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const kb = (process.env.ZHINU_KB = mkdtempSync(join(tmpdir(), "zhinu-tasks-kb-")));
@@ -23,7 +24,7 @@ async function person(name: string, level: AccessLevel): Promise<SessionClient> 
   const Socket = class extends WebSocket { constructor(url: string) { super(url, { headers } as never); } };
   const c = await connectSession(`${base.replace("http", "ws")}/rpc`, { kind: "human", id: name } as Actor, Socket as never, 5000);
   open.push(c);
-  return c;
+  return saysOk(c);
 }
 async function agent(of: SessionClient, program: string): Promise<Client> {
   const { key } = await of.call("ai.program.add", { name: program });
@@ -160,7 +161,9 @@ describe("agents", () => {
     await said(hers, "tasks_read");
     await said(hers, "tasks_update", { task: t.id, number: g.lease, what: "done", text: "All good." });
     const c = await get(mei, t);
-    expect(c.may).not.toContain("look"); // her agent did it
+    // Her agent did it: another of her programs may say what it thinks, asked by its name; "my agent" may not.
+    expect(c.look).toEqual(["Raw"]);
+    expect(await why(act(mei, c, "look"))).toMatch(/by its name/);
     expect(await said(hers, "tasks_update", { task: t.id, number: c.lease, what: "opinion", good: true, text: "Fine" })).toMatchObject({ error: true });
     expect(await said(his, "tasks_update", { task: t.id, number: c.lease, what: "opinion", good: true, text: "Fine" })).toMatchObject({ error: true }); // nobody asked it
     await act(ben, await get(ben, t), "look");

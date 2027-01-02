@@ -20,7 +20,7 @@ const part = (uuid: string, ref: string, libId: string, at: Point) => ({
 
 function project(): Project {
   return {
-    schemaVersion: 30, name: "t", rootFile: S, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 31, name: "t", rootFile: S, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       [S]: {
         file: S, uuid: "root", libSymbols: { "X:Right": lib("X:Right", 1), "X:Left": lib("X:Left", -1) },
@@ -125,7 +125,7 @@ describe("buses (D0089)", () => {
     busBetween(e, "D[0..3]", ["D0", "D1", "D2", "D3"]);
     const doc = e.state.sheets[S]!;
     const all = [doc.symbols, doc.wires, doc.buses, doc.busEntries, doc.labels].flat().map((o) => o.uuid!);
-    const clip = copyObjects(doc, all, { x: 75, y: 50 });
+    const clip = copyObjects(doc, all, { x: 75, y: 50 }, undefined);
     expect([clip.buses.length, clip.busEntries.length, clip.wires.length, clip.labels.length, clip.symbols.length]).toEqual([1, 8, 8, 9, 2]);
     // Pasted 50.8 mm lower, in one step.
     const { created } = e.dispatch(ben, pasteCommands(clip, S, { x: 75, y: 100.8 }), { why: "paste" });
@@ -146,7 +146,7 @@ describe("buses (D0089)", () => {
     const e = engine();
     busBetween(e, "D[0..3]", ["D0", "D1", "D2", "D3"]);
     const doc = e.state.sheets[S]!;
-    const clip = copyObjects(doc, [...doc.buses, ...doc.busEntries].map((o) => o.uuid!), { x: 0, y: 0 });
+    const clip = copyObjects(doc, [...doc.buses, ...doc.busEntries].map((o) => o.uuid!), { x: 0, y: 0 }, undefined);
     expect(clip.labels).toEqual([]);
     e.dispatch(ben, [...pasteCommands(clip, S, { x: 25.4, y: 0 }), { type: "label.add", args: { sheet: S, kind: "local", text: "Q[0..3]", at: { x: 101.6, y: 44.45 } } }]);
     const after = e.state.sheets[S]!;

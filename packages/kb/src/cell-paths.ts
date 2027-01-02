@@ -102,6 +102,40 @@ export const OLD_LIBRARY_MODELS_DIR = "models";
 export const OLD_DATASHEETS_DIR = "common/datasheets";
 /** The g13 pilot's hand-copied folder (`<cell>/datasheet/`), moved into the view by the v11 migration. */
 export const PILOT_DATASHEET_DIR = "datasheet";
+/**
+ * kbSchemaVersion 22 (Qixi Q0578): a cell's folder name ends in `.cell` (`AO3400A.cell/`), so a person or a program outside
+ * Qixi sees what it is. The ending is for the eye: the README's `kind: cell` says what a cell is, ids and links never
+ * have it, and a folder without it is still read as a cell. A cell's *name* is its folder's without the ending
+ * (`CellEntry.folder`); build a folder from a name only with `cellFolderOf`.
+ */
+export const CELL_EXT = ".cell";
+export const CELL_EXT_KB_VERSION = 22;
+/** A cell's folder, from its name: `AO3400A` → `AO3400A.cell`. */
+export const cellFolderOf = (name: string): string => `${name}${CELL_EXT}`;
+/** A cell's name, from its folder (or a path that ends in it): `projects/p/AO3400A.cell` → `AO3400A`. */
+export const cellNameOf = (folder: string): string => bareCellPath(folder.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() ?? "");
+/** Whether a folder's name says it is a cell. */
+export const hasCellExt = (folder: string): boolean => folder.length > CELL_EXT.length && folder.endsWith(CELL_EXT);
+/** A path without the ending on any of its folders: how a path was written before kbSchemaVersion 22, and what two are compared by. */
+export const bareCellPath = (path: string): string => path.replace(/(?<=[^/])\.cell(?=\/|$)/g, "");
+/**
+ * What a cell is called under `projects/` or its library, in what is kept about it elsewhere (a chat's cell, the ink on it):
+ * `projects/robot/arm.cell` → `robot/arm`. Without the ending, so what was kept before kbSchemaVersion 22 still fits.
+ */
+export const cellKeyOf = (dir: string): string => bareCellPath(dir.replace(/\\/g, "/")).split("/").slice(1).join("/");
+/**
+ * The cell a path of the knowledge base is in, by its words alone: up to the folder that ends in `.cell`; in an older layout
+ * the third part (`projects/<p>/<cell>/…`, `libraries/<l>/<cell>/…`). Undefined: in none. Where the disk is at hand,
+ * kb-host's `cellAtPath` also knows a folder without the ending deeper down.
+ */
+export function cellDirOfPath(path: string): string | undefined {
+  const at = path.replace(/\\/g, "/").replace(/\/+$/, "").split("/");
+  if (at[0] !== "projects" && at[0] !== "libraries") return undefined;
+  const end = at.findIndex((x, i) => i > 0 && hasCellExt(x));
+  return end > 0 ? at.slice(0, end + 1).join("/") : at.length > 2 ? at.slice(0, 3).join("/") : undefined;
+}
+/** Whether a path is a cell's own folder, by its words. */
+export const isCellDir = (path: string): boolean => cellDirOfPath(path) === path && !path.split("/").some((x) => x.startsWith("."));
 export const VIEWS_DIR = "views";
 export const KNOWLEDGE_DIR = "knowledge";
 export const HISTORY_DIR = "history";
@@ -200,7 +234,7 @@ export interface CellPaths {
 }
 
 /**
- * Every path of one cell, from its folder (`projects/<p>/<cell>`, `libraries/<lib>/<cell>`, or an absolute folder:
+ * Every path of one cell, from its folder (`projects/…/<cell>.cell`, `libraries/<lib>/<cell>.cell`, or an absolute folder:
  * the paths are joined with `/` onto whatever is given).
  */
 export function cellPaths(dir: string): CellPaths {

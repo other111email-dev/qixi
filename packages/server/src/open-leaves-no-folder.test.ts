@@ -49,8 +49,8 @@ it("opening a test design and reading its windows leaves no folder; the first ch
     await s.call("dispatch", { commands: [{ type: "symbol.setField", args: { uuid, name: "Note", value: "x" } }] } as never);
     await s.call("cell.open", { id: "fixture/sim_rc" });
     s.close();
-    await expect.poll(projects, { timeout: 5000 }).toEqual(["sim_uno"]);
-    await expect.poll(() => readdirSync(join(tmp[0]!, "projects/sim_uno/sim_uno/views/schematic")).length, { timeout: 5000 }).toBeGreaterThan(1);
+    await expect.poll(projects, { timeout: 5000 }).toEqual(["sim_uno.cell"]);
+    await expect.poll(() => readdirSync(join(tmp[0]!, "projects/sim_uno.cell/views/schematic")).length, { timeout: 5000 }).toBeGreaterThan(1);
   } finally {
     s.close();
   }

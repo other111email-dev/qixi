@@ -6,7 +6,7 @@
  * One call answers "what did the agent change on RV1 yesterday?": filters, paging, short lines,
  * and the file's path so the agent can point the person to it.
  */
-import { type Actor, actorLabel, type HistoryBatch } from "@zhinu/core";
+import { type Actor, actorLabel, askedWords, type HistoryBatch } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 import { undoOrRedo } from "./undo-whole.ts";
@@ -41,7 +41,7 @@ export function parseWhen(s: string, now: number): number | undefined {
   return Number.isNaN(ms) ? undefined : ms;
 }
 
-const who = (a: Actor) => (a.kind === "agent" ? `AI ${a.model}` : a.kind === "human" ? a.id : actorLabel(a));
+const who = (a: Actor) => (a.kind === "agent" ? `AI ${a.model}${askedWords(a)}` : a.kind === "human" ? a.id : actorLabel(a));
 const matchesWho = (a: Actor, q: string) => {
   const w = q.trim().toLowerCase();
   if (["ai", "agent", "agents", "model"].includes(w)) return a.kind === "agent";

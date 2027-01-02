@@ -3,11 +3,11 @@
  * tests and the fixture (`node fixtures/cards/build.ts`) make it the same way:
  *
  *   projects/cards/card-a, card-b        two cards with an edge connector (J1), sold alone too
- *   projects/board-1/board-1             the motherboard: a slot (J2); a table with rows "full" and "low-cost"
+ *   projects/board-1.cell                the motherboard: a slot (J2); a table with rows "full" and "low-cost"
  *                                        (R7 not fitted, C3 = 22uF)
- *   projects/workstation/workstation     a system: A1 = board-1, A2 = the slot option {card-a, card-b, none};
+ *   projects/workstation.cell     a system: A1 = board-1, A2 = the slot option {card-a, card-b, none};
  *                                        rows WS-A, WS-B, WS-0
- *   projects/server-line/server          another product line, linking card-a (A1)
+ *   projects/server-line/server.cell          another product line, linking card-a (A1)
  *
  * Made-up parts, nets and part numbers.
  */
@@ -31,11 +31,11 @@ export const BOARD_ROWS: CellRow[] = [
 
 /** Cell folders (relative to the knowledge base) the scenario makes. */
 export const CARDS_CELLS = {
-  cardA: "projects/cards/card-a",
-  cardB: "projects/cards/card-b",
-  board1: "projects/board-1/board-1",
-  workstation: "projects/workstation/workstation",
-  server: "projects/server-line/server",
+  cardA: "projects/cards/card-a.cell",
+  cardB: "projects/cards/card-b.cell",
+  board1: "projects/board-1.cell",
+  workstation: "projects/workstation.cell",
+  server: "projects/server-line/server.cell",
 } as const;
 export const schematicOf = (cell: string) => `${cell}/views/schematic`;
 

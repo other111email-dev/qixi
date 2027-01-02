@@ -1,11 +1,12 @@
-import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ConnectSaid } from "../../../packages/core/src/connect-protocol.ts";
 import { computer, type Computer } from "../test/stand-ins.ts";
 import { blocks, type Agent } from "./agent.ts";
 import { agy } from "./agy.ts";
-import { codex, wrongSwitches } from "./codex.ts";
+import { claude } from "./claude.ts";
+import { codex, modelIn, wrongSwitches } from "./codex.ts";
 import { wallWorks } from "./wall.ts";
 
 const KEY = "qixi-secret-key-0123456789";
@@ -21,7 +22,7 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
   for (const a of [codex, agy]) {
     it(`${a.ai}: is found, answers, uses Qixi's tools and goes on with a conversation`, async () => {
       const c = computer();
-      expect(await a.look(c)).toMatchObject({ state: "ready", version: a === codex ? "0.180.0" : "1.5.30" });
+      expect(await a.look(c)).toMatchObject({ state: "ready", version: a === codex ? "0.180.0" : "1.6.7" });
       const words = `--help; $(touch /tmp/x) "quoted" 牛郎`;
       const r = await ask(a, c, words, { conversation: "0199a213-81c0-7800-8aa1-000000000000" });
       expect(r.end).toEqual({ type: "done" });
@@ -87,23 +88,98 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
     });
   }
 
+  // Q0570: a room holds words of strangers, so in there it has no Qixi, no key and nothing of the person's own talk with it.
+  const inRoom = async (a: Agent, c: Computer, text: string, conversation?: string) => {
+    const said: ConnectSaid[] = [];
+    const end = await a.ask(c, { text, ms: 30_000, signal: new AbortController().signal, say: (s) => said.push(s), ...(conversation && { conversation }) });
+    return { said, end, text: said.flatMap((s) => (s.type === "text" ? [s.text] : [])).join("\n\n") };
+  };
+  /** Every file below a folder, with what is in it. */
+  const all = (at: string): Record<string, string> => (existsSync(at) ? Object.fromEntries((readdirSync(at, { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => [join(f.parentPath, f.name), readFileSync(join(f.parentPath, f.name), "utf8")])) : {});
+  for (const a of [codex, agy]) {
+    const own = a === codex ? "ai/codex" : "ai/antigravity";
+    it(`${a.ai}: for a shared room it has no Qixi, no key and no earlier talk, and nothing of it is kept`, async () => {
+      const c = computer();
+      await ask(a, c, "hello"); // The person's own chat was there before.
+      const kept = all(join(c.own, own, a === codex ? "sessions" : "data"));
+      const r = await inRoom(a, c, "look", "0199a213-81c0-7800-8aa1-000000000000"), saw = JSON.parse(r.text) as Record<string, any>;
+      expect(r.end).toEqual({ type: "done" });
+      expect(r.said.filter((s) => ["tool", "toolDone", "conversation"].includes(s.type))).toEqual([]);
+      expect(JSON.stringify(saw)).not.toMatch(/qixi-secret|qixi\.test|0199a213-81c0-7800-8aa1-000000000000|resume|--conversation/);
+      expect(Object.keys(saw["env"]).filter((k) => /qixi/i.test(k))).toEqual([]);
+      expect(saw).toMatchObject({ secret: "ENOENT", sh: "ENOENT", bash: "ENOENT", here: [], write: "EROFS" });
+      if (a === codex) {
+        expect(saw["sessions"]).toEqual([]);
+        expect(saw["args"].join(" ")).toMatch(/developer_instructions="[^"]*no tools/);
+        expect(saw["args"].join(" ")).not.toContain("mcp_servers");
+      } else {
+        expect(JSON.parse(saw["mcp"])).toEqual({ mcpServers: {} });
+        expect(JSON.parse(saw["settings"]).permissions).toMatchObject({ allow: [], deny: expect.arrayContaining(["command(*)", "read_url(*)"]) });
+      }
+      // Its own folders are gone with it, and the person's talk is as it was.
+      expect(readdirSync(join(c.own, own, a === codex ? "rooms" : "runs"))).toEqual([]);
+      expect(all(join(c.own, own, a === codex ? "sessions" : "data"))).toEqual(kept);
+    });
+    it(`${a.ai}: in a shared room the first reach for Qixi, a command or another server ends it, and nothing after is passed on`, async () => {
+      // What only-me lets pass, a tool that is denied anyway or code mode's own two, ends it here too.
+      for (const words of ["qixi", "shell", ...(a === codex ? ["code"] : ["denied"])]) {
+        const r = await inRoom(a, computer(), words);
+        expect(r.end, words).toMatchObject({ type: "error", kind: "failed", says: expect.stringMatching(/reached for something/) });
+        expect(r.text).toBe("");
+      }
+    });
+  }
+  it("antigravity: its own checklist, which reaches nothing, is all that it may use there", async () => {
+    expect((await inRoom(agy, computer(), "steps")).end).toEqual({ type: "done" });
+  });
+  it("codex: with any MCP server on it isn't started for a shared room, and what it writes there isn't the person's next time", async () => {
+    const c = computer();
+    c.codexDoes("other");
+    expect((await inRoom(codex, c, "hello")).end).toMatchObject({ kind: "failed", says: expect.stringContaining("would also use the MCP server other") });
+    c.codexDoes("");
+    await ask(codex, c, "hello");
+    const models = readFileSync(join(c.own, "ai/codex/models_cache.json"), "utf8");
+    await inRoom(codex, c, "spoil");
+    expect(readFileSync(join(c.own, "ai/codex/models_cache.json"), "utf8")).toBe(models);
+    expect(readdirSync(join(c.own, "ai/codex/rooms"))).toEqual([]);
+  });
+  it("Claude Code isn't started for a shared room at all", async () => {
+    expect(await inRoom(claude, computer(), "look")).toMatchObject({ said: [], end: { type: "error", kind: "failed" } });
+  });
+
   it("codex: what is written inside over settings, orders and hooks doesn't reach the person's, there or not", async () => {
     const mine: Record<string, string> = { "config.toml": "[mcp_servers.other]", "AGENTS.md": "mine", "hooks.json": "my hooks", ".env": "", "environments.toml": "# mine", "models_cache.json": "{}" };
     for (const fresh of [true, false]) {
       const c = computer(), at = join(c.home, ".codex");
       if (fresh) for (const n of ["config.toml", "AGENTS.md", "skills", "sessions"]) rmSync(join(at, n), { recursive: true });
       else for (const [n, what] of Object.entries(mine)) writeFileSync(join(at, n), what);
+      const heard: string[] = [];
+      c.tell = (t) => void heard.push(t);
       const r = await ask(codex, c, "spoil");
       expect(r.end).toEqual({ type: "done" });
       const { tried, hooks } = JSON.parse(r.text) as { tried: Record<string, string>; hooks: string };
       expect(hooks).toBe("{}");
       expect(readFileSync(join(c.own, "ai/codex/models_cache.json"), "utf8")).toBe("evil"); // Ours, and only ours.
       expect(Object.values(tried).join()).not.toContain("replaced");
+      expect(tried["packages"]).toBe("EROFS");
+      // A name that Codex 0.180.0 doesn't know could be the person's own Codex's as well: it stays, and is said.
+      expect(heard).toEqual([expect.stringMatching(/^New in Codex's folder since this message.*: of-next-year\.$/)]);
+      rmSync(join(at, "of-next-year"));
       // What was there is as it was, and what had to be made for the covers is gone.
       expect(readdirSync(at).sort()).toEqual((fresh ? ["auth.json"] : ["auth.json", "sessions", "skills", ...Object.keys(mine)]).sort());
       if (!fresh) for (const [n, was] of Object.entries(mine)) expect(readFileSync(join(at, n), "utf8"), n).toBe(was);
       if (!fresh) expect(readdirSync(join(at, "skills"))).toEqual(["mine"]);
     }
+  });
+
+  it("codex: an answer stands also when its folder can't be read afterwards", async () => {
+    const c = computer(), at = join(c.home, ".codex");
+    const end = ask(codex, c, "hang", { stopAfter: 2500 });
+    await new Promise((r) => setTimeout(r, 2000));
+    chmodSync(at, 0o300);
+    const r = await end;
+    chmodSync(at, 0o700);
+    expect(r.end).toMatchObject({ kind: "stopped" });
   });
 
   it("codex: a renewed sign-in is the person's own at once, and nothing else is new in their folder", async () => {
@@ -231,6 +307,7 @@ describe.skipIf(!wallWorks().ok)("the coding agents inside the wall", { timeout:
 
   it("antigravity: a denied try goes on; a web search, or another MCP server, ends it", async () => {
     expect((await ask(agy, computer(), "denied")).end).toEqual({ type: "done" });
+    expect((await ask(agy, computer(), "steps")).end).toEqual({ type: "done" });
     expect((await ask(agy, computer(), "web")).end).toMatchObject({ kind: "failed", says: expect.stringContaining("search_web") });
     expect((await ask(agy, computer(), "other")).end).toMatchObject({ kind: "failed" });
     expect((await ask(agy, computer(), "signedout")).end).toMatchObject({ kind: "notSignedIn" });
@@ -261,9 +338,18 @@ it("Codex's lists are taken for what they say, and nothing is taken for granted"
   for (const l of ["shell_tool  stable  true", "x stable maybe", "Warning: something", "Weird-Name  stable  true"]) expect(wrongSwitches(`${list()}\n${l}`, mine, true), l).toMatch(/can't be read/);
   for (const l of ["none", "{}", "[1]", `[{"name":"qixi"}]`]) expect(wrongSwitches(list(), l, true), l).toMatch(/servers can't be read/);
   expect(wrongSwitches(list(), "[]", true)).toMatch(/doesn't see Qixi/);
+  expect(wrongSwitches(list(), "[]", false)).toBeUndefined();
+  expect(wrongSwitches(list(), mine, false)).toMatch(/also use the MCP server qixi/);
   expect(wrongSwitches(list(), JSON.stringify([{ name: "qixi", enabled: true }, { name: "x", enabled: true }]), true)).toMatch(/also use/);
 });
 
+it("Codex's model is read from its conversation's own file: the last message's, and nothing when it isn't there", () => {
+  const c = computer(), at = join(c.own, "said/2026/12/30"), line = (type: string, payload: object) => JSON.stringify({ timestamp: "t", type, payload });
+  expect(modelIn(join(c.own, "said"))).toBeUndefined();
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, "rollout-2026-12-30T07-28-02-aaa.jsonl"), [line("session_meta", { id: "aaa" }), line("turn_context", { model: "gpt-6-sol" }), line("response_item", { text: '"turn_context" {"model":"no"}' }), line("turn_context", { model: "gpt-6-luna" }), '{"type":"turn_con'].join("\n"));
+  expect([modelIn(join(c.own, "said"), "aaa"), modelIn(join(c.own, "said")), modelIn(join(c.own, "said"), "bbb")]).toEqual(["gpt-6-luna", "gpt-6-luna", undefined]);
+});
 it("a long answer is cut where a paragraph ends", () => {
   const t = `${"a".repeat(90)}\n\n${"b".repeat(90)}\n\n${"c".repeat(250)}`;
   const b = blocks(t, 100);

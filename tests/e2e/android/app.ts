@@ -75,11 +75,18 @@ async function tap(words: RegExp, kind?: RegExp): Promise<void> {
   const { box: [l, t, r, b] } = await see(words, kind);
   sh(`input tap ${Math.round((l + r) / 2)} ${Math.round((t + b) / 2)}`);
 }
-/** Into the field that has the cursor, instead of what is there. */
-function type(text: string): void {
-  sh("input keycombination 113 29"); // Ctrl+A
-  sh(`input text ${quote(text)}`);
+/** Into the field that has the cursor, instead of what is there. A slow phone may lose a letter, and a link with one missing is a dead link: read again. */
+async function type(text: string, has: () => Promise<string> | string = () => find(/./, /EditText/)?.text ?? ""): Promise<void> {
+  const is = text.replace(/%s/g, " ");
+  let now = "";
+  for (let i = 0; i < 3; i++) {
+    sh("input keycombination 113 29"); // Ctrl+A
+    sh(`input text ${quote(text)}`);
+    for (let k = 0; k < 6; k++, await sleep(500)) if ((now = await has()).includes(is)) return;
+    console.log(`      typed again: the field had ${now.length} letters, not ${is.length}`);
+  }
 }
+const typed = () => page<string>(`document.activeElement.value ?? ""`);
 const front = () => /mCurrentFocus=.*? ([\w.]+)\/|mCurrentFocus=.*? ([\w.]+)}/.exec(sh("dumpsys window"))?.slice(1).find(Boolean) ?? "";
 const key = (name: string) => sh(`input keyevent KEYCODE_${name}`);
 let n = 0;
@@ -141,7 +148,7 @@ async function server(address: string): Promise<void> {
   sh(`am start -W -a ${APP}.SERVER -n ${APP}/.MainActivity`);
   await see(/Which Qixi server/, /TextView/);
   await tap(/./, /EditText/);
-  type(address);
+  await type(address);
   await tap(/^Open$/, /Button/);
 }
 
@@ -210,7 +217,7 @@ const ai = createServer((req, res) => {
 await new Promise<void>((ok) => ai.listen(0, "127.0.0.1", ok));
 const config = e2eTmp("android-config-");
 writeFileSync(join(config, "chat.json"), JSON.stringify({ provider: "openai-compatible", model: "made-up", baseUrl: `http://127.0.0.1:${(ai.address() as AddressInfo).port}/v1` }));
-const q = await behindProxy(PORT, { B51_ENDPOINTS: JSON.stringify(endpoints), ZHINU_CONFIG_DIR: config }, "tests/e2e/qixi/sign-in-with-server.ts", {
+const q = await behindProxy(PORT, { B51_ENDPOINTS: JSON.stringify(endpoints), ZHINU_CONFIG_DIR: config, QIXI_WELCOME: "0" /* its window for somebody new would lie over what is touched here */ }, "tests/e2e/qixi/sign-in-with-server.ts", {
   tls,
   answer: answerNotices,
   change: (h) => (old ? { ...h, "user-agent": String(h["user-agent"]).replace(/ QixiApp\/\d+/, "") } : h),
@@ -239,6 +246,14 @@ const away = async () => {
   q.front.closeAllConnections();
   await Promise.race([closed, sleep(3000)]);
 };
+/** Who is signed in for a check, also after one that failed with somebody else. */
+async function signedIn(name: string): Promise<void> {
+  if ((await who()) === name) return;
+  link(q.invite(name, "editor"));
+  await touch(new RegExp(`Sign in as ${name}`));
+  await until(name, async () => (await who()) === name);
+  await inside();
+}
 const backAgain = () => new Promise<void>((ok) => q.front.listen(PORT + 1, "127.0.0.1", ok));
 
 await check("the first start opens app.qixi.app, which doesn't exist here: a plain page, never a white one", async () => {
@@ -254,11 +269,11 @@ await check("another server: what isn't an address is refused, the right one sho
   await tap(/./, /EditText/);
   shot("which-server");
   for (const bad of ["http://qixi.test", "https://someone@qixi.test", "file:///system/etc/hosts", "javascript:alert(1)", "nothing here"]) {
-    type(bad.replace(/ /g, "%s"));
+    await type(bad.replace(/ /g, "%s"));
     await tap(/^Open$/, /Button/);
     await see(/Which Qixi server/, /TextView/);
   }
-  type(q.base.replace("https://", ""));
+  await type(q.base.replace("https://", ""));
   await tap(/^Open$/, /Button/);
   await onPage(/Sign in to Qixi/);
   await onPage(/copy it and paste it here/);
@@ -290,7 +305,7 @@ await check("the page has nothing of the app's in it, and its own files are clos
 
 await check("an invitation pasted in the app signs in and shows Qixi", async () => {
   await touch(/sign-in/, "input");
-  type(q.invite("Ada", "editor"));
+  await type(q.invite("Ada", "editor"), typed);
   await touch(/^Continue$/);
   await onPage(/Sign in as Ada/);
   shot("invitation-pasted");
@@ -700,6 +715,24 @@ await check("back in sight the asking ends, and somebody who comes right back do
   same("crashes", /FATAL EXCEPTION|ForegroundServiceDidNot/.test(sh(`logcat -d -t 2000 *:E`)), false);
 });
 
+await check("the line that Android shows meanwhile has a button that ends the asking (Q0410)", async () => {
+  notices.running = true;
+  key("HOME");
+  await until("the app asks", waits);
+  sh("cmd statusbar expand-notifications");
+  await see(/Qixi waits for an answer/);
+  // Android may show the line folded, without its buttons.
+  if (!find(/^Stop waiting/i)) await tap(/^Expand/i);
+  await see(/^Stop waiting/i);
+  shot("waiting-with-its-button");
+  await tap(/^Stop waiting/i);
+  await until("the end of the asking", () => !waits());
+  sh("cmd statusbar collapse");
+  notices.running = false;
+  start();
+  await inside();
+});
+
 await check("the regular look finds that somebody calls; a notice that leads elsewhere opens Qixi; another app can't open pages", async () => {
   notices.running = false;
   key("HOME");
@@ -781,6 +814,7 @@ await check("shared while nobody is signed in: it waits, and goes to the page af
 });
 
 await check("a picture shared from another app goes into the chat's message with one tap on the page, unsent", async () => {
+  await signedIn("Ada");
   const png = join(shots, "share-picture.png");
   writeFileSync(png, readFileSync(join(import.meta.dirname, "../../../apps/zhinu/web/public/icon-maskable.png")));
   adb("push", png, "/sdcard/Download/share-picture.png");
@@ -872,6 +906,7 @@ await check("Tell me when it's ready, touched beside an answer that is being mad
 });
 
 await check("the server away: a plain page with Try again, and Qixi again once it is back", async () => {
+  await signedIn("Ada");
   await away();
   stop();
   start();
@@ -914,6 +949,7 @@ await check("a certificate that isn't the server's is never let through", async 
 });
 
 await check("another server gets nothing of the last one, and coming back means signing in again", async () => {
+  await signedIn("Ada");
   const left = `(async () => JSON.stringify([localStorage.getItem("mark"), /mark=ada/.test(document.cookie), (await indexedDB.databases()).some((d) => d.name === "mark")]))()`;
   await page(`(async () => { localStorage.setItem("mark", "ada"); document.cookie = "mark=ada; Secure; Max-Age=9999"; await new Promise((ok, no) => { const o = indexedDB.open("mark"); o.onsuccess = () => (o.result.close(), ok()); o.onerror = no; }); await caches.open("mark"); return 1; })()`);
   same("what is there before", await page(left), `["ada",true,true]`);
@@ -1046,7 +1082,7 @@ await check("an invitation to one knowledge base, tapped and pasted: signed in t
   await until("the other server", () => page<boolean>(`location.hostname === "other.test"`));
   await server(q.base);
   await touch(/sign-in/, "input");
-  type(to("Mei", "/niulang/"));
+  await type(to("Mei", "/niulang/"), typed);
   await touch(/^Continue$/);
   await landed("Mei", "/niulang/");
   await server(q.base);
@@ -1054,6 +1090,7 @@ await check("an invitation to one knowledge base, tapped and pasted: signed in t
 });
 
 await check("an invitation for another server asks first", async () => {
+  await signedIn("Mei");
   link(`https://other.test:${PORT + 1}/sign-in#made-up-code`);
   await see(/Go to another server/);
   shot("invitation-for-another-server");

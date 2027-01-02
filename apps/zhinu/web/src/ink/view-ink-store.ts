@@ -8,7 +8,8 @@ import type { InkMark, InkStore, NewInk } from "@qixi/workbench";
 type Space = { type: string };
 const is3d = (s: unknown) => (s as Space).type === "view" && typeof (s as { item?: unknown }).item === "string";
 
-export function withViewInk(zhinu: InkStore, view: InkStore | undefined): InkStore {
+/** `looks`: who may only look, and so can take away their own alone. */
+export function withViewInk(zhinu: InkStore, view: InkStore | undefined, looks?: string): InkStore {
   if (!view) return zhinu;
   // The same array until one of them changes (the ink layer reads it on every render).
   let a: InkMark[] | undefined, b: InkMark[] | undefined, both: InkMark[] = [];
@@ -31,6 +32,7 @@ export function withViewInk(zhinu: InkStore, view: InkStore | undefined): InkSto
     },
     add: (ink, o) => (is3d(ink.space) ? view : zhinu).add(ink, o),
     erase,
+    erasable: (id) => (ofView(id) ? looks === undefined || view.marks().some((m) => m.id === id && m.by === looks) : zhinu.erasable?.(id) !== false),
     saving: () => (zhinu.saving?.() ?? 0) + (view.saving?.() ?? 0),
     async change(c: { erase: string[]; add: NewInk[] }) {
       const v = c.erase.filter(ofView), z = c.erase.filter((i) => !v.includes(i));

@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { runTool, type ToolContext } from "@zhinu/agent";
-import { parseExcellon, parseGerber } from "@zhinu/board";
+import { parseExcellon, parseGerber } from "@zhinu/board/fab";
 import { type Actor, connectSession, type Events, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serve } from "./index.ts";

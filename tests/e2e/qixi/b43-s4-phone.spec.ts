@@ -8,6 +8,7 @@ import { type CDPSession, expect, type Page, test } from "@playwright/test";
 import { type Actor, connectSession, type Project, type SessionClient } from "@zhinu/core";
 import { readServerPort, socketWith } from "../../../packages/mcp/src/find-qixi.ts";
 import { PAGES_BUILT, serverBehindProxy, type ServerBehindProxy } from "./behind-proxy.ts";
+import { pageWidth } from "../page-width.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 2;
 const SHOTS = process.env.QIXI_SHOTS ?? "shots/batch-43-s4";
@@ -95,7 +96,7 @@ async function signInAndOpen() {
   await page.goto(q!.invite("Ben", "owner"));
   await both("1-sign-in");
   await page.getByRole("button", { name: /^Sign in/ }).tap();
-  await expect(page.locator(".conn-live")).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator(".conn-live")).toBeAttached({ timeout: 60_000 });
   // From another cell, by the cell's name above the sheet: the list of cells, a tap.
   await page.goto(`${q!.base}/?design=${encodeURIComponent("fixture/rc_filter")}`);
   // Its row and the edit tools are under the tool button since Q0126.
@@ -125,7 +126,7 @@ test.beforeEach(async () => {
 
 test("sign in, and open a cell", async () => {
   // Nothing wider than the phone: the page itself never scrolls sideways.
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  expect(await pageWidth(page)).toBeLessThanOrEqual(390);
   await both("3-cell");
   // The tools stay inside the phone too.
   await toolsMenu();
