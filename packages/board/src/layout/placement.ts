@@ -455,9 +455,6 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
         const added = db.technology.layers.filter((l) => l.role === "conductor" && !before.layers.some((x) => x.id === l.id)).map((l) => l.id);
         const removed = before.layers.filter((l) => l.role === "conductor" && !db.technology.layers.some((x) => x.id === l.id)).map((l) => l.id);
         text.push(`Technology ${before.name} → ${db.technology.name} (${cu(before)} → ${cu(db.technology)} copper layers${added.length ? `; added ${added.join(", ")}, empty` : ""}${removed.length ? `; removed ${removed.join(", ")}` : ""}).`);
-      } else if (c.op === "set_shape") {
-        const s = cellOf(c.cell).shapes.find((x) => x.id === c.id)!;
-        text.push(`Changed ${drawnWord(s)} on ${s.layer} (${c.id}).`);
       } else if (!quiet) text.push(`Did ${op.command.op}.`);
       continue;
     }
@@ -585,12 +582,10 @@ export function applyPlaceOps(db0: Layout, ops: PlaceOp[], prov: LayoutProvenanc
         text.push(`Added a ${shapeWord(op.shape.geom)} on ${op.shape.layer} (${shapeIds[shapeIds.length - 1]})${b ? ` at ${at({ x: kiround(b.x0), y: kiround(b.y0) })}–${at({ x: kiround(b.x1), y: kiround(b.y1) })}` : ""}.`);
         break;
       }
-      case "remove_shape": {
-        const s = cell.shapes.find((x) => x.id === op.id);
+      case "remove_shape":
         run({ op: "remove_shape", cell: cname, id: op.id });
-        text.push(`Removed shape ${op.id}${s ? `: ${drawnWord(s)} on ${s.layer}` : ""}.`);
+        text.push(`Removed shape ${op.id}.`);
         break;
-      }
       case "move_label": {
         const i = inst(cell, op.name, false);
         const index = op.index ?? (op.which ? labelRoles(i)[op.which === "reference" ? "ref" : "value"] : undefined);
@@ -739,9 +734,6 @@ export function moveGeom(g: Geom, t: (p: NmPoint) => NmPoint): Geom {
       return { ...g, at: t(g.at) };
   }
 }
-
-/** A drawn shape named for a person: `the text "TP26"`, `the box` (D0597). */
-const drawnWord = (s: LayoutShape) => (s.geom.type === "text" ? `the text "${s.geom.text}"` : `the ${s.purpose === "track" ? "track" : shapeWord(s.geom)}`);
 
 export const shapeWord = (g: Geom): string =>
   g.type === "polygon" ? (g.points.length === 4 && isBox(g.points) ? "box" : "polygon") : g.type === "path" ? "path" : g.type;

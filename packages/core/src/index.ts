@@ -58,6 +58,7 @@ export { fieldBox } from "./text-clear.ts";
 export * from "./reimport.ts";
 export * from "./review.ts";
 export * from "./verify-model.ts";
+export * from "./knowledge-check.ts";
 export * from "./probes.ts";
 export * from "./debug.ts";
 export * from "./debug-sim.ts";

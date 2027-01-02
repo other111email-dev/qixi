@@ -240,6 +240,16 @@ export interface Prefs {
   /** An agent wants to add an Arduino library (D0540): "ask" (the default) or "go" (it goes ahead). Only the person changes it. */
   agentLibraries?: "ask" | "go";
   /**
+   * The model that reads what the person's agents wrote down about their own designs (Qixi Q0592, Q0040): an id on the
+   * chat's provider, another than the writer's. Unset (the default): nobody is asked, since each reading is a model call.
+   */
+  secondReader?: string;
+  /**
+   * Qixi's own chat asks its agent once more, after the answer, for what it drew and didn't explain (Qixi Q0592). It costs
+   * the person's AI a call or a few; `false` turns it off. Unset: on.
+   */
+  documentTurn?: boolean;
+  /**
    * Claude Code's mode for new chats (Qixi Q0015): "manual" (Ask), "acceptEdits", "auto" (the default when unset,
    * Ben 2026-12-08: "Default to auto") or "plan". A chat can change its own in the chat's Claude Code menu.
    */

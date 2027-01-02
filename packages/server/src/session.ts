@@ -5462,7 +5462,7 @@ export class Session {
         if (outside.length) throw new Error(`${to} isn't about ${outside.join(", ")}: record a new node instead of amending it`);
       }
       if (lvl === "schematic") {
-        const r = this.dispatchFrom(client.actor, { type: "knowledge.node.add", args: { kind, about, text, ...(title ? { title } : {}), fields: fields ?? {}, links: links ?? [] } }, `recording ${kind === "observation" || kind === "attempt" ? "an" : "a"} ${kind}`);
+        const r = this.dispatchFrom(client.actor, { type: "knowledge.node.add", args: { kind, about, text, ...(title ? { title } : {}), fields: fields ?? {}, links: links ?? [] } }, `recording ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}`);
         const id = r.created[0]!;
         // The file of the record's kind (Qixi Q0042).
         const rel = ws && dir ? relative(ws, placeOf(dir, `knowledge/${knowledgeFileOf(kind)}`)).split(sep).join("/") : `knowledge/${knowledgeFileOf(kind)}`;
