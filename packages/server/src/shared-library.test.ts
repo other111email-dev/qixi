@@ -14,6 +14,7 @@ import { gzipSync } from "node:zlib";
 import { type Actor, connectSession, type SessionClient, type SharedLibraryState, type SharedPartChange } from "@zhinu/core";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { serve as serveQixi } from "./index.ts";
+import { upgradeLibraryFolder } from "./library-migrate.ts";
 import { digestLibrary } from "./shared-library/digest.ts";
 import { SharedLibrary, worker } from "./shared-library/host.ts";
 import { SHARED_RECORD } from "./shared-library/plan.ts";
@@ -100,6 +101,22 @@ afterAll(() => {
 });
 
 describe("a person gets the shared parts", () => {
+  it("an older library format brought up to date leaves each part as it came, so it still gets updates", async () => {
+    // Keys in another order than Qixi writes them, as in most of the public library's datasheets.
+    const ds = ["views", "datasheet", "datasheet.jsonl"] as const;
+    const text = readFileSync(at(GL, ...ds), "utf8").trimEnd().split("\n").map((l, i) => (i ? JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(l) as object).reverse())) : l)).join("\n") + "\n";
+    writeFileSync(at(GL, ...ds), text);
+    publish();
+    await take();
+    expect(readFileSync(here(GL, ...ds), "utf8")).toBe(text);
+    edit(here("README.md"), /^schemaVersion: \d+$/m, "schemaVersion: 9");
+    expect(upgradeLibraryFolder(kb, "libraries/shared")).toMatchObject({ from: 9, written: true });
+    expect(readFileSync(here(GL, ...ds), "utf8")).toBe(text);
+    nextVersion(GL);
+    publish();
+    expect(changes((await look()).state)[GL]).toBe("changed");
+  });
+
   it("is told what and from where, sees the list with nothing written, then takes it", async () => {
     const before = await s.call("libraries.shared", {});
     expect(before).toMatchObject({ folder: "libraries/shared", source: { url: tarball }, asks: [], busy: false });
