@@ -61,6 +61,9 @@ export function saysNothing(text: string, names: readonly string[] = []): boolea
   return !words(text.replace(QUANTITY, " ")).some((w) => !EMPTY.has(w) && !own.has(w) && !DESIGNATOR.test(w) && !/^[\d+\-]/.test(w));
 }
 
+/** "+5V", "-12V", "3V3", "+3.3V": a supply whose name says what it carries. */
+const VOLTAGE_NAME = /^[+\-±]?\d+(?:[.,]\d+)?V\d*$/i;
+
 /** A reason given in a role: then nobody has to write a decision beside it. */
 const REASON = /\b(because|chosen|chose|instead of|rather than|asked for|so that|in order to|since)\b/i;
 
@@ -112,7 +115,7 @@ export interface KnowledgeCheckOptions {
 
 /** What the cell doesn't say yet, the most important first. */
 export function knowledgeGaps(project: Project, opts: KnowledgeCheckOptions = {}): KnowledgeGap[] {
-  const made = (id: string) => (opts.mine ? opts.mine(project.provenance[id]) : true);
+  const made = (id: string | undefined) => (opts.mine ? opts.mine(id === undefined ? undefined : project.provenance[id]) : true);
   /** Changed by this agent, whoever made it: then what it broke is its business. */
   const changed = (id: string) => {
     const p = project.provenance[id];
@@ -136,7 +139,7 @@ export function knowledgeGaps(project: Project, opts: KnowledgeCheckOptions = {}
   const described = (g: KnowledgeGroup) => (!!g.description && !saysNothing(g.description, [g.name])) || ofGroup(g).some((f) => tells(f, [g.name]));
   const onPart = (p: Part) => facts.filter((f) => (f.target.type === "symbol" || f.target.type === "pin") && p.ids.has(f.target.id));
   const inGroups = (p: Part) => groupsOf(project, { type: "symbol", ids: p.ids });
-  // Many symbols with one reason have the reason of the whole drawing, not each its own.
+  // Parts that share one reason have the reason of the whole drawing, not each its own.
   const whys = new Map<string, number>();
   for (const p of all) {
     const w = project.provenance[p.symbols[0]!.uuid]?.why;
@@ -164,7 +167,7 @@ export function knowledgeGaps(project: Project, opts: KnowledgeCheckOptions = {}
     const shared = () => groups.some((g) => described(g) && all.some((q) => q !== p && q.value === p.value && q.lib.libId === p.lib.libId && groupsOf(project, { type: "symbol", ids: q.ids }).includes(g)));
     if (!own.some((f) => tells(f, names)) && !shared()) {
       const why = project.provenance[p.symbols[0]!.uuid]?.why;
-      const draft = why && (whys.get(why) ?? 0) <= 2 && !saysNothing(why, names) ? why : undefined;
+      const draft = why && whys.get(why) === 1 && !saysNothing(why, names) ? why : undefined;
       gaps.push({ kind: "part", key: `part:${p.symbols[0]!.uuid}`, of: p.ref, ...(p.value ? { value: p.value } : {}), ...(draft ? { draft } : {}) });
     }
     const reasoned = (fs: Fact[]) => fs.some((f) => f.kind === "decision" || f.because.length > 0 || REASON.test(f.text));
@@ -190,7 +193,7 @@ export function knowledgeGaps(project: Project, opts: KnowledgeCheckOptions = {}
   const names = new Set(named.map((l) => l.name));
   for (const n of nl.nets) {
     const name = shortNet(n.name);
-    if (!names.has(name) || isAutoNetName(n.name) || isGroundRail(name) || !n.nodes.some((x) => !x.ref.startsWith("#"))) continue;
+    if (!names.has(name) || isAutoNetName(n.name) || isGroundRail(name) || VOLTAGE_NAME.test(name) || !n.nodes.some((x) => !x.ref.startsWith("#"))) continue;
     const told = facts.some((f) => f.target.type === "net" && netNameOf(project, f.target, nl) === n.name && tells(f, [name])) || groupsOf(project, { type: "net", name: n.name }).some(described);
     if (!told) gaps.push({ kind: "net", key: `net:${n.name}`, of: name });
   }

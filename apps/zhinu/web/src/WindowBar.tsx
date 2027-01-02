@@ -547,10 +547,43 @@ export function FindField(p: WindowBarProps) {
       return undefined;
     }
   };
+  // Showing a pin can open the layout beside this window; the dock then moves this one in the page, and the field loses
+  // the keyboard without anybody having gone elsewhere. For that moment it takes it back; a key or a press ends it.
+  const keep = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => keep.current?.(), []);
+  const keepFocus = () => {
+    keep.current?.();
+    const el = input.current, doc = el?.ownerDocument;
+    if (!el || !doc || doc.activeElement !== el) return; // picked with a press in the list: nothing to keep
+    let back: ReturnType<typeof setTimeout> | undefined;
+    const end = () => {
+      clearTimeout(back);
+      clearTimeout(over);
+      el.removeEventListener("blur", lost);
+      doc.removeEventListener("pointerdown", end, true);
+      doc.removeEventListener("keydown", end, true);
+      keep.current = undefined;
+    };
+    const lost = (e: FocusEvent) => {
+      if (e.relatedTarget) return end();
+      const again = (left: number) => (back = setTimeout(() => {
+        if (doc.activeElement && doc.activeElement !== doc.body) return end();
+        if (el.isConnected) el.focus();
+        if (doc.activeElement !== el && left > 0) again(left - 1);
+      }, 40));
+      again(8);
+    };
+    const over = setTimeout(end, 3000);
+    el.addEventListener("blur", lost);
+    doc.addEventListener("pointerdown", end, true);
+    doc.addEventListener("keydown", end, true);
+    keep.current = end;
+  };
   const add = (h: Hit) => {
     const a = anchorOf(h.target);
     if (!a) return;
     setError(undefined);
+    keepFocus();
     findPills.add(p.cell, { target: h.target, kind: h.kind, text: h.label });
     p.onShow?.(a);
     setQ("");

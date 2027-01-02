@@ -4,6 +4,9 @@ import { plotFromRaw } from "./plot-raw.ts";
 import { type RawSource, RunColumns, windowPlot } from "./raw-columns.ts";
 import { type RawPlot, writeRaw } from "./sim-raw.ts";
 
+declare const performance: { now(): number };
+declare const TextEncoder: new () => { encode(s: string): Uint8Array };
+
 const enc = (s: string) => new TextEncoder().encode(s);
 const source = (b: Uint8Array, reads: number[] = []): RawSource => ({ size: b.length, read: async (at, n) => (reads.push(n), b.subarray(at, at + n)) });
 const tran = (points: number, signals = 3, f = 1): RawPlot => ({

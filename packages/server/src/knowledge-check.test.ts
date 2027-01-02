@@ -62,8 +62,8 @@ describe("an agent that designs", () => {
     await a.run("place_part", { part: "Device:R", value: "1k", at: { x: 100, y: 80 }, role: "input resistor, sets the gain with the feedback resistor" });
     await a.run("place_part", { part: "Device:R", value: "10k", at: { x: 130, y: 80 }, why: "feedback from the output to the inverting input" });
     await a.run("place_part", { part: "Device:C", value: "100n", at: { x: 160, y: 80 }, role: "100n capacitor" }).then((t) => expect(t).toMatch(/wasn't kept: C1: that only says what it is/));
-    await a.run("connect", { from: "R1.2", to: "R2.1" });
     await a.run("add_label", { pin: "R1.2", name: "inv" });
+    await a.run("add_label", { pin: "R2.1", name: "inv" });
     const first = await a.run("check_cell");
     expect(first).toContain(MISSING);
     expect(first).toMatch(/what the cell is for/);
@@ -106,7 +106,7 @@ describe("an agent that designs", () => {
     await a.run("create_cell", { name: "one part" });
     await a.run("place_part", { part: "Device:R", value: "1k", at: { x: 100, y: 80 } });
     await a.run("place_part", { part: "Device:R", value: "2k", at: { x: 130, y: 80 }, role: "loads the output" });
-    expect(await a.run("undo_my_last")).toMatch(/^Undid: placed R2/);
+    expect(await a.run("undo_my_last")).toMatch(/^Undid: placed .* 2k/);
     expect(await a.facts()).toEqual([]);
     expect(Object.values((await a.link.project())!.sheets).flatMap((d) => d.symbols).length).toBe(1);
   }, 30_000);

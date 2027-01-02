@@ -50,7 +50,8 @@ function latin1(b: Uint8Array): string {
 
 /** The header at `at`, or nothing when no plot begins there. */
 async function headerAt(src: RawSource, at: number): Promise<{ head: RawPlot; text: boolean; at: number } | undefined> {
-  for (let n = 16 * 1024; ; n *= 8) {
+  // Small first: a .step has thousands of short ones.
+  for (let n = 2 * 1024; ; n *= 8) {
     const s = latin1(await src.read(at, Math.min(n, src.size - at)));
     const m = /^(Binary|Values):[ \t]*\r?\n/m.exec(s);
     if (m) {
@@ -256,7 +257,7 @@ export class RunColumns {
     const plots = plotFromRaws(raws, { ...this.naming, vcd: undefined, max: this.max }).map((p) => ({ ...p, traces: p.traces.map((t) => ({ ...t, unit: t.name })) }));
     const out = new Map(windowPlot(plots, index).traces.flatMap((t) => {
       const c = cols.get(t.y);
-      return c ? [[t.name, { ...c, name: t.unit }] as const] : [];
+      return c ? [[t.name, { ...c, name: t.unit! }] as const] : [];
     }));
     this.placesOf.set(index, out);
     return out;

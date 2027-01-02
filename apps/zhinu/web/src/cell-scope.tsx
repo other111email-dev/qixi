@@ -12,7 +12,7 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { chatStore } from "./chat-host.ts";
 import { type Zhinu, useDesignDerived, useZhinu, ZhinuContext } from "./context.tsx";
-import { openingStatus } from "./cell-loaded.ts";
+import { OPENING, openingStatus } from "./cell-loaded.ts";
 import { useDesignSource } from "./live.ts";
 
 /** The window's cell: "" = an empty window (its title is the search, L7), undefined = not decided yet (follows the page). */
@@ -108,7 +108,7 @@ export function useOpenWindows(): OpenWindow[] {
 /** What the window shows while its own connection loads after the page moved to another cell: the last view, read-only. */
 function frozen(z: Zhinu): Zhinu {
   const { client: _c, ...rest } = z.src;
-  return { ...z, src: { ...rest, status: "Opening…" } as Zhinu["src"] };
+  return { ...z, src: { ...rest, status: OPENING } as Zhinu["src"] };
 }
 
 export function CellScope({ cell, panelId, setCell, activate, children }: { cell: string | undefined; panelId?: string; setCell(id: string): void; activate?(): void; children: ReactNode }) {
@@ -190,7 +190,7 @@ export function CellScope({ cell, panelId, setCell, activate, children }: { cell
     }
     if (last.current && last.current.src.designId === cell) return frozen(last.current);
     const { project: _p, netlist: _n, ...rest } = outer;
-    return { ...rest, src: { ...src, status: src.status || "Opening…" }, netOfPin: new Map(), instances: [], sheetPaths: {}, erc: undefined };
+    return { ...rest, src: { ...src, status: src.status || OPENING }, netOfPin: new Map(), instances: [], sheetPaths: {}, erc: undefined };
   }, [cell, own, main, outer, src, d, leads, answering]);
 
   const offered = useBarActions();
