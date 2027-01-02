@@ -58,7 +58,7 @@ describe("agent changes through the session", () => {
     const a = await g.call("niulang.pad", { item: "scissor-blade-a", itemTitle: "Blade A", project: "scissor-test", sketch: bar, length: 3, reason: "a flat bar with a hole in the middle", by: "ignored" });
     expect(a.feature.proposal).toBeUndefined();
     expect(a.feature.provenance).toMatchObject({ by: "claude-opus-5-5" });
-    expect(a.step).toBe("projects/scissor-test/scissor-blade-a/views/3d/derived/scissor-blade-a-body.step");
+    expect(a.step).toBe("projects/scissor-test/scissor-blade-a.cell/views/3d/derived/scissor-blade-a-body.step");
     expect(readProjectReadme(readFileSync(join(dir, "projects/scissor-test/README.md"), "utf8"))?.meta).toMatchObject({ title: "scissor-test" });
     // The reason is kept, not marked proposed (kept ≠ verified: it's still the agent's).
     expect(a.feature.reasons).toMatchObject([{ text: "a flat bar with a hole in the middle", by: "claude-opus-5-5" }]);
@@ -67,7 +67,7 @@ describe("agent changes through the session", () => {
     await b.call("prefs.set", { prefs: { agentEdits: "propose" } });
     const p = await g.call("niulang.pad", { item: "scissor-blade-b", itemTitle: "Blade B", project: "scissor-test", sketch: bar, length: 3 });
     expect(p.feature.proposal).toMatchObject({ action: "add", by: "claude-opus-5-5" });
-    expect(existsSync(join(dir, "projects/scissor-test/scissor-blade-b/README.md"))).toBe(true);
+    expect(existsSync(join(dir, "projects/scissor-test/scissor-blade-b.cell/README.md"))).toBe(true);
     await b.call("prefs.set", { prefs: { agentEdits: "direct" } });
     b.close();
     g.close();
@@ -80,7 +80,7 @@ describe("agent changes through the session", () => {
       expect(r.isError, r.text).toBeFalsy();
       return r.text;
     };
-    const made = (item: string) => Object.values(readNodeMap(dir, `projects/boxes/${item}/views/3d/3d.jsonl`)).find((x) => x.feature === "pad")!;
+    const made = (item: string) => Object.values(readNodeMap(dir, `projects/boxes/${item}.cell/views/3d/3d.jsonl`)).find((x) => x.feature === "pad")!;
     const said = await text("make_box", { name: "Small box", width: 60, depth: 40, height: 20, project: "boxes", why: "to hold screws" });
     expect(said).toMatch(/volume 48000\.000 mm³/);
     expect(said).toMatch(/NOT checked: whether it fits, holds or can be made as wanted/);
@@ -101,12 +101,12 @@ describe("agent changes through the session", () => {
     expect(await text("make_box", { name: "Second", width: 10, depth: 10, height: 10, cell: "lamp-board" })).toMatch(/volume 1000\.000 mm³/);
     expect(await text("niulang_cells", {}).catch(() => (g.call("addons.tool.run", { name: "niulang_cells", args: {} }) as Promise<{ text: string }>).then((r) => r.text))).toMatch(/lamp-board: Lamp board \(.*has .*3d/);
     expect((await runTool("make_box", { name: "Nowhere", width: 1, depth: 1, height: 1, cell: "not-there" }, ctx)).text).toMatch(/no cell "not-there": nothing was made/);
-    expect(await text("make_box", { name: "By its folder", width: 5, depth: 5, height: 5, cell: "projects/boxes/lamp-board" })).toMatch(/volume 125\.000 mm³/);
+    expect(await text("make_box", { name: "By its folder", width: 5, depth: 5, height: 5, cell: "projects/boxes/lamp-board.cell" })).toMatch(/volume 125\.000 mm³/);
     // A folder that is no cell stands before it in the project: no block goes into its neighbour.
     mkdirSync(join(dir, "projects/boxes/datasheets"), { recursive: true });
     writeFileSync(join(dir, "projects/boxes/datasheets/a.txt"), "x");
     // A project's name is no cell, nor is a folder of another's.
-    for (const cell of ["boxes", "projects", "projects/nowhere/lamp-board", "projects/boxes/datasheets"]) expect((await runTool("make_box", { name: "Nowhere", width: 1, depth: 1, height: 1, cell }, ctx)).text).toMatch(/nothing was made/);
+    for (const cell of ["boxes", "projects", "projects/nowhere/lamp-board.cell", "projects/boxes/datasheets"]) expect((await runTool("make_box", { name: "Nowhere", width: 1, depth: 1, height: 1, cell }, ctx)).text).toMatch(/nothing was made/);
     const b = await join_(url, ben);
     await b.call("prefs.set", { prefs: { agentEdits: "propose" } });
     expect(await text("make_box", { name: "Looked through", width: 10, depth: 10, height: 10, project: "boxes" })).toMatch(/waits as a proposal/);
@@ -130,7 +130,7 @@ describe("agent changes through the session", () => {
       await expect.poll(async () => (await mcp.listTools()).tools.map((t) => t.name), { timeout: 20_000 }).toContain("niulang_pad");
       const r = (await mcp.callTool({ name: "niulang_pad", arguments: { item: "dowel", project: "scissor-test", rectangle: { width: 6, height: 6 }, length: 12 } })) as { content: { text: string }[]; isError?: boolean };
       expect(r.isError, r.content[0]?.text).toBeFalsy();
-      const feats = readNodeMap(dir, "projects/scissor-test/dowel/views/3d/3d.jsonl") as Record<string, { provenance?: { by: string }; proposal?: unknown }>;
+      const feats = readNodeMap(dir, "projects/scissor-test/dowel.cell/views/3d/3d.jsonl") as Record<string, { provenance?: { by: string }; proposal?: unknown }>;
       const f = Object.values(feats).find((x) => x.provenance)!;
       expect(f.provenance!.by).toBe("claude-opus-5-5");
       expect(f.proposal).toBeUndefined();
@@ -167,7 +167,7 @@ describe.skipIf(!existsSync(ECC83_PCB))("an agent's mate in both modes", () => {
     const p = await ask["mate.add"]({ assembly: ASM, mate: { ...sug.suggestions[1]!.mate, reason: sug.suggestions[1]!.reason }, by: "claude-opus-5-5" });
     expect(p.mate.state).toBe("proposed");
     await expect(ask["mate.edit"]({ assembly: ASM, mate: k.mate.id, flip: true, by: "claude-opus-5-5" })).rejects.toThrow(/is kept \(Manual mode\)/);
-    const mates = readNodeMap(kb, `projects/ecc83-pp/${ASM}/views/assembly/assembly.jsonl`);
+    const mates = readNodeMap(kb, `projects/ecc83-pp/${ASM}.cell/views/assembly/assembly.jsonl`);
     expect(Object.values(mates).filter((m) => m.kind === "mate").map((m) => (m as { provenance: { by: string } }).provenance.by)).toEqual(["claude-opus-5-5", "claude-opus-5-5"]);
   });
 });

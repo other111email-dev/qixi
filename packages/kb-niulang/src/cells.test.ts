@@ -227,7 +227,7 @@ describe("a part as a library cell, through the session", () => {
       expect(p2.item).not.toBe(p1.item);
       expect(p2.built).toBe(true);
       // 3: uses works while the source part has an unkept proposal (only saving refuses).
-      const ff = join(dir, readdirSync(join(dir, "projects"), { recursive: true, encoding: "utf8" }).map((f) => join("projects", f)).find((f) => f.replace(/\\/g, "/").endsWith("rv-a/views/3d/3d.jsonl"))!);
+      const ff = join(dir, readdirSync(join(dir, "projects"), { recursive: true, encoding: "utf8" }).map((f) => join("projects", f)).find((f) => f.replace(/\\/g, "/").endsWith("rv-a.cell/views/3d/3d.jsonl"))!);
       const before = readFileSync(ff, "utf8");
       const rel = ff.slice(dir.length + 1);
       const j = readNodeMap(dir, rel);

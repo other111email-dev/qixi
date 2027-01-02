@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type Actor, connectSession, type Engine, type SessionClient } from "@zhinu/core";
+import { bareCellPath, cellNameOf } from "@zhinu/kb";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { editCellHeadless } from "./cell-edit.ts";
 import { serve } from "./index.ts";
@@ -60,7 +61,7 @@ const label = async (c: SessionClient, text: string) => c.call("dispatch", { com
 /** What was kept apart of the cell. */
 const apart = (c = cell) => {
   const top = at(`_kb/local/unsaved/${dirname(c)}`);
-  return existsSync(top) ? readdirSync(top).filter((f) => f.startsWith(`${c.split("/").pop()}-20`)).map((f) => readFileSync(join(top, f, TOP), "utf8")) : [];
+  return existsSync(top) ? readdirSync(top).filter((f) => f.startsWith(`${cellNameOf(c)}-20`)).map((f) => readFileSync(join(top, f, TOP), "utf8")) : [];
 };
 /** The cell's files as another computer has them after its own change: by path, not written yet. */
 function elsewhere(word: string, from = cell): Record<string, string> {
@@ -94,7 +95,7 @@ it("a change not saved yet: the two are kept apart, both whole, and it says wher
   await label(a, "MINE");
   put(files);
   await until(() => said.length);
-  expect(said[0]).toMatch(new RegExp(`\\(${cell}\\) were changed outside Qixi.*Your changes are kept in _kb/local/unsaved/${cell}-.*Open the cell again`));
+  expect(said[0]).toMatch(new RegExp(`\\(${cell}\\) were changed outside Qixi.*Your changes are kept in _kb/local/unsaved/${bareCellPath(cell)}-.*Open the cell again`));
   await label(a, "MORE");
   await until(() => apart().some((t) => t.includes("MORE")));
   expect(disk()).toBe(files[`${cell}/${TOP}`]);
@@ -332,7 +333,7 @@ it("a version from before what was saved here is put back: that is kept, and it 
   expect(apart()).toEqual([]);
   put(older);
   await until(() => notes.length === 2);
-  expect(notes[1]).toMatch(new RegExp(`What was saved here last isn't in it: it is kept in _kb/local/unsaved/${cell}-`));
+  expect(notes[1]).toMatch(new RegExp(`What was saved here last isn't in it: it is kept in _kb/local/unsaved/${bareCellPath(cell)}-`));
   expect(said.at(-1)).toMatch(/aren't in this cell\. They are in _kb\/local\/unsaved/);
   expect([await shown("OLDER"), await shown("MINE"), disk().includes("MINE")]).toEqual([true, false, false]);
   expect(apart()).toHaveLength(1);

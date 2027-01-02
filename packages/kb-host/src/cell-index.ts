@@ -12,7 +12,7 @@ import { basename, dirname, join } from "node:path";
 import { bareCellPath, cellFolderOf, cellNameOf, cellPaths, hasCellExt, frontMatterText, KB_BACKUPS_DIR, KB_LOCAL_DIR, LEGACY_CELL_JSON, LEGACY_ITEM_JSON, PROJECTS_DIR, parseFrontMatter, projectNode, readCellReadme, readProjectReadme, FORMER_PATHS, formerPathsOf, hasTestbenchMeta, inTestbenchesFolder, withTestbenchesPart, TESTBENCHES_DIR, TESTBENCHES_PATH, TESTBENCHES_README_BODY, TESTBENCHES_README_META, TESTBENCH_FOR, testbenchPlaceProblem, testbenchTests } from "@zhinu/kb";
 import { modelReported } from "@zhinu/core";
 import { rewritePaths } from "./cell-layout.ts";
-import { cellFolders, projectCellDirs } from "./cell-walk.ts";
+import { cellFolders, isCellInside, projectCellDirs } from "./cell-walk.ts";
 import { projectFolderFor } from "./projects.ts";
 
 export interface CellEntry {
@@ -320,13 +320,15 @@ export function duplicateCellIds(kb: string, index = cellIndex(kb)): Map<string,
 
 /**
  * The cell a path is, or is in: as it is written; then without `.cell` on its folders, which is how every path was written
- * before kbSchemaVersion 22 (Qixi Q0578); then by a folder the cell had before a move (Q0045).
+ * before kbSchemaVersion 22 (Qixi Q0578), the longest that fits; then by a folder the cell had before a move (Q0045). A
+ * cell straight under `projects/` isn't meant where cells are in a folder of its name: then the path is that folder's.
  */
 export function cellAtPath(path: string, index: readonly CellEntry[]): CellEntry | undefined {
   const at = (p: string, dir: string) => p === dir || p.startsWith(`${dir}/`);
   const now = index.find((c) => at(path, c.dir));
   if (now) return now;
-  const bare = bareCellPath(path), same = index.filter((c) => at(bare, bareCellPath(c.dir)));
+  const bare = bareCellPath(path), fits = index.filter((c) => at(bare, bareCellPath(c.dir))), most = Math.max(...fits.map((c) => bareCellPath(c.dir).length));
+  const same = fits.filter((c) => bareCellPath(c.dir).length === most && !(c.dir === `${PROJECTS_DIR}/${cellFolderOf(c.folder)}` && index.some((o) => o.dir.startsWith(`${bareCellPath(c.dir)}/`))));
   if (same.length) return same.length === 1 ? same[0] : undefined;
   const former = index.filter((c) => (c.formerPaths ?? []).some((f) => at(bare, bareCellPath(f))));
   return former.length === 1 ? former[0] : undefined;
@@ -442,7 +444,7 @@ export function moveCell(kb: string, ref: string, project: string, opts: { by?: 
   const { folder } = projectFolderFor(kb, asked), into = folder ? `${PROJECTS_DIR}/${folder}` : PROJECTS_DIR;
   if (cell.top === PROJECTS_DIR && dirname(cell.dir) === into) throw new Error(`${cell.id} is already in ${into}`);
   const to = `${into}/${cellFolderOf(cell.folder)}`;
-  if (existsSync(join(kb, to)) || existsSync(join(kb, into, cell.folder, "README.md"))) throw new Error(`${to} is taken`);
+  if (existsSync(join(kb, to)) || isCellInside(join(kb, into, cell.folder))) throw new Error(`${to} is taken`);
   return moveCellTo(kb, cell, to, { ...opts, title: asked.split("/")[0]! });
 }
 
@@ -498,6 +500,7 @@ function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string
   const asked = opts.title ?? folder;
   const notes: string[] = [];
   const moves = new Map([[cell.dir, to]]);
+  const beside = dirname(cell.dir), stay = readdirSync(join(kb, beside)).map((n) => `${beside}/${n}`);
   // Every shared text file naming the old folder, the moved cell's own ones included (its README, knowledge, unit
   // records); history stays as written. A file inside the cell is written at its new place.
   const files = textFiles(kb, "");
@@ -505,7 +508,7 @@ function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string
   for (const f of files) {
     const t = readText(join(kb, f));
     if (t === undefined || !t.includes(cell.dir)) continue;
-    const n = rewritePaths(t, moves);
+    const n = rewritePaths(t, moves, undefined, stay);
     if (n !== t) rewrites.push({ f: f.startsWith(`${cell.dir}/`) ? `${to}${f.slice(cell.dir.length)}` : f, text: n });
   }
   const fromProject = cell.top === PROJECTS_DIR;

@@ -28,7 +28,7 @@ const rect = (x0: number, x1: number, y0: number, y1: number) => [
   { id: "left", type: "line", from: [x0, y1], to: [x0, y0] },
 ];
 const LEFT = "ref-tnp-pocket-1-side-left";
-const refsOf = (kb: string) => Object.fromEntries(Object.entries(readNodeMap(kb, "projects/tnp/tnp/views/3d/3d.jsonl")).filter(([, n]) => n.kind === "named-ref")) as unknown as Record<string, { lost?: boolean; name: string }>;
+const refsOf = (kb: string) => Object.fromEntries(Object.entries(readNodeMap(kb, "projects/tnp.cell/views/3d/3d.jsonl")).filter(([, n]) => n.kind === "named-ref")) as unknown as Record<string, { lost?: boolean; name: string }>;
 
 describe("a name made and lost inside an unkept proposal", () => {
   let dirs: string[] = [];

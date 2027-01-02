@@ -11,6 +11,8 @@ import {
   KB_BACKUPS_DIR,
   LIBRARIES_DIR,
   CELL_PRODUCTION_DIR,
+  bareCellPath,
+  CELL_EXT,
   cellFolderOf,
   cellNameOf,
   hasCellExt,
@@ -31,7 +33,7 @@ import {
   rewriteItemPaths,
   rewriteOwnershipHomes,
 } from "@zhinu/kb";
-import { isCellInside, projectCellDirs } from "./cell-walk.ts";
+import { isCellInside, notLookedIn, projectCellDirs } from "./cell-walk.ts";
 import { libraryCellDir } from "./library-folder.ts";
 import { relKey } from "./os-path.ts";
 
@@ -143,7 +145,9 @@ export function listProjects(kb: string): ProjectOnDisk[] {
 /** An item's folder (absolute) by its name (its folder's, without `.cell`): in a project, or (not migrated yet) in products/. */
 export function findItemDir(kb: string, name: string): string | undefined {
   if (name === CELL_PRODUCTION_DIR) return undefined;
-  const d = projectCellDirs(kb, { links: true }).find((x) => cellNameOf(x) === name);
+  const all = projectCellDirs(kb, { links: true, named: name }), first = all.find((x) => cellNameOf(x) === name);
+  // `X.cell` before a plain `X` beside it (Qixi Q0585), as in a library.
+  const d = first && all.find((x) => x === `${first}${CELL_EXT}`) || first;
   if (d) return join(kb, d);
   const legacy = join(kb, LEGACY_ITEMS_DIR, name);
   if (isDir(legacy)) return legacy;
@@ -195,7 +199,10 @@ export function newLibraryItemPath(kb: string, library: string, folder: string):
  */
 export function itemDirMap(kb: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const d of projectCellDirs(kb, { links: true })) if (!out.has(cellNameOf(d))) out.set(cellNameOf(d), join(kb, d));
+  for (const d of projectCellDirs(kb, { links: true })) {
+    const n = cellNameOf(d), had = out.get(n);
+    if (!had || join(kb, d) === `${had}${CELL_EXT}`) out.set(n, join(kb, d));
+  }
   for (const i of subdirs(join(kb, LEGACY_ITEMS_DIR))) if (!out.has(i) && i !== CELL_PRODUCTION_DIR) out.set(i, join(kb, LEGACY_ITEMS_DIR, i));
   return out;
 }
@@ -232,7 +239,8 @@ export function projectFolderParts(asked: string): string[] | undefined {
   const t = asked.trim();
   if (t === ".") return [];
   const parts = t.split("/");
-  return parts.every((p) => isSafeFolderName(p) && !hasCellExt(p)) ? parts : undefined;
+  // Nor one whose slug would end as a cell's does ("Solar.Cell"), or that cells aren't looked for in ("robot/history").
+  return parts.every((p, i) => isSafeFolderName(p) && !hasCellExt(p) && !hasCellExt(folderSlug(p)) && !notLookedIn(folderSlug(p), i)) ? parts : undefined;
 }
 
 /**
@@ -241,7 +249,7 @@ export function projectFolderParts(asked: string): string[] | undefined {
  */
 export function projectFolderFor(kb: string, asked: string): { folder: string; there: boolean } {
   const parts = projectFolderParts(asked);
-  if (!parts) throw new Error(`"${asked}" can't be a project folder name (${hasCellExt(asked.trim()) ? "it is a cell, and a cell can't hold another" : "no folder of it empty, hidden, or starting with _"})`);
+  if (!parts) throw new Error(`"${asked}" can't be a project folder name (${hasCellExt(asked.trim()) ? "it is a cell, and a cell can't hold another" : "no folder of it empty, hidden, starting with _, ending in .cell, or called what Qixi keeps its own files in, as history or views"})`);
   let at = "", there = true;
   for (const p of parts) {
     const as: string = there && isDir(join(kb, PROJECTS_DIR, at, p)) ? p : folderSlug(p);
@@ -264,7 +272,7 @@ export function newItemPath(kb: string, name: string, opts: { project?: string; 
   // outside the knowledge base, because the existing-project branch ran before the check).
   if (!isSafeFolderName(name, true)) throw new Error(`"${name}" can't be a cell folder name (no slashes, and not starting with .)`);
   const asked = opts.project?.trim();
-  if (opts.project !== undefined && !projectFolderParts(opts.project)) throw new Error(`"${opts.project}" can't be a project folder name (no folder of it empty, hidden, a cell's, or starting with _)`);
+  if (opts.project !== undefined && !projectFolderParts(opts.project)) throw new Error(`"${opts.project}" can't be a project folder name (no folder of it empty, hidden, a cell's, starting with _, or called what Qixi keeps its own files in)`);
   const projects = resolve(kb, PROJECTS_DIR);
   const made = (folder: string): string => {
     const dir = join(projects, folder, cellFolderOf(name));
@@ -276,7 +284,7 @@ export function newItemPath(kb: string, name: string, opts: { project?: string; 
   let folder: string, there = false;
   if (asked) ({ folder, there } = projectFolderFor(kb, asked));
   else {
-    const base = folderSlug(name);
+    const base = bareCellPath(folderSlug(name));
     folder = base;
     for (let n = 2; existsSync(join(projects, folder)); n++) folder = `${base}-${n}`;
   }

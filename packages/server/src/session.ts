@@ -1356,7 +1356,7 @@ export class Session {
     const names = this.programNames(list), caller = this.ownCaller(c);
     if (others.length + names.length > ROOM_LIMITS.calls) throw new Error(`A message calls at most ${ROOM_LIMITS.calls} AIs`);
     if (!caller) throw new Error("Programs of your own can't be called here now: the shared rooms are off, and they hear a call through them");
-    if (!text.trim()) throw new Error("Only words go to a program of your own from here: write something");
+    if (!text.trim()) throw new Error("Write something first");
     const to = list.map((x, i): ToProgram => {
       const beyond = [...others, ...names.filter((_, j) => j !== i)];
       return { ...this.ownCalls().to(caller, x), ...(beyond.length ? { with: beyond } : {}), ...(beside === "question" || i ? { beside } : {}), ...(without ? { without } : {}) };
@@ -2791,7 +2791,8 @@ export class Session {
     return readdirSync(top, { recursive: true, encoding: "utf8" }).filter((f) => basename(f) === UNSAVED_JSON).flatMap((f) => {
       try {
         const of = JSON.parse(readFileSync(join(top, f), "utf8")) as { cell?: string; id?: string; last?: string };
-        return of.cell === od.cellDir || (of.id !== undefined && of.id === od.writtenId) ? [{ dir: dirname(join(top, f)), ...(of.last ? { last: of.last } : {}) }] : [];
+        // A copy kept before the folders ended in `.cell` (Qixi Q0577) names the folder without it.
+        return (of.cell !== undefined && od.cellDir !== undefined && bareCellPath(of.cell) === bareCellPath(od.cellDir)) || (of.id !== undefined && of.id === od.writtenId) ? [{ dir: dirname(join(top, f)), ...(of.last ? { last: of.last } : {}) }] : [];
       } catch {
         return []; // not one of ours
       }
@@ -3275,6 +3276,7 @@ export class Session {
     for (const a of this.away.values()) clearTimeout(a.timer);
     for (const od of this.opened.values()) clearTimeout(od.reread);
     this.forgetRemoved(); // removed in the terminal a moment ago: what is in the files now may be from this server's memory
+    this.bigPlots.closeAll();
     this.python.stop();
     this.code.close();
     this.offJobs();
@@ -3934,7 +3936,9 @@ export class Session {
     if (!dir) {
       if (!isChatId(item)) return undefined;
       const it = isKb(this.workspace) ? resolveCell(this.workspace, item)?.dir : undefined;
-      dir = it ? join(this.workspace, it, "mechanical", "chat") : join(this.workspace, "projects", `${item}${CELL_EXT}`, "mechanical", "chat");
+      // No cell of that id: where one of its name is, or was before folders ended in `.cell` (Qixi Q0577).
+      const top = join(this.workspace, "projects"), places = it ? [join(this.workspace, it)] : [join(top, `${item}${CELL_EXT}`), join(top, item, `${item}${CELL_EXT}`), join(top, item, item)];
+      dir = join(places.find((p) => existsSync(p)) ?? places[0]!, "mechanical", "chat");
     }
     const cell = this.chatCellOf(dirname(dirname(dir)));
     if (cell) return { dir: join(this.workspace, "chat"), cell };
@@ -5476,7 +5480,11 @@ export class Session {
       return { text: readFileSync(full, "utf8") };
     },
     // Big plots (D0464): a file too big to send whole is summarised on the server and read by range.
-    "plot.big.open": async ({ fileId, title }, client) => this.bigPlots.open(this.plotFilePath(fileId, client.actor), client.id, title),
+    "plot.big.open": async ({ fileId, title }, client) => {
+      const r = await this.bigPlots.open(this.plotFilePath(fileId, client.actor), client.id, title);
+      if (!this.clients.has(client.id)) this.bigPlots.closeOwner(client.id); // gone while the file's head was read
+      return r;
+    },
     "plot.big.info": ({ id }) => this.bigPlots.info(id),
     "plot.big.view": ({ id, x0, x1, columns, traces }) => this.bigPlots.view(id, x0, x1, columns, traces),
     "plot.big.close": ({ id }) => (this.bigPlots.close(id), null),
@@ -6715,7 +6723,7 @@ export class Session {
         return r;
       })];
       // Programs of their own that it calls as well (Q0510): all of them can get it, or nothing is sent. Once, not again for the next in the row.
-      const programs = again || !p.programs?.length ? undefined : this.toPrograms(client, p.programs, text, [row.me, ...row.next.map((x) => x.called)], "question", attachments.length);
+      const programs = again || !p.programs?.length ? undefined : this.toPrograms(client, p.programs, text, [row.me, ...row.next.map((x) => x.called)], "question", attachments.filter((a) => a.kind === "file").length);
       this.ai.settle(client.id);
       this.chat.refresh(client.id, as); // another AI than the last answer's: told where the person is and what was said
       // The person's own images leave the computer only after they said yes for that host (D0144).
@@ -6903,7 +6911,8 @@ export class Session {
       // It went, so the programs get it too: now, and not when the answers here are there.
       if (programs) try {
         const dir = target.dir ?? home!.ensure();
-        this.keepFor(client, programs, text, { dir, id: target.id }, onCell ?? (!target.dir && home!.ensureCell ? home!.ensureCell() : undefined), { ...(app ? { app } : {}), ...whereSaved });
+        const pictures = attachments.filter((a) => a.kind !== "file");
+        this.keepFor(client, programs, text, { dir, id: target.id }, onCell ?? (!target.dir && home!.ensureCell ? home!.ensureCell() : undefined), { ...(pictures.length ? { noteAttachments: saveAttachments(dir, host.now(), pictures) } : {}), ...(app ? { app } : {}), ...whereSaved });
         if (target.title) renameChat(dir, target.id, target.title, "agent");
         target = { dir, id: target.id };
         turn.chat = { dir, id: target.id };
@@ -6937,7 +6946,7 @@ export class Session {
       const had = asked && cur.dir && !cur.fresh ? this.withCalls(client, readChat(cur.dir, cur.id)).slice(-40).filter((x) => x.asked === asked) : [];
       if (had[0]) return { ...had[0], ...(had[1] ? { beside: had.slice(1).flatMap((x) => x.toProgram ?? []) } : {}) }; // sent again by a page that didn't hear that it arrived
       // To a program of the person's own (Q0490): kept like a note, so no other AI is told of it.
-      if (program !== undefined && attachments.length) throw new Error("Only words go to a program of your own from here: take the pictures and files out, or show them to it in its own window");
+      if (program !== undefined && attachments.some((a) => a.kind === "file")) throw new Error("Words, drawings and pictures go to a program of your own from here, and a PDF doesn't yet: take it out, or show it to it in its own window");
       const programs = program === undefined ? undefined : this.toPrograms(client, [program, ...(more ?? [])], text, [], "note");
       const own = this.ownHome(client), onCell = typeof own?.cell === "string" ? own.cell : undefined;
       const dir = cur.dir ?? home!.ensure(), cell = onCell ?? (!cur.dir && home!.ensureCell ? home!.ensureCell() : undefined);

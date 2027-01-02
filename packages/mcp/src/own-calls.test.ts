@@ -117,12 +117,15 @@ it("the OK taken back holds what waits, and it goes on once it is there again; w
   const say = async (text: string) => (await kim.call("chat.note", { text, program: { id, called: "Codex" } })).toProgram!.call;
   await say("OLD WORDS");
   const mine = (await kim.call("safety.mine", {})).ais.find((a) => a.name === "your own agent")!;
-  const read = await say("already read");
+  const read = (await kim.call("chat.note", { text: "already read", program: { id, called: "Codex" }, attachments: [ink] as never })).toProgram!.call;
   expect(await said(its, "rooms_read")).toContain("| OLD WORDS");
+  expect(await pictures(its, { call: read })).toEqual([PNG]);
   const waits = await say("STILL WAITING");
   await kim.call("safety.ai.withdraw", { id: mine.id });
   expect(heard).toContainEqual({ type: "program", call: waits, state: "held" });
   expect((await states(kim)).at(-1)).toEqual(["STILL WAITING", "held"]);
+  expect(await pictures(its, { call: read })).toEqual([]); // no picture goes out any more (Q0591)
+  expect(await said(its, "rooms_read", { call: read })).toMatch(/taken back their OK/);
   // Neither read nor told of, nor woken by it.
   const again = await said(its, "rooms_read");
   expect(again).toContain("| already read");
@@ -186,9 +189,53 @@ it("busy with something else, it is told at the end of a tool's answer that its 
   expect(await end()).not.toMatch(/SECRET|called you/);
 });
 
-it("only words go, only to one's own programs, and so many wait", async () => {
-  const image = { image: { mediaType: "image/png", data: "iVBORw0KGgo=" } };
-  expect(await why(ben.call("chat.note", { text: "look", program: { id: ids["Codex"]!, called: "Codex" }, attachments: [image] as never }))).toMatch(/Only words go/);
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAMElEQVR4nO3NQQkAAAgEsItkBCMa2RKCn8H+S0+9iFgsFovFYrFYLBaLxWKxWHxnAe1QQFstVmEfAAAAAElFTkSuQmCC";
+const ink = { title: "Ink on the top sheet", text: "circled SW2 pin 2 and net +3V3", anchors: [{ type: "net", name: "+3V3" }], image: { mediaType: "image/png", data: PNG } };
+const pictures = async (c: Client, args: Record<string, unknown> = {}) => ((await c.callTool({ name: "rooms_read", arguments: args })) as { content: { type: string; data?: string }[] }).content.filter((x) => x.type === "image").map((x) => x.data);
+
+it("a drawing goes with the words: what it marks, and its picture once, and again when it asks (Q0591)", async () => {
+  const note = await ben.call("chat.note", { text: "which is which?", program: { id: ids["Codex"]!, called: "Codex" }, attachments: [ink, { kind: "image", title: "board.png", image: ink.image }] as never });
+  const id = note.toProgram!.call, first = (await codex.callTool({ name: "rooms_read", arguments: {} })) as { content: { type: string; text?: string; data?: string }[] };
+  const words = first.content.map((x) => x.text ?? "").join("\n");
+  for (const w of ["| which is which?", "Ink on the top sheet", "| circled SW2 pin 2 and net +3V3", '{"type":"net","name":"+3V3"}', "board.png"]) expect(words).toContain(w);
+  expect(first.content.filter((x) => x.type === "image").map((x) => x.data)).toEqual([PNG, PNG]);
+  // Its words stand there until it answers, its pictures only when it asks.
+  expect(await pictures(codex)).toEqual([]);
+  expect(await pictures(codex, { call: id })).toEqual([PNG, PNG]);
+  expect(await pictures(codex, { call: id, picture: 2 })).toEqual([PNG]);
+  // Nobody else gets either.
+  for (const c of [claude, hers]) {
+    expect(await said(c, "rooms_read", { call: id })).toMatch(/^ERROR /);
+    expect(await said(c, "rooms_read")).not.toMatch(/SW2|board\.png/);
+  }
+  // The person's chat has them, and a later call is told that there were some.
+  expect((await ben.call("chat.history", {})).at(-1)!.noteAttachments).toHaveLength(2);
+  await said(codex, "chat_answer", { call: id, text: "the upper one" });
+  expect(await said(codex, "rooms_read", { call: id })).toMatch(/^ERROR /);
+  await call("and now?");
+  expect(await said(codex, "rooms_read")).toContain("With it they showed: Ink on the top sheet; board.png");
+});
+
+it("asked for a call's pictures again, it is shown what came meanwhile too, with its pictures (Q0591)", async () => {
+  const show = async (text: string, n = 1) => (await ben.call("chat.note", { text, program: { id: ids["Codex"]!, called: "Codex" }, attachments: Array.from({ length: n }, () => ink) as never })).toProgram!.call;
+  const a = await show("FIRST ONE");
+  await said(codex, "rooms_read");
+  const b = await show("CAME LATER");
+  const got = (await codex.callTool({ name: "rooms_read", arguments: { call: a } })) as { content: { type: string; text?: string }[] }, text = got.content.map((x) => x.text ?? "").join("\n");
+  expect(text).toContain("| CAME LATER");
+  expect(got.content.filter((x) => x.type === "image")).toHaveLength(2);
+  expect(text).toContain(`Picture 2 of this answer is 1 of call ${b}`);
+  // More than one answer holds: the rest is named, and comes when asked for.
+  const many = await show("SO MANY", 6), more = await show("AND MORE", 6);
+  expect(await pictures(codex)).toHaveLength(8);
+  expect(await said(codex, "rooms_read", { call: many })).not.toContain("isn't here yet");
+  expect(await pictures(codex, { call: more, picture: 3 })).toHaveLength(4);
+  for (const call of [a, b, many, more]) await said(codex, "chat_answer", { call, text: "ok" });
+});
+
+it("a PDF doesn't go, calls go only to one's own programs, and so many wait", async () => {
+  const pdf = { kind: "file", file: { name: "a.pdf", mediaType: "application/pdf", data: "JVBERg==" } };
+  expect(await why(ben.call("chat.note", { text: "look", program: { id: ids["Codex"]!, called: "Codex" }, attachments: [pdf] as never }))).toMatch(/a PDF doesn't yet/);
   expect(await why(mei.call("chat.note", { text: "hi", program: { id: ids["Codex"]!, called: "Codex" } }))).toMatch(/isn't connected/);
   expect(await why(mei.call("chat.note", { text: "hi", program: { id: "program:nobody", called: "x" } }))).toMatch(/isn't connected/);
   for (let i = 0; i < ROOM_LIMITS.calls; i++) await call(`n${i}`);
@@ -262,10 +309,12 @@ it("with AIs that answer in the chat: all get it in one message and know of each
     expect(await why(ben.call("chat.send", { text, ai, called: "Sonnet 5.6", programs: [...programs, { id: "program:gone", called: "Old" }] }))).toMatch(/isn't connected/);
     expect([await said(codex, "rooms_read"), await ben.call("chat.history", {})]).toEqual([expect.not.stringContaining("who are you?"), []]);
     events.length = 0;
-    await ben.call("chat.send", { text, ai, called: "Sonnet 5.6", programs });
+    await ben.call("chat.send", { text, ai, called: "Sonnet 5.6", programs, attachments: [ink] as never });
     // The programs have it while the other still thinks.
+    expect(await pictures(claude)).toEqual([PNG]); // and what was drawn (Q0591)
     const got = await said(codex, "rooms_read"), id = events.flatMap((e) => (e.type === "called" ? e.to : [])).find((t) => t.name === "Codex")!.call;
     expect(got).toContain(id);
+    expect(got).toContain("circled SW2 pin 2");
     expect(got).toMatch(/also went to Sonnet 5\.6, Claude Code:/);
     expect(await said(codex, "chat_answer", { call: id, text: "I am Codex" })).toContain("in your person's chat");
     expect(events.find((e) => e.type === "called")).toMatchObject({ to: [{ name: "Codex", beside: "question" }, { name: "Claude Code" }] });

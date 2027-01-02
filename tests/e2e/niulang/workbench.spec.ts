@@ -7,7 +7,7 @@
  */
 import { createServer, type Server } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
-import { showCellFiles } from "../cell-row.ts";
+import { openFolders, showCellFiles } from "../cell-row.ts";
 import { type Actor, connectSession } from "@zhinu/core";
 import { openFilesWindow, showWorkspace } from "./workspace.ts";
 import { HAS_ECC83_BOARD, NO_ECC83_BOARD } from "../standalone.ts";
@@ -119,6 +119,7 @@ test("Niulang explorer: the bad enclosure's 3d.jsonl as Preview and as text, its
   await openFilesWindow(page); // not open at first (batch 25 L9)
   await page.getByRole("tab", { name: "Files" }).click(); // "Files", as in Zhinü (batch 10, Niulang D0020)
   await showCellFiles(page.locator(".nl-explorer"), "ecc83-enclosure-bad"); // a cell starts closed (Qixi Q0578)
+  await openFolders(page.locator(".nl-explorer"), "views", "3d");
   await page.locator('.nl-explorer button[title="projects/ecc83-pp/ecc83-enclosure-bad.cell/views/3d/3d.jsonl"]').click();
   const file = page.locator('[data-testid="file"][data-path="projects/ecc83-pp/ecc83-enclosure-bad.cell/views/3d/3d.jsonl"]');
   await expect(file).toContainText("read-only");

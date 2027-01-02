@@ -9,13 +9,19 @@
  */
 import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { CELL_PRODUCTION_DIR, DERIVED_DIR, hasCellExt, HISTORY_DIR, KNOWLEDGE_DIR, LEGACY_CELL_JSON, LEGACY_HARDWARE_DIR, LEGACY_ITEM_JSON, LEGACY_MECHANICAL_DIR, LIBRARIES_DIR, PROJECTS_DIR, readCellReadme, readProjectReadme, RELEASES_DIR, VIEWS_DIR } from "@zhinu/kb";
+import { CELL_PRODUCTION_DIR, cellNameOf, DERIVED_DIR, hasCellExt, HISTORY_DIR, KNOWLEDGE_DIR, LEGACY_CELL_JSON, LEGACY_HARDWARE_DIR, LEGACY_ITEM_JSON, LEGACY_MECHANICAL_DIR, LIBRARIES_DIR, PROJECTS_DIR, readCellReadme, readProjectReadme, RELEASES_DIR, VIEWS_DIR } from "@zhinu/kb";
 
-/** Folders beside cells that never hold one: what a project's cells share, knowledge, a tool's own. */
+/** Folders in a project that never hold cells: what its cells share, knowledge, a tool's own. One straight under `projects/` is a project, whatever its name. */
 const NOT_LOOKED_IN = new Set([CELL_PRODUCTION_DIR, KNOWLEDGE_DIR, HISTORY_DIR, RELEASES_DIR, DERIVED_DIR, VIEWS_DIR, "chat", "node_modules"]);
+/** Of those, the ones that are no cell either, whatever is in them. */
+const NEVER_A_CELL = new Set([CELL_PRODUCTION_DIR, DERIVED_DIR, "node_modules"]);
+/** Whether cells in a folder of this name are not found, `depth` folders below `projects/`: none may be put there. */
+export const notLookedIn = (name: string, depth: number): boolean => (depth > 0 ? NOT_LOOKED_IN.has(name) : name === "node_modules");
 /** Deeper than anybody sorts by hand: a stop for a folder made by a program gone wrong. */
 const MAX_DEPTH = 32;
-const CELL_FILES = [VIEWS_DIR, LEGACY_CELL_JSON, LEGACY_ITEM_JSON, LEGACY_HARDWARE_DIR, LEGACY_MECHANICAL_DIR];
+const CELL_FILES = [VIEWS_DIR, LEGACY_CELL_JSON, LEGACY_ITEM_JSON];
+/** A cell's folders before kbSchemaVersion 6. People call their own folders so too: one counts when files are straight in it. */
+const OLD_CELL_DIRS = [LEGACY_HARDWARE_DIR, LEGACY_MECHANICAL_DIR];
 
 const stat = (p: string, links = false) => {
   try {
@@ -36,7 +42,7 @@ const names = (p: string): string[] => {
 const known = new Map<string, { at: string; cell: boolean }>();
 const KNOWN_MAX = 20_000;
 function holdsCell(abs: string, dirTime: number): boolean {
-  const readme = join(abs, "README.md"), at = `${dirTime}|${stat(readme)?.mtimeMs ?? -1}`, had = known.get(abs);
+  const readme = join(abs, "README.md"), at = [dirTime, ...[readme, ...OLD_CELL_DIRS.map((n) => join(abs, n))].map((p) => stat(p)?.mtimeMs ?? -1)].join("|"), had = known.get(abs);
   if (had?.at === at) return had.cell;
   let cell = false, project = false;
   try {
@@ -47,25 +53,32 @@ function holdsCell(abs: string, dirTime: number): boolean {
     /* none, or one that can't be read */
   }
   // A project that keeps a folder of such a name beside its cells is still a project.
-  cell ||= !project && CELL_FILES.some((n) => !!stat(join(abs, n)));
+  // Nor is a folder that has a cell straight in it: a cell never holds another.
+  cell ||= !project && !names(abs).some(hasCellExt) && (CELL_FILES.some((n) => !!stat(join(abs, n))) || OLD_CELL_DIRS.some((n) => names(join(abs, n)).some((f) => f !== "README.md" && !f.startsWith(".") && !!stat(join(abs, n, f))?.isFile())));
   if (known.size >= KNOWN_MAX) known.clear();
   known.set(abs, { at, cell });
   return cell;
 }
 
-/** Every cell folder under `projects/` (relative to the knowledge base), one just made with nothing in it yet too. `seen` gets each folder looked into. */
-export function projectCellDirs(kb: string, opts: { links?: boolean; seen?: (rel: string, time: number) => void } = {}): string[] {
+/**
+ * Every cell folder under `projects/` (relative to the knowledge base), one just made with nothing in it yet too. `seen`
+ * gets each folder looked into. `named`: a cell of this name counts also when it starts with `_` (one asked for by name);
+ * `hidden`: all of those do.
+ */
+export function projectCellDirs(kb: string, opts: { links?: boolean; named?: string; hidden?: boolean; seen?: (rel: string, time: number) => void } = {}): string[] {
   const out: string[] = [];
   const look = (rel: string, depth: number) => {
     for (const n of names(join(kb, rel))) {
-      if (n.startsWith(".") || n.startsWith("_") || NOT_LOOKED_IN.has(n)) continue;
+      if (n.startsWith(".") || (n.startsWith("_") && !opts.hidden && (opts.named === undefined || cellNameOf(n) !== opts.named))) continue;
+      const closed = notLookedIn(n, depth);
+      if (closed && NEVER_A_CELL.has(n)) continue;
       const d = `${rel}/${n}`, abs = join(kb, d), st = stat(abs, opts.links && depth < 2);
       if (!st?.isDirectory()) continue;
       if (hasCellExt(n)) out.push(d);
       else {
         opts.seen?.(d, st.mtimeMs);
         if (holdsCell(abs, st.mtimeMs)) out.push(d);
-        else if (depth < MAX_DEPTH) look(d, depth + 1);
+        else if (!closed && depth < MAX_DEPTH) look(d, depth + 1);
       }
     }
   };

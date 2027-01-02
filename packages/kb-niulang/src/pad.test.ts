@@ -66,14 +66,14 @@ describe("niulang.pad in the session", () => {
     expect(r.feature).toMatchObject({ id: "bracket-pad-1", title: "Pad 1", feature: "pad", body: "bracket-body", length: 20, sideType: "one-side", reversed: false });
     expect(r.tree?.tree.result?.engine).toMatch(/^occt-wasm: replicad-opencascadejs 1\.2\.1/);
     expect(r.feature.provenance).toMatchObject({ by: "Ben" });
-    expect(r.step).toBe("projects/bracket/bracket/views/3d/derived/bracket-body.step");
+    expect(r.step).toBe("projects/bracket.cell/views/3d/derived/bracket-body.step");
     expect(r.refs.map((x) => x.name).sort()).toEqual(["Pad 1 end face", "Pad 1 side bottom", "Pad 1 side hole1", "Pad 1 side left", "Pad 1 side right", "Pad 1 side top", "Pad 1 start face"]);
     expect(r.refs.find((x) => x.id === "ref-bracket-pad-1-side-hole1")).toMatchObject({ body: "bracket-body", geometry: { type: "axis", radius: 5 } });
 
     for (const f of ["README.md", "views/3d/3d.jsonl", "views/3d/derived/builds.json", "views/3d/derived/bracket-body.step", "views/3d/derived/bracket-body.step.json"]) {
-      expect(existsSync(join(dir, "projects/bracket/bracket", f)), f).toBe(true);
+      expect(existsSync(join(dir, "projects/bracket.cell", f)), f).toBe(true);
     }
-    const sketches = readNodeMap(dir, "projects/bracket/bracket/views/3d/3d.jsonl");
+    const sketches = readNodeMap(dir, "projects/bracket.cell/views/3d/3d.jsonl");
     expect(sketches[r.feature.sketch]).toMatchObject({ kind: "sketch", schemaVersion: 6, provenance: { by: "Ben" } });
 
     // What the 3D view reads: the body with its refs, and the STEP occt-import-js reads into 7 faces.

@@ -19,8 +19,9 @@ import { decodeView3d } from "@zhinu/core";
 import { isView3dFile, nodeMapText } from "./view-store.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DIRECT_TITLES, type DirectCommand, type Method, type UndoReply } from "@niulang/core";
+import { cellNameOf, readCellReadme } from "@zhinu/kb";
 import { duplicateCellIds, invalidateCellIndex, isInside } from "@zhinu/kb-host";
 
 interface FileChange { before: Buffer | null; after: Buffer | null }
@@ -424,6 +425,24 @@ export class UndoJournal {
     const verb = kind === "undo" ? "Undid" : "Redid";
     const lower = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
     const labelOf = (l: Entry) => (l.kind === "do" ? l.label : `${l.kind === "undo" ? "undone" : "redone"} ${l.label}`);
+    // Another cell may stand where this made or removed one: made in Niulang, in Zhinü, or come with a pull. It is never
+    // overwritten or removed with it, "anyway" or not (cells of one name stand in one place, Qixi Q0577).
+    const inTheWay = (dir: string): never => {
+      throw new Error(`Can't ${kind} ${lower(own.label)}: another cell "${cellNameOf(dir)}" is in ${dir} by now, or its README was changed since. Move or rename that one first. Nothing was changed`);
+    };
+    for (const [rel, c] of own.files) {
+      if (basename(rel) !== "README.md" || (c.before !== null && c.after !== null)) continue;
+      const now = read(join(this.root, rel));
+      if (now && !eq(now, c.after) && readCellReadme(now.toString("utf8"))) inTheWay(dirname(rel));
+    }
+    for (const l of later) {
+      if (l.who === me.who) continue;
+      for (const [rel, c] of l.files) {
+        if (basename(rel) !== "README.md" || c.before !== null || ![...own.files.keys()].some((f) => f.startsWith(`${dirname(rel)}/`))) continue;
+        const now = read(join(this.root, rel));
+        if (now && readCellReadme(now.toString("utf8"))) inTheWay(dirname(rel));
+      }
+    }
     if ((later.length || outside.length) && !anyway) {
       const blocking = later.map((l) => ({ by: l.by, label: labelOf(l) }));
       const who = later.length

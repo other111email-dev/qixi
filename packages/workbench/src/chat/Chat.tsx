@@ -524,16 +524,27 @@ export function Chat(p: ChatProps) {
     const g = store.removedGps.get(a);
     return g?.keep ? { ...a, text: `${a.text ? `${a.text}\n` : ""}Location where it was taken: ${g.lat}, ${g.lon}` } : a;
   });
+  // Ink drawn in what's open since the last message goes with it, the newest stroke too (D0375): the 18:39 line
+  // drawn just before Send was missed when only "Show the chat" gathered ink.
+  // On a phone only while Draw is on, or with "Add to chat": a drawing may be for somebody who looks on (Ben, 2026-12-31).
+  const freshInk = async () => (phoneLayout() && !drawMode.on ? undefined : inkToChat.collect({}));
   /** A note that may be kept already: tried again, it has the same name, so it isn't kept twice. */
-  const noteAgain = useRef<{ words: string; ask: string; own?: string | undefined }>(undefined);
+  const noteAgain = useRef<{ words: string; ask: string; own?: string | undefined; with: string }>(undefined);
   /** The words in the box are a note (Q0450): kept in the chat, and no AI gets them. Also while an answer comes. */
   /** `own`: to these programs of the person's own (Q0490, Q0510). */
   const keepNote = async (words: string, own?: CallAi[]): Promise<boolean> => {
     if (!host?.note) return false;
     toMine.current();
     p.clearError?.();
-    const waited = store.pending, before = store.sent, ids = own?.map((a) => a.id).join(" "), ask = noteAgain.current?.words === words && noteAgain.current.own === ids ? noteAgain.current.ask : newAsk();
-    const attachments = [...waiting(), ...(own ? [] : p.extraAttachments?.(words) ?? [])];
+    // What was drawn goes to one's own program as it goes to an AI that answers here (Q0591).
+    const fresh = own ? await freshInk() : undefined;
+    if (fresh) store.attachInk(fresh.attachments);
+    fresh?.commit();
+    const waited = store.pending, before = store.sent, ids = own?.map((a) => a.id).join(" ");
+    const attachments = [...waiting(), ...(p.extraAttachments?.(words) ?? [])];
+    // With something else drawn or shown it is another message, also where the words are the same.
+    const shown = attachments.map((a) => `${a.kind ?? ""}|${a.title ?? ""}|${a.text ?? ""}|${a.image?.data.length ?? ""}|${a.image?.data.slice(-200) ?? ""}|${a.file?.name ?? ""}`).join("\n"), last = noteAgain.current;
+    const ask = last?.words === words && last.own === ids && last.with === shown ? last.ask : newAsk();
     store.sent = true;
     store.historyKey = p.historyKey;
     store.pending = [];
@@ -557,7 +568,7 @@ export function Chat(p: ChatProps) {
         return false;
       }
       const why = plainError(e), line: ChatItem = { kind: "error", text: why === MAYBE_DONE ? "The connection went, so this note may be kept already or not. Send it again: it is kept only once." : `Not kept. ${why}` };
-      noteAgain.current = { words, ask, own: ids };
+      noteAgain.current = { words, ask, own: ids, with: shown };
       store.sent = before;
       store.pending = [...waited, ...store.pending];
       store.notSent = line;
@@ -594,10 +605,7 @@ export function Chat(p: ChatProps) {
       return !boxed;
     };
     const again = () => void boxText.send((x) => (spoken && x === raw ? sendLive.current(x, true, true) : typedLive.current(x)));
-    // Ink drawn in what's open since the last message goes with it, the newest stroke too (D0375): the 18:39 line
-    // drawn just before Send was missed when only "Show the chat" gathered ink.
-    // On a phone only while Draw is on, or with "Add to chat": a drawing may be for somebody who looks on (Ben, 2026-12-31).
-    const fresh = phoneLayout() && !drawMode.on ? undefined : await inkToChat.collect({});
+    const fresh = await freshInk();
     if (fresh) {
       store.attachInk(fresh.attachments);
       if (fromQueue) store.seen.pending = store.pending.length;
@@ -726,13 +734,7 @@ export function Chat(p: ChatProps) {
     const t = words || (store.pending.length && !c.note ? "Look at what I drew." : "");
     if (!t && !(c.note && store.pending.length)) return false;
     if (words && c.own && main?.own && !boxText.plain() && await tryClaim(words.trim(), !!how.scanned)) return true;
-    if (c.own && !words) {
-      const line: ChatItem = { kind: "info", text: `Only words go to ${c.own.map((a) => a.name).join(" and ")}. Write some and take the picture or drawing out, or delete the @ to keep it as a note.` };
-      store.set([...store.items.filter((x) => x !== store.notSent), line]);
-      store.notSent = line;
-      return false;
-    }
-    if (c.own) return keepNote(modelText(words), c.own);
+    if (c.own) return keepNote(modelText(t), c.own);
     // Whoever took the @ out wants to keep a code, not set the unit by it; without an AI there is no @ to take out.
     if (words && (!c.note || !main || how.scanned) && await tryClaim(words.trim(), !!how.scanned)) return true;
     if (isChatCommand(t)) return (void sendText(t, false), true);
@@ -1150,12 +1152,12 @@ function Answer({ it, p, from, safety, question }: { it: Extract<ChatItem, { kin
 }
 
 /** A message to a program of the person's own (Q0490), and what became of it. */
-function ToOwn({ text, at, to, takeBack }: { text: string; at?: string | undefined; to: ToProgram; takeBack?: ChatHost["takeBack"] | undefined }) {
+function ToOwn({ text, at, to, takeBack, children }: { children?: ReactNode;  text: string; at?: string | undefined; to: ToProgram; takeBack?: ChatHost["takeBack"] | undefined }) {
   const [error, setError] = useState(""), [busy, setBusy] = useState(false), s = to.state;
   const says = s === "waits" ? `Waits for ${to.name}, which hasn't looked yet.` : s === "held" ? "Held back, since you took back your OK for your own agent. Call it again to say OK, and this goes too." : s === "has" ? `${to.name} has it.` : s === "gone" ? `${to.name} isn't connected to this Qixi any more, so it doesn't get this.` : s === "none" ? `No answer came from ${to.name}.` : s === "back" ? `You took it back from ${to.name}.` : to.with && s === "answered" ? `${to.name} answered.` : "";
   return (
     <>
-      {!to.beside && <Said text={text} at={at} before={<span className="room-at">@{to.name} </span>} />}
+      {!to.beside && <Said text={text} at={at} before={<span className="room-at">@{to.name} </span>}>{children}</Said>}
       {says && (
         <div className="msg-info" role="status">
           {says}{" "}
@@ -1170,7 +1172,7 @@ function ToOwn({ text, at, to, takeBack }: { text: string; at?: string | undefin
 /** How an item looks unless the app draws it. */
 function DefaultItem({ it, p, from, onAgain, safety, question }: { it: ChatItem; p: ChatProps; /** Who wrote it, where that has to be said. */ from?: string | undefined; onAgain?: (q: Again) => void; safety?: SafetyClient; question?: string | undefined }) {
   if (it.kind === "user" && it.follows) return <div className="msg-info">Then <span className="room-at">@{it.called}</span></div>;
-  if (it.kind === "note" && it.to) return <ToOwn text={it.text} at={it.at} to={it.to} takeBack={p.host?.takeBack} />;
+  if (it.kind === "note" && it.to) return <ToOwn text={it.text} at={it.at} to={it.to} takeBack={p.host?.takeBack}>{it.attachments?.length ? <Attachments list={it.attachments} loadSaved={p.loadSaved} extra={p.attachmentExtra} /> : null}</ToOwn>;
   if (it.kind === "program")
     return <FromOwn it={it} calls={p.ai?.calls} />;
   if (it.kind === "user" || it.kind === "note")

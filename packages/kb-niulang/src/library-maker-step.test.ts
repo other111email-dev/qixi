@@ -81,7 +81,7 @@ describe("the maker's STEP is the 3D model (batch 37 s4)", () => {
       const own = await b.call("niulang.library.add", { item: m1 });
       expect(own).toMatchObject({ revised: true });
       expect(stored("M-01")!.file).toBe("M-01/views/3d/imported/M-01-3d.step");
-      const copyRel = "libraries/parts/M-01/views/3d/imported/M-01-3d.step";
+      const copyRel = "libraries/parts/M-01.cell/views/3d/imported/M-01-3d.step";
       const copyText = readFileSync(join(dir, copyRel), "utf8");
       const brought = await b.call("models3d.add", { cell: m1, name: "m-01.step", path: makerPath, source: manufacturer });
       expect(brought.trashed).toEqual([copyRel]);
@@ -108,7 +108,7 @@ describe("the maker's STEP is the 3D model (batch 37 s4)", () => {
       expect(existsSync(join(dir, copyRel))).toBe(false);
       expect(trashOf(copyRel)).toHaveLength(2);
       expect(readFileSync(join(libDir, "M-01", "views", "3d", "imported", "M-01.step"), "utf8")).toBe(readFileSync(makerPath, "utf8"));
-      expect((await b.call("libraries.output", { library: "parts", cell: "M-01" })).model3d).toMatchObject({ source: "stored", file: "libraries/parts/M-01/views/3d/imported/M-01.step" });
+      expect((await b.call("libraries.output", { library: "parts", cell: "M-01" })).model3d).toMatchObject({ source: "stored", file: "libraries/parts/M-01.cell/views/3d/imported/M-01.step" });
       expect(await b.call("niulang.library.add", { item: m1 })).toMatchObject({ revised: false });
 
       // 3. The maker's is bad: Niulang writes its own, the maker's stays, its record rejected with the reason.
@@ -141,7 +141,7 @@ describe("the maker's STEP is the 3D model (batch 37 s4)", () => {
       const n1Export = (await b.call("niulang.export.mesh", { item: n1, format: "step" })).file;
       await b.call("models3d.add", { cell: n1, name: "n-01.step", path: n1Export.startsWith("/") ? n1Export : join(dir, n1Export), source: { kind: "niulang-from-datasheet", note: "made-up test part" } });
       expect(stored("N-01")!.file).toBe("N-01/views/3d/imported/N-01.step");
-      const n1Step = "libraries/parts/N-01/views/3d/imported/N-01.step", n1Src = "libraries/parts/N-01/views/3d/model3d-source.json";
+      const n1Step = "libraries/parts/N-01.cell/views/3d/imported/N-01.step", n1Src = "libraries/parts/N-01.cell/views/3d/model3d-source.json";
       const n1Text = readFileSync(join(dir, n1Step), "utf8");
       const saved = await b.call("niulang.library.add", { item: n1 });
       expect(saved).toMatchObject({ revised: true });

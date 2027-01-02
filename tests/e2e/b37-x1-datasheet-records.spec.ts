@@ -47,8 +47,8 @@ test("a library cell's datasheet view shows its claims, an issue, and opens the 
   await c.call("libraries.putCell", { library: LIB, cell: { ...r, name: MPN, role: "family", implements: [], description: "x1 test part (made up)", symbol: { ...r.symbol, libId: `X1:${MPN}` }, views: {}, sourcing: { mpn: MPN, alternates: [], distributors: {} } } });
   // The made-up datasheet read into the cell's datasheet view (the reading goes to the cell of its part number).
   const read = await c.call("datasheet.read", { base64: readFileSync(PDF).toString("base64"), name: "ZQ2404.pdf", mpn: MPN });
-  expect(read.path).toMatch(new RegExp(`libraries/${LIB}/${MPN}/views/datasheet/datasheet\\.jsonl$`));
-  const where = { path: `libraries/${LIB}/${MPN}/views/datasheet` };
+  expect(read.path).toMatch(new RegExp(`libraries/${LIB}/${MPN}\\.cell/views/datasheet/datasheet\\.jsonl$`));
+  const where = { path: `libraries/${LIB}/${MPN}.cell/views/datasheet` };
   await c.call("datasheet.claim.add", { ...where, claim: { id: "q1", quantity: "output_voltage", typ: "3.3", unit: "V", at: { temperature: "25 Cel" }, from: { page: 1 } }, how: "typed by the e2e test (made-up part)" });
   await c.call("datasheet.issue.raise", { ...where, issue: { type: "missing", about: ["q1"], text: "no curve for output voltage over temperature (test)" } });
 

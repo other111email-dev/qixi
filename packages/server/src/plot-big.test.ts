@@ -6,7 +6,7 @@
  * Sizes are small here (the threshold is lowered); the 20 × 10 M case is the
  * e2e spec plot-window.spec.ts.
  */
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -109,4 +109,47 @@ it("opens a big raw file, views it by pixel columns, zooms to samples, closes at
   await s.call("plot.big.close", { id: again.info.id });
   expect(Date.now() - t0).toBeLessThan(500);
   s.close();
+});
+
+/** What `set filetype=ascii` writes: each point's number, then a value a line. */
+const asText = (points: number, rows = points, more = "") => [
+  "Title: text", "Date: -", "Plotname: Transient Analysis", "Flags: real", "No. Variables: 3", `No. Points: ${points}`, "Variables:", "\t0\ttime\ttime", "\t1\tv(a)\tvoltage", "\t2\ti(r1)\tcurrent", "Values:",
+  ...Array.from({ length: rows }, (_, i) => ` ${i}\t${(i * 1e-6).toExponential(15)}\n\t${(i === 4321 ? 99 : i / points).toExponential(15)}\n\t${((i >> 4) & 1 ? 1e-3 : -1e-3).toExponential(15)}\n`), more,
+].join("\n");
+const copies = () => readdirSync(tmpdir()).filter((x) => x.startsWith("qixi-plot-") && existsSync(join(tmpdir(), x, "values.bin")));
+
+it("opens a big text raw file, as Qixi's own runs write it, and leaves no copy behind", async () => {
+  const s = await connectSession(url, ben, WebSocket as never);
+  const before = copies();
+  const open = async (name: string) => {
+    const r = await s.call("plot.big.open", { fileId: `folder:${encodeURIComponent(DIR)}:${name}` });
+    if (!("info" in r)) throw new Error("expected a big plot");
+    await expect.poll(async () => { const i = await s.call("plot.big.info", { id: r.info.id }); return i.ready || !!i.error; }, { timeout: 20_000 }).toBe(true);
+    return s.call("plot.big.info", { id: r.info.id });
+  };
+  const N2 = 30_000;
+  writeFileSync(join(DIR, "text.raw"), asText(N2));
+  const info = await open("text.raw");
+  expect(info).toMatchObject({ points: N2, progress: 1, x: { name: "time", unit: "s", min: 0 } });
+  expect(info.x.max).toBeCloseTo((N2 - 1) * 1e-6, 12);
+  expect(info.traces.map((t) => [t.name, t.max])).toEqual([["V(a)", 99], ["I(r1)", 1e-3]]);
+  const near = await s.call("plot.big.view", { id: info.id, x0: 0.0043, x1: 0.00434, columns: 800, traces: ["V(a)", "I(r1)"] });
+  if (near.mode !== "samples") throw new Error("expected samples");
+  const at = near.x.findIndex((x) => Math.abs(x - 4321e-6) < 1e-9);
+  expect([near.ys["V(a)"]![at], near.ys["I(r1)"]![at]]).toEqual([99, (4321 >> 4) & 1 ? 1e-3 : -1e-3]);
+  expect(near.ys["V(a)"]![at + 1]).toBeCloseTo(4322 / N2, 12);
+  await s.call("plot.big.close", { id: info.id });
+  await expect.poll(copies).toEqual(before);
+
+  // Stopped half way, a second plot behind a shorter first one, and a point out of step.
+  writeFileSync(join(DIR, "stopped.raw"), asText(N2, 20_000));
+  writeFileSync(join(DIR, "two.raw"), asText(N2, 20_000, "Title: another\nDate: -"));
+  writeFileSync(join(DIR, "damaged.raw"), asText(N2).replace("\n 15000\t", "\n 15000\t1\t"));
+  for (const name of ["stopped.raw", "two.raw"]) expect(await open(name)).toMatchObject({ points: 20_000, ready: true });
+  expect((await open("damaged.raw")).error).toBe("The file is damaged after point 15001");
+  writeFileSync(join(DIR, "notes.raw"), "no plot\n".repeat(20_000));
+  await expect(s.call("plot.big.open", { fileId: `folder:${encodeURIComponent(DIR)}:notes.raw` })).rejects.toThrow(/not a file ngspice wrote/);
+  // A connection that goes takes its copies with it.
+  s.close();
+  await expect.poll(copies).toEqual(before);
 });

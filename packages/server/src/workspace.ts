@@ -23,7 +23,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { type FileMap, isV24SchematicFile } from "@zhinu/core";
 import { bareCellPath, cellOfDesignDir, cellPaths, combinedKnowledgeText, designFilePlace, designKeyOfCellPath, jsonlSpecFor, readKnowledgeFile, mergeJsonl, readJsonl, writeJsonl, cellFolderOf, cellNameOf, hasCellExt, DEFAULT_KB_NAME, KB_CONFIG_PATH, KB_LOCAL_CELLS, newKbFiles, readCellReadme, cellReadmeText, CELL_README_SCHEMA_VERSION } from "@zhinu/kb";
-import { type CellEntry, cellIdAt, cellIndex, invalidateCellIndex, resolveCell, expandHome, isInside, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, writeKnowledgeDir } from "@zhinu/kb-host";
+import { type CellEntry, cellIdAt, cellIndex, invalidateCellIndex, resolveCell, expandHome, isInside, relKey, designMeta, fileStamp, findItemDir, hasDesignFile, isZhinuDesignDir, itemDirMap, itemNames, knowledgeDirTexts, libraryFolderTaken, newItemPath, projectCellDirs, writeKnowledgeDir } from "@zhinu/kb-host";
 import { boardsHome, dropTrashedBoardProv, readBoards, splitBoards, writeBoards } from "./cell-whiteboards.ts";
 import { readCellInkFiles, splitInk, writeCellInkFiles } from "./cell-ink-files.ts";
 import { holdCameIn, keepYeses } from "./came-in.ts";
@@ -295,6 +295,10 @@ function designFolders(workspace: string): string[] {
   const skip = new Set(["sheets", "history", "sketches", "whiteboards", "knowledge", "exports", "kicad", "board", "chat", "sim", "datasheets", "node_modules", "_kb", "derived", "imported", "production"]);
   // Folders under projects/ go to any depth (Qixi Q0577); a cell's own drawing is in one of two places.
   const inCell = (cell: string) => { const d = [DESIGN_VIEW_DIR, "hardware"].map((v) => join(cell, v)).find(isZhinuDesignDir); if (d) out.push(d); };
+  // The cells under projects/ as every other reader finds them; the walk below also finds a drawing in no cell's folder.
+  const cells = new Set(projectCellDirs(workspace, { links: true, hidden: true }).map((d) => join(workspace, d)));
+  const above = new Set<string>();
+  for (const c of cells) for (let d = dirname(c); d !== workspace && dirname(d) !== d && !above.has(d); d = dirname(d)) above.add(d);
   const walk = (dir: string, depth: number) => {
     let entries: Dirent[];
     try {
@@ -310,8 +314,8 @@ function designFolders(workspace: string): string[] {
     if (depth >= (dir.startsWith(join(workspace, "projects")) ? 40 : 6)) return;
     for (const e of entries) {
       const n = e.name;
-      if (n.startsWith(".") || skip.has(n)) continue;
       const sub = join(dir, n);
+      if (n.startsWith(".") || (skip.has(n) && !cells.has(sub) && !above.has(sub))) continue;
       try {
         if (e.isDirectory() || (e.isSymbolicLink() && statSync(sub).isDirectory())) hasCellExt(n) ? inCell(sub) : walk(sub, depth + 1);
       } catch {

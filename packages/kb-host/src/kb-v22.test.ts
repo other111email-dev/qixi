@@ -9,9 +9,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { cellIndex, findCellByRef, invalidateCellIndex } from "./cell-index.ts";
+import { cellIndex, findCellByRef, invalidateCellIndex, moveCell } from "./cell-index.ts";
+import { rewritePaths } from "./cell-layout.ts";
 import { migrateKbV22, V22_BACKUP } from "./kb-v22.ts";
-import { listProjects, newItemPath } from "./projects.ts";
+import { findItemDir, itemDirMap, listProjects, newItemPath, projectFolderParts } from "./projects.ts";
 
 const put = (kb: string, rel: string, text: string) => {
   mkdirSync(dirname(join(kb, rel)), { recursive: true });
@@ -126,4 +127,60 @@ it("cells straight under projects/ and in folders of one's own, to any depth; ne
   expect(list.map((p) => p.folder).sort()).toEqual(["blink", "lone.cell", "robot"]);
   expect(list.find((p) => p.folder === "robot")!.dirs).toContain("projects/robot/boards/rev2/main.cell");
   expect(newItemPath(kb, "servo")).toBe("projects/servo.cell");
+});
+
+const inProjects = (kb: string) => {
+  invalidateCellIndex();
+  return cellIndex(kb).filter((c) => c.top === "projects").map((c) => c.dir).sort();
+};
+
+it("a name that begins another's is never taken for it, in any script, and nothing is rewritten twice", () => {
+  const kb = makeKb();
+  const all = ["电机", "电机座", "amp", "amp 2", "amp+", "amp(old)"];
+  for (const [i, n] of all.entries()) put(kb, `projects/p/${n}/README.md`, cell(`c${i}`));
+  put(kb, "projects/p/amp notes/x.txt", "x");
+  put(kb, "projects/p/README.md", `${all.map((n) => `projects/p/${n}/README.md\nprojects/p/${n}`).join("\n")}\nprojects/p/amp notes/x.txt\nSee projects/p/amp. And projects/p/ampere.\n`);
+  migrateKbV22(kb);
+  expect(read(kb, "projects/p/README.md")).toBe(`${all.map((n) => `projects/p/${n}.cell/README.md\nprojects/p/${n}.cell`).join("\n")}\nprojects/p/amp notes/x.txt\nSee projects/p/amp.cell. And projects/p/ampere.\n`);
+  for (const n of all) expect(has(kb, `projects/p/${n}.cell/README.md`)).toBe(true);
+  // What was put in isn't matched again.
+  expect(rewritePaths("projects/a projects/b", new Map([["projects/a", "projects/b"], ["projects/b", "projects/c"]]))).toBe("projects/b projects/c");
+});
+
+it("a folder of one's own called hardware, mechanical or history hides no cell, and isn't made one", () => {
+  const kb = makeKb();
+  put(kb, "projects/bot/v2/arm.cell/README.md", cell("bot-arm"));
+  put(kb, "projects/bot/v2/hardware/main.cell/README.md", cell("bot-main"));
+  put(kb, "projects/tools/mechanical/jig.cell/README.md", cell("jig"));
+  put(kb, "projects/production/line.cell/README.md", cell("line"));
+  put(kb, "projects/history/radio/README.md", cell("radio"));
+  put(kb, "projects/old/amp/hardware/project.json", "{}");
+  migrateKbV22(kb);
+  const dirs = inProjects(kb);
+  for (const d of ["projects/bot/v2/arm.cell", "projects/bot/v2/hardware/main.cell", "projects/tools/mechanical/jig.cell", "projects/production/line.cell", "projects/history/radio.cell", "projects/old/amp.cell"]) expect(dirs).toContain(d);
+  expect(["bot", "tools"].map((n) => has(kb, `projects/${n}`))).toEqual([true, true]);
+  // A project may be called so; a folder inside one, where cells aren't looked for, may not, nor one that would end as a cell's.
+  expect(projectFolderParts("Production")).toBeDefined();
+  for (const n of ["robot/history", "robot/Views", "Solar.Cell"]) expect(projectFolderParts(n), n).toBeUndefined();
+});
+
+it("a cell moves out of a project of its own name, and a lone cell doesn't answer for a folder of its name", () => {
+  const kb = makeKb();
+  migrateKbV22(kb);
+  put(kb, "projects/blink/notes.txt", "mine");
+  expect(moveCell(kb, "blink", ".").to).toBe("projects/blink.cell");
+  expect(read(kb, "projects/blink/notes.txt")).toBe("mine");
+  put(kb, "projects/blink/button.cell/README.md", cell("button"));
+  invalidateCellIndex();
+  expect(findCellByRef(kb, "projects/blink/button")?.id).toBe("button");
+  expect(findCellByRef(kb, "projects/blink.cell/README.md")?.id).toBe("blink");
+});
+
+it("X.cell stands before a plain X beside it", () => {
+  const kb = makeKb();
+  put(kb, "projects/robot/arm.cell/README.md", cell("arm-new"));
+  migrateKbV22(kb);
+  invalidateCellIndex();
+  expect(findItemDir(kb, "arm")).toBe(join(kb, "projects/robot/arm.cell"));
+  expect(itemDirMap(kb).get("arm")).toBe(join(kb, "projects/robot/arm.cell"));
 });

@@ -6,12 +6,13 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { libraryCellDir } from "../../packages/kb-host/src/index.ts";
 import { type Connect, session } from "./kit.ts";
 
 const args = process.argv.slice(2), opt = (k: string) => { const i = args.indexOf(`--${k}`); return i < 0 ? undefined : args[i + 1]; };
 const kb = opt("kb"), port = Number(opt("port") ?? 6250), ID = "hobby-together";
 if (!kb?.startsWith("/tmp/") || !existsSync(join(kb, "_kb"))) throw new Error("--kb: a throwaway knowledge base folder under /tmp");
-const points = (name: string) => (JSON.parse(readFileSync(join(kb, "libraries", "shared", name, "views", "3d", "connect.json"), "utf8")) as Connect).points;
+const points = (name: string) => (JSON.parse(readFileSync(join(libraryCellDir(join(kb, "libraries", "shared"), name), "views", "3d", "connect.json"), "utf8")) as Connect).points;
 const holes = points("Breadboard");
 /** A part, the breadboard hole its first point goes in, and how far it is turned about z (degrees). */
 const parts: [string, string, string, number][] = [["LED-5mm", "A", "c3", 0], ["LED-3mm", "A", "c8", 0], ["Resistor-axial", "1", "a11", 0], ["Capacitor-radial-6mm", "1", "h4", 0], ["Button-6mm", "1", "e13", 90], ["Pot-9mm", "1", "g20", 0]];

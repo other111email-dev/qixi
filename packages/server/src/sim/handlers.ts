@@ -124,6 +124,7 @@ function agentWrittenFiles(p: Project, sourceDir: string | undefined, inside: (a
     for (const sym of doc.symbols) {
       const lib = sym.fields["Sim.Library"];
       if (!lib || (!agentRuns && lastBy(p, sym.uuid)?.kind !== "agent")) continue;
+      if (genericModel(lib)) continue;
       const f = resolveLibrary(lib, sourceDir);
       if (!f || !inside(f)) out.push(`${sym.annotations[0]?.reference ?? sym.uuid}'s Sim.Library reads ${lib}`);
     }
@@ -233,6 +234,12 @@ export function genericModelDir(): string {
     if (!existsSync(f) || readFileSync(f, "utf8") !== text) writeFileSync(f, text);
   }
   return dir;
+}
+
+/** One of Qixi's own generic model files, named exactly: its text comes from this program, so an agent may read and run it. */
+function genericModel(lib: string): boolean {
+  const name = /^\$\{ZHINU_GENERIC\}\/([\w.-]+)$/.exec(lib)?.[1];
+  return name !== undefined && Object.hasOwn(genericModelFiles(), name);
 }
 
 /** A Sim.Library path as a file on this computer: ${VAR} expanded (${ZHINU_GENERIC}: the generic library's models), relative to the design's folder. */

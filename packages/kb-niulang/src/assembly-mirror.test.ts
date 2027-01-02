@@ -93,7 +93,7 @@ describe("assembly.mirror (Niulang 0240)", () => {
 
     // A sub-assembly is placed again as it stands here, what was moved inside it too (Niulang 0243's poses).
     const outer = await b.call("niulang.assembly.create", { title: "Outer", parts: [{ item: "pair" }] } as never);
-    const file = readdirSync(dir, { recursive: true, encoding: "utf8" }).map((f) => join(dir, f)).find((f) => /\/outer\/.*assembly\.jsonl$/.test(f))!;
+    const file = readdirSync(dir, { recursive: true, encoding: "utf8" }).map((f) => join(dir, f)).find((f) => /\/outer\.cell\/.*assembly\.jsonl$/.test(f))!;
     type Row = { kind: string; poses?: unknown };
     const rows = () => readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l) as Row);
     const poses = { [one!.id]: { translate: [0, 0, 7], rotate: [0, 0, 0, 1] } };

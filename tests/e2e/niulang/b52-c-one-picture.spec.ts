@@ -146,7 +146,7 @@ test("a breadboard that can't be laid out: the arm shows, with why", async ({ pa
 test("an older copy says so once on the page, put away in one window it is gone in both; its button opens the new copy with its arm", async ({ page, context }) => {
   test.setTimeout(180_000);
   // No number, and not as Qixi's is.
-  const older = (cell: string) => { const f = join(dir, "kb/projects", cell, cell, "README.md"); writeFileSync(f, `${readFileSync(f, "utf8").replace(/^exampleVersion: .*\n/m, "")}\nChanged here.\n`); };
+  const older = (cell: string) => { const f = join(dir, "kb/projects", cell, `${cell}.cell`, "README.md"); writeFileSync(f, `${readFileSync(f, "utf8").replace(/^exampleVersion: .*\n/m, "")}\nChanged here.\n`); };
   older("knob-arm");
   const line = (p: Page) => p.getByTestId("example-news"), both = async (p: Page, cell: string) => {
     await p.goto(`${URL_}/?design=${cell}`);

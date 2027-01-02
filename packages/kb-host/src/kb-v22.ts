@@ -11,7 +11,7 @@
  *
  * Each cell is one all-or-nothing group (`runKbStep`, crash-safe, tag "v22"); every rewritten file is copied to
  * `_kb/local/backups/kb-v22/` first. A symbolic link below `projects/` or `libraries/` is left and said; so is a cell whose new name is taken. Running it
- * again changes nothing. Undo by hand: rename the folders back, copy the backup over, set kb.json's kbSchemaVersion to 21.
+ * again changes nothing. Undo by hand: rename the folders back, move the backup's files over (not left there: a second run keeps a backup it finds), set kb.json's kbSchemaVersion to 21.
  */
 import { inFolder, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join, posix } from "node:path";
@@ -122,10 +122,12 @@ const cellFoldersStep: V6Step = {
       moves.set(from, to);
     }
     if (!moves.size) return;
+    // What stays beside them: a mention of `amp 2` isn't one of `amp`.
+    const stay = [...new Set([...moves.keys()].map((d) => dirname(d)))].flatMap((p) => entries(join(kb, p)).map((n) => `${p}/${n}`));
     for (const f of textFiles(kb)) {
       const t = readText(join(kb, f));
       if (t === undefined) continue;
-      let n = t.includes("projects/") || t.includes("libraries/") ? rewritePaths(t, moves) : t;
+      let n = t.includes("projects/") || t.includes("libraries/") ? rewritePaths(t, moves, undefined, stay) : t;
       if (/\.md$/i.test(f) && n.includes("](")) n = relativeLinks(n, f, moves);
       if (n === t) continue;
       let owner: string | undefined;

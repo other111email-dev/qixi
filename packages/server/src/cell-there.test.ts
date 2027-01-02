@@ -110,8 +110,8 @@ it("Enter twice while the form's projects are still on their way: the same proje
 });
 
 it("an agent is told the same, and to ask", async () => {
-  const { designId } = await mei.call("cell.create", { name });
-  const said = await runTool("create_cell", { name }, agent(bo)).then((r) => r.text);
+  const project = `told-${n}`, { designId } = await mei.call("cell.create", { name, project });
+  const said = await runTool("create_cell", { name, project }, agent(bo)).then((r) => r.text);
   expect(said).toContain(designId);
   expect(said).toContain("Mei made it");
   expect((await dirs()).filter((d) => d.includes(designId))).toHaveLength(1);

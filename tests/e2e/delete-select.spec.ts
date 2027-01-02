@@ -194,7 +194,7 @@ test("the explorer deletes a design's exports to the trash, and the Trash dialog
   await page.getByRole("menuitem", { name: "Delete folder… (Del)" }).click();
   await expect(design.locator(".tree-dir", { hasText: /exports$/ })).toHaveCount(0);
   const trash = await c.call("files.trash", {});
-  const entry = trash.entries.find((e) => e.paths.some((p) => /rc_filter\/.*exports$/.test(p)))!;
+  const entry = trash.entries.find((e) => e.paths.some((p) => /rc_filter\.cell\/.*exports$/.test(p)))!;
   expect(entry).toMatchObject({ by: "Ben", origin: "human", derived: true });
   // Trash… from the menu on empty space.
   await page.locator('[data-files-tab="files"]').click();

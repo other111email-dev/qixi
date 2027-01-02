@@ -310,32 +310,45 @@ export function runKbStep(kb: string, step: V6Step, now: string, by: string, dry
 // Text rewrites for paths that moved.
 
 const NAME_CHAR = /[\w.\-]/;
+/** What goes on a folder's name: letters of any script, and half of a character outside the BMP. */
+const MORE_OF_NAME = /[\p{L}\p{N}\p{M}\p{Cs}\w.\-+]/u;
 /**
- * Replace whole-segment mentions of `from` paths by `to` (longest first). Same string when nothing matched. A key in
- * `exact` matches only itself, not as a prefix of a longer path (a folder whose files went to different places).
+ * Replace whole-segment mentions of `from` paths by `to`, the longest that fits at each place, in one pass: what was put
+ * in is never matched again. Same string when nothing matched. A key in `exact` matches only itself, not as a prefix of a
+ * longer path (a folder whose files went to different places). `stay`: paths that don't move but may begin like one that
+ * does (`amp 2` beside `amp`): a mention of one is left whole.
  */
-export function rewritePaths(text: string, moves: ReadonlyMap<string, string>, exact: ReadonlySet<string> = new Set()): string {
-  let out = text;
-  for (const from of [...moves.keys()].sort((a, b) => b.length - a.length || a.localeCompare(b))) {
-    const to = moves.get(from)!;
-    let i = out.indexOf(from);
-    if (i < 0) continue;
-    let res = "";
-    let last = 0;
-    while (i >= 0) {
-      const before = i > 0 ? out[i - 1]! : "";
-      const next = out[i + from.length] ?? "";
-      // A full stop that ends a sentence is no part of the name.
-      const after = next === "." && !NAME_CHAR.test(out[i + from.length + 1] ?? "") ? "" : next;
-      if ((!before || (!NAME_CHAR.test(before) && before !== "/")) && (!after || !NAME_CHAR.test(after)) && !(after === "/" && exact.has(from))) {
-        res += out.slice(last, i) + to;
-        last = i + from.length;
-      }
-      i = out.indexOf(from, i + from.length);
-    }
-    out = res + out.slice(last);
+export function rewritePaths(text: string, moves: ReadonlyMap<string, string>, exact: ReadonlySet<string> = new Set(), stay: Iterable<string> = []): string {
+  const to = new Map([...[...stay].map((p) => [p, p] as const), ...moves]);
+  // By how they begin, so that a place in the text is compared with few of them.
+  const byStart = new Map<string, string[]>();
+  for (const from of [...to.keys()].filter(Boolean).sort((a, b) => b.length - a.length || (a < b ? -1 : 1))) {
+    const start = /^[^/]*\/?/.exec(from)![0];
+    (byStart.get(start) ?? byStart.set(start, []).get(start)!).push(from);
   }
-  return out;
+  const hits = (from: string, i: number): boolean => {
+    if (!text.startsWith(from, i)) return false;
+    const end = i + from.length, next = text[end] ?? "";
+    // A full stop that ends a sentence is no part of the name.
+    const after = next === "." && !MORE_OF_NAME.test(text[end + 1] ?? "") ? "" : next;
+    return (!after || !MORE_OF_NAME.test(after)) && !(after === "/" && exact.has(from));
+  };
+  const found: { at: number; from: string }[] = [];
+  for (const [start, keys] of byStart)
+    for (let i = text.indexOf(start); i >= 0; i = text.indexOf(start, i + 1)) {
+      const before = i > 0 ? text[i - 1]! : "";
+      if (before && (NAME_CHAR.test(before) || before === "/")) continue;
+      const from = keys.find((k) => hits(k, i));
+      if (from) found.push({ at: i, from });
+    }
+  if (!found.length) return text;
+  let out = "", last = 0;
+  for (const { at, from } of found.sort((a, b) => a.at - b.at || b.from.length - a.from.length)) {
+    if (at < last) continue;
+    out += text.slice(last, at) + to.get(from)!;
+    last = at + from.length;
+  }
+  return out + text.slice(last);
 }
 
 /** Text files a path rewrite looks into (never the design's sheets: they don't name folders). */

@@ -85,8 +85,11 @@ export function matchesHome(path: string, rule: OwnershipRule): boolean {
   // A home naming a folder's `knowledge/knowledge.jsonl` (an ownership file written before kbSchemaVersion 20) names
   // that folder's records, which live in its files by kind now (Qixi Q0042): a record there matches it too.
   const asOne = KNOWLEDGE_KIND_PATH.test(path) ? path.replace(KNOWLEDGE_KIND_PATH, "$1knowledge/knowledge.jsonl") : undefined;
-  return rule.home.some((g) => homeRegExp(g).test(path) || (asOne !== undefined && homeRegExp(g).test(asOne)));
+  const paths = asOne === undefined ? [path] : [path, asOne];
+  // A cell whose folder has no `.cell` yet (one a pull brought, Qixi Q0578) is where a cell's home says, as before.
+  return rule.home.some((g) => [g, ...(g.startsWith(ANY_CELL) ? [`projects/*/*/${g.slice(ANY_CELL.length)}`] : [])].some((h) => paths.some((p) => homeRegExp(h).test(p))));
 }
+const ANY_CELL = "projects/**/*.cell/";
 const KNOWLEDGE_KIND_PATH = /(^|\/)knowledge\/(roles|groups|chains|behaviour|probes|fmea|answers|talk|notes)\.jsonl$/;
 
 /** The rules that cover a kind of node. */

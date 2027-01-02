@@ -119,7 +119,7 @@ test("Niulang: the Cables row's Harness drawing lays the Y harness flat at route
 
   await win.click({ position: { x: 4, y: 4 } });
   await page.keyboard.press("p");
-  await expect(page.getByTestId("drawing-info")).toContainText(/Wrote projects\/ecc83-pp\/ecc83-in-enclosure\/views\/drawing\/derived\/harness-ecc83-in-enclosure-w1\.pdf \(PDF, \d+ bytes, A3 .*the W1 harness laid flat, 3 branches, 8 wires/, { timeout: 30_000 });
+  await expect(page.getByTestId("drawing-info")).toContainText(/Wrote projects\/ecc83-pp\/ecc83-in-enclosure\.cell\/views\/drawing\/derived\/harness-ecc83-in-enclosure-w1\.pdf \(PDF, \d+ bytes, A3 .*the W1 harness laid flat, 3 branches, 8 wires/, { timeout: 30_000 });
   const pdf = readFileSync(join(root(), "projects/ecc83-pp", `${ASM}.cell`, "views/drawing/derived/harness-ecc83-in-enclosure-w1.pdf"));
   expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
   await page.screenshot({ path: join(SHOTS, "harness-in-niulang.png") });

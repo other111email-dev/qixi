@@ -2,6 +2,8 @@
  * A person's own agent, in a program with a window of its own, called with an @ in their own chat (Qixi Q0490). It is the program that an @ in a
  * shared room calls (Q0220), it hears of it the same way (Q0124), and it gets that message and what they wrote to it in that chat before.
  */
+import type { Anchor } from "./overlays.ts";
+
 export interface OwnProgram {
   /** As in the rooms: `program:…`. */
   id: string;
@@ -18,7 +20,7 @@ export interface ToProgram {
   with?: string[];
   /** The message stands in the chat already, so this is shown as one line: with the note before it, or with the question of the AI that answers here, which is saved after it. */
   beside?: "note" | "question";
-  /** So many pictures and files went with it to the AIs that answer here, and not to this program. */
+  /** So many files went with it to the AIs that answer here, and not to this program (before Q0591 its pictures neither). */
   without?: number;
   /** Taken back. A message that called nobody else becomes a note to oneself instead. */
   back?: true;
@@ -34,14 +36,22 @@ export interface OwnCall {
   before: string[];
   /** Who else was called in the same message, by their names. */
   with?: string[];
-  /** So many pictures and files went to others with it. */
+  /** So many files went to others with it. */
   without?: number;
+  /** What the person showed with it (Qixi Q0591): ink, pictures, references. Its words are here; the pictures of those with `picture` come from `rooms.own.picture`. */
+  shown?: OwnShown[];
+  /** It is given for the first time now. */
+  fresh?: true;
 }
+/** `picture`: there is one. */
+export interface OwnShown { title?: string; text?: string; anchors?: Anchor[]; codes?: string[]; photo?: true; picture?: true }
 export interface OwnCallsMethods {
   /** The person's programs that an @ in their chat can call. */
   "rooms.own.programs": { params: Record<string, never>; result: { programs: OwnProgram[] } };
   /** The person takes a message back that its program hasn't been given: it stays in the chat, as a note to themselves. */
   "rooms.own.back": { params: { call: string }; result: null };
+  /** A picture of a call that the program has read and not answered; `n`: its place in `shown`, from 0. */
+  "rooms.own.picture": { params: { call: string; n: number }; result: { mediaType: "image/png" | "image/jpeg"; data: string } };
   /** The program answers: once for each call. */
   "rooms.own.answer": { params: { call: string; text: string }; result: null };
 }
