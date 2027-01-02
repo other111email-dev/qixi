@@ -548,7 +548,14 @@ test("drawing over the layout: no hint lines in the way, and Undo says nothing",
 test("R1 picked: the button says so, and has what can be done with it; Wire shows as the tool in hand", async ({ browser }) => {
   test.setTimeout(120_000);
   const p = await open(browser, "zhinu", [390, 780]);
-  const v = JSON.parse((await drawing(p, "zhinu").getAttribute("data-view"))!) as { scale: number; ox: number; oy: number };
+  // The sheet is fitted once more just after it opens: tap where R1 is once the view stands still.
+  const view = () => drawing(p, "zhinu").getAttribute("data-view");
+  await expect(async () => {
+    const was = await view();
+    await p.waitForTimeout(500);
+    expect(await view()).toBe(was);
+  }).toPass({ timeout: 20_000 });
+  const v = JSON.parse((await view())!) as { scale: number; ox: number; oy: number };
   await p.touchscreen.tap(100 * v.scale + v.ox, 80 * v.scale + v.oy); // R1 is at 100, 80 mm
   const part = tools(p).getByRole("button", { name: "Tools: R1" });
   await expect(part).toBeVisible();
