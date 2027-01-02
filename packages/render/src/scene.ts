@@ -37,6 +37,7 @@ import {
   type Transform,
   bundleLines,
   bundleMarks,
+  shownText,
 } from "@zhinu/core";
 
 export type Role =
@@ -272,7 +273,7 @@ function symbolPrims(doc: SheetDoc, sym: SymbolInstance, path: string): Prim[] {
     if (fs.style.hidden) continue;
     let text = sym.fields[name] ?? "";
     if (name === "Reference") text = (ann?.reference ?? text) + (lib.unitCount > 1 ? unitLetter(unit) : "");
-    if (text) out.push(fieldPrim(name, text, fs, sym, t));
+    if (text) out.push(fieldPrim(name, shownText(name, text), fs, sym, t));
   }
   return out;
 }

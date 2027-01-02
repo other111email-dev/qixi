@@ -108,11 +108,17 @@ export interface LandPad {
   y: number;
   w: number;
   h: number;
-  shape: "roundrect" | "rect";
+  /** "oval": rounded ends, the ring around a plated hole or slot. */
+  shape: "roundrect" | "rect" | "oval";
   rratio?: number;
   layers: string[];
   heatsink?: boolean;
+  /** A plated hole through the pad's middle, with rounded ends when it is longer one way (a slot). */
+  drill?: { w: number; h: number } | undefined;
 }
+
+/** A hole without copper (a locating peg's): its middle and diameter. */
+export interface LandHole { x: number; y: number; d: number }
 
 export interface LandLine { a: { x: number; y: number }; b: { x: number; y: number }; layer: string; width: number }
 export interface LandPoly { pts: { x: number; y: number }[]; layer: string; width: number; fill: boolean }

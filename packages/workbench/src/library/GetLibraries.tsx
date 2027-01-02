@@ -48,7 +48,7 @@ function newest(l: PublicLibraryState): string {
   if (l.missing) return "not published yet";
   if (!l.offer) return "";
   const n = (c: SharedPartChange["change"]) => l.offer!.parts.filter((p) => p.change === c).length;
-  const said = [n("new") && `${n("new")} new`, n("changed") && `${n("changed")} changed`].filter(Boolean).join(", ");
+  const said = [n("new") && `${n("new")} new`, n("changed") && `${n("changed")} changed`, n("yours") && `${n("yours")} yours, kept`, n("refused") && `${n("refused")} refused`].filter(Boolean).join(", ");
   return said || (l.offer.takes ? "the same parts" : "up to date");
 }
 
@@ -62,8 +62,8 @@ export function GetLibraries({ client, onClose, onShow, toast }: { client: Sessi
   const looked = s?.libraries.some((l) => l.offer);
   const commit = s?.offer?.commit ?? s?.libraries.find((l) => l.offer)?.offer?.commit;
   useEffect(() => setBack([]), [commit, pick]);
-  // The one with something to take is shown at once when it is the only one.
-  const withNews = s?.libraries.filter((l) => l.offer?.takes) ?? [];
+  // The one with something to take, or to say (a part edited here stays as it is), is shown at once when it is the only one.
+  const withNews = s?.libraries.filter((l) => l.offer?.takes || l.offer?.parts.some((p) => p.change === "yours" || p.change === "refused")) ?? [];
   const shown = s?.libraries.find((l) => l.library === pick && l.offer) ?? (withNews.length === 1 ? withNews[0] : undefined);
   const offer = shown?.offer;
   const call = (params: { library?: string; take?: string; bringBack?: string[] }) => {

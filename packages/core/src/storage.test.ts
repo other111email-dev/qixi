@@ -6,7 +6,7 @@ import { FormatError, loadProject, saveProject, saveProjectV24, sheetPaths } fro
 
 const ben = { kind: "human", id: "Ben" } as const;
 const project = (): Project => ({
-  schemaVersion: 31, name: "t", rootFile: "root.kicad_sch", warnings: ["w"], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+  schemaVersion: 32, name: "t", rootFile: "root.kicad_sch", warnings: ["w"], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
   sheets: {
     "root.kicad_sch": { file: "root.kicad_sch", uuid: "root", libSymbols: {}, symbols: [], wires: [{ uuid: "w1", a: { x: 0, y: 0 }, b: { x: 1, y: 0 } }], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } },
     "sub/child.kicad_sch": { file: "sub/child.kicad_sch", uuid: "c", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } },

@@ -71,7 +71,7 @@ export function bundleProject(): Project {
     labels: [{ uuid: uuid(300), kind: "local", text: `TRUNK{${TRUNK.join(" ")}}`, at: { x: a1j1.x + 6.35, y: a1j1.y }, angle: 0, size: 1.27 }],
     sheets: [], buses: [], busEntries: [], notes: [], paper: { x: 297, y: 210 }, busAliases: {},
   };
-  return { schemaVersion: 31, name: "ysys", rootFile: BUNDLE_FILE, sheets: { [BUNDLE_FILE]: doc }, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {} };
+  return { schemaVersion: 32, name: "ysys", rootFile: BUNDLE_FILE, sheets: { [BUNDLE_FILE]: doc }, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {} };
 }
 
 /** The nets the design is meant to have (named, more than one pin), as "name: pins". */

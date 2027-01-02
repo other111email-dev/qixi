@@ -9,7 +9,7 @@ const agent: Actor = { kind: "agent", id: "chat-1", model: "claude-opus-5-5", pr
 
 function project(): Project {
   return {
-    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       "r.kicad_sch": {
         file: "r.kicad_sch", uuid: "root", libSymbols: {}, symbols: [], labels: [],

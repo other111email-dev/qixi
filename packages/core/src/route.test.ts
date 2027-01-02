@@ -61,7 +61,7 @@ describe("routeWire", () => {
     doc.libSymbols["T:P"] = lib as never;
     const at = [P(0, 5), P(10, 5), P(5, 0), P(5, 10)];
     at.forEach((p, i) => doc.symbols.push({ uuid: `tp${i}`, libId: "T:P", at: p, rotation: 0, mirror: null, unit: 1, bodyStyle: 1, fields: { Reference: `TP${i + 1}` }, fieldStyles: {}, inBom: true, onBoard: true, dnp: false, fieldsAutoplaced: false, annotations: [{ path: "/root", reference: `TP${i + 1}`, unit: 1 }] }));
-    const p = { schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {}, sheets: { "r.kicad_sch": doc } } as Project;
+    const p = { schemaVersion: 32, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {}, sheets: { "r.kicad_sch": doc } } as Project;
     const nets = computeNetlist(p).nets.map((x) => x.nodes.map((y) => y.ref).sort().join(" ")).sort();
     expect(nets).toEqual(["TP1 TP2", "TP3 TP4"]);
   });

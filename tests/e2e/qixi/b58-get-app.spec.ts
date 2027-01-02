@@ -80,9 +80,10 @@ test("an iPhone: the two taps in words; in the app the link is pasted, and Get t
   await safari.goto(q!.base);
   await expect(safari.locator("#app")).toContainText("Tap Share");
   await expect(safari.locator("#app")).toContainText("Add to Home Screen. Sign in here first");
-  expect(await themeColor(safari)).toBe("#fafafa");
+  // The pages before sign-in are a night, whatever the phone's theme (Q0599).
+  expect(await themeColor(safari)).toBe("#141036");
   await safari.emulateMedia({ colorScheme: "dark" });
-  expect(await themeColor(safari)).toBe("#1e1e1e");
+  expect(await themeColor(safari)).toBe("#141036");
   await shot(safari, "sign-in-iphone");
   await safari.goto(q!.invite("Mei", "editor"));
   await safari.getByRole("button", { name: "Sign in as Mei" }).click();

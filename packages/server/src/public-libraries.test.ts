@@ -18,7 +18,7 @@ import { serve } from "./index.ts";
 vi.setConfig({ testTimeout: 120_000 });
 const FIX = fileURLToPath(new URL("../../../fixtures/", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "qixi-public-"));
-const repo = join(tmp, "repo"), tarball = join(tmp, "library.tar.gz"), GL = "GL55-GL56";
+const repo = join(tmp, "repo"), tarball = join(tmp, "library.tar.gz"), GL = "LDR-EX1";
 const saved = { src: process.env["QIXI_SHARED_LIBRARY"], cfg: process.env["ZHINU_CONFIG_DIR"] };
 const git = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
 const edit = (file: string, from: string | RegExp, to: string) => {
@@ -94,7 +94,7 @@ it("a part that moves from Shared to JLC parts is still found by the design that
   expect((await s.call("libraries.versions", {})).parts).toMatchObject([{ library: "jlc-parts", cell: GL, parts: ["R1"], uses: 4, newest: 5, kept: true }]);
   // The part lookup of a design that looks in the shared parts looks there too (this part is a proposal, so no lookup offers it).
   await s.call("dispatch", { commands: { type: "libraries.setStack", args: { stack: [{ library: "shared", policy: "prefer" }, { library: "generic", policy: "prefer" }] } } });
-  expect((await s.call("libraries.find", { text: "GL5537" })).stack.map((e) => e.library).slice(0, 2)).toEqual(["shared", "jlc-parts"]);
+  expect((await s.call("libraries.find", { text: "LDR-EX1C" })).stack.map((e) => e.library).slice(0, 2)).toEqual(["shared", "jlc-parts"]);
   await s.call("libraries.updateParts", { library: "shared", cell: GL });
   expect(Object.values((await s.call("libraries.stack", {})).bindings)).toMatchObject([{ library: "jlc-parts", cell: GL, revision: 5 }]);
 });
@@ -111,12 +111,12 @@ it("an edited part doesn't leave when its library moves it", async () => {
 
 it("a cell is under each of its categories, and has its library's tags", async () => {
   moveToJlc();
-  edit(join(repo, "jlc-parts", GL, "README.md"), /^ {2}- LDR$/m, "  - LDR\n  - category:sensors\n  - tag:Approved");
+  edit(join(repo, "jlc-parts", GL, "README.md"), /^ {2}- LDR$/m, "  - LDR\n  - tag:Approved");
   publish();
   await take("jlc-parts");
   const categories = (await s.call("libraries.categories", { library: "jlc-parts" })).categories;
-  expect(categories.map((c) => c.name).sort()).toEqual(["resistor", "sensors"]);
-  for (const category of ["resistor", "sensors"]) expect((await s.call("libraries.cells", { library: "jlc-parts", category })).cells).toMatchObject([{ name: GL, tags: { Approved: 1 } }]);
+  expect(categories.map((c) => c.name).sort()).toEqual(["resistor", "sensor"]);
+  for (const category of ["resistor", "sensor"]) expect((await s.call("libraries.cells", { library: "jlc-parts", category })).cells).toMatchObject([{ name: GL, tags: { Approved: 1 } }]);
   expect((await s.call("libraries.list", {})).libraries.find((l) => l.name === "jlc-parts")).toMatchObject({ tagFields: [{ field: "manufacturer" }] });
   expect((await s.call("libraries.cells", { library: "jlc-parts", category: "ic" })).cells).toEqual([]);
 });
@@ -126,7 +126,7 @@ it("a library lists another library's cell by link, never as a copy", async () =
   await s.call("libraries.create", { name: "mine" });
   await s.call("libraries.link", { library: "mine", from: "shared", cell: GL });
   expect(here("libraries/mine", `${GL}.cell`)).toBe(false);
-  expect(JSON.parse(readFileSync(join(kb, "libraries/mine/links.json"), "utf8"))).toEqual({ schemaVersion: 1, kind: "library-links", cells: [{ name: GL, id: "shared-gl55-gl56", library: "shared" }] });
+  expect(JSON.parse(readFileSync(join(kb, "libraries/mine/links.json"), "utf8"))).toEqual({ schemaVersion: 1, kind: "library-links", cells: [{ name: GL, id: "shared-ldr-ex1", library: "shared" }] });
   expect((await s.call("libraries.cells", { library: "mine" })).cells).toMatchObject([{ name: GL, library: "shared" }]);
   expect(await s.call("libraries.cell", { library: "mine", cell: GL })).toMatchObject({ library: "shared" });
   await s.call("libraries.link", { library: "mine", from: "shared", cell: GL, remove: true });

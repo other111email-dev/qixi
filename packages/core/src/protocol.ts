@@ -20,7 +20,7 @@
  * engine. v1 and v2 connections get the full project as before.
  */
 import type { RealStep } from "./make-real.ts";
-import type { Board, BoardKey, DrcReport, DrcWaiver, LvsReport } from "@zhinu/board";
+import type { Board, BoardKey, DrcReport, DrcWaiver, LvsReport, ReadReport } from "@zhinu/board";
 import type { LayoutReview } from "./layout-review.ts";
 import type { Patch } from "immer";
 import type { CommandCall, DispatchResult } from "./engine.ts";
@@ -1193,8 +1193,8 @@ export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEd
       library?: { basic: string[]; preferred: string[]; extended: string[]; unknown: string[]; noStock: string[] };
     };
   };
-  /** Review the design's routed board against its knowledge (D0095); `show` (default) replaces the "layout-review" overlays with the findings, attributed to the caller. */
-  "layout.review": { params: { show?: boolean }; result: { review: LayoutReview; text: string; overlays: number } };
+  /** Review the design's routed board against its knowledge (D0095); `show` (default) replaces the "layout-review" overlays with the findings, attributed to the caller. `reading` (D0596): also whether a person can read the board (names by their parts, rows in line), in the text and as `reading`; never as overlays. */
+  "layout.review": { params: { show?: boolean; reading?: boolean }; result: { review: LayoutReview; text: string; overlays: number; reading?: ReadReport } };
   /**
    * Expand a schematic sketch's blocks into sub-circuits by plain code (block templates, D0133), one
    * proposal change per block. A person's request runs as Zhinü's own builder for them. `pace` (ms)

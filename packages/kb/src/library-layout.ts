@@ -150,7 +150,7 @@ const readmeBody = (title: string, description: string) => `# ${title}\n${descri
 const descriptionOf = (body: string) => body.replace(/^\s*#[^\n]*\n?/, "").trim();
 
 /** Cell fields that are its identity (README front matter); the rest goes to its views, knowledge and table. */
-const IDENTITY = ["id", "implements", "source", "keywords", "datasheet", "datasheetFile", "sourcing", "board", "plugsInto", "testbench_for", "tests", "fits", "slot", "formerPaths", "proposal", "revision", "revisions", "provenance"];
+const IDENTITY = ["id", "implements", "source", "keywords", "categories", "datasheet", "datasheetFile", "sourcing", "board", "plugsInto", "testbench_for", "tests", "fits", "slot", "formerPaths", "proposal", "revision", "revisions", "provenance"];
 
 /** One cell's JSON (as library format v4 stored it) → the files of its folder. */
 export function libraryCellToFiles(library: string, cell: Obj): LibraryFileMap {

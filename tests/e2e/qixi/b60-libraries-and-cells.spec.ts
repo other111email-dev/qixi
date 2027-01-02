@@ -100,7 +100,7 @@ test("a library's tags filter part numbers, and only where it has some; the cell
     await expect(lib.locator(`[data-cell="${OHMS}"]`)).toHaveCount(0);
   }
   await lib.locator('button[data-library="shared"]').click();
-  await expect(lib.locator(`[data-cell="GL55-GL56"]`)).toBeVisible();
+  await expect(lib.locator(`[data-cell="LDR-EX1"]`)).toBeVisible();
   await expect(filter).toHaveCount(0);
 });
 

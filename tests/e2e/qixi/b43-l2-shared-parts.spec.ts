@@ -5,7 +5,7 @@
  * Run: cd tests/e2e && QIXI_E2E_PORT=6012 npx playwright test -c qixi/playwright.config.ts b43-l2-shared-parts.spec.ts
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { expect, type Page, test } from "@playwright/test";
@@ -16,7 +16,7 @@ const FIX = join(import.meta.dirname, "../../../fixtures/shared-library/parts");
 const SHOTS = process.env.QIXI_SHOTS ?? "shots/batch-43-l2";
 const ben: Actor = { kind: "human", id: "Ben" };
 const bot: Actor = { kind: "agent", id: "bot", model: "test-model", provider: "test", onBehalfOf: "Ben" };
-const GL = "GL55-GL56";
+const GL = "LDR-EX1";
 let c: SessionClient, archive = "", kb = "", repo = "";
 
 function publish() {
@@ -70,7 +70,7 @@ test("Zhinü: say what and from where, fail plainly, show the list, take it, lea
   await expect(panel.locator("tr", { hasText: "JLC parts" })).toContainText("not published yet", { timeout: 60_000 }); // downloaded, unpacked and checked
   await expect(panel.getByRole("group", { name: "New" })).toContainText(GL);
   await expect(panel).toContainText("libraries/shared/");
-  await expect(panel).toContainText("4 checks fail");
+  await expect(panel).toContainText("2 checks fail");
   await expect(lib.locator('button[data-library="shared"]')).toHaveCount(0);
   await both(page, "2-list");
 
@@ -85,7 +85,9 @@ test("Zhinü: say what and from where, fail plainly, show the list, take it, lea
   publish();
   await panel.getByRole("button", { name: "Look for changes" }).click();
   await expect(panel.getByRole("group", { name: "Yours, left as they are" })).toContainText("edited here: its page");
+  await expect(panel.locator("tr", { hasText: "Qixi shared parts" })).toContainText("1 yours, kept");
   await expect(panel.getByRole("button", { name: /^Take \d/ })).toHaveCount(0);
+  expect(readFileSync(join(kb, "libraries/shared", `${GL}.cell`, "README.md"), "utf8")).toContain("My note.");
   await both(page, "3-yours");
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toHaveCount(0);

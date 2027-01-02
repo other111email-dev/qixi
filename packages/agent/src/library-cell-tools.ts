@@ -7,7 +7,7 @@
  *
  * All through the session's command API (D0004).
  */
-import type { LibraryViewRead } from "@zhinu/core";
+import { CATEGORIES, type LibraryViewRead } from "@zhinu/core";
 import { z } from "zod";
 import type { ToolContext, ToolDef } from "./tools.ts";
 
@@ -54,13 +54,14 @@ export const LIBRARY_CELL_TOOLS: ToolDef[] = [
       mate: z.string().optional().describe('The board-side mate\'s cell as library:cell ("parts:B2B-PH-K-S"); it must exist'),
       remove_plugs_into: z.boolean().optional().describe("Remove what it plugs into"),
       off_board_footprint: z.enum(["cell", "trash"]).optional().describe("Only when the person chose, after a refusal: their footprint (not a connector's) becomes its own cell, or goes to the Qixi trash. The answer and the revision note say an agent passed it"),
+      categories: z.array(z.string()).optional().describe(`Where the part is found when browsing, the finest names that fit, several if it is several things (an op amp: ["opamp"], which is under ICs too); replaces the list. Names: ${Object.keys(CATEGORIES).join(", ")}`),
       check: z.boolean().optional(),
       why: z.string().optional(),
     },
     async (a, ctx) => {
       if ((a.plugs_into || a.mate) && a.remove_plugs_into) throw new Error("Give plugs_into / mate or remove_plugs_into, not both");
       const plugsInto = a.remove_plugs_into ? null : a.plugs_into || a.mate ? { connector: a.plugs_into ?? a.mate!, ...(a.mate ? { mate: libCell(a.mate) } : {}) } : undefined;
-      const r = await ctx.call("libraries.editCell", { library: a.library, cell: a.cell, ...(a.board ? { board: a.board } : {}), ...(plugsInto !== undefined ? { plugsInto } : {}), ...(a.off_board_footprint ? { offBoardFootprint: a.off_board_footprint } : {}), ...(a.check ? { check: true } : {}), ...(a.why ? { why: a.why } : {}) });
+      const r = await ctx.call("libraries.editCell", { library: a.library, cell: a.cell, ...(a.board ? { board: a.board } : {}), ...(plugsInto !== undefined ? { plugsInto } : {}), ...(a.off_board_footprint ? { offBoardFootprint: a.off_board_footprint } : {}), ...(a.categories ? { categories: a.categories } : {}), ...(a.check ? { check: true } : {}), ...(a.why ? { why: a.why } : {}) });
       if (!r.changed.length && !r.removed.length) return `${a.library}:${a.cell} already is that: nothing changed.`;
       const what = [...r.changed, ...r.removed.map((x) => `removed ${x}`)].join("; ");
       const fp = r.footprint ? ` The footprint: ${r.footprint.note}.` : "";

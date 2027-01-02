@@ -1,7 +1,7 @@
 /**
  * A Niulang part's library cell in Zhinü's Library view (batch 24 item 7, Niulang D0216, Zhinü D0450): a bracket
- * saved as a cell (niulang.library.add) is listed under its workspace library; its View column has 3D ✓ and
- * Symbol –; the output draws its preview STEP; Place is off (no schematic symbol). The server's workspace is a throwaway copy (server.ts).
+ * saved as a cell (niulang.library.add) is listed under its workspace library; its View column has 3D and
+ * no Symbol; the output draws its preview STEP; Place is off (no schematic symbol). The server's workspace is a throwaway copy (server.ts).
  * Run: cd tests/e2e && QIXI_E2E_PORT=5232 npx playwright test -c qixi/playwright.config.ts --workers=1 library-cell.spec.ts
  */
 import { type Actor, connectSession } from "@zhinu/core";
@@ -36,7 +36,8 @@ test("Zhinü's Library view shows a Niulang part's cell with a 3D view and no sy
   const col = (name: string) => lib.getByLabel(name, { exact: true });
   await col("Library").locator('[data-library="e2e-zhinu-cells"]').click();
   await col("Cell").locator('[data-cell="Z bar"]').click();
-  await expect(col("View").getByRole("button")).toHaveText(["3D", "Knowledge"]);
+  // Datasheet: the choices of its input t are kept in views/datasheet/, as every library cell's inputs are (Q0598).
+  await expect(col("View").getByRole("button")).toHaveText(["Datasheet", "3D", "Knowledge"]);
   await expect(lib.locator('[data-step^="libraries/e2e-zhinu-cells/models/Z_bar-"][data-step$="-r1.step"]')).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
   await expect(lib.getByRole("button", { name: "Place with these inputs" })).toBeDisabled();
 });

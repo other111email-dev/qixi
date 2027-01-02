@@ -7,7 +7,10 @@ const row = (value: string, mpn: string, tags?: string) => ({ values: { value },
 describe("categories", () => {
   it("a cell is under its kind and its tags; a keyword that is a kind's name is one", () => {
     expect(cellCategories({ kind: "ic", keywords: ["LM358", "op amp", "category:Audio"] } as never).map(categoryName)).toEqual(expect.arrayContaining(["Op amps", "Audio"]));
-    expect(cellCategories({ kind: "other", keywords: ["category:Sensors"] } as never)).toHaveLength(1);
+    expect(cellCategories({ kind: "other", keywords: ["category:Sensors"] } as never)).toEqual(["sensor"]);
+    expect(cellCategories({ kind: "other", keywords: ["fastener", "category:Screws"] } as never)).toEqual(["Screws"]);
+    // The README's own list decides where there is one.
+    expect(cellCategories({ kind: "ic", keywords: ["op amp"], categories: ["timer"] } as never).sort()).toEqual(["ic", "timer"]);
   });
 });
 

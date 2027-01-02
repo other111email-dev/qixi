@@ -109,7 +109,7 @@ export function digestLibraries(gz: Uint8Array): Record<string, Incoming> {
     if (!r.has(name)) r.set(name, why);
   };
   for (;;) {
-    const { problems, notes } = checkLibrary(left);
+    const { problems, notes } = checkLibrary(left, { released: true });
     if (!problems.length) {
       const names = [...new Set(left.filter((e) => e.type === "file" && e.path.includes("/")).map((e) => partOf(e.path)))].sort();
       return Object.fromEntries(Object.keys(libraries).map((library) => {

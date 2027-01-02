@@ -26,7 +26,7 @@ process.env.ZHINU_AGENT_EDITS = "propose";
 
 const FIX = fileURLToPath(new URL("../../../fixtures/", import.meta.url));
 const tmp = mkdtempSync(join(tmpdir(), "qixi-versions-")), repo = join(tmp, "repo"), tarball = join(tmp, "library.tar.gz");
-const GL = "GL55-GL56", part = (...p: string[]) => join(repo, "parts", GL, ...p);
+const GL = "LDR-EX1", part = (...p: string[]) => join(repo, "parts", GL, ...p);
 const ben: Actor = { kind: "human", id: "Ben" }, bot: Actor = { kind: "agent", id: "bot", model: "test-model", provider: "test", onBehalfOf: "Ben" };
 const git = (...a: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t", "-c", "commit.gpgsign=false", ...a], { maxBuffer: 1e8 });
 const change = (file: string, from: string | RegExp, to: string) => {
@@ -63,7 +63,7 @@ const bindings = async () => Object.values((await s.call("libraries.stack", {}))
 const drawn = async () => [...new Set(Object.values((await s.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols.map((x) => d.libSymbols[x.libId]?.fields["Description"])))];
 const r10 = async () => {
   const project = (await s.call("state.get", {}))!.project;
-  return modelsFor(kb, project).filter((m) => m.doc.cell === "shared-gl55-gl56").map((m) => /pr10=(\w+)/.exec(m.text)![1]);
+  return modelsFor(kb, project).filter((m) => m.doc.cell === "shared-ldr-ex1").map((m) => /pr10=(\w+)/.exec(m.text)![1]);
 };
 
 beforeAll(async () => {
@@ -97,7 +97,7 @@ beforeEach(async () => {
 describe("a cell stays on the version it was made with", () => {
   it("its symbol, model, 3D shape and the next part placed; a new cell gets the newest", async () => {
     await place();
-    expect(await r10()).toEqual(["15k"]);
+    expect(await r10()).toEqual(["12k"]);
     expect((await s.call("libraries.versions", {})).parts).toMatchObject([{ cell: GL, parts: ["R1"], uses: 4, newest: 4, kept: true, changes: [] }]);
 
     release(5, "R10 corrected", "16k");
@@ -108,8 +108,8 @@ describe("a cell stays on the version it was made with", () => {
     expect(keptVersions(kb, GL)).toEqual([4]);
 
     const project = (await s.call("state.get", {}))!.project, libs = new PartLibraries(() => kb);
-    expect(await r10()).toEqual(["15k"]);
-    expect(modelsFor(kb, undefined).find((m) => m.doc.cell === "shared-gl55-gl56")!.text).toContain("pr10=16k");
+    expect(await r10()).toEqual(["12k"]);
+    expect(modelsFor(kb, undefined).find((m) => m.doc.cell === "shared-ldr-ex1")!.text).toContain("pr10=16k");
     const mine = cellFor(libs, project, "shared", GL);
     expect([mine.cell!.revision, mine.folder]).toEqual([4, keptFolder(GL, 4)]);
     expect(existsSync(join(kb, mine.folder, mine.cell!.views.model3d!.stored!.file))).toBe(true);
@@ -135,7 +135,7 @@ describe("a cell stays on the version it was made with", () => {
     await take();
     expect(keptVersions(kb, GL)).toEqual([4, 5]);
     const [v] = (await s.call("libraries.versions", { cell: GL })).parts;
-    expect(v).toMatchObject({ parts: ["R1", "R2"], uses: 4, newest: 6, kept: true, changes: [{ version: 5, note: "R10 corrected" }, { version: 6, note: "Drawn longer" }], after: { footprint: "OptoDevice:R_LDR_D6.4mm_P3.4mm_Vertical" } });
+    expect(v).toMatchObject({ parts: ["R1", "R2"], uses: 4, newest: 6, kept: true, changes: [{ version: 5, note: "R10 corrected" }, { version: 6, note: "Drawn longer" }], after: { footprint: "OptoDevice:R_LDR_D13.8mm_P9.0mm_Vertical" } });
     expect(v!.what!.sort()).toEqual(["simulation model", "symbol"]);
     expect([v!.before!.symbol.fields["Description"] === v!.after!.symbol.fields["Description"], v!.after!.symbol.fields["Description"]]).toEqual([false, "Drawn longer"]);
 
@@ -143,7 +143,7 @@ describe("a cell stays on the version it was made with", () => {
     expect(await s.call("libraries.updateParts", { library: "shared", cell: GL })).toMatchObject({ applied: true, updated: [{ reference: "R1" }, { reference: "R2" }] });
     expect([await bindings(), await r10(), await drawn()]).toEqual([[6, 6], ["17k"], ["Drawn longer"]]);
     await s.call("undo", {});
-    expect([await bindings(), await r10()]).toEqual([[4, 4], ["15k"]]);
+    expect([await bindings(), await r10()]).toEqual([[4, 4], ["12k"]]);
   });
 
   it("an agent takes it where its edits apply; where they wait for the person, it asks them", async () => {
@@ -152,7 +152,7 @@ describe("a cell stays on the version it was made with", () => {
     await take();
     const update = () => agent.call("libraries.updateParts", { library: "shared", cell: GL, why: "the corrected R10" });
     await expect(update()).rejects.toThrow(/Ask them to click "Use version 5 in this cell"/);
-    expect([await bindings(), await r10()]).toEqual([[4], ["15k"]]);
+    expect([await bindings(), await r10()]).toEqual([[4], ["12k"]]);
     process.env.ZHINU_AGENT_EDITS = "apply";
     try {
       expect(await update()).toMatchObject({ applied: true });
@@ -175,7 +175,7 @@ describe("a cell stays on the version it was made with", () => {
       const cells = await releaseCellsFor(project, (library, cell) => s.call("libraries.cell", { library, cell }).then((r) => r.cell));
       return releaseCheck(project, undefined, undefined, cells).warnings.filter((i) => i.kind === "mistaken-part").map((i) => i.text);
     };
-    expect(await warned()).toEqual([expect.stringMatching(/^R1 is version 4 of shared:GL55-GL56.*a tenth of the datasheet's/)]);
+    expect(await warned()).toEqual([expect.stringMatching(/^R1 is version 4 of shared:LDR-EX1.*a tenth of the datasheet's/)]);
     await s.call("libraries.updateParts", { library: "shared", cell: GL });
     expect(await warned()).toEqual([]);
   });

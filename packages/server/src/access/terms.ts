@@ -8,7 +8,7 @@
 import { DELETE_ACCOUNT_PATH, RULES_VERSION, TERMS_PATH } from "@zhinu/core";
 import words from "@qixi/words/rules.json" with { type: "json" };
 import { type Operator, runByHtml } from "./operator.ts";
-import { escape, HEAD, PAGE_CSS } from "./page.ts";
+import { escape, HEAD, NIGHT_CSS, NIGHT_HEAD, night, PAGE_CSS } from "./page.ts";
 
 export { TERMS_PATH };
 const CHANGED = "1 January 2027";
@@ -23,7 +23,7 @@ const bold = (text: string) => escape(text).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>
 
 /** The rules themselves, the same on both pages. */
 const rules = (once = "") => `${inShort(words.short)}${once}
-${words.parts.map((p) => `<h2>${escape(p.title)}</h2>${p.list ? list(...p.list.map((x) => bold(x.text))) : ""}${p.text ? `<p>${bold(p.text)}</p>` : ""}${why(p.why)}`).join("\n")}`;
+${words.parts.map((p) => `<section><h2>${escape(p.title)}</h2>${p.before ? `<p>${escape(p.before)}</p>` : ""}${p.list ? list(...p.list.map((x) => bold(x.text))) : ""}${p.text ? `<p>${bold(p.text)}</p>` : ""}${why(p.why)}</section>`).join("\n")}`;
 const runBy = (by: Operator | undefined, where: string) =>
   by ? `<p>For the Qixi server${where}. Run by ${runByHtml(by)}</p>`
     : `<p><b>Nobody has filled in who runs this Qixi${where}.</b> These are the rules Qixi comes with; whoever runs the server may have others. Ask whoever invited you.</p>
@@ -41,39 +41,24 @@ ${rules(`<p>${escape(words.once)}</p>`)}
 </main></body></html>`;
 }
 
-const AGREE_CSS = `main{display:flex;flex-direction:column}h1,p{flex:none}#rules{height:min(52vh,30em);min-height:9em;overflow-y:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:10px;padding:0 14px 8px;margin:8px 0;background:var(--bg)}#rules:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.do{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 8px}button[aria-disabled=true]{opacity:.6}button.no{background:none;color:var(--accent);border:1px solid var(--border)}.error{color:#b3261e}@media (prefers-color-scheme:dark){.error{color:#ff8a80}}`;
+/** Every part on a card of its own, over the night (Q0599). The whole page scrolls; nothing scrolls inside it. */
+const AGREE_CSS = `${NIGHT_CSS}body{display:block;font-size:16px;padding-bottom:24vw}main{max-width:720px;margin:auto;padding:0;border:0;background:none}.hero{text-align:center;color:#fff;margin:24px 0;text-shadow:0 0 6px #120e30,0 0 14px #120e30,0 2px 2px #120e30}.hero h1{font-size:34px;line-height:1.2}.hero p{max-width:32em;margin:4px auto;color:#e5e0ff}section,.short{border:1px solid var(--border);border-radius:16px;padding:14px 18px;margin:0 0 12px;background:var(--card)}.short{background:var(--soft)}@supports (color:color-mix(in srgb,red,red)){section{background:color-mix(in srgb,var(--card) 94%,transparent)}.short{background:color-mix(in srgb,var(--soft) 94%,transparent)}}section h2{font-size:17px;margin:0 0 4px}.end{text-align:center}#agree{font-weight:600;padding:12px 28px;margin:8px 0}button.no{background:none;color:var(--accent)}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}.error{color:#b3261e}@media (prefers-color-scheme:dark){.error{color:#ff8a80}}@media (max-width:560px){body{padding-bottom:92vw}}`;
 
 /**
  * What somebody signed in gets, wherever they go, until they agreed to these rules (Q0590). At the address they asked for, so that loading it
- * again leads there. The server holds to it; that somebody came to the end is only this page's to say.
+ * again leads there. The server holds to it. Agreeing stands after the last rule, so whoever gets there came past all of them; nothing is locked until then.
  */
 export function agreePage(o: { nonce: string; person: string; operator?: Operator | undefined; host?: string | undefined; /** They agreed to older ones. */ again?: boolean }): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>The rules · Qixi</title><style nonce="${o.nonce}">${PAGE_CSS}${TEXT_CSS}${AGREE_CSS}</style></head><body><main>
-<h1>${o.again ? "The rules have changed" : "First, the rules"}</h1>
-<p>You're signed in as ${escape(o.person)}. Read these to the end, then agree. ${o.again ? "Qixi asks again because what is asked of you changed." : "Qixi asks once, and again only if what is asked of you changes."}</p>
-<div id="rules" role="region" aria-label="The rules" tabindex="0">
-${runBy(o.operator, whereOf(o.host))}
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">${NIGHT_HEAD}<title>${o.again ? "The rules" : "Welcome"} · Qixi</title><style nonce="${o.nonce}">${PAGE_CSS}${TEXT_CSS}${AGREE_CSS}</style></head><body>${night(o.nonce)}<main>
+<header class="hero"><h1>${o.again ? "A few rules have changed" : "Welcome to Qixi"}</h1>
+<p>${o.again ? `Welcome back, ${escape(o.person)}. Please have another look before you go on.` : `Good to have you here, ${escape(o.person)}. Before you start, here's what we ask of each other and what to know.`}</p></header>
 ${rules()}
-<p id="end">That is all.</p>
-</div>
-<p id="say" class="muted" role="status">Scroll to the end of the rules to agree.</p>
-<p id="why" class="error" role="alert" hidden></p>
-<div class="do"><button type="button" id="agree" aria-disabled="true" aria-describedby="say">Agree</button><button type="button" class="no" id="out">Sign out</button></div>
-<p class="muted">What Qixi keeps, and who gets it: <a href="/privacy" target="_blank" rel="noopener">Privacy</a>. You don't have to agree to leave: <a href="${DELETE_ACCOUNT_PATH}">Delete your account</a>.</p>
+<section class="end"><p id="why" class="error" role="alert" hidden></p>
+<button type="button" id="agree">Agree and open Qixi</button><br><button type="button" class="no" id="out">Not now, sign me out</button>
+<div class="muted">${runBy(o.operator, whereOf(o.host))}<p>What Qixi keeps, and who gets it: <a href="/privacy" target="_blank" rel="noopener">Privacy</a>. You can also <a href="${DELETE_ACCOUNT_PATH}">delete your account</a> without agreeing.</p></div></section>
 <script nonce="${o.nonce}">"use strict";
-const $ = (id) => document.getElementById(id), box = $("rules"), b = $("agree"), say = $("say");
-let read = false, busy = false;
-// At once when all of it fits. A few pixels less than the end count: browsers round when the page is enlarged.
-const look = () => {
-  if (read || !box.clientHeight || box.scrollTop + box.clientHeight < box.scrollHeight - 8) return;
-  read = true;
-  b.setAttribute("aria-disabled", "false");
-  say.textContent = "You've reached the end of the rules. You can agree now.";
-};
-box.addEventListener("scroll", look, { passive: true });
-new ResizeObserver(look).observe(box);
-look();
-box.focus({ preventScroll: true });
+const $ = (id) => document.getElementById(id);
+let busy = false;
 const post = async (body) => {
   const r = await fetch("${TERMS_PATH}", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => ({}))).error || "That didn't work. Try again."), { said: true });
@@ -85,12 +70,7 @@ const go = async (body, then) => {
   try { await post(body); return then(); } catch (e) { $("why").textContent = e.said ? e.message : "Qixi didn't answer. Try again."; $("why").hidden = false; }
   busy = false;
 };
-b.onclick = () => {
-  if (read) return go({ agree: ${RULES_VERSION} }, () => location.reload());
-  say.textContent = "";
-  setTimeout(() => { say.textContent = "Not yet: scroll to the end of the rules first."; }, 50); // the same words again would be said to nobody
-  box.focus();
-};
+$("agree").onclick = () => go({ agree: ${RULES_VERSION} }, () => location.reload());
 $("out").onclick = () => go({ signOut: true }, () => location.replace("/sign-in"));</script>
 </main></body></html>`;
 }

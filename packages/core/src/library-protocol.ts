@@ -62,12 +62,12 @@ export interface CellSummary {
   offBoard?: boolean;
   /** Its symbol, when asked for (`libraries.cells` with `symbols: true`): the library view's cell icons (D0216). */
   symbol?: LibraryCell["symbol"];
-  /** The categories it is under: its kind and its tags (Qixi Q0580 point 4). `kind` stays what part lookup compares. */
-  categories?: string[];
   /** Its library's tags, each with how many of its part numbers have it (Qixi Q0580). */
   tags?: Record<string, number>;
   /** Its category when the library has its own (KiCad's library: the KiCad library name, D0335). */
   category?: string;
+  /** Where it stands in the library (Q0580, categories.ts `cellCategories`): its kind, its categories and the wider ones. KiCad's cells have none. */
+  categories?: string[];
   /** Library format v2 (D0368; additive in zhinu/v3): a family or a spec, its revision, its domain. */
   role?: "family" | "spec";
   revision?: number;
@@ -295,6 +295,8 @@ export interface LibraryCellEdit {
    * refused and nothing changes. Additive in zhinu/v3.
    */
   offBoardFootprint?: "cell" | "trash";
+  /** Where it is found when browsing (Q0580): names of categories.ts, all of them (replaces the list; [] removes it). */
+  categories?: string[];
   check?: boolean;
   why?: string;
 }

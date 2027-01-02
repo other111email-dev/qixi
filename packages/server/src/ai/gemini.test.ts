@@ -193,7 +193,7 @@ describe("a first drawing", () => {
   }, 60_000);
   it("in one call: two requests, joined, checked, and it reads well", async () => {
     const r = await play([[["draw_circuit", {
-      new_cell: "Gemini test B", parts: [{ ref: "R1", part: "resistor", value: "330" }, { ref: "D1", part: "led", value: "red" }],
+      new_cell: "Gemini test B", parts: [{ ref: "R1", part: "resistor", value: "330", role: "limits the LED's current" }, { ref: "D1", part: "led", value: "red", role: "lights while the supply is there" }],
       nets: [{ name: "+5V", pins: ["R1.1"] }, { name: "led_a", pins: ["R1.2", "D1.A"] }, { name: "GND", pins: ["D1.K"] }], from_outside: ["+5V", "GND"], why: "A small light on 5 V",
     }]]]);
     expect(r.error).toBe("");
@@ -201,7 +201,7 @@ describe("a first drawing", () => {
     expect(r.results.map((x) => x.text).join("\n")).toMatch(/Drew R1 330, D1 red\.[\s\S]*led_a: [\s\S]*NOT checked/);
   }, 60_000);
   it("the calls of one answer all run, one after another", async () => {
-    const r = await play([[["create_cell", { name: "Gemini test C" }]], [["place_part", { part: "Device:R", value: "330", reference: "R1", at: { x: 101.6, y: 63.5 } }], ["add_power", { pin: "R1.1", symbol: "+5V" }], ["get_part", { ref: "R1" }]]]);
+    const r = await play([[["create_cell", { name: "Gemini test C" }]], [["place_part", { part: "Device:R", value: "330", reference: "R1", at: { x: 101.6, y: 63.5 }, role: "loads the supply" }], ["add_power", { pin: "R1.1", symbol: "+5V" }], ["get_part", { ref: "R1" }]]]);
     expect(r.sizes).toHaveLength(3);
     expect(r.results.at(-1)!.text).toMatch(/\+5V/);
   }, 60_000);

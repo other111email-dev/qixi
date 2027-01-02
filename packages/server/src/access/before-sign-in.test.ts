@@ -62,7 +62,7 @@ describe("the allowance", () => {
 });
 
 it("the sign-in page keeps the link when it is told to wait, for the look and for the yes", async () => {
-  const script = /<script[^>]*>([\s\S]*)<\/script>/.exec(signInPage({ nonce: "n", form: true }))![1]!;
+  const script = /<script nonce="n">([\s\S]*?)<\/script>/.exec(signInPage({ nonce: "n", form: true }))![1]!;
   const parts: Record<string, { textContent: string; hidden: boolean; disabled: boolean; onclick?: () => void; focus(): void }> = {};
   const document = { getElementById: (id: string) => (parts[id] ??= { textContent: "", hidden: id === "in", disabled: false, focus: () => undefined }) };
   const sent: { code: string; look?: boolean }[] = [];

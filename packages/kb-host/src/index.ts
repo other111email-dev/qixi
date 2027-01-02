@@ -555,7 +555,7 @@ export { migrateKbV20, knowledgeByKindStep, ownershipKnowledgeStep, gitattribute
 export { knowledgeDirTexts, readKnowledgeDir, hasKnowledge, writeKnowledgeDir, updateKnowledgeDir, upsertKnowledgeDir, appendKnowledgeHistory, readKnowledgeDirHistory, knowledgeRecordHistory, restoreKnowledgeVersion, splitLegacyKnowledge, knowledgeTextAt, type KnowledgeWriteOpts } from "./knowledge-dir.ts";
 export { migrateKbV17, V17_STEPS, whiteboardViewStep, V17_BACKUP, projectCells, findCell, leftoverWhiteboards, leftoverWhiteboardFindings, type V17Step, type KbV17Migration, type BoardMove } from "./kb-v17.ts";
 export { migrateKbV16, V16_STEPS, libraryStepStep, V16_BACKUP, type V16Step, type KbV16Migration } from "./kb-v16.ts";
-export { datasheetCellFor, datasheetViewDir, datasheetViewFile, datasheetRecordsFile, looseRecordsFile, oldReadingFile, readingFiles, adoptReading, loadDatasheetView, writeDatasheetView, datasheetRecordFindings } from "./datasheet-view.ts";
+export { datasheetCellFor, datasheetViewDir, datasheetViewFile, datasheetRecordsFile, looseRecordsFile, oldReadingFile, readingFiles, adoptReading, loadDatasheetView, viewLinkFindings, writeDatasheetView, datasheetRecordFindings } from "./datasheet-view.ts";
 export { migrateKbV10, V10_STEPS, configViewStep, niulangConfigurationsStep, V10_BACKUP, type V10Step, type KbV10Migration } from "./kb-v10.ts";
 export { migrateKbV7, V7_STEPS, gitattributesStep, KB_V7_BACKUPS, type V7Step, type KbV7Migration } from "./kb-v7.ts";
 export { layoutStep, planCellLayout, setLayoutFootprintSource, type LayoutFootprintSource, type LayoutV7Plan } from "./layout-v7.ts";

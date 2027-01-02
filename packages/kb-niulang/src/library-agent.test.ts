@@ -114,7 +114,7 @@ describe("library.add on a library cell, as an agent (batch 36 fixP)", () => {
       if (benInNotes) expect(c1.provenance.why).toBe(agentReason);
       else expect(c1.provenance.why).toBe(`${agentReason}${/[.!?]$/.test(agentReason) ? "" : "."} Before r${saved.revision} the cell's reason read: "${benWhy}"`);
       await allRead();
-      expect((await b.call("libraries.output", { library: "parts", cell: "ZT-02" })).model3d).toMatchObject({ source: "stored", file: `libraries/parts/${c1.views.model3d!.stored!.file}` });
+      expect((await b.call("libraries.output", { library: "parts", cell: "ZT-02" })).model3d).toMatchObject({ source: "stored", file: `libraries/parts/${c1.views.model3d!.stored!.file.replace("/", ".cell/")}` });
 
       // A client that reports no model: its words for both, still a valid actor.
       await b.call("niulang.colour.set", { item: id, colour: "red" });

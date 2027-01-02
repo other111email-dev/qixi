@@ -57,28 +57,6 @@ export function cellHome(get: (library: string) => Library | undefined, library:
   return undefined;
 }
 
-/** What a category is called. Kinds have a name each; a library's own words are shown as they are. */
-export const KIND_NAME: Record<PartKind, string> = {
-  resistor: "Resistors", potentiometer: "Potentiometers", capacitor: "Capacitors", inductor: "Inductors", diode: "Diodes", led: "LEDs", zener: "Zener diodes",
-  "bjt-npn": "NPN transistors", "bjt-pnp": "PNP transistors", "mosfet-n": "N-MOSFETs", "mosfet-p": "P-MOSFETs",
-  opamp: "Op amps", comparator: "Comparators", crystal: "Crystals", switch: "Switches", fuse: "Fuses", connector: "Connectors", source: "Sources", battery: "Batteries",
-  power: "Power symbols", nport: "N-port blocks", ic: "ICs", module: "Modules", other: "Other",
-};
-export const categoryName = (k: string): string => KIND_NAME[k as PartKind] ?? k;
-const plain = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, "").replace(/(?<=batter)ies$/, "y").replace(/(?<=switch|fuse)e?s$/, "").replace(/s$/, "");
-const KIND_OF = new Map(Object.entries(KIND_NAME).map(([k, n]) => [plain(n), k]));
-
-/**
- * The categories a cell is under, for people looking (Q0580 point 4, Zhinü D0347): its kind, and its tags. A tag is a
- * `category:<name>` keyword, or a keyword that is a kind's own name ("op amp" on an LM358, whose kind is ic). Part
- * lookup goes on comparing the one kind (D0206).
- */
-export function cellCategories(c: Pick<LibraryCell, "kind" | "keywords">): string[] {
-  const tags = c.keywords.flatMap((k) => (k.startsWith("category:") ? [KIND_OF.get(plain(k.slice(9))) ?? k.slice(9).trim()] : KIND_OF.has(plain(k)) ? [KIND_OF.get(plain(k))!] : []));
-  const all = [...new Set([c.kind as string, ...tags])].filter(Boolean);
-  return all.length > 1 ? all.filter((k) => k !== "other") : all;
-}
-
 /** One part number of a cell: a row of its table, or the cell itself. */
 export interface CellPartNumber { mpn?: string; manufacturer?: string; lcsc?: string; tags: string[]; /** The inputs that make it, with the package. */ values: Record<string, string>; row?: number }
 const handTags = (c: Pick<LibraryCell, "keywords">): string[] => c.keywords.flatMap((k) => (k.startsWith("tag:") && k.slice(4).trim() ? [k.slice(4).trim()] : []));

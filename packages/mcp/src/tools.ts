@@ -11,7 +11,7 @@
  * Host add-ons' tools (D0225) aren't in @zhinu/agent: the bridge asks the session for them
  * (`addons.tools`) and runs them there (`addons.tool.run`), as this agent.
  */
-import { calledLine, runTool, SessionLink, TOOLS, toolsFor } from "@zhinu/agent";
+import { answerTool, calledLine, SessionLink, TOOLS, toolsFor } from "@zhinu/agent";
 import { type Actor, connectSession, type JoinOptions, type Methods, moduleById, type SessionClient } from "@zhinu/core";
 import { socketWith, tokenFor } from "./find-qixi.ts";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -170,11 +170,11 @@ export function registerTools(server: McpServer, opts: BridgeOptions): Bridge {
     }
     await watch(c);
     return c;
-  }, { programs: opts.programs ?? true });
+  }, { programs: opts.programs ?? true, me: opts.actor });
   for (const t of TOOLS) {
     const r = server.registerTool(t.name, { description: t.description, inputSchema: t.input.shape }, async (args: unknown, extra: { _meta?: Record<string, unknown> }) => {
       await prepare(extra);
-      const r = await runTool(t.name, args, link);
+      const r = await answerTool(t.name, args, link);
       // A tool's pictures (D0308) as MCP image content, before the words.
       const images = (r.images ?? []).map((i) => ({ type: "image" as const, data: i.data, mimeType: i.mediaType }));
       return { content: [...images, { type: "text" as const, text: r.text }, ...note(), ...(await called()), ...(roomsOn ? await tasks.line(() => link.get()) : [])], ...(r.isError ? { isError: true } : {}) };

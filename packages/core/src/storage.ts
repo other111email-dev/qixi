@@ -553,6 +553,12 @@ const migrations: Record<number, (files: FileMap) => FileMap> = {
     const meta = JSON.parse(files["project.json"]!) as Record<string, unknown>;
     return { ...files, "project.json": JSON.stringify({ ...meta, schemaVersion: 31 }) };
   },
+
+  /** v31 → v32 (D0556): those footprints may have plated holes and slots, and holes for pegs. Older ones have none. */
+  31: (files) => {
+    const meta = JSON.parse(files["project.json"]!) as Record<string, unknown>;
+    return { ...files, "project.json": JSON.stringify({ ...meta, schemaVersion: 32 }) };
+  },
 };
 
 /** Set by the v20 → v21 migration: the loaded design's PWR_FLAG nets become powered. Never written. */

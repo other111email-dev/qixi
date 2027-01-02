@@ -67,6 +67,8 @@ test("rib, thicken and face fillet from the strip on an L bracket; the rib undon
   await form(page).getByLabel("Thickness (mm)").press("Enter");
   await expect(row(page, "Rib 1")).toHaveAttribute("data-status", "ok", { timeout: 60_000 });
   await expect(row(page, "Rib 1")).toHaveAttribute("title", /2 mm both sides/);
+  // The tree can hear of the rib (kbChanged) before the form has its answer and closes, and Shift+R closes an open rib form.
+  await expect(form(page)).toHaveCount(0, { timeout: 60_000 });
   await undo(page);
   await expect(row(page, "Rib 1")).toHaveCount(0, { timeout: 60_000 });
   // Again from the key (the strip is look-and-check only now, Niulang D0189).

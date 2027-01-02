@@ -14,11 +14,11 @@ import {
   type PortSpec, type Project, isOffBoard, saveLibrary, saveLibraryCell, cellFolder, libraryCellId, cellPackages, cellDefaultPackage, withPackages, upgradeCellJson, reviseCell, actorLabel, nportGenerated, generatedVariant, parametricCell, parametricGenerated, domainSummary, styleFor, type SymbolStyle, type LibraryCellEdit, type LibraryFootprintOutcome, type LibraryViewRead, type LibraryViewRow, genericSimWords, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kindOf, type PartKind, withInstalled, type LibSymbol, type Provenance, checkSymbol, pinMapByNumber,
 } from "@zhinu/core";
 import { type CellPlacement, type ComparePad, compareFootprints, isPartFootprint, makerFootprint, type PadsUsed, type PlaceCellOptions, updatedPart } from "@zhinu/core";
-import { cellCategories, cellHome, JLC_PARTS, LIBRARY_LINKS_FILE, LIBRARY_LINKS_VERSION, libraryTitle, publicLibrary, samePart, tagCounts, withJlcParts } from "@zhinu/core";
+import { cellHome, JLC_PARTS, LIBRARY_LINKS_FILE, LIBRARY_LINKS_VERSION, libraryTitle, publicLibrary, samePart, tagCounts, withJlcParts } from "@zhinu/core";
 import { type Footprint, libSymbolKicad, parseFootprint, parseSymbolLibrary, writeFootprint } from "@zhinu/kicad-io";
 import { footprintText } from "./export.ts";
 import { expandSymbol, hasPartQuery, PartKind as PartKindSchema, partQueryScore, partQueryWords, type PartMatch, type PartQuery, searchKindOfCell, type StackEntry } from "@zhinu/core";
-import { type BuiltinGenerator, cellCategory, STANDARD_HARDWARE_LIBRARY, standardHardwareLibrary, hardwareModel, MACHINE_PART_GENERATOR_ID, MemoryGeneratorCache, type SolidRecipe, type CellOutput, cellPoint, footprintLandInput, footprintSource, IPC_FOOTPRINT_GENERATOR, PACKAGE_PARAM, runGenerator, symbolSource } from "@zhinu/core";
+import { type BuiltinGenerator, CATEGORIES, categoryWords, cellCategories, cellCategory, STANDARD_HARDWARE_LIBRARY, standardHardwareLibrary, hardwareModel, MACHINE_PART_GENERATOR_ID, MemoryGeneratorCache, type SolidRecipe, type CellOutput, cellPoint, footprintLandInput, footprintSource, IPC_FOOTPRINT_GENERATOR, PACKAGE_PARAM, runGenerator, symbolSource } from "@zhinu/core";
 import { generatorCache } from "./generator-cache.ts";
 import { testbenchesOf } from "./sim/testbench.ts";
 import { cellNameOf, isTestbench, libraryCellViews, viewWord, RESERVED_LIBRARY_NAMES, testbenchTests } from "@zhinu/kb";
@@ -304,14 +304,13 @@ function noCell(libs: PartLibraries, library: string, name: string): string {
 }
 
 export const cellSummary = (library: string, c: LibraryCell, tags?: Record<string, number>): CellSummary => ({
-  library, name: c.name, kind: c.kind, description: c.description, pins: cellPinCount(c), packages: cellPackages(c),
+  library, name: c.name, kind: c.kind, categories: cellCategories(c), description: c.description, pins: cellPinCount(c), packages: cellPackages(c),
   ...(cellDefaultPackage(c) ? { defaultPackage: cellDefaultPackage(c)! } : {}),
   role: c.role, revision: c.revision, domain: domainSummary(c),
   ...(c.sourcing?.mpn ? { mpn: c.sourcing.mpn } : {}), ...(c.sourcing?.lcsc ? { lcsc: c.sourcing.lcsc } : {}),
   verification: c.provenance.verification.level,
   ...(c.proposal ? { proposed: true } : {}),
   ...(isOffBoard(c) ? { offBoard: true } : {}),
-  categories: cellCategories(c),
   ...(tags ? { tags } : {}),
   ...(cellCategory(c) ? { category: cellCategory(c)! } : {}),
 });
@@ -740,7 +739,7 @@ export function partLibraryHandlers(host: PartLibraryHost): LibHandlers {
         .filter(({ cell: c }) => !isTestbench(c))
         .filter(({ cell: c }) => !kind || c.kind === kind)
         .filter(({ cell: c }) => !category || cellCategories(c).includes(category))
-        .filter(({ cell: c }) => words.every((w) => `${c.name} ${c.description} ${c.keywords.join(" ")} ${c.sourcing?.mpn ?? ""}`.toLowerCase().includes(w)));
+        .filter(({ cell: c }) => words.every((w) => `${c.name} ${c.description} ${c.keywords.join(" ")} ${categoryWords(c)} ${c.sourcing?.mpn ?? ""}`.toLowerCase().includes(w)));
       return { cells: cells.map(({ library, cell: c }) => ({ ...cellSummary(library, c, tagCounts(c, library === KICAD_LIBRARY ? [] : libs.get(library).tagFields)), ...(symbols ? { symbol: c.symbol } : {}) })) };
     }),
     "libraries.cell": ({ library, cell }) => {
@@ -1044,7 +1043,7 @@ export function editCell(host: Pick<PartLibraryHost, "libraries" | "now" | "kica
   if (p.library === GENERIC_LIBRARY || p.library === STANDARD_HARDWARE_LIBRARY || p.library === KICAD_LIBRARY) throw new Error(`${p.library} is built in and can't be changed; edit a cell of a library of your own`);
   const prev = libs.get(p.library).cells[p.cell];
   if (!prev) throw new Error(noCell(host.libraries, p.library, p.cell));
-  if (p.board === undefined && p.plugsInto === undefined) throw new Error("Say what to change: board (on / off) and/or plugsInto (or null to remove it)");
+  if (p.board === undefined && p.plugsInto === undefined && p.categories === undefined) throw new Error("Say what to change: board (on / off), plugsInto (or null to remove it) or categories");
   if (isTestbench(prev)) throw new Error(`${p.cell} is a testbench (it tests ${testbenchTests(prev).join(", ") || "what fits its slot"}), not a part: it is never on a board`);
   const next: LibraryCell = structuredClone(prev);
   const changed: string[] = [];
@@ -1053,6 +1052,15 @@ export function editCell(host: Pick<PartLibraryHost, "libraries" | "now" | "kica
     if (p.board === "off") next.board = "off";
     else delete next.board;
     changed.push(`board ${p.board}`);
+  }
+  if (p.categories !== undefined) {
+    const cats = [...new Set(p.categories)], unknown = cats.filter((c) => !Object.hasOwn(CATEGORIES, c));
+    if (unknown.length) throw new Error(`No category ${unknown.join(", ")}. The list: ${Object.keys(CATEGORIES).join(", ")}`);
+    if (JSON.stringify(cats) !== JSON.stringify(prev.categories ?? [])) {
+      if (cats.length) next.categories = cats;
+      else delete next.categories;
+      changed.push(`categories ${cats.join(", ") || "none"}`);
+    }
   }
   if (p.plugsInto === null) {
     if (next.plugsInto) (delete next.plugsInto, changed.push("plugsInto removed"));

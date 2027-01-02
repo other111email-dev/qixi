@@ -38,3 +38,17 @@ export function backToWide(was: LayoutJson, now: LayoutJson, aside: readonly str
   // Each window as it is now (its cell, its page), not as it was.
   return { ...was, grid: { ...was.grid, root }, panels: Object.fromEntries([...open].map((id) => [id, panels[id]])), activeGroup: front.data.id };
 }
+
+/** The space between windows (both apps' dock themes: the spaced themes with `gap: 10`). */
+export const DOCK_GAP = 10;
+/**
+ * For `fromJSON`: dockview writes each window's size down without its share of the gaps and reads it as if it had it, so the
+ * windows came back a few px off, a few more each time.
+ */
+export function withGaps(l: LayoutJson): LayoutJson {
+  const walk = (n: Node, share: number): Node => {
+    const sized = { ...n, ...(n.size === undefined ? {} : { size: n.size + share }) };
+    return sized.type === "leaf" ? sized : { ...sized, data: sized.data.map((k) => walk(k, (DOCK_GAP * (sized.data.length - 1)) / sized.data.length)) };
+  };
+  return { ...l, grid: { ...l.grid, root: walk(l.grid.root, 0) } };
+}

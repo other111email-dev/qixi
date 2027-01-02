@@ -119,6 +119,8 @@ describe("the Knowledge wiki (Q0043)", () => {
     expect(chain.infobox!.pills.map((p) => p.label)).toEqual(["Show on schematic", "Walk through"]);
     const eq = wikiPage(ix, "equation:eq");
     expect(eq.blocks.some((b) => "math" in b)).toBe(true);
+    // The list says that the line is TeX, so a window can draw it there too.
+    expect(wikiPage(ix, "equations").blocks.flatMap((b) => ("items" in b ? b.items : []))).toMatchObject([{ line: "f = \\frac{1}{2\\pi R_3 C_2}", math: true }]);
     // Values read from the schematic, not the record's copy.
     expect(textOf(eq.blocks)).toContain("= 100K");
     const g = wikiPage(ix, "group:g-out");

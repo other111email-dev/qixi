@@ -2,7 +2,7 @@
  * A live-session connection plus a local copy of the open cell, kept in
  * sync with the server's patches. Gives the tools their ToolContext.
  */
-import type { Project, SessionClient } from "@zhinu/core";
+import type { Actor, Project, SessionClient } from "@zhinu/core";
 import { applyPatches, enablePatches } from "immer";
 import type { ToolContext } from "./tools.ts";
 
@@ -19,10 +19,13 @@ export class SessionLink implements ToolContext {
     return this.mayPrograms();
   }
   private readonly mayPrograms: () => boolean;
+  /** Who the agent on this connection is, where its host says so (Qixi Q0592). */
+  readonly me?: () => Actor;
 
   /** `connect` opens the session connection (called lazily, again after it drops). */
-  constructor(connect: () => Promise<SessionClient>, o: { programs?: boolean | (() => boolean) } = {}) {
+  constructor(connect: () => Promise<SessionClient>, o: { programs?: boolean | (() => boolean); me?: () => Actor } = {}) {
     this.connect = connect;
+    if (o.me) this.me = o.me;
     const p = o.programs ?? true;
     this.mayPrograms = typeof p === "function" ? p : () => p;
   }
