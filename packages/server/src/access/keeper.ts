@@ -61,7 +61,7 @@ export const KEEPER: Record<string, Guard> = {
   "libraries.create": fine, "libraries.decide": fine, "libraries.addPart": fine, "libraries.saveSymbol": fine, "libraries.editCell": fine, "libraries.inferSources": fine,
   "partsPolicy.set": fine,
   "masks.set": fine, "masks.none": fine, "masks.put": fine, "masks.inventory.set": fine, "masks.inventory.import": fine,
-  "models3d.add": without(["path"], DISK), "models3d.check": fine, "models3d.choose": fine, "models3d.generate": fine, "models3d.verify": fine, "models3d.place": fine,
+  "models3d.add": without(["path"], DISK), "models3d.check": fine, "models3d.choose": fine, "models3d.generate": fine, "models3d.verify": fine,
   "sim.model.review": fine, // a verdict; what a model says and whether it is run by itself are the server admin's
   "datasheet.read": (p) => {
     if (p["path"] !== undefined || p["fileId"] !== undefined) refuse(DISK);

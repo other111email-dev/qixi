@@ -167,7 +167,7 @@ describe("a body with history in the session", () => {
     const a = await b.call("niulang.feature.delete", { feature: "Mounting hole", withDependents: true });
     expect(a.features.map((f) => f.feature.title)).toEqual(["Plate", "Corners", "Boss", "Slot"]);
     expect(a.changed).toEqual(["bracket-pocket-1", "bracket-chamfer-1"]);
-    const file = readNodeMap(dir, "projects/bracket/bracket/views/3d/3d.jsonl");
+    const file = readNodeMap(dir, "projects/bracket.cell/views/3d/3d.jsonl");
     expect(file["bracket-pocket-1"]).toMatchObject({ deleted: { by: "Ben" } });
     expect(file["tree-bracket-body"]).toMatchObject({ kind: "body-tree", schemaVersion: FEATURE_SCHEMA_VERSION, bodyKind: "brep", history: true });
   }, 180_000);

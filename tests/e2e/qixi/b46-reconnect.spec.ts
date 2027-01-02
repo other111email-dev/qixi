@@ -7,14 +7,14 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { type Actor, connectSession, RULES_VERSION } from "@zhinu/core";
+import { type Actor, connectSession } from "@zhinu/core";
 import { endServer } from "../end-server.ts";
 import { e2eTmp } from "../run-tmp.ts";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208) + 1;
 const BASE = `http://localhost:${PORT}`;
 const REPO = join(import.meta.dirname, "../../..");
-const CELL = "knob-dimmer", FILE = "projects/knob-dimmer/knob-dimmer/views/code/knob-dimmer/knob-dimmer.ino";
+const CELL = "knob-dimmer", FILE = "projects/knob-dimmer.cell/views/code/knob-dimmer/knob-dimmer.ino";
 let server: ChildProcess | undefined, tmp = "", kb = "";
 
 /**
@@ -64,7 +64,6 @@ test("a name that was typed and saved holds no page back; a half-written one doe
       super(url, { headers: { cookie, origin: BASE } } as never);
     }
   } as never, 20_000);
-  await rpc.call("safety.rules", { version: RULES_VERSION });
   await rpc.call("rooms.write", { room: "general", text: "Written before the restart" });
   const { id } = await rpc.call("rooms.start", { title: "A thread" });
   await rpc.call("rooms.write", { room: id, text: "Its first message" });

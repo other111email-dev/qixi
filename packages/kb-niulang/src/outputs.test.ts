@@ -89,8 +89,8 @@ describe("parameters, configurations, mass and exports", () => {
     const thin = await b.call("niulang.params.set", { item: "plate", active: "thin" });
     expect(thin.active).toBe("thin");
     // The configuration is a config of the cell's config view (Qixi Q0021), not in the 3D view.
-    expect(readFileSync(join(dir, "projects/plate/plate/views/config/config.jsonl"), "utf8")).toMatch(/"config":"thin","params":\{"wall":"1 mm"\}/);
-    expect(readFileSync(join(dir, "projects/plate/plate/views/3d/3d.jsonl"), "utf8")).not.toMatch(/"values":\{"wall"/); // it keeps which is active
+    expect(readFileSync(join(dir, "projects/plate.cell/views/config/config.jsonl"), "utf8")).toMatch(/"config":"thin","params":\{"wall":"1 mm"\}/);
+    expect(readFileSync(join(dir, "projects/plate.cell/views/3d/3d.jsonl"), "utf8")).not.toMatch(/"values":\{"wall"/); // it keeps which is active
     expect(thin.rebuilt[0]!.volume).toBeCloseTo(vol(1.5, 1.6), 3);
     expect(thin.text).toMatch(/wall = 1 mm \(own value 3 mm\)/);
     // While "thin" is active, setting wall sets thin's value, not the part's own.

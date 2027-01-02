@@ -113,11 +113,11 @@ describe("projects on disk", () => {
     const mk = (rel: string) => mkdirSync(join(kb, rel), { recursive: true });
     // Two projects with a cell of the same name (the first project by name wins), a project's production/ (not a
     // cell), hidden and _-led folders, and a leftover products/ item, one of them shadowed by a project's cell.
-    for (const rel of ["projects/b-proj/amp", "projects/a-proj/amp", "projects/a-proj/filter", "projects/a-proj/production", "projects/a-proj/_x", "projects/a-proj/.y", "projects/c-proj/psu", "products/amp", "products/old"]) mk(rel);
+    for (const rel of ["projects/b-proj/amp.cell", "projects/a-proj/amp.cell", "projects/a-proj/filter.cell", "projects/a-proj/production", "projects/a-proj/_x", "projects/a-proj/.y", "projects/c-proj/psu.cell", "products/amp", "products/old"]) mk(rel);
     const map = itemDirMap(kb);
     expect([...map.keys()].sort()).toEqual([...itemNames(kb)].sort());
     for (const name of itemNames(kb)) expect(map.get(name), name).toBe(findItemDir(kb, name));
-    expect(map.get("amp")).toBe(join(kb, "projects/a-proj/amp"));
+    expect(map.get("amp")).toBe(join(kb, "projects/a-proj/amp.cell"));
     expect(map.get("old")).toBe(join(kb, "products/old"));
     expect(map.has("production")).toBe(false);
   });
@@ -129,21 +129,27 @@ describe("projects on disk", () => {
     expect(findItemDir(kb, "ecc83-enclosure")).toBe(join(kb, "projects/ecc83-pp/ecc83-enclosure"));
     expect(projectOfDir(kb, join(kb, "projects/ecc83-pp/ecc83-enclosure/mechanical"))).toBe("ecc83-pp");
     expect(projectOfDir(kb, join(kb, "units"))).toBeUndefined();
-    expect(newItemPath(kb, "lid-v2", { project: "ecc83-pp" })).toBe("projects/ecc83-pp/lid-v2");
-    expect(newItemPath(kb, "bracket", { title: "Bracket" })).toBe("projects/bracket/bracket");
+    expect(newItemPath(kb, "lid-v2", { project: "ecc83-pp" })).toBe("projects/ecc83-pp/lid-v2.cell");
+    expect(newItemPath(kb, "bracket", { title: "Bracket", group: true })).toBe("projects/bracket/bracket.cell");
     // The project node is its README's front matter (Qixi Q0005, e8).
     expect(readProjectMeta(join(kb, "projects/bracket"))).toMatchObject({ id: "project-bracket", kind: "project", title: "Bracket", main: "bracket" });
     expect(existsSync(join(kb, "projects/bracket/_project.json"))).toBe(false);
     // A project folder of that name is taken: the new one gets "-2" (folders are slugs, e8).
     cpSync(join(kb, "projects/test"), join(kb, "projects/test-copy"), { recursive: true });
-    expect(newItemPath(kb, "test")).toBe("projects/test-2/test");
+    expect(newItemPath(kb, "test", { group: true })).toBe("projects/test-2/test.cell");
     // The folder is a slug of the name; the title keeps the words.
-    expect(newItemPath(kb, "Tube Preamp")).toBe("projects/tube-preamp/Tube Preamp");
+    expect(newItemPath(kb, "Tube Preamp", { group: true })).toBe("projects/tube-preamp/Tube Preamp.cell");
     expect(readProjectMeta(join(kb, "projects/tube-preamp"))?.title).toBe("Tube Preamp");
     // A new project name makes that project (batch 17 item 17), it isn't ignored.
-    expect(newItemPath(kb, "scissor-blade-a", { project: "scissor-test", by: "claude-opus-5-5" })).toBe("projects/scissor-test/scissor-blade-a");
+    expect(newItemPath(kb, "scissor-blade-a", { project: "scissor-test", by: "claude-opus-5-5" })).toBe("projects/scissor-test/scissor-blade-a.cell");
     expect(readProjectMeta(join(kb, "projects/scissor-test"))).toMatchObject({ id: "project-scissor-test", title: "scissor-test", main: "scissor-blade-a" });
-    expect(newItemPath(kb, "scissor-blade-b", { project: "scissor-test" })).toBe("projects/scissor-test/scissor-blade-b");
+    expect(newItemPath(kb, "scissor-blade-b", { project: "scissor-test" })).toBe("projects/scissor-test/scissor-blade-b.cell");
+    // With no folder asked for, straight under projects/ (Qixi Q0577); a folder in a folder when asked; never in a cell.
+    expect(newItemPath(kb, "blink")).toBe("projects/blink.cell");
+    expect(newItemPath(kb, "psu", { project: "scissor-test/boards" })).toBe("projects/scissor-test/boards/psu.cell");
+    expect(existsSync(join(kb, "projects/scissor-test/boards/README.md"))).toBe(false);
+    expect(() => newItemPath(kb, "x", { project: "blink.cell" })).toThrow(/project folder name/);
+    expect(listProjects(kb).filter((p) => p.folder === "blink.cell" || p.folder === "scissor-test").map((p) => [p.folder, !!p.lone, p.items])).toEqual([["blink.cell", true, ["blink"]], ["scissor-test", false, ["psu", "scissor-blade-a", "scissor-blade-b"]]]);
     expect(() => newItemPath(kb, "x", { project: "../evil" })).toThrow(/project folder name/);
   });
 
@@ -151,7 +157,7 @@ describe("projects on disk", () => {
     const kb = v1();
     migrateToProjects(kb, { now: "2026-11-28T04:00:00.000Z" });
     // "../.." from projects/ is the knowledge base's parent, which exists: the old code joined it as a project.
-    for (const project of ["../../outside", "..", ".", "../_kb", "ecc83-pp/../../x", "a\\b", "_kb", ".hidden", "  "]) {
+    for (const project of ["../../outside", "..", "../_kb", "ecc83-pp/../../x", "a\\b", "_kb", ".hidden", "  "]) {
       expect(() => newItemPath(kb, "evil-cell", { project }), project).toThrow(/project folder name/);
     }
     for (const name of ["../evil", "..", ".", "a/b", ".hidden"]) {
@@ -160,6 +166,6 @@ describe("projects on disk", () => {
     expect(existsSync(join(kb, "..", "outside"))).toBe(false);
     expect(existsSync(join(kb, "projects", "evil-cell"))).toBe(false);
     // A cell name may start with _ (an imported name with a slash becomes "_x"); a project's may not.
-    expect(newItemPath(kb, "_x", { project: "ecc83-pp" })).toBe("projects/ecc83-pp/_x");
+    expect(newItemPath(kb, "_x", { project: "ecc83-pp" })).toBe("projects/ecc83-pp/_x.cell");
   });
 });

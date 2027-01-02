@@ -212,7 +212,7 @@ describe("one message", () => {
     for (const a of (await c.call("safety.mine", {})).ais) await c.call("safety.ai.withdraw", { id: a.id });
     const p = await set(c), no = await c.call("chat.send", { text: "a secret plan" }).then(() => undefined, (e: Error) => e), to = askedOf(no);
     expect(no?.message).toMatch(/^Nothing was sent/);
-    if (!to || !("ai" in to)) throw new Error("it wasn't asked about");
+    if (!to) throw new Error("it wasn't asked about");
     await new Promise((r) => setTimeout(r, 300));
     expect(p.got).toEqual([]);
     await c.call("safety.ai.ok", { id: to.ai.id, name: to.ai.name });

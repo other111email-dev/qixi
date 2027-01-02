@@ -6,8 +6,8 @@
  * and act like ERC markers; nothing here changes the cell.
  *
  * What it looks for, per page:
- *  - `read_overlap`: a reference, value or label written over another part's body or another text, a
- *    part's text with a wire through it, two parts' bodies on top of each other;
+ *  - `read_overlap`: a reference, value or label written over another part's body (a power
+ *    symbol's too) or another text, a part's text with a wire through it, two parts' bodies on top of each other;
  *  - `read_wire_through_part`: a wire running across a part's body instead of ending at its pin;
  *  - `read_label_stub`: two pieces of one net joined by local labels that sit close together, where a short
  *    wire would read better;
@@ -151,12 +151,12 @@ export function checkReadability(project: Project, opts: ReadabilityOptions = {}
     const pair = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
     for (const t of texts) {
       for (const s of parts) {
-        if (s.uuid === t.owner || isPower(s)) continue;
+        if (s.uuid === t.owner) continue; // a power symbol's drawing counts too: its name may have stepped aside (D0584)
         if (!overlaps(shrink(body.get(s.uuid)!, 0.4), shrink(t.box, 0.15))) continue;
         const k = pair(t.what, s.uuid);
         if (said.has(k)) continue;
         said.add(k);
-        add({ rule: "read_overlap", message: `${t.what[0]!.toUpperCase()}${t.what.slice(1)} is written over ${name(s.uuid)}`, fix: "move the text (or the part) so nothing is drawn over it", sheetPath: path, at: centre(t.box), items: [{ text: t.what, ...(t.uuid ? { uuid: t.uuid } : {}), ...(t.ref ? { ref: t.ref } : {}) }, { text: name(s.uuid), uuid: s.uuid }] }, [t.uuid]);
+        add({ rule: "read_overlap", message: `${t.what[0]!.toUpperCase()}${t.what.slice(1)} is written over ${name(s.uuid)}`, fix: "move the text (or the part) so nothing is drawn over it", sheetPath: path, at: centre(t.box), items: [{ text: t.what, ...(t.uuid ? { uuid: t.uuid } : {}), ...(t.ref ? { ref: t.ref } : {}) }, { text: name(s.uuid), uuid: s.uuid, ...(isPower(s) ? { ref: refOf(s) } : {}) }] }, [t.uuid]);
       }
     }
     for (let i = 0; i < texts.length; i++) {

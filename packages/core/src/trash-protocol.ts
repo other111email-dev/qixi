@@ -4,6 +4,9 @@
  * the workspace unless `root: "design"` says relative to the open design's folder.
  */
 
+/** What was deleted in a private knowledge base of a server with sign-in is erased this many days later (Qixi Q0590). Ben's number. */
+export const TRASH_DAYS = 30;
+
 /** Who did it (D0016): a person by handle, an agent by model id for its person. */
 export interface TrashWho {
   by: string;
@@ -95,7 +98,7 @@ export interface TrashMethods {
    */
   "files.delete": { params: { paths: string[]; root?: "kb" | "workspace" | "design"; why?: string; confirm?: boolean; /** The folder's own name, typed, when the report says `needsName` (batch 31 f10; additive). */ name?: string }; result: DeleteResult };
   /** The trash and the agents' proposed deletes waiting. `all`: restored and decided ones too. */
-  "files.trash": { params: { all?: boolean }; result: { entries: TrashEntry[]; proposals: DeleteProposal[] } };
+  "files.trash": { params: { all?: boolean }; result: { entries: TrashEntry[]; proposals: DeleteProposal[]; /** Each is erased this many days after its deletion, unless something here still uses it (Qixi Q0590). Absent: nothing goes by itself. Additive. */ erasedAfterDays?: number } };
   /** Put a trash entry's files back where they were (refuses if something is there now). */
   "files.restore": { params: { id: string }; result: { entry: TrashEntry } };
   /** Keep (to the trash) or drop an agent's proposed delete. People only; an agent records its person's decision only with their words in `quote`. */

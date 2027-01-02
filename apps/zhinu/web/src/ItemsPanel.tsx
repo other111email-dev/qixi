@@ -10,7 +10,7 @@ import { agoWords, type DesignItems, datasheetTarget, designItems, isViewFolder,
 import { cellName, ItemsTree, type TreeMenuItem, type TreeRow } from "@qixi/workbench";
 import { itemsRows, viewOpen, viewRows, withPageBoards } from "./items-rows.ts";
 import { openAssembly, openDrawing, openIn3D } from "./other-app.ts";
-import { CELL_VIEW_APP, cellViewRows, IN_ZHINU_TOO, KNOWLEDGE_ROW, listedViews, viewOfRowKey, withBom, type CellViewKey } from "@qixi/workbench";
+import { viewApp, cellViewRows, IN_ZHINU_TOO, KNOWLEDGE_ROW, listedViews, viewOfRowKey, withBom, type CellViewKey } from "@qixi/workbench";
 import { openKnowledge } from "./knowledge-open.ts";
 import { openCode } from "./code/open.ts";
 import { libCellDir, parseLibCellId, useKbCells } from "./library-cells.ts";
@@ -430,7 +430,7 @@ export function ItemsPanel() {
     if (other) {
       const view = viewOfRowKey(path[1]);
       if (view === "config") return openTab({ tab: "table", table: "bom", cell: path[0]!.slice(5) }); // Qixi Q0115: it needs no schematic
-      if (!other.library || (view && CELL_VIEW_APP[view] === "niulang")) return void (view === "assembly" ? openAssembly : view === "drawing" ? openDrawing : openIn3D)(client, { dir: other.dir }, other.name, toast);
+      if (!other.library || (view && viewApp(view) === "niulang")) return void (view === "assembly" ? openAssembly : view === "drawing" ? openDrawing : openIn3D)(client, { dir: other.dir }, other.name, toast);
       return openLibrary({ library: other.library, cell: other.name });
     }
     if (path[0]?.startsWith("cell:") && path.length === 1) return openCellWindow(path[0].slice(5));
@@ -449,7 +449,7 @@ export function ItemsPanel() {
     const other = path[0]?.startsWith("cell:") ? elsewhere(path[0].slice(5)) : undefined;
     const asked = viewOfRowKey(path[1]);
     if (other) return [
-      { label: !other.library || asked && CELL_VIEW_APP[asked] === "niulang" ? (asked === "drawing" ? "Open" : "Open in 3D") : "Open in the Library view", run: () => onOpen(path) },
+      { label: !other.library || asked && viewApp(asked) === "niulang" ? (asked === "drawing" ? "Open" : "Open in 3D") : "Open in the Library view", run: () => onOpen(path) },
       { label: "Remove from Workspace", run: () => removeCell(path[0]!.slice(5)), disabled: !mine.includes(path[0]!.slice(5)) },
     ];
     if (path[0]?.startsWith("cell:") && path.length === 1) return cellMenu(path[0].slice(5));

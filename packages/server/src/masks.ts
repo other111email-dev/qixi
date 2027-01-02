@@ -338,10 +338,9 @@ export class MaskHost {
   }
 
   private cellOf(library: string, name: string): { lib: Library; cell: LibraryCell } {
-    const lib = this.d.libraries.get(library);
-    const cell = lib.cells[name];
-    if (!cell) throw new Error(`No cell ${name} in library ${library}`);
-    return { lib, cell };
+    const at = this.d.libraries.find(library, name);
+    if (!at) throw new Error(`No cell ${name} in library ${library}`);
+    return at;
   }
 
   evaluate(library: string, name: string, inputs: Record<string, string> = {}): MaskEvaluation {

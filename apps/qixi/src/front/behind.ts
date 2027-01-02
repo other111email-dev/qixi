@@ -4,6 +4,7 @@ import { type BridgeSide, overLine, type RoomsSide } from "@zhinu/server/discord
 import type { NoticeSink } from "@zhinu/server/notices";
 import type { LeftForGood } from "@zhinu/server/leave-for-good";
 import type { ServerMode } from "@zhinu/server/server-mode";
+import type { Erased } from "@zhinu/server/trash-days";
 import { chmodSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -21,7 +22,7 @@ export interface Behind {
   /** The gate that asks for the front's key; from now on the front's word on who belongs here counts. */
   gate(server: ServerMode): Promise<import("@zhinu/server/behind-front").GateBehindFront>;
   /** It serves: whether something is going on in it, for the front to ask before it stops this process; and what carries a project (Q0118). */
-  serves(port: number, busy: () => Busy, carrier: Carrier, leave: (who: LeftForGood) => void): void;
+  serves(port: number, busy: () => Busy, carrier: Carrier, leave: (who: LeftForGood) => void, eraseTrash: (now: Date) => Promise<Erased>): void;
   /** For people's notifications (Q0260): the front has their browsers, this process none. */
   notices: NoticeSink;
   /** The bridge to Discord (Q0340), which is the front's; `rooms`: what it does here. */
@@ -114,7 +115,7 @@ export async function behindFront(): Promise<Behind> {
     },
     failed: (why) => tell({ say: "failed", why }),
     notices: { tell: (of) => void tell({ say: "notice", of }), answering: (person, count) => void tell({ say: "answering", person, count }) },
-    serves(port, isBusy, carrier, leave) {
+    serves(port, isBusy, carrier, leave, eraseTrash) {
       busy = isBusy;
       line.on((m) => {
         if (m.say === "leave") {
@@ -125,6 +126,13 @@ export async function behindFront(): Promise<Behind> {
             console.error(`Qixi: what somebody left whose account is deleted: ${(e as Error).message}`);
             void tell({ say: "answer", n: m.n, refused: words(e as Error) });
           }
+          return;
+        }
+        if (m.say === "trash") {
+          void eraseTrash(new Date(m.now)).then((trash) => tell({ say: "answer", n: m.n, trash }), (e: Error) => {
+            console.error(`Qixi: erasing what was deleted long ago: ${e.message}`);
+            return tell({ say: "answer", n: m.n, refused: words(e) });
+          });
           return;
         }
         if (m.say !== "carry") return;

@@ -10,6 +10,8 @@ runTmp();
 
 // Everybody in these tests is new: the welcome (Q0540) would lie over what they do. Its own spec turns it on.
 process.env.QIXI_WELCOME ??= "0";
+// Who signs in to a spec's own Qixi isn't asked to agree to the rules first (Q0590). A spec about them starts it with QIXI_RULES: "".
+process.env.QIXI_RULES ??= "later";
 
 const PORT = Number(process.env.QIXI_E2E_PORT ?? 5208);
 

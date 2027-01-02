@@ -31,9 +31,9 @@ for (const [p, t] of Object.entries(newKbFiles("Bench"))) {
   mkdirSync(join(dir, p, ".."), { recursive: true });
   writeFileSync(join(dir, p), t);
 }
-cpSync(join(repo, "fixtures/niulang/floss-pick"), join(dir, "projects/floss-pick/floss-pick"), { recursive: true });
+cpSync(join(repo, "fixtures/niulang/floss-pick"), join(dir, "projects/floss-pick/floss-pick.cell"), { recursive: true });
 // The outline fillet (0.5 mm, 27 edges) comes out of the tree, so the benchmark can add it as Ben did.
-const fp = join(dir, "projects/floss-pick/floss-pick/views/3d/features.json");
+const fp = join(dir, "projects/floss-pick/floss-pick.cell/views/3d/features.json");
 const feats = JSON.parse(readFileSync(fp, "utf8"));
 const OUTLINE = "floss-pick-fillet-2";
 const outline = feats[OUTLINE];
@@ -50,7 +50,7 @@ const rows: Row[] = [];
 /** The named refs as stored, without provenance (its dates change every write). */
 const storedRefs = () => {
   // The fixture is kbSchemaVersion 6 (map files, still read); refs a build writes may be in 3d.jsonl (e18): both.
-  const v3d = "projects/floss-pick/floss-pick/views/3d";
+  const v3d = "projects/floss-pick/floss-pick.cell/views/3d";
   const refs = Object.fromEntries([...Object.entries(readNodeMap(dir, `${v3d}/refs.json`)), ...Object.entries(readNodeMap(dir, `${v3d}/3d.jsonl`))].filter(([, n]) => n.kind === "named-ref"));
   return Object.entries(refs).sort(([x], [y]) => x.localeCompare(y)).map(([id, { provenance: _p, ...r }]) => [id, r]);
 };

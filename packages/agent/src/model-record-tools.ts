@@ -45,32 +45,23 @@ export const MODEL_RECORD_TOOLS: ToolDef[] = [
   ),
   tool(
     "add_model_file",
-    `Bring a STEP model in for a footprint, or as a library cell's 3D model, with its source (D0425): a manufacturer's download, EasyEDA's, or another file. kind: ${MODEL3D_SOURCE_KINDS.join(", ")}. Give the URL it came from and, for a model built from a datasheet, the pages, figures and dimensions it was built from. Placement: offset / rotate / scale as a KiCad (model …) line, when the footprint's own doesn't fit this file. A library cell's 3D model shows on every board its part is on, its placement worked out from its pads; to correct that, give cell and placement alone (no name, path or kind: nothing is brought in), or placement "fit" to have it worked out again; what comes back says how many pads it meets. Then check_model it (footprints). For a whole bought part (a solenoid, a solar panel, a fan: Niulang 0229) give cell (its library cell id) instead of footprint: the STEP becomes that cell's 3D model, what the Library view's 3D model shows; a model you built in Niulang (niulang_export) is kind niulang-from-datasheet and goes only on a cell. Better still, model it in the library cell itself (niulang_feature_add with the cell's id) and save it with niulang_library_add.`,
+    `Bring a STEP model in for a footprint, or as a library cell's 3D model, with its source (D0425): a manufacturer's download, EasyEDA's, or another file. kind: ${MODEL3D_SOURCE_KINDS.join(", ")}. Give the URL it came from and, for a model built from a datasheet, the pages, figures and dimensions it was built from. Placement: offset / rotate / scale as a KiCad (model …) line, when the footprint's own doesn't fit this file. Then check_model it (footprints). For a whole bought part (a solenoid, a solar panel, a fan: Niulang 0229) give cell (its library cell id) instead of footprint: the STEP becomes that cell's 3D model, what the Library view's 3D model shows; a model you built in Niulang (niulang_export) is kind niulang-from-datasheet and goes only on a cell. Better still, model it in the library cell itself (niulang_feature_add with the cell's id) and save it with niulang_library_add.`,
     {
       footprint: footprint.optional(),
       cell: z.string().optional().describe("A library cell's id (e.g. parts-zho-0420s-05a4-5) instead of a footprint: the model is the cell's whole 3D model"),
-      name: z.string().optional().describe("File name, e.g. LTST-C191KGKT.step"),
+      name: z.string().describe("File name, e.g. LTST-C191KGKT.step"),
       path: z.string().optional().describe("A STEP on this computer (absolute, or in the knowledge base)"),
       base64: z.string().optional(),
-      kind: z.enum(MODEL3D_SOURCE_KINDS).optional(),
+      kind: z.enum(MODEL3D_SOURCE_KINDS),
       url: z.string().optional(),
       revision: z.string().optional(),
       licence: z.string().optional(),
       note: z.string().optional(),
       datasheet: z.object({ mpn: z.string().optional(), url: z.string().optional(), pages: z.array(z.number().int().positive()).default([]), figures: z.array(z.string()).default([]), dimensions: z.array(dimension).default([]) }).optional(),
-      placement: z.union([z.literal("fit"), z.object({ offset: z.object({ x: z.number(), y: z.number(), z: z.number() }), rotate: z.object({ x: z.number(), y: z.number(), z: z.number() }), scale: z.object({ x: z.number(), y: z.number(), z: z.number() }) })]).optional(),
+      placement: z.object({ offset: z.object({ x: z.number(), y: z.number(), z: z.number() }), rotate: z.object({ x: z.number(), y: z.number(), z: z.number() }), scale: z.object({ x: z.number(), y: z.number(), z: z.number() }) }).optional(),
     },
     async (a, ctx) => {
       if (!a.footprint === !a.cell) return "Give a footprint or a library cell (cell), one of them.";
-      const fit = a.placement === "fit" ? undefined : a.placement;
-      if (a.cell && a.placement && !a.path && !a.base64) {
-        for (const l of (await ctx.call("libraries.list", {})).libraries) {
-          const at = await ctx.call("models3d.cell", { library: l.name, cell: a.cell }).catch(() => undefined);
-          if (at) return (await ctx.call("models3d.place", { library: l.name, cell: a.cell, placement: fit ?? null, ...(a.note ? { note: a.note } : {}) })).text;
-        }
-        return `No library cell ${a.cell} here.`;
-      }
-      if (!a.name || !a.kind) return "Give the file's name and its kind (where it comes from); only a cell's placement goes without them.";
       const r = await ctx.call("models3d.add", {
         ...(a.footprint ? { footprint: a.footprint } : {}),
         ...(a.cell ? { cell: a.cell } : {}),
@@ -79,7 +70,7 @@ export const MODEL_RECORD_TOOLS: ToolDef[] = [
         ...(a.base64 ? { base64: a.base64 } : {}),
         source: { kind: a.kind, ...(a.url ? { url: a.url } : {}), ...(a.revision ? { ref: a.revision } : {}), ...(a.licence ? { licence: a.licence } : {}), ...(a.note ? { note: a.note } : {}) },
         ...(a.datasheet ? { datasheet: a.datasheet } : {}),
-        ...(fit ? { placement: fit } : {}),
+        ...(a.placement ? { placement: a.placement } : {}),
       });
       if (a.cell) return `${r.reused ? "Already" : "Now"} ${a.cell}'s 3D model: ${r.record.file} (${r.record.source.kind}, sha256 ${r.record.sha256.slice(0, 12)}…), unverified; its source is kept in the cell's views/3d/model3d-source.json.${r.trashed?.length ? ` The STEP Niulang had saved for the cell is in the trash (${r.trashed.join(", ")}), restorable: one STEP per cell.` : ""}`;
       return `${r.reused ? "Already recorded" : "Recorded"} ${r.record.id}: ${r.record.name} (${r.record.source.kind}, sha256 ${r.record.sha256.slice(0, 12)}…), unverified. Next: check_model.`;

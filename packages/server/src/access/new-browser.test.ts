@@ -11,7 +11,7 @@ import { accessHandlers } from "./handlers.ts";
 import { DEFAULT_LIMITS } from "./server-mode.ts";
 import { AccessStore } from "./store.ts";
 
-const server = { origin: "https://q.example.com", host: "q.example.com", limits: DEFAULT_LIMITS };
+const server = { origin: "https://q.example.com", host: "q.example.com", limits: DEFAULT_LIMITS, rulesLater: true as const };
 const set = (level: "owner" | "editor" = "editor") => {
   const dir = mkdtempSync(join(tmpdir(), "qixi-new-")), store = new AccessStore(dir);
   store.several = true;

@@ -19,11 +19,30 @@ import { decodeView3d } from "@zhinu/core";
 import { isView3dFile, nodeMapText } from "./view-store.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DIRECT_TITLES, type DirectCommand, type Method, type UndoReply } from "@niulang/core";
-import { isInside } from "@zhinu/kb-host";
+import { cellNameOf, readCellReadme } from "@zhinu/kb";
+import { duplicateCellIds, invalidateCellIndex, isInside } from "@zhinu/kb-host";
 
 interface FileChange { before: Buffer | null; after: Buffer | null }
+
+/** Which cell one is, whatever is edited in its README: who made it and when, or its id where that isn't said. */
+interface CellMark { id: string; made?: string }
+/** A cell README's front matter; undefined where it is none, or can't be read. */
+const cellMeta = (b: Buffer | null): Record<string, unknown> | undefined => {
+  try {
+    return b ? (readCellReadme(b.toString("utf8"))?.meta as Record<string, unknown> | undefined) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const markOf = (readme: Buffer | null): CellMark | undefined => {
+  const meta = cellMeta(readme);
+  if (!meta) return undefined;
+  const p = (meta["provenance"] ?? {}) as Record<string, unknown>, c = (p["created"] ?? p) as Record<string, unknown>;
+  return { id: String(meta["id"]), ...(c["date"] ? { made: JSON.stringify([c["by"], c["date"], c["exampleBy"] ?? meta["exampleBy"]]) } : {}) };
+};
+const sameCell = (was: CellMark, now: CellMark) => (was.made ?? now.made ? was.made === now.made : was.id === now.id);
 
 interface Entry {
   seq: number;
@@ -36,6 +55,8 @@ interface Entry {
   /** An undo or redo: the entries it acted on (its own first). */
   undid?: number[];
   kind: "do" | "undo" | "redo";
+  /** The cells it wrote in, by folder, as it left them; null: it took the cell away. To know another that stands there later. */
+  cells?: Map<string, CellMark | null>;
   /** An undo anyway: the others' changes it took with it (said again by its redo). */
   with?: { by: string; who: string; label: string }[];
   /** Taken back by someone's undo anyway, or undone: not on anyone's stack any more. */
@@ -168,6 +189,7 @@ export class UndoJournal {
       e.label = label(result);
       if (!failed && e.files.size) {
         for (const [rel, c] of e.files) c.after = read(join(this.root, rel));
+        e.cells = this.cellsOf(e.files);
         if ([...e.files.values()].some((c) => !same(c.before, c.after))) {
           e.seq = this.log.length + 1;
           this.log.push(e);
@@ -374,6 +396,36 @@ export class UndoJournal {
     return u;
   }
 
+  /** The cell in a folder (relative to the root), if its README says it is one. */
+  private cellIn(dir: string): CellMark | undefined {
+    return markOf(read(join(this.root, dir, "README.md")));
+  }
+
+  /**
+   * A later change to another cell that stood in this one's place for a while, where this one stands again by now: it is
+   * no change of this one. Only when everything it wrote was in such a place.
+   */
+  private ofAnother(own: Entry, l: Entry): boolean {
+    const places = [...(own.cells ?? [])].filter(([dir, was]) => {
+      const now = was && this.cellIn(dir), then = l.cells?.get(dir) ?? markOf(l.files.get(`${dir}/README.md`)?.before ?? null);
+      return !!was && !!now && !!then && sameCell(was, now) && !sameCell(was, then);
+    });
+    return places.length > 0 && [...l.files.keys()].every((f) => places.some(([dir]) => f.startsWith(`${dir}/`)));
+  }
+
+  /** The cells these files are in, and those whose README went. */
+  private cellsOf(files: ReadonlyMap<string, FileChange>): Map<string, CellMark | null> {
+    const out = new Map<string, CellMark | null>();
+    for (const [rel, c] of files) {
+      if (basename(rel) === "README.md" && c.after === null && cellMeta(c.before)) out.set(dirname(rel), null);
+      for (let d = dirname(rel); d !== "." && d !== dirname(d) && !out.has(d); d = dirname(d)) {
+        const m = this.cellIn(d);
+        if (m) { out.set(d, m); break; }
+      }
+    }
+    return out;
+  }
+
   /** Where a unit is now. */
   private now(u: Unit): unknown {
     const abs = join(this.root, u.file);
@@ -388,14 +440,14 @@ export class UndoJournal {
    */
   private blame(seq: number): { later: Entry[]; outside: string[] } {
     const found = new Set<Entry>();
-    const outside = new Set<string>();
+    const outside = new Set<string>(), own = this.log[seq - 1]!, skip = new Set(this.log.slice(seq).filter((l) => !l.gone && this.ofAnother(own, l)));
     const visit = (e: Entry) => {
       for (const u of this.unitsOf(e)) {
         if (eq(this.now(u), u.after)) continue;
         let hit: Entry | undefined;
         for (let k = this.log.length; k > e.seq; k--) {
           const l = this.log[k - 1]!;
-          if (!l.gone && this.unitsOf(l).some((v) => v.file === u.file && v.key === u.key)) { hit = l; break; }
+          if (!l.gone && !skip.has(l) && this.unitsOf(l).some((v) => v.file === u.file && v.key === u.key)) { hit = l; break; }
         }
         if (!hit) outside.add(u.file);
         else if (!found.has(hit)) {
@@ -404,7 +456,7 @@ export class UndoJournal {
         }
       }
     };
-    visit(this.log[seq - 1]!);
+    visit(own);
     return { later: [...found].sort((x, y) => y.seq - x.seq), outside: [...outside] };
   }
 
@@ -424,6 +476,13 @@ export class UndoJournal {
     const verb = kind === "undo" ? "Undid" : "Redid";
     const lower = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
     const labelOf = (l: Entry) => (l.kind === "do" ? l.label : `${l.kind === "undo" ? "undone" : "redone"} ${l.label}`);
+    // Another cell may stand in the place by now: made in Niulang, in Zhinü, or come with a pull. Nothing is put into it
+    // or taken from it, "anyway" or not (cells of one name stand in one place, Qixi Q0577).
+    for (const l of [own, ...later])
+      for (const [dir, was] of l.cells ?? []) {
+        const now = this.cellIn(dir);
+        if (now && (was === null || !sameCell(was, now))) throw new Error(`Can't ${kind} ${lower(own.label)}: another cell "${cellNameOf(dir)}" is in ${dir} by now. Move or rename that one first. Nothing was changed`);
+      }
     if ((later.length || outside.length) && !anyway) {
       const blocking = later.map((l) => ({ by: l.by, label: labelOf(l) }));
       const who = later.length
@@ -436,10 +495,22 @@ export class UndoJournal {
     for (const l of taken) for (const rel of l.files.keys()) mayWrite(rel);
     const files = new Map<string, FileChange>();
     for (const l of taken) for (const rel of l.files.keys()) if (!files.has(rel)) files.set(rel, { before: read(join(this.root, rel)), after: null });
+    // A cell brought back must not share its id with one made meanwhile, wherever that lies (Q0007). Asked of what then stands there, as an id may come from several files.
+    const back = [...files.values()].some((c) => c.before === null), had = back ? duplicateCellIds(this.root) : undefined;
     for (const l of taken) for (const u of this.unitsOf(l)) this.put(u);
     for (const [rel, c] of files) c.after = read(join(this.root, rel));
+    if (had) {
+      invalidateCellIndex(this.root);
+      const twice = [...duplicateCellIds(this.root)].find(([id, dirs]) => dirs.length > (had.get(id)?.length ?? 1));
+      if (twice) {
+        for (const [rel, c] of files) this.put({ file: rel, before: c.before, after: c.after });
+        invalidateCellIndex(this.root);
+        const other = twice[1].filter((d) => existsSync(join(this.root, d)));
+        throw new Error(`Can't ${kind} ${lower(own.label)}: a cell with the id "${twice[0]}" is in ${other.join(" and ")} by now, and two can't share one. Nothing was changed`);
+      }
+    }
     const withThem = [...later.map((l) => ({ by: l.by, who: l.who, label: labelOf(l) })), ...(own.with ?? [])];
-    const e: Entry = { seq: this.log.length + 1, ...me, label: own.label, files, kind, at: new Date().toISOString(), agent: own.agent && own.who === me.who, undid: [own.seq, ...later.map((l) => l.seq).reverse()], ...(withThem.length ? { with: withThem } : {}) };
+    const e: Entry = { seq: this.log.length + 1, ...me, label: own.label, files, kind, at: new Date().toISOString(), agent: own.agent && own.who === me.who, cells: this.cellsOf(files), undid: [own.seq, ...later.map((l) => l.seq).reverse()], ...(withThem.length ? { with: withThem } : {}) };
     this.log.push(e);
     st.splice(st.indexOf(seq), 1);
     own.gone = true;

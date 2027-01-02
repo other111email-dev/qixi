@@ -2,6 +2,7 @@
  * The shared parts on qixi.app (Qixi Q0574): the editor's Library window, to look at only. The search, kinds and parts on
  * top; below, the part's numbers, its drawing and its card. Read from the library's public repository by the reader's browser.
  */
+import { listedViewFolders, viewWord } from "@zhinu/core";
 import { LibraryFrame } from "@qixi/workbench/library-frame";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { FootprintPreview } from "../FootprintPreview.tsx";
@@ -9,8 +10,8 @@ import { SymbolDrawing } from "../SymbolDrawing.tsx";
 import { type Footprints, found, kindName, type PartFile, type PartLine, pictureOf, readPart, webLink } from "./data.ts";
 
 const Shape = lazy(() => import("./Shape.tsx").then((m) => ({ default: m.Shape })));
-type View = "symbol" | "footprint" | "3d";
-const VIEWS: [View, string][] = [["symbol", "Symbol"], ["footprint", "Footprint"], ["3d", "3D"]];
+/** What the page can draw of a part, of the views it has, called and ordered as everywhere (Qixi Q0598). */
+const viewsOf = (p: PartLine) => listedViewFolders(["symbol", ...(p.footprints?.length ? ["layout"] : []), ...(p.shape ? ["3d"] : [])]);
 
 /** The part named after the # in the address, so a part can be linked to. */
 const named = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ""; } };
@@ -49,10 +50,10 @@ function Numbers({ part, error }: { part: PartFile | undefined; error: string | 
   );
 }
 
-function Drawing({ line, part, view, from, footprints, dark }: { line: PartLine; part: PartFile | undefined; view: View; from: string; footprints: Footprints; dark: boolean }) {
+function Drawing({ line, part, view, from, footprints, dark }: { line: PartLine; part: PartFile | undefined; view: string; from: string; footprints: Footprints; dark: boolean }) {
   const [turning, setTurning] = useState(false);
   if (view === "symbol") return part?.symbol ? <SymbolDrawing symbol={part.symbol} dark={dark} className="libview-symbol" label={`Symbol of ${line.name}`} /> : <div className="muted libview-empty">{part ? "No symbol." : "Reading…"}</div>;
-  if (view === "footprint") {
+  if (view === "layout") {
     const id = line.footprints?.[0], fp = id ? footprints[id] : undefined;
     if (!id) return <div className="muted libview-empty">No footprint.</div>;
     return <>{fp ? <FootprintPreview fp={fp} /> : <div className="muted libview-empty">No drawing of it here.</div>}<div className="libview-caption">{id}{fp && " · drawing from KiCad's library (CC BY-SA 4.0)"}</div></>;
@@ -86,7 +87,7 @@ export function PartsPage({ parts, from, library, footprints }: { parts: PartLin
   const dark = useDark(), list = useRef<HTMLDivElement>(null);
   /** A part linked to from elsewhere is in sight in the list (its column only: the page itself stays where it is). */
   useEffect(() => { const row = list.current?.querySelector<HTMLElement>(".on"), col = list.current?.parentElement; if (row && col) col.scrollTop = row.offsetTop - col.offsetTop - 30; }, []);
-  const [search, setSearch] = useState(""), [kind, setKind] = useState(""), [view, setView] = useState<View>("symbol");
+  const [search, setSearch] = useState(""), [kind, setKind] = useState(""), [view, setView] = useState("symbol");
   const [name, pick] = useNamed(), line = parts.find((p) => p.name === name);
   const [read, setRead] = useState<{ name: string; part?: PartFile; error?: string }>();
   useEffect(() => {
@@ -98,7 +99,8 @@ export function PartsPage({ parts, from, library, footprints }: { parts: PartLin
   const part = read && read.name === line?.name ? read.part : undefined, error = read && read.name === line?.name ? read.error : undefined;
   const hits = found(parts, search), kinds = new Map<string, number>();
   for (const p of hits) kinds.set(kindName(p.kind), (kinds.get(kindName(p.kind)) ?? 0) + 1);
-  const shown = hits.filter((p) => !kind || kindName(p.kind) === kind);
+  const shown = line && viewsOf(line).includes(view) ? view : "symbol";
+  const listed = hits.filter((p) => !kind || kindName(p.kind) === kind);
   return (
     <LibraryFrame
       client={undefined}
@@ -110,15 +112,15 @@ export function PartsPage({ parts, from, library, footprints }: { parts: PartLin
           {[...kinds].sort(([a], [b]) => a.localeCompare(b)).map(([k, n]) => <button key={k} className={`libview-row${k === kind ? " on" : ""}`} aria-pressed={k === kind} onClick={() => setKind(k)}><span className="libview-name">{k}</span><span className="libview-count">{n}</span></button>)}
         </> },
         { label: "Part", body: <div ref={list}>
-          {shown.map((p) => <button key={p.name} className={`libview-row${p === line ? " on" : ""}`} aria-pressed={p === line} title={p.about} onClick={() => pick(p.name)}><span className="libview-name">{p.name}</span></button>)}
-          {!shown.length && <div className="muted libview-note">Nothing found.</div>}
+          {listed.map((p) => <button key={p.name} className={`libview-row${p === line ? " on" : ""}`} aria-pressed={p === line} title={p.about} onClick={() => pick(p.name)}><span className="libview-name">{p.name}</span></button>)}
+          {!listed.length && <div className="muted libview-note">Nothing found.</div>}
         </div> },
       ]}
       {...(line ? { fn: {
         inputs: <Numbers part={part} error={error} />,
         output: {
-          sub: <span className="libview-chips">{VIEWS.map(([v, label]) => <button key={v} className={`chip${v === view ? " on" : ""}`} aria-pressed={v === view} onClick={() => setView(v)}>{label}</button>)}</span>,
-          body: <div className="libview-box" key={`${line.name} ${view}`}><Drawing line={line} part={part} view={view} from={from} footprints={footprints} dark={dark} /></div>,
+          sub: <span className="libview-chips">{viewsOf(line).map((v) => <button key={v} className={`chip${v === shown ? " on" : ""}`} aria-pressed={v === shown} onClick={() => setView(v)}>{viewWord(v)}</button>)}</span>,
+          body: <div className="libview-box" key={`${line.name} ${shown}`}><Drawing line={line} part={part} view={shown} from={from} footprints={footprints} dark={dark} /></div>,
         },
         card: <Card line={line} part={part} library={library} />,
       } } : { empty: "Pick a part." })}

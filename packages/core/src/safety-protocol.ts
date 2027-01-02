@@ -9,8 +9,8 @@ import type { RoomFile } from "./rooms-protocol.ts";
 
 /** The page with the rules, open to anybody. */
 export const TERMS_PATH = "/terms";
-/** The rules as they are now: whoever said OK to an older number is asked again. Raise it when what is asked of people changes, not for a comma. */
-export const RULES_VERSION = 1;
+/** The rules as they are now (@qixi/words): whoever agreed to an older number is asked again before anything opens. Raise it when what is asked of people changes, not for a comma. */
+export const RULES_VERSION = 2; // 2: 13 and over, at one's own risk (Q0590)
 
 /** Whom a message goes to, that the person hasn't said OK to. `id`: "anthropic", "openai", "google", a host, or "agent:…" for somebody's agent in a room. */
 export interface AiAsk {
@@ -20,8 +20,8 @@ export interface AiAsk {
   /** How it gets there, where that isn't plain: "Codex on your computer". */
   way?: string;
 }
-/** What is missing before this can be done: an OK for that service, or to the rules. */
-export type Asked = { ai: AiAsk } | { rules: number };
+/** What is missing before this can be done: an OK for that service. */
+export type Asked = { ai: AiAsk };
 
 const MARK = " [qixi-asks ";
 /** An error's words with what is missing at the end: a program shows the words, a page asks and sends again. */
@@ -31,8 +31,7 @@ export function askedIn(message: string): Asked | undefined {
   const at = message.lastIndexOf(MARK);
   if (at < 0 || !message.endsWith("]")) return undefined;
   try {
-    const a = JSON.parse(message.slice(at + MARK.length, -1)) as { ai?: Partial<AiAsk>; rules?: unknown };
-    if (typeof a.rules === "number") return { rules: a.rules };
+    const a = JSON.parse(message.slice(at + MARK.length, -1)) as { ai?: Partial<AiAsk> };
     if (typeof a.ai?.id !== "string" || typeof a.ai.name !== "string") return undefined;
     return { ai: { id: a.ai.id, name: a.ai.name, ...(typeof a.ai.way === "string" ? { way: a.ai.way } : {}) } };
   } catch {
@@ -50,7 +49,8 @@ export const needsAgentOk = (all: AiAsk[]): Error => {
   const names = all.map((a) => a.name).join(" and "), it = all.length > 1 ? "them" : "it";
   return askingError(`Nothing was written. What you write would go to ${names}, and your person hasn't said OK to that yet; only they can. Tell them: in Qixi, with this knowledge base open, "Your account", "Who your chats go to", "OK, it may". ${all.length > 1 ? "Each has" : "It has"} a line there now. Then write it again. Without calling ${it} you can write it now.`, { ai: all[0]! });
 };
-export const needsRules = (): Error => askingError(`Nothing was sent: who writes to others here says OK to the rules once (${TERMS_PATH}). A person does that in Qixi, in the room.`, { rules: RULES_VERSION });
+/** For a program of somebody who hasn't agreed to the rules as they are now: their browsers get nowhere before that (gate.ts), so only programs hear this. */
+export const needsRules = (): Error => new Error(`Nothing was sent: your person hasn't agreed to this Qixi's rules yet (${TERMS_PATH}), and only they can. Tell them: open Qixi in a browser, read the rules and press Agree. Then write it again. Everything that isn't writing to others goes on working.`);
 
 export interface SafetyBlock {
   /** What `safety.unblock` takes. */
@@ -61,7 +61,7 @@ export interface SafetyBlock {
   at: string;
 }
 export interface SafetyMine {
-  /** Whether the rules are asked for here (where people sign in), and when this person said OK. */
+  /** Whether the rules are asked for here (where people sign in), and when this person agreed. */
   rules?: { at?: string };
   ais: { id: string; name: string; at: string }[];
   blocks: SafetyBlock[];
@@ -109,7 +109,7 @@ export interface ReportPreview {
   /** It is about an admin, or their agent. */
   aboutAdmin?: true;
   /** Who runs the server, where its owner said so. */
-  operator?: { name: string; contact: string };
+  operator?: { name: string; contact?: string };
   /** Of a message: what goes along. */
   message?: { by: string; agent?: string; discord?: true; text: string; files: string[]; at: string; /** The room's title. */ title: string; /** The knowledge base's name, where the admins get it. */ kb?: string };
 }
@@ -144,8 +144,6 @@ export interface ReportList {
 
 export interface SafetyMethods {
   "safety.mine": { params: Record<string, never>; result: SafetyMine };
-  /** The person read the rules and says OK. */
-  "safety.rules": { params: { version: number }; result: SafetyMine };
   "safety.ai.ok": { params: AiAsk; result: SafetyMine };
   "safety.ai.withdraw": { params: { id: string }; result: SafetyMine };
   /** The writer of a message, or a person here by name. */

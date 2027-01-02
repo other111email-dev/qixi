@@ -18,13 +18,6 @@ import { readStepOrMesh } from "./step.ts";
 export type ModelRead = { result: OcctResult; file: string; ms: number; record?: string; drawn?: true; fetchable?: { library: string; name: string; tag: string } } | { missing: string; fetchable?: { library: string; name: string; tag: string } };
 
 const models = new Map<string, Promise<ModelRead>>();
-/** The content last seen at a path: a part's shape drawn again keeps its path. */
-const contents = new Map<string, string>();
-export function sameContent(path: string, hash: string | undefined): void {
-  if (!hash) return;
-  if ((contents.get(path) ?? hash) !== hash) forgetModels([path]);
-  contents.set(path, hash);
-}
 const queue: { path: string; run: () => Promise<void>; urgent: boolean }[] = [];
 let busy = false;
 
@@ -143,7 +136,6 @@ export async function chosenModels(client: SessionClient, parts: Footprint[]): P
     const r = await client.call("models3d.chosenFor", { parts: asked.map((f) => ({ footprint: f.libId!, mpns: partNumbers(f), ref: f.refdes })) });
     r.chosen.forEach((c, i) => {
       if (!c) return;
-      sameContent(c.path, c.hash);
       const f = asked[i]!, own = f.models[0];
       const p = c.placement;
       out.set(f.refdes, [{ path: c.path, offset: p?.offset ?? own?.offset ?? { x: 0, y: 0, z: 0 }, rotation: p?.rotate ?? own?.rotation ?? { x: 0, y: 0, z: 0 }, scale: p?.scale ?? own?.scale ?? { x: 1, y: 1, z: 1 } }]);

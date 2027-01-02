@@ -275,8 +275,6 @@ export interface LayoutEditMethods {
   /** The design's layout history (D0318): every layout edit, proposal, keep and drop, oldest first. */
   "layout.history": { params: Record<string, never>; result: LayoutHistoryEntry[] };
   /** Write the database as a `.kicad_pcb` (kicad-io writeKicadPcb) into the design's exports/, and optionally run `kicad-cli pcb drc` on it. */
-  /** The board with its parts' 3D shapes as one STEP assembly, in exports/layout (Q0593). `without`: parts with no shape, and why. */
-  "layout.exportStep": { params: Record<string, never>; result: { file: string; parts: number; without: { ref: string; why: string }[]; text: string } };
   "layout.exportKicad": { params: { drc?: boolean }; result: { file: string; warnings: string[]; drc?: { ran: boolean; violations: number; unconnected: number; byType: Record<string, number>; text: string } } };
 }
 

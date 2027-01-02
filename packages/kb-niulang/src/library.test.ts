@@ -62,7 +62,7 @@ describe("standard hardware into an assembly, through the session", () => {
       const r = await b.call("niulang.library.place", { cell: "ISO4762", inputs: { size: "M3", length: "10" }, assembly: "screwed-plates" });
       expect(r).toMatchObject({ item: "iso4762-m3x10-a2-70", title: "Socket head cap screw M3 × 10 A2-70 (ISO 4762)", built: true, instance: "iso4762-m3x10-a2-70", pin: { library: "standard-hardware", cell: "ISO4762", revision: 2, inputs: { size: "M3", length: "10", material: "stainless A2", class: "A2-70", finish: "plain" }, generator: "qixi.fasteners", version: 2, grade: "A2-70" } });
       expect(Object.keys(r.refs)).toEqual(expect.arrayContaining(["head underside", "head top", "shank axis", "tip"]));
-      const pinFile = JSON.parse(readFileSync(join(dir, "projects/screwed-plates/iso4762-m3x10-a2-70/views/3d/library.json"), "utf8"));
+      const pinFile = JSON.parse(readFileSync(join(dir, "projects/screwed-plates/iso4762-m3x10-a2-70.cell/views/3d/library.json"), "utf8"));
       expect(pinFile).toMatchObject({ cell: "ISO4762", inputs: { size: "M3", length: "10" }, generator: "qixi.fasteners" });
       // The solid: head Ø5.5 × 3 over a Ø3 × 10 shank, the socket cut: its volume within a few % of the cylinders' less the hex.
       const body = await b.call("niulang.body.get", { item: "iso4762-m3x10-a2-70" });

@@ -57,7 +57,7 @@ export interface ServerMode {
   limits: ServerLimits;
   /** Who runs it, for its page /privacy (Q0410). Undefined: nobody has said. */
   operator?: Operator;
-  /** QIXI_RULES=later: whoever runs it hasn't read /terms and /privacy yet, so nobody is shown them, or asked to say OK to the rules (Q0420). */
+  /** QIXI_RULES=later: whoever runs it hasn't read /terms and /privacy yet, so nobody is shown them, or asked to agree to the rules (Q0590). */
   rulesLater?: true;
 }
 

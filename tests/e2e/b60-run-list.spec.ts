@@ -81,11 +81,17 @@ test("failed runs stand apart with their reason, earlier runs are folded, search
   await dlg.getByRole("tab", { name: "Cells" }).click();
   await expect(row(CELL)).toContainText("4 runs, 2 failed runs");
   await row(CELL).click();
+  // What was unfolded above is unfolded here too.
+  await expect(dlg.locator(".open-run")).toHaveCount(6);
+  await row(at(CELL, "10-15-00")).getByRole("button", { name: "2 earlier" }).click();
+  await dlg.getByTestId("open-without").click();
   await expect(dlg.locator(".open-run")).toHaveCount(2);
   await expect(dlg.getByTestId("open-without")).toContainText("2 failed runs");
-  // By keyboard: → shows a run's earlier ones, Enter opens the run.
-  await page.keyboard.press("ArrowDown");
+  // After those clicks the keys still work: → shows a run's earlier ones, Enter opens the run.
+  await expect(dlg.getByRole("textbox", { name: "Filter" })).toBeFocused();
+  await row(at(CELL, "10-15-00")).hover();
   await page.keyboard.press("ArrowRight");
+  await expect(dlg.locator(".open-run")).toHaveCount(4);
   await page.keyboard.press("Enter");
   await expect(dlg).toHaveCount(0);
   await expect(page.locator(".plot-panel")).toBeVisible({ timeout: 15_000 });

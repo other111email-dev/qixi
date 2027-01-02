@@ -1,0 +1,11 @@
+{
+  "name": "@qixi/words",
+  "version": "0.0.0",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "description": "Words that Qixi says in more than one program: the rules, and the notice that it is used at one's own risk (Qixi Q0590). Plain data without code, so that the server, Setup and the phone apps can all read it",
+  "exports": {
+    "./rules.json": "./rules.json"
+  }
+}

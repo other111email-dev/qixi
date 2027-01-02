@@ -12,7 +12,8 @@ import { homedir } from "node:os";
 import { dirname, join, normalize, relative, sep } from "node:path";
 import { realInside } from "./delete-host.ts";
 import { LOG_FILE, OLD_SIM_VIEW, PLOT_VIEW_FILE, readResults, RESULTS_FILE, RUN_FILE, RunRecordV2, runFolderTime, SIM_POINTS_DIR, SIM_SCRATCH_DIR, SIM_VIEW, type Actor, type BrowseEntry, type BrowseListing, type Methods, type OpenPlaces, type PlaceCell, type RecentCapture, type RecentRun, type RunPoint } from "@zhinu/core";
-import { isInside } from "@zhinu/kb-host";
+import { cellNameOf } from "@zhinu/kb";
+import { isInside, libraryCellDirsOf, projectCellDirs } from "@zhinu/kb-host";
 
 export interface OpenDialogHost {
   /** The knowledge base folder (absolute), if the server has one. */
@@ -41,25 +42,12 @@ const readDir = (dir: string) => {
   }
 };
 
-/** Every cell of the knowledge base: a folder holding `views/` (Qixi Q0008), under projects/ and libraries/. */
+/** Every cell of the knowledge base that has a view (Qixi Q0008), under projects/ and libraries/. */
 export function findCells(kb: string): PlaceCell[] {
-  const out: PlaceCell[] = [];
-  const walk = (dir: string, rel: string, depth: number) => {
-    if (depth > 6 || out.length > 5000) return;
-    const entries = readDir(dir);
-    if (rel && entries.some((e) => e.isDirectory() && e.name === "views")) {
-      const parts = rel.split("/");
-      const sim = SIM_DIRS.map((s) => `${rel}/views/${s}`).find((s) => existsSync(join(kb, s)));
-      out.push({ name: parts[parts.length - 1]!, path: rel, ...(parts[0] === "projects" && parts.length > 2 ? { project: parts[1]! } : {}), ...(sim ? { simulation: sim } : {}) });
-      return;
-    }
-    for (const e of entries) {
-      if (!e.isDirectory() || e.name.startsWith(".") || SKIP.has(e.name)) continue;
-      walk(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1);
-    }
-  };
-  for (const top of ["projects", "libraries"]) if (existsSync(join(kb, top))) walk(join(kb, top), top, 0);
-  return out.sort((a, b) => a.path.localeCompare(b.path));
+  return [...projectCellDirs(kb, { links: true }), ...libraryCellDirsOf(kb)].filter((d) => existsSync(join(kb, d, "views"))).slice(0, 5000).map((path): PlaceCell => {
+    const parts = path.split("/"), sim = SIM_DIRS.map((s) => `${path}/views/${s}`).find((s) => existsSync(join(kb, s)));
+    return { name: cellNameOf(path), path, ...(parts[0] === "projects" && parts.length > 2 ? { project: parts[1]! } : {}), ...(sim ? { simulation: sim } : {}) };
+  }).sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** "2026-12-09_04-31-20" → "04:31"; else the ISO time's. */

@@ -62,7 +62,7 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   test.setTimeout(300_000);
   const ws = `${URL_.replace("http", "ws")}/rpc`, join_ = (cell?: string) => connectSession(ws, { kind: "human", id: "Ben" }, WebSocket as never, 10_000, undefined, cell ? { cell } : undefined);
   const main = await join_(), { designId } = await main.call("examples.add", { id: "knob-arm" });
-  const code = join(dir, "kb/projects/knob-arm/knob-arm/views/code/knob-arm"), FW = join(ROOT, "fixtures/firmware");
+  const code = join(dir, "kb/projects/knob-arm/knob-arm.cell/views/code/knob-arm"), FW = join(ROOT, "fixtures/firmware");
   copyFileSync(join(FW, "servo-tone.ino"), join(code, "knob-arm.ino"));
   mkdirSync(join(code, "build"));
   for (const e of ["hex", "elf"]) copyFileSync(join(FW, `servo-tone.${e}`), join(code, "build", `knob-arm.${e}`));
@@ -120,7 +120,7 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await y.press("Enter");
   await expect(form).toHaveCount(0);
   await expect.poll(async () => { const now = await at("RV1"); return Math.hypot(now.x - was.x, now.y - was.y); }).toBeGreaterThan(8);
-  expect(JSON.parse(readFileSync(join(dir, "kb/projects/knob-arm/knob-arm/views/breadboard/place.json"), "utf8"))).toMatchObject({ schemaVersion: 1, saved: { by: { id: "Ben" } } });
+  expect(JSON.parse(readFileSync(join(dir, "kb/projects/knob-arm/knob-arm.cell/views/breadboard/place.json"), "utf8"))).toMatchObject({ schemaVersion: 1, saved: { by: { id: "Ben" } } });
 
   // A click on the arm is the assembly's own: what the person has selected elsewhere stays.
   const rv1 = (await c.call("wiring.get", {})).parts.find((p) => p.ref === "RV1")!, pin2 = { type: "pin", id: rv1.symbol!.uuid, pin: "2", path: rv1.symbol!.path } as Anchor;
@@ -164,7 +164,7 @@ test("one picture, one servo, one Play: the potentiometer on the breadboard move
   await c.call("live.do", { do: "stop" });
 
   // Without a program it can still be moved and taken out; and a place that is refused says why.
-  const servoCell = join(dir, "kb/projects/knob-arm/knob-arm-servo/views/3d/connect.json"), away = (f: string) => renameSync(f, `${f}.away`), back = (f: string) => renameSync(`${f}.away`, f);
+  const servoCell = join(dir, "kb/projects/knob-arm/knob-arm-servo.cell/views/3d/connect.json"), away = (f: string) => renameSync(f, `${f}.away`), back = (f: string) => renameSync(`${f}.away`, f);
   away(code);
   await page.goto(`${URL_}/niulang/?item=knob-arm`);
   const move = page.getByRole("button", { name: "Breadboard…" });

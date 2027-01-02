@@ -4,7 +4,7 @@ import { ADD_VIEW_ROW, cellViewRows, cellViewsText, KNOWLEDGE_ICON, KNOWLEDGE_RO
 
 describe("cell view rows (Q0029)", () => {
   it("lists only the tree's views, in one order, whatever the folders' order", () => {
-    expect(listedViews(["drawing", "3d", "simulation", "config", "schematic", "firmware", "code", "symbol", "models", "datasheet", "layout", "assembly"])).toEqual(["schematic", "code", "symbol", "layout", "config", "datasheet", "models", "3d", "assembly", "drawing"]);
+    expect(listedViews(["drawing", "3d", "simulation", "config", "schematic", "firmware", "code", "symbol", "models", "datasheet", "layout", "assembly"])).toEqual(["schematic", "code", "symbol", "layout", "config", "models", "datasheet", "3d", "assembly", "drawing"]);
   });
 
   it("the same rows in both apps, the other app's marked; no children; Add a view… with its choices", () => {

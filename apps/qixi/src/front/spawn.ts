@@ -23,6 +23,8 @@ export interface KbProcess extends Running {
   tell(people: PeopleHere): Promise<void>;
   /** Takes away what it has of somebody whose account is deleted (Q0400); throws when it couldn't. */
   leave(who: LeftForGood): Promise<void>;
+  /** Erases what was deleted long enough ago (Q0590), and says when there is something to do again; throws when it couldn't. */
+  eraseTrash(now: Date): Promise<{ erased: number; next?: number }>;
   /** A project to or from another knowledge base (Q0118). */
   carrier: Carrier;
   /** Where it tells of answers and questions (Q0260). The front asks who that is about. */
@@ -135,6 +137,13 @@ export async function speak(kb: KbEntry, people: PeopleHere, there: There, stop?
       const a = await ask((k) => ({ say: "leave", n: k, who }), CARRY_MS);
       if (a.refused !== undefined) throw new Error(String(a.refused).slice(0, 300));
       if (a.left !== true) throw new Error("It gave no proper answer");
+    },
+    eraseTrash: async (now) => {
+      const a = await ask((k) => ({ say: "trash", n: k, now: now.toISOString() }), CARRY_MS);
+      if (a.refused !== undefined) throw new Error(String(a.refused).slice(0, 300));
+      const t = a.trash, next = typeof t?.next === "string" ? Date.parse(t.next) : undefined;
+      if (!t || !Number.isInteger(t.erased) || t.erased < 0 || Number.isNaN(next)) throw new Error("It gave no proper answer");
+      return { erased: t.erased, ...(next === undefined ? {} : { next }) };
     },
     news: (to) => void (sink = to),
     discord: (to) => void (bridge = to),

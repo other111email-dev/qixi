@@ -16,7 +16,7 @@ test("changed on disk: the window follows and says so; a change of its own that 
   const name = `pulled ${Date.now().toString(36).slice(-5)}`, { designId } = await c.call("cell.create", { name });
   const label = async (text: string) => c.call("dispatch", { commands: { type: "label.add", args: { sheet: (await c.call("state.get", {}))!.project.rootFile, kind: "local", text, at: { x: 101.6, y: 101.6 } } } as never, why: "test" });
   await label("BEFORE");
-  const top = join((await c.call("files.list", {})).workspace!, "projects", designId, designId, "views/schematic/schematic.jsonl");
+  const top = join((await c.call("files.list", {})).workspace!, "projects", `${designId}.cell`, "views/schematic/schematic.jsonl");
   const read = () => { try { return readFileSync(top, "utf8"); } catch { return ""; } };
   await expect.poll(read).toContain("BEFORE");
   await page.goto(`/?design=${encodeURIComponent(designId)}`);

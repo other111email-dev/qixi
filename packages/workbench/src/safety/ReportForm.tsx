@@ -56,7 +56,7 @@ export function ReportForm({ about, person, question, safety, close }: { about: 
           <p className="muted">{"answer" in what ? "Nothing else of your chat goes along. " : m ? `When it was written goes along too, and the room's title, “${m.title}”${m.kb !== undefined ? `, with the name of the knowledge base, “${m.kb}”` : ""}. They keep it as it is now, also if it is taken back. ` : ""}Deleted {REPORT_LIMITS.doneDays} days after they are done with it.</p>
         </div>
       ) : (
-        <p role="status">This server has no {preview.aboutAdmin ? "other " : ""}admin who could look at it, so it can't be sent{preview.aboutAdmin ? ": it is about the only one" : ""}.{preview.operator ? ` ${preview.operator.name} runs the server: ${preview.operator.contact}` : ""} You can block somebody yourself.</p>
+        <p role="status">This server has no {preview.aboutAdmin ? "other " : ""}admin who could look at it, so it can't be sent{preview.aboutAdmin ? ": it is about the only one" : ""}.{preview.operator ? ` ${preview.operator.name} runs the server${preview.operator.contact ? `: ${preview.operator.contact}` : "."}` : ""} You can block somebody yourself.</p>
       ))}
       {error && <p className="error" role="alert">{error}</p>}
       <div className="chat-settings-actions">

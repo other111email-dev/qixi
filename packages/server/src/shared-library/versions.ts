@@ -5,19 +5,19 @@
  * simulation models, 3D shape. Nothing here is ever changed or removed by Qixi.
  *
  * A kept version is a library folder of one part (`README.md` and `<part>/`), so the library's own reader reads it. It
- * is outside `libraries/`, so it is never listed, searched or placed as a part of its own.
+ * is outside `libraries/` (so its cell folder keeps the plain name), it is never listed, searched or placed as a part of its own.
  *
  * One version of a shared part per design: two versions of a simulation model have the same subcircuit name.
  */
 import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { cellDefaultPackage, cellPackages, type Library, type LibraryCell, librariesOf, loadLibrary, makerFootprint, type Methods, type Project, type SharedPartVersions, type SimModelEntry } from "@zhinu/core";
+import { cellDefaultPackage, cellHome, cellPackages, PUBLIC_LIBRARIES, publicLibrary, type Library, type LibraryCell, librariesOf, loadLibrary, makerFootprint, type Methods, type Project, type SharedPartVersions, type SimModelEntry } from "@zhinu/core";
 import { parseFrontMatter } from "@zhinu/kb";
-import { libraryFolderStamp, readLibraryFolderFiles } from "@zhinu/kb-host";
+import { libraryCellDir, libraryCellRel, libraryFolderStamp, readLibraryFolderFiles } from "@zhinu/kb-host";
 import type { PartLibraries } from "../part-libraries.ts";
 import { loadModels, modelsIn } from "../sim/models.ts";
 import { fileHash } from "./digest.ts";
-import { inWords, SHARED_FOLDER, SHARED_LIBRARY } from "./plan.ts";
+import { folderOf, inWords, SHARED_LIBRARY } from "./plan.ts";
 
 /** In `_kb/`, not `_kb/local/`: designs need it on every computer. */
 export const SHARED_VERSIONS = "_kb/shared-versions";
@@ -42,8 +42,8 @@ export function versionIn(partDir: string): number | undefined {
  * Keep the version of `part` that is here now, if it is the library's as it came (`files`: the hash of each file) and
  * isn't kept yet. Written beside its place and renamed, so a stop halfway never leaves half a version.
  */
-export function keepVersion(kb: string, part: string, files: Readonly<Record<string, string>>): void {
-  const from = join(kb, SHARED_FOLDER, part), names = Object.keys(files);
+export function keepVersion(kb: string, part: string, files: Readonly<Record<string, string>>, library: string = SHARED_LIBRARY): void {
+  const from = libraryCellDir(join(kb, folderOf(library)), part), names = Object.keys(files);
   const whole = names.length > 0 && names.every((p) => lstatSync(join(from, p), { throwIfNoEntry: false })?.isFile() && (p.startsWith("knowledge/") || fileHash(readFileSync(join(from, p))) === files[p]));
   const version = whole ? versionIn(from) : undefined;
   if (version === undefined || !isName(part) || existsSync(join(kb, keptFolder(part, version)))) return;
@@ -53,7 +53,7 @@ export function keepVersion(kb: string, part: string, files: Readonly<Record<str
     mkdirSync(dirname(join(tmp, part, p)), { recursive: true });
     copyFileSync(join(from, p), join(tmp, part, p));
   }
-  copyFileSync(join(kb, SHARED_FOLDER, "README.md"), join(tmp, "README.md"));
+  copyFileSync(join(kb, folderOf(library), "README.md"), join(tmp, "README.md"));
   renameSync(tmp, to);
 }
 
@@ -70,7 +70,7 @@ export function versionsUsed(project: Project | undefined): Map<string, number> 
   const { bindings } = librariesOf(project);
   for (const sheet of Object.values(project.sheets)) for (const s of sheet.symbols) {
     const b = bindings[s.uuid];
-    if (b?.library === SHARED_LIBRARY) used.set(b.cell, Math.min(used.get(b.cell) ?? Infinity, b.revision ?? 1));
+    if (b && publicLibrary(b.library)) used.set(b.cell, Math.min(used.get(b.cell) ?? Infinity, b.revision ?? 1));
   }
   return used;
 }
@@ -100,26 +100,33 @@ export interface CellHere {
   folder: string;
 }
 
+const getter = (libraries: PartLibraries) => (n: string) => libraries.get(n);
+/** The library a public library's part is in here now: its own, or the one it moved to (Q0577). */
+const homeNow = (libraries: PartLibraries, part: string) => cellHome(getter(libraries), SHARED_LIBRARY, part);
+
 /**
  * A library's cell as this design has it: the version its parts were made with. The library's own when the design has
  * none of it yet, has the newest, or its version isn't kept here (`libraries.versions` says so).
  */
 export function cellFor(libraries: PartLibraries, project: Project | undefined, library: string, name: string): CellHere {
-  const lib = libraries.get(library), cell = lib.cells[name], here = { lib, cell, folder: `libraries/${library}` };
+  const home = cellHome(getter(libraries), library, name);
+  const lib = home?.lib ?? libraries.get(library), cell = home?.cell, here = { lib, cell, folder: folderOf(lib.name) };
   const kb = libraries.kbRoot();
-  if (library !== SHARED_LIBRARY || !kb || !cell) return here;
+  if (!publicLibrary(lib.name) || !kb || !cell) return here;
   const version = versionsUsed(project).get(name);
   if (version === undefined || version >= cell.revision) return here;
   const kept = keptLibrary(kb, name, version)?.cells[name];
   return kept ? { lib: { ...lib, cells: { ...lib.cells, [name]: kept } }, cell: kept, folder: keptFolder(name, version) } : here;
 }
 
+const libraryHere = (kb: string, part: string) => PUBLIC_LIBRARIES.map((l) => l.name).sort((a, b) => Number(b === SHARED_LIBRARY) - Number(a === SHARED_LIBRARY)).find((l) => existsSync(libraryCellDir(join(kb, folderOf(l)), part))) ?? SHARED_LIBRARY;
+
 /** The knowledge base's simulation models as this design has them: a shared part's are those of its version. */
 export function modelsFor(kb: string | undefined, project: Project | undefined): SimModelEntry[] {
   let all = loadModels(kb);
   if (!kb) return all;
   for (const [part, version] of versionsUsed(project)) {
-    const own = `${SHARED_FOLDER}/${part}`, now = versionIn(join(kb, own));
+    const own = libraryCellRel(kb, libraryHere(kb, part), part), now = versionIn(join(kb, own));
     if (now === undefined || version >= now || !keptLibrary(kb, part, version)) continue;
     const kept = modelsIn(kb, `${keptFolder(part, version)}/${part}`).map((m) => ({ ...m, cellDir: own })), at = all.findIndex((m) => m.cellDir === own);
     all = all.filter((m) => m.cellDir !== own);
@@ -153,13 +160,9 @@ function differences(was: string, is: string): string[] {
   return out;
 }
 
-/** The footprint a cell stands on: the maker's pads, else the one stored for its usual package. */
-export function cellFootprint(library: string, c: LibraryCell): string | undefined {
+const looks = (library: string, c: LibraryCell) => {
   const pkg = cellDefaultPackage(c) ?? Object.keys(cellPackages(c))[0], maker = makerFootprint(library, c, pkg);
-  return maker.asked && maker.why === undefined ? maker.libId : pkg ? cellPackages(c)[pkg]?.footprint : undefined;
-}
-const looks = (c: LibraryCell) => {
-  const footprint = cellFootprint(SHARED_LIBRARY, c);
+  const footprint = maker.asked && maker.why === undefined ? maker.libId : pkg ? cellPackages(c)[pkg]?.footprint : undefined;
   return { symbol: c.symbol, ...(footprint ? { footprint } : {}) };
 };
 
@@ -169,28 +172,24 @@ export function versionsInDesign(libraries: PartLibraries, project: Project | un
   if (!kb || !project) return { parts };
   const { bindings } = librariesOf(project);
   for (const [name, uses] of [...versionsUsed(project)].sort(([a], [b]) => a.localeCompare(b))) {
-    let now: LibraryCell | undefined;
-    try {
-      now = libraries.get(SHARED_LIBRARY).cells[name];
-    } catch {
-      // the library isn't here: nothing to offer
-    }
-    if (!now) continue;
-    const refs = Object.values(project.sheets).flatMap((d) => d.symbols).filter((s) => bindings[s.uuid]?.library === SHARED_LIBRARY && bindings[s.uuid]?.cell === name).map((s) => s.annotations[0]?.reference ?? s.fields["Reference"] ?? "?");
+    const home = homeNow(libraries, name), now = home?.cell;
+    if (!now) continue; // not here: nothing to offer
+    const library = home.lib.name;
+    const refs = Object.values(project.sheets).flatMap((d) => d.symbols).filter((s) => publicLibrary(bindings[s.uuid]?.library) && bindings[s.uuid]?.cell === name).map((s) => s.annotations[0]?.reference ?? s.fields["Reference"] ?? "?");
     const mistakeIn = (v: number) => now.revisions.find((r) => r.revision === v && r.mistake)?.mistake;
     const mistake = mistakeIn(uses), newestMistake = mistakeIn(now.revision);
     const out: SharedPartVersions = {
-      library: SHARED_LIBRARY, cell: name, parts: [...new Set(refs)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), uses, newest: now.revision,
+      library, cell: name, parts: [...new Set(refs)].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), uses, newest: now.revision,
       kept: uses >= now.revision, ...(mistake ? { mistake } : {}), ...(newestMistake ? { newestMistake } : {}),
       changes: now.revisions.filter((r) => r.revision > uses).map((r) => ({ version: r.revision, ...(r.note ? { note: r.note } : {}) })),
     };
     if (uses < now.revision) {
       const kept = keptLibrary(kb, name, uses)?.cells[name];
-      out.after = looks(now);
+      out.after = looks(library, now);
       if (kept) {
         out.kept = true;
-        out.before = looks(kept);
-        out.what = differences(join(kb, keptFolder(name, uses), name), join(kb, SHARED_FOLDER, name));
+        out.before = looks(library, kept);
+        out.what = differences(join(kb, keptFolder(name, uses), name), libraryCellDir(join(kb, folderOf(library)), name));
       }
     }
     parts.push(out);

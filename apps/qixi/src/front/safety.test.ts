@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { askedOf, connectSession, type ReportList, RULES_VERSION, type SafetyMine, type SessionClient } from "@zhinu/core";
+import { askedOf, connectSession, type ReportList, type SafetyMine, type SessionClient } from "@zhinu/core";
 import { AccessStore } from "@zhinu/server/access";
 import type { KbMember } from "@zhinu/server/behind-front";
 import { Gate } from "@zhinu/server/gate";
@@ -15,6 +15,7 @@ import { type Front, peopleIn, startFront } from "./front.ts";
 import { type KbEntry, KbList } from "./kbs.ts";
 import { startProcess } from "./spawn.ts";
 
+process.env["QIXI_RULES"] = ""; // as it is where people are asked
 const NAME = "qixi.example.com", ORIGIN = `https://${NAME}`, server: ServerMode = { origin: ORIGIN, host: NAME, limits: DEFAULT_LIMITS };
 const top = mkdtempSync(join(tmpdir(), "qixi-safety-")), o = { config: join(top, "config"), shared: join(top, "kb"), dir: join(top, "kbs") }, dist = { zhinu: join(top, "dist-z"), niulang: join(top, "dist-n") };
 const belongs: Record<string, KbMember[]> = {}, cookie: Record<string, string> = {}, id: Record<string, string> = {};
@@ -36,6 +37,7 @@ beforeAll(async () => {
   belongs[bao.id] = [{ id: id["Bao"]!, level: "editor", keeps: true }, { id: id["Lan"]!, level: "editor" }];
   const who = (kb: KbEntry) => belongs[kb.id] ?? [];
   gate = new Gate({ server, store: new AccessStore(o.config) });
+  for (const p of gate.store.people()) gate.safety.accept(p); // what agreeing is like: agree.test.ts
   f = await startFront({ server, who, kbs, dist, port: 0, sleepMs: 60_000, max: 10, lookMs: 100_000, log: () => undefined, gate, start: startProcess({ program: join(REPO, "apps/qixi/src/main.ts"), people: (kb) => peopleIn(gate, kb, who(kb)), env }) });
 }, 120_000);
 afterAll(async () => {
@@ -58,10 +60,6 @@ const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
 
 it("an OK counts at once; a report reaches the admin of the server, who isn't in that knowledge base and sees nothing else of it", async () => {
   const b = await page(bao.id, "Bao"), l = await page(bao.id, "Lan");
-  expect(askedOf(await b.call("rooms.start", { title: "Motor" }).then(() => undefined, (e: Error) => e))).toEqual({ rules: RULES_VERSION });
-  // Never of the process itself, which may not be trusted.
-  expect(await why(b.call("safety.rules", { version: RULES_VERSION }))).not.toBe("");
-  for (const p of ["Bao", "Lan"]) await front(p, bao.id, "safety.rules", { version: RULES_VERSION });
   const { id: room } = await b.call("rooms.start", { title: "Motor" });
   const m = await b.call("rooms.write", { room, text: "nasty", files: [{ name: "a.txt", data: Buffer.from("x".repeat(1_900_000)).toString("base64") }] });
   await b.call("rooms.write", { room, text: "something private" });

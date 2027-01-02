@@ -17,7 +17,7 @@ process.env.ZHINU_KB = KB;
 process.env.ZHINU_CONFIG_DIR = mkdtempSync(join(tmpdir(), "zhinu-cfg-"));
 process.env.ZHINU_FEATURES = "all";
 const FIX = join(import.meta.dirname, "../../../fixtures/kicad");
-const store = new AccessStore(), gate = new Gate({ store, server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, freeBytes: 1 } } });
+const store = new AccessStore(), gate = new Gate({ store, server: { origin: "https://q.example", host: "q.example", limits: { ...DEFAULT_LIMITS, freeBytes: 1 }, rulesLater: true } });
 let http: Server;
 const open: SessionClient[] = [];
 const human = (id: string): Actor => ({ kind: "human", id });
@@ -79,7 +79,7 @@ it("an agent with no window works in its own person's last cell or in none, neve
   expect(third.hello.designId).toBe("knob-dimmer");
   await left(third);
   await mei.call("cell.open", { id: "fixture/rc_filter" });
-  rmSync(join(KB, "projects/elsewhere/knob-dimmer"), { recursive: true });
+  rmSync(join(KB, "projects/elsewhere/knob-dimmer.cell"), { recursive: true });
   const fourth = await bridge("cc4");
   expect(fourth.hello.designId).toBeUndefined();
   expect(await fourth.call("state.get", {})).toBeNull();
@@ -168,11 +168,11 @@ it("on one's own computer, without sign-in, all is as before", { timeout: 60_000
     expect((await ben.call("cells.list", {})).some((c) => c.by)).toBe(false);
     const projects = await ben.call("projects.list", {});
     expect(projects.some((p) => p.by || p.others)).toBe(false);
-    expect(projectForNew("my/blink", projects)).toBe("blink");
+    expect(projectForNew("my/blink", projects)).toBeUndefined(); // it stands by itself: the next one does too (Qixi Q0577)
     await left(ben);
     expect((await cc.call("state.get", {}))!.designId).toBe("blink");
   } finally {
     mine.close();
   }
-  expect(readFileSync(join(KB, "projects/blink/README.md"), "utf8")).toContain("Mei");
+  expect(readFileSync(join(KB, "projects/blink.cell/README.md"), "utf8")).toContain("Mei");
 });

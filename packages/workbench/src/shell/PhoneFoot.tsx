@@ -395,10 +395,12 @@ function WindowsMenu({ bar: p, close, news }: { bar: ShellBarProps; close(): voi
         <div className="chip-group" role="group" aria-label="Theme">
           {([["system", "Auto"], ["light", "Light"], ["dark", "Dark"]] as const).map(([v, l]) => chip(l, () => p.theme.set(v), { on: p.theme.choice === v, aria: `Theme: ${l}` }))}
         </div>
-        <div className="chip-group" role="group" aria-label="Language">
-          {LANGUAGE_CHOICES.map(([v, l]) => chip(v === "zh-CN" ? "中文" : l, () => setLang(v), { on: lang === v, aria: `Language: ${l}`, key: v }))}
-        </div>
         {(fullScreen.can() || full) && chip(full ? "Leave full screen" : "Full screen", ask(fullScreen.toggle))}
+      </div>
+      <div className="phone-row">
+        <div className="chip-group" role="group" aria-label="Language">
+          {LANGUAGE_CHOICES.map(([v, l]) => chip(l, () => setLang(v), { on: lang === v, aria: `Language: ${l}`, key: v }))}
+        </div>
       </div>
       {p.settings && <div className="phone-row">
         {chip("Settings", then(() => (s ? dock.show(s.id) : (phoneSide.room() < 2 && phoneSide.set({ chat: false, files: false }), p.settings!.toggle()))), { ...one("settings"), ...(p.settings!.pending ? { badge: <sup className="badge" aria-label={`${p.settings!.pending} requests waiting`}>{p.settings!.pending}</sup> } : {}) })}

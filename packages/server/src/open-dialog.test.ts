@@ -3,7 +3,7 @@
  * first, shown by what it is), folder listings with compact single-child folders, This computer for people only;
  * the knowledge base's structure can't be deleted by anyone, and a delete's report counts what goes.
  */
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -125,6 +125,7 @@ describe("the Open… dialog's places (f4)", () => {
       [1, false, "stopped before its end"],
     ]);
     expect(shortWhy("x".repeat(200)).length).toBeLessThanOrEqual(70);
+    rmSync(join(WS, "projects/plc"), { recursive: true }); // the tests below count what is there
   });
 
   it("lists units' captures beside the runs, newest first, never a BOM or export (batch 31 P, D0505)", async () => {

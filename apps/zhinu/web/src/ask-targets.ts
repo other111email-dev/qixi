@@ -8,6 +8,7 @@ import { type Anchor, describeInk, type NetlistResult, type Overlay, type Projec
 import { type Scene, textWidth } from "@zhinu/render";
 import type { ChatRef, RefKind } from "./ask-about.tsx";
 import { refLabel } from "./ask-about.tsx";
+import { powerNet } from "./net-highlight.ts";
 import type { DrawOverlay } from "./overlays.ts";
 
 type Pt = { x: number; y: number };
@@ -127,28 +128,33 @@ function objectAt(p: Pt, x: AskContext): ChatRef | undefined {
     const name = `${ref}.${q.ref.pin}`;
     return { id: `${q.ref.id}:${q.ref.pin}`, kind: "pin", label: refLabel("pin", name), text: `${name}${net ? ` on net ${net}` : ""}`, anchor: { type: "pin", id: q.ref.id, pin: q.ref.pin, path: scene.path } };
   }
-  // The smallest object under the pointer.
-  let best: { id: string; kind: string; area: number } | undefined;
+  // What is right under the pointer first, the smallest of it; then what is near, the nearest. Zoomed out, `slack` is
+  // many mm: a ground beside a wire must not take the press that is on the wire.
+  const near: { id: string; kind: string; on: boolean; d: number; area: number }[] = [];
   for (const [id, b] of boxes) {
-    if (p.x < b.min.x - slack || p.x > b.max.x + slack || p.y < b.min.y - slack || p.y > b.max.y + slack) continue;
-    const area = (b.max.x - b.min.x + slack) * (b.max.y - b.min.y + slack);
-    if (!best || area < best.area) best = { id, kind: b.kind, area };
+    const d = Math.hypot(Math.max(b.min.x - p.x, 0, p.x - b.max.x), Math.max(b.min.y - p.y, 0, p.y - b.max.y));
+    if (d <= slack) near.push({ id, kind: b.kind, on: d <= slack / 3, d, area: (b.max.x - b.min.x + slack) * (b.max.y - b.min.y + slack) });
   }
-  if (best) {
-    const prop = proposalOf(project, best.id);
+  near.sort((a, b) => Number(b.on) - Number(a.on) || (a.on ? 0 : a.d - b.d) || a.area - b.area);
+  // One that has nothing to ask about (a junction, a frame) doesn't hide the next.
+  for (const b of near) {
+    const prop = proposalOf(project, b.id);
     if (prop) {
       const who = project.provenance[prop.p.uuid]?.createdBy;
-      return { id: prop.p.uuid, kind: "proposal", label: refLabel("proposal", prop.p.title), text: `${prop.p.title}: ${prop.summary}`, by: who?.kind === "agent" ? `AI · ${who.model}` : prop.p.agent, anchor: { type: best.kind === "symbol" ? "symbol" : best.kind === "label" ? "label" : "wire", id: best.id, path: scene.path } as Anchor };
+      return { id: prop.p.uuid, kind: "proposal", label: refLabel("proposal", prop.p.title), text: `${prop.p.title}: ${prop.summary}`, by: who?.kind === "agent" ? `AI · ${who.model}` : prop.p.agent, anchor: { type: b.kind === "symbol" ? "symbol" : b.kind === "label" ? "label" : "wire", id: b.id, path: scene.path } as Anchor };
     }
-    if (best.kind === "symbol") {
-      const ref = refOf(project, scene, best.id);
-      const sym = project.sheets[scene.file]?.symbols.find((s) => s.uuid === best!.id);
-      if (ref && !ref.startsWith("#")) return { id: best.id, kind: "part", label: ref, text: `${ref}${sym?.fields.Value ? ` (${sym.fields.Value})` : ""}${sym ? `, ${sym.libId}` : ""}`, anchor: { type: "symbol", id: best.id, path: scene.path } };
+    if (b.kind === "symbol") {
+      const ref = refOf(project, scene, b.id);
+      const sym = project.sheets[scene.file]?.symbols.find((s) => s.uuid === b.id);
+      if (ref && !ref.startsWith("#")) return { id: b.id, kind: "part", label: ref, text: `${ref}${sym?.fields.Value ? ` (${sym.fields.Value})` : ""}${sym ? `, ${sym.libId}` : ""}`, anchor: { type: "symbol", id: b.id, path: scene.path } };
+      // A ground or a supply: its net.
+      const net = netlist && powerNet(project.sheets[scene.file], scene.path, b.id, netlist.itemNets);
+      if (net) return { id: net, kind: "net", label: refLabel("net", net), text: `net ${net} (the power symbol right-clicked)`, anchor: { type: "net", name: net } };
     }
-    if (best.kind === "wire" || best.kind === "label") {
-      const net = netlist?.itemNets.get(`${scene.path}|${best.id}`);
-      if (net) return { id: net, kind: "net", label: refLabel("net", net), text: `net ${net} (the ${best.kind} right-clicked)`, anchor: { type: "net", name: net } };
-      return { id: best.id, kind: "wire", label: refLabel("wire", best.id.slice(0, 8)), text: `an unconnected ${best.kind}`, anchor: { type: best.kind, id: best.id, path: scene.path } as Anchor };
+    if (b.kind === "wire" || b.kind === "label") {
+      const net = netlist?.itemNets.get(`${scene.path}|${b.id}`);
+      if (net) return { id: net, kind: "net", label: refLabel("net", net), text: `net ${net} (the ${b.kind} right-clicked)`, anchor: { type: "net", name: net } };
+      return { id: b.id, kind: "wire", label: refLabel("wire", b.id.slice(0, 8)), text: `an unconnected ${b.kind}`, anchor: { type: b.kind, id: b.id, path: scene.path } as Anchor };
     }
   }
   return undefined;

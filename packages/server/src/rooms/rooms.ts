@@ -108,7 +108,7 @@ export interface RoomsHost {
   /** Tell everybody who hears events that something in a room changed; never what. */
   tell(room: string): void;
   /**
-   * What people here said once (Q0420): whether they said OK to the rules (true where nobody signs in), whether what they write may go to that
+   * What people here said once (Q0420): whether they agreed to the rules (Q0590; true where nobody signs in), whether what they write may go to that
    * agent, and whether they blocked who wrote something.
    */
   accepted(w: Whom): boolean;
@@ -1629,7 +1629,7 @@ export class Rooms {
         const w = this.who(c), { room: r, general } = this.find(room), m = r.messages().find((x) => x.id === message);
         if (w.program !== undefined) throw new Error("Reacting to a message is for a person to do: write what you think of it");
         if (!general) edits(w);
-        // No words, one of six: the rules for writing to others (Q0420) needn't be read for it.
+        // No words, one of six: the rules needn't be agreed to for it.
         if (!m || m.removed || m.note) throw new Error("There is no such message");
         if (emoji !== null && !(ROOM_REACTIONS as readonly string[]).includes(emoji)) throw new Error("There is no such reaction");
         this.mayChange(w);

@@ -176,7 +176,7 @@ export const modelsViewStep: V9Step = {
         let cell = cellForPart(cells, part.mpn, aliases);
         if (!cell) {
           // No cell has this part number: a new cell in the knowledge base's own library, to hold it (reported).
-          const made = newModelCell(kb, { mpn: part.mpn, ...(typeof part.manufacturer === "string" ? { manufacturer: part.manufacturer } : {}) }, Array.isArray(doc.ports) ? (doc.ports as unknown[]).map(String) : [], isObj(doc.provenance) ? doc.provenance : {}, { now: ctx.now, by: ctx.by, why: `kbSchemaVersion 9 migration (${ctx.by}): a cell for the model in ${dir}/`, from: `${dir}/`, taken: cells.map((x) => x.dir) });
+          const made = newModelCell(kb, { mpn: part.mpn, ...(typeof part.manufacturer === "string" ? { manufacturer: part.manufacturer } : {}) }, Array.isArray(doc.ports) ? (doc.ports as unknown[]).map(String) : [], isObj(doc.provenance) ? doc.provenance : {}, { now: ctx.now, by: ctx.by, why: `kbSchemaVersion 9 migration (${ctx.by}): a cell for the model in ${dir}/`, from: `${dir}/`, taken: cells.map((x) => x.dir), plain: true });
           for (const [p, t] of Object.entries(made.files)) if (!libReadmes.get(p)) {
             ctx.write(p, t, undefined);
             if (p.endsWith("/README.md") && p.split("/").length === 3) libReadmes.set(p, true);

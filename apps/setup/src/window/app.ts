@@ -151,6 +151,25 @@ async function planFor(a: any, which: string, mode: string, into: HTMLElement) {
 let desktopShortcut = true;
 /** The designs folder chosen on this page (one of those offered, or the one picked); undefined: the suggestion. */
 let designsDir: string | undefined;
+/** "Use at your own risk", before the plan: once, and again only when its words change (Q0590). */
+let noticeDone = false;
+const bold = (t: string) => t.split(/\*\*(.+?)\*\*/).map((x, i) => (i % 2 ? h("strong", {}, x) : x));
+function noticeStep(box: HTMLElement, n: any) {
+  const go = h("button", { class: "primary", id: "notice-go", click: async () => {
+    noticeDone = true;
+    await api.call("noticeSeen");
+    await loadInstall();
+    $("install-go")?.focus();
+  } }, "Continue");
+  box.replaceChildren(h("div", { id: "notice" },
+    h("h3", {}, n.title),
+    h("ul", {}, ...n.list.map((l: string) => h("li", {}, ...bold(l)))),
+    h("details", {}, h("summary", {}, "Why?"), h("p", { class: "muted" }, n.why)),
+    h("p", { class: "muted" }, n.licence),
+    h("div", { class: "setup-actions" }, go, h("button", { class: "mini", click: () => api.call("openLink", { url: n.link }) }, "Read the licence")),
+  ));
+}
+
 async function loadInstall() {
   const box = $("install-plan");
   box.replaceChildren();
@@ -159,6 +178,11 @@ async function loadInstall() {
   $("use-carried").classList.toggle("on", payload.from === "carried");
   $("pick-payload").classList.toggle("on", payload.from === "picked");
   if (payload.error) return void box.append(h("p", { class: "muted" }, payload.error));
+  if (!noticeDone) {
+    const n = await api.call("notice");
+    if (n) return noticeStep(box, n);
+    noticeDone = true;
+  }
   const status = await api.call("status");
   const r = await api.call("planInstall", { desktopShortcut, designsDir });
   if (r.error) return void box.append(h("p", { class: "setup-warn" }, r.error));

@@ -175,6 +175,13 @@ describe("the readability check reads a turned part's texts where they are", () 
     expect(overlaps().map((f) => f.message)).toEqual([expect.stringMatching(/R1's value has a wire/)]);
     expect(readabilityText(checkReadability(e.state))).toContain("move_part with text");
   });
+  it("a ground drawn over a reference is found although its own name stepped aside", () => {
+    const e = engine(), r = place(e, "R", at0), ref = sym(e, r).fieldStyles["Reference"]!.at;
+    const overlaps = () => checkReadability(e.state).findings.filter((f) => f.rule === "read_overlap").map((f) => f.message);
+    expect(overlaps()).toEqual([]);
+    place(e, "GND", { x: ref.x, y: ref.y - 1.27 });
+    expect(overlaps()).toContain("R1's reference is written over power symbol GND");
+  });
 });
 const at0 = { x: 101.6, y: 76.2 };
 

@@ -65,7 +65,7 @@ it("answers from a template through the cache, logs every question, and gives an
   expect(a.answer!.steps.at(-1)).toMatchObject({ kind: "causes", stage: "feed" });
   expect(a.answer!.steps.at(-1)!.causes.map((c) => c.ref)).toContain("R1");
 
-  const cell = join(WS, "projects", "answers-divider", "answers-divider");
+  const cell = join(WS, "projects", "answers-divider.cell");
   const cache = await s.call("answers.cache", {});
   expect(cache.files).toHaveLength(1);
   expect(cache.files[0]).toMatch(/^knowledge\/derived\/answers\/no-output\//);

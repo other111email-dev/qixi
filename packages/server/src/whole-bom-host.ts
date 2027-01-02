@@ -11,7 +11,7 @@ import {
   type Actor, AS_DRAWN, type ApprovedPart, type BomLinesChange, type BomLines, BUYING_FILE, type BomCell, type BomCells, type BomInstance, type BomProgram, type BuyPlan, cellPoint, cellTableText, changeBomLines, changePlan, CODE_DIR, CODE_TARGETS, emptyPlan, emptyTable, GENERIC_LIBRARY, type Library, type LibraryCell, libraryCellId, type Methods, parseCellTable, parsePlan, PLACE_FILE, planText, type Project, sheetInstances, type WholeBom, wholeBomSteps, WIRING_FILE,
 } from "@zhinu/core";
 import { headerHasLayout, type LayoutHeader } from "@zhinu/board";
-import { ASSEMBLY_VIEW_SCHEMA_VERSION, BREADBOARD_VIEW, CELL_PRODUCTION_DIR, cellPaths, CONFIG_VIEW, readCellReadme, THREE_D_VIEW_SCHEMA_VERSION } from "@zhinu/kb";
+import { cellNameOf, ASSEMBLY_VIEW_SCHEMA_VERSION, BREADBOARD_VIEW, CELL_PRODUCTION_DIR, cellPaths, CONFIG_VIEW, readCellReadme, THREE_D_VIEW_SCHEMA_VERSION } from "@zhinu/kb";
 import { appendHistoryFile, type CellEntry, cellIndexOnce, cellToWrite, findCellByRef, writeCellTableText } from "@zhinu/kb-host";
 import { loadDesignAt, resolveDesignDir } from "@zhinu/kb-zhinu";
 import { readTable } from "./cell-table-host.ts";
@@ -159,7 +159,7 @@ export function bomCells(h: WholeBomHost): BomCells {
         const runsOn = c.part ? refs.get(c.part) : undefined, built = c.build?.ok ? c.build.at : undefined;
         return [{ name, title: c.title || name, target: CODE_TARGETS[c.target], ...(runsOn ? { runsOn } : {}), ...(built ? { builtAt: built } : {}) }];
       } catch (e) {
-        problems.push(`The program ${name} of ${basename(cellDir)} can't be read: ${(e as Error).message}`);
+        problems.push(`The program ${name} of ${cellNameOf(cellDir)} can't be read: ${(e as Error).message}`);
         return [];
       }
     });

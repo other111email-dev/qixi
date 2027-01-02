@@ -2,7 +2,7 @@
 import type { Dirent } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { DERIVED_DIR, FRONT_MATTER } from "@zhinu/kb";
+import { cellDirOfPath, DERIVED_DIR, FRONT_MATTER, hasCellExt } from "@zhinu/kb";
 import { isCameInMark } from "../came-in.ts";
 
 const MB = 1024 * 1024;
@@ -20,6 +20,18 @@ export const isLines = (path: string) => /\.(jsonl|ndjson)$/i.test(path);
  * word. These places and no other: a folder elsewhere that is called `runs` is a folder like any.
  */
 export const isPast = (path: string) => /^((views\/[^/]+\/)?history\/[^/]+\.jsonl|releases\/.+|views\/simulation\/(runs|scratch)\/.+)$/.test(path);
+/**
+ * The same for a path in the knowledge base. A project, a cell or a folder of one's own may be called `scratch` or `history`
+ * (Qixi Q0577): only what is inside a cell, or a project's own history and releases, is the past.
+ * A cell's folder (`.cell`) that somebody keeps in a project's history is a cell still, though no list of cells looks there.
+ * `cells`: the folders of the cells there, for one from before kbSchemaVersion 22 that is called so, or is deeper down.
+ */
+export const isPastInKb = (path: string, cells?: ReadonlySet<string>): boolean => {
+  if (!/^(projects|libraries)\//.test(path)) return /(^|\/)(history|releases|runs|scratch)\//.test(path);
+  const at = path.split("/"), known = at.map((_, i) => at.slice(0, i).join("/")).find((d) => cells?.has(d)), cell = known ?? cellDirOfPath(path);
+  const inCell = cell === undefined ? "" : path.slice(cell.length + 1);
+  return isPast(inCell) || /^knowledge\/history\/[^/]+\.jsonl$/.test(inCell) || (!known && !hasCellExt(cell ?? "") && /^projects\/[^/]+\/(history|releases)\//.test(path));
+};
 
 /**
  * Text that takes the server far more memory and time to read than its size says: a hundred megabytes of empty lists pack
@@ -73,23 +85,28 @@ export interface Walked {
   hidden: string[];
   links: string[];
   agentText: string[];
+  /** Folders that couldn't be listed. */
+  unread: string[];
 }
 
-export async function walk(root: string, rel = ""): Promise<Walked> {
-  const out: Walked = { files: [], derived: 0, hidden: [], links: [], agentText: [] };
+/** `cells`: as in `isPastInKb`, for a cell called `derived`. */
+export async function walk(root: string, rel = "", cells?: ReadonlySet<string>): Promise<Walked> {
+  const out: Walked = { files: [], derived: 0, hidden: [], links: [], agentText: [], unread: [] };
   const todo = [rel];
   for (let d = todo.pop(); d !== undefined; d = todo.pop()) {
     let list: Dirent[];
     try {
       list = await readdir(join(root, d), { withFileTypes: true });
     } catch {
+      out.unread.push(d);
       continue;
     }
     for (const e of list) {
       const p = d ? `${d}/${e.name}` : e.name;
       if (e.name.startsWith(".")) out.hidden.push(p);
       else if (e.isDirectory()) {
-        if (e.name === DERIVED_DIR) out.derived++;
+        // A project or a cell may have that name; anywhere else it is what can be made again.
+        if (e.name === DERIVED_DIR && p !== `projects/${DERIVED_DIR}` && !cells?.has(p)) out.derived++;
         else todo.push(p);
       } else if (!e.isFile()) out.links.push(p);
       else if (isCameInMark(p)) continue; // this Qixi's own (came-in.ts): neither sent, compared nor taken in

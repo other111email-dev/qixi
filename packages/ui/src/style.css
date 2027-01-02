@@ -127,6 +127,9 @@ html, body, #root { margin: 0; height: 100%; background: var(--bg); color: var(-
 .explorer-title { padding: 10px 12px 6px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .tree-group { margin-bottom: 4px; }
 .tree-dir, .tree-file { display: flex; width: 100%; align-items: center; gap: 6px; border: 0; background: none; color: var(--fg); font: inherit; text-align: left; padding: 3px 12px; cursor: pointer; }
+/* A cell's row (Qixi Q0577): its arrow and its name are two things to click, drawn as the row's own words. */
+.tree-cell { cursor: default; }
+.tree-part { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 0; cursor: pointer; } .tree-arrow { margin: -4px -6px -4px -8px; padding: 4px 6px 4px 8px; } .tree-cell > .tree-name { flex: 1; min-width: 0; }
 .tree-dir:hover, .tree-file:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tree-root { font-weight: 600; }
 .tree-file.active { background: color-mix(in srgb, var(--accent) 22%, transparent); }
@@ -1560,19 +1563,19 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .libview-head { position: sticky; top: 0; background: var(--panel); z-index: 1; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 2px 6px 4px; }
 .libview-row { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 8px; padding: 3px 6px; color: inherit; font: inherit; cursor: pointer; }
 .libview-row:hover { border-color: var(--border); }
+.libview-row[data-library] > .libview-name { white-space: normal; }
 .libview-row.on { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); }
 .libview-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .libview-sub { text-transform: none; letter-spacing: 0; opacity: 0.8; }
 .libview-num { flex: none; width: 1.4em; text-align: right; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .libview-tag { border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; }
-.libview-tag.libview-out { border-style: dashed; }
 .libview-count, .libview-tag { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .libview-tag.libview-prefer { color: var(--good); }
 .libview-tag.libview-fallback { color: var(--warn); }
 .libview-tag.libview-never { color: var(--bad); }
 .libview-icon { width: 22px; height: 22px; object-fit: contain; flex: none; }
 .libview-has { color: var(--good); }
-.libview-missing { color: var(--muted); }
+.libview-col hr { width: 100%; border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
 .libview-note { padding: 4px 6px; font-size: 12px; }
 .libview-add { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 2px 4px; }
 /* The chosen library's place in the stack, under its row (D0239); offline, the stack read-only. */
@@ -1588,7 +1591,6 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .libview-3d { position: relative; width: 100%; min-height: 260px; flex: 1 1 auto; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .libview-3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* Niulang library preview (Niulang D0141): its bar shows only with the pointer in the pane; key dimensions' words. */
-.libview-3d-place { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; font-size: 12px; }
 .libview-3d-bar { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; align-items: center; opacity: 0; transition: opacity 0.15s; pointer-events: none; }
 .libview-3d:hover .libview-3d-bar, .libview-3d:focus-within .libview-3d-bar { opacity: 1; pointer-events: auto; }
 .libview-dim { position: absolute; transform: translate(6px, -50%); font-size: 11px; color: var(--accent); background: var(--bg); border-radius: 4px; padding: 0 3px; pointer-events: none; white-space: nowrap; }
@@ -2095,14 +2097,18 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
   .chip.win-cell .win-cell-page { max-width: 5.5em; }
 }
 
+/* The schematic's row has one chip more (Highlight net, Zhinü D0586): what doesn't fit, the find first, takes a second
+   line, so the page's name and the chips' words stay whole. (A row can't ask its own width: it is the window's.) */
+@container (max-width: 900px) {
+  .win-row[data-kind="schematic"] { flex-wrap: wrap; }
+  .win-row[data-kind="schematic"] > .chip { white-space: nowrap; flex-shrink: 0; }
+}
+
 /* A narrow window folds the find to an icon with its pill count; a click (or Ctrl+F) opens it. */
 @container (max-width: 520px) {
   .win-find:not(.open) .win-find-field { display: none; }
   .win-find:not(.open) .win-find-icon { display: inline-block; }
   .win-find.open { max-width: 70%; }
-  /* The schematic's row has one chip more (Highlight net, Zhinü D0586): it takes a second row instead of running over the edge. */
-  .win-row[data-kind="schematic"] { flex-wrap: wrap; }
-  .win-row[data-kind="schematic"] > .chip { white-space: nowrap; }
   .win-row[data-kind="schematic"] > .win-find:not(.open) { flex: none; }
 }
 .bar-drop { position: fixed; z-index: 1500; max-height: min(60vh, 420px); overflow-y: auto; background: var(--panel, var(--bg)); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 4px; font-size: 13px; font-weight: 400; }
@@ -2405,19 +2411,6 @@ span.bw-fold { cursor: default; }
 .export-notes td { text-align: left; vertical-align: top; }
 .export-notes td:first-child { width: 1.6em; }
 .export-notes-proposed { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
-
-/* The datasheet window (Qixi Q0036, batch 37 X1): a cell's datasheet as records. */
-.ds-records { display: flex; flex-direction: column; gap: 8px; padding: 8px 2px; text-align: left; }
-.ds-issues { display: flex; flex-direction: column; gap: 4px; }
-.ds-issue { border: 1px solid var(--accent); border-radius: 8px; padding: 4px 8px; background: var(--bg); }
-.ds-sources { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.ds-quantity { border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px; background: var(--bg); }
-.ds-quantity-name { font-weight: 600; margin-bottom: 2px; }
-.ds-claim { padding: 2px 0; }
-.ds-claim-id { font-size: 0.85em; }
-.ds-column { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 0.9em; margin: 2px 0 0 12px; }
-.ds-figure { border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px; background: var(--bg); display: flex; flex-direction: column; gap: 4px; }
-.ds-variants { display: flex; flex-direction: column; gap: 4px; }
 
 /* Showing never moves the view (Q0044, batch 38 b8): what's shown off screen gets a marker at the window's edge with Go to;
    on another sheet, a line with Go to. Both inside the window, over its drawing but under its cards and controls

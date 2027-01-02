@@ -17,7 +17,7 @@ const RPC = `ws://localhost:${PORT}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
 const root = () => readFileSync(join(tmpdir(), `niulang-e2e-root-${PORT}`), "utf8").trim();
 const ASM = "ecc83-in-enclosure";
-const CABLE = "projects/ecc83-pp/e2e-power-lead";
+const CABLE = "projects/ecc83-pp/e2e-power-lead.cell";
 
 /** A cable cell: two 2-pin connectors, J1.n wired to J2.n by net labels (vin, gnd). */
 function cableProject(): Project {

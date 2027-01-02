@@ -314,8 +314,6 @@ export function ExportForm({ section, view, onClose }: { section: ExportSection;
         const r = await client!.call("layout.exportKicad", { drc: true });
         return `Wrote ${r.file}.${r.drc ? ` ${r.drc.text}` : ""}`;
       }
-      case "layout.exportStep":
-        return (await client!.call("layout.exportStep", {})).text;
       case "layout.route.exportDsn":
         return (await client!.call("layout.route.exportDsn", {})).text.split("\n")[0];
       case "sim.netlist": {

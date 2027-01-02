@@ -1,8 +1,8 @@
 /**
  * X1 (batch 37, Qixi Q0036): a library cell's datasheet view as records in the Library view. A made-up part (ZQ2404,
  * D0135's test datasheets) is read into a library cell's datasheet view, a claim (with its page) and an issue are added
- * through the record tools; the Datasheet view shows the issue on top, the claim under its quantity, and its Page
- * button opens the PDF there. Core only: reading a datasheet is core (D0127), no add-on needed. Everything the test
+ * through the record tools; the Library window's Datasheet has two links and none of that: the part's Knowledge window,
+ * and the maker's PDF (Qixi Q0585). Core only: reading a datasheet is core (D0127), no add-on needed. Everything the test
  * makes in the (throwaway, shared) knowledge base is deleted again, and Recent and the Workspace put back, in afterEach.
  */
 import { readFileSync } from "node:fs";
@@ -33,7 +33,7 @@ async function goto(page: Page, cell: string) {
   await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 30_000 });
 }
 
-test("a library cell's datasheet view shows its claims, an issue, and opens the PDF at a claim's page", async ({ page }) => {
+test("the Library window's Datasheet is two links: the Knowledge window and the maker's PDF", async ({ page }) => {
   c = await connectSession(RPC, ben, WebSocket as never);
   prefsBefore = await c.call("prefs.get", {});
   const stamp = Date.now().toString(36);
@@ -47,8 +47,8 @@ test("a library cell's datasheet view shows its claims, an issue, and opens the 
   await c.call("libraries.putCell", { library: LIB, cell: { ...r, name: MPN, role: "family", implements: [], description: "x1 test part (made up)", symbol: { ...r.symbol, libId: `X1:${MPN}` }, views: {}, sourcing: { mpn: MPN, alternates: [], distributors: {} } } });
   // The made-up datasheet read into the cell's datasheet view (the reading goes to the cell of its part number).
   const read = await c.call("datasheet.read", { base64: readFileSync(PDF).toString("base64"), name: "ZQ2404.pdf", mpn: MPN });
-  expect(read.path).toMatch(new RegExp(`libraries/${LIB}/${MPN}/views/datasheet/datasheet\\.jsonl$`));
-  const where = { path: `libraries/${LIB}/${MPN}/views/datasheet` };
+  expect(read.path).toMatch(new RegExp(`libraries/${LIB}/${MPN}\\.cell/views/datasheet/datasheet\\.jsonl$`));
+  const where = { path: `libraries/${LIB}/${MPN}.cell/views/datasheet` };
   await c.call("datasheet.claim.add", { ...where, claim: { id: "q1", quantity: "output_voltage", typ: "3.3", unit: "V", at: { temperature: "25 Cel" }, from: { page: 1 } }, how: "typed by the e2e test (made-up part)" });
   await c.call("datasheet.issue.raise", { ...where, issue: { type: "missing", about: ["q1"], text: "no curve for output voltage over temperature (test)" } });
 
@@ -59,17 +59,14 @@ test("a library cell's datasheet view shows its claims, an issue, and opens the 
   await lib.getByLabel("Search the libraries").fill(MPN);
   await col("Cell").locator(`[data-cell="${MPN}"]`).click();
   await col("View").locator('[data-view="datasheet"]').click();
-  const recs = lib.getByLabel("Datasheet records", { exact: true });
-  await expect(recs.getByLabel("Issues")).toContainText("no curve for output voltage over temperature");
-  const claim = recs.getByLabel("Claim q1", { exact: true });
-  await expect(claim).toContainText("typ 3.3 V");
-  await expect(claim).toContainText("temperature 25 Cel");
-  // The PDF read is the view's source (a library save had written its family records first).
-  await expect(recs.getByLabel("Sources")).toContainText("ZQ2404.pdf");
-  if (SHOTS) {
-    await recs.scrollIntoViewIfNeeded();
-    await recs.screenshot({ path: `${SHOTS}/x1-datasheet-records.png` });
-  }
-  await claim.getByRole("button", { name: "Page 1" }).click();
+  // Two links and nothing else (Qixi Q0585): the claims aren't here.
+  const links = lib.getByLabel("Datasheet links", { exact: true });
+  await expect(links).toContainText("Open the datasheet");
+  await expect(links).not.toContainText("no curve for output voltage");
+  if (SHOTS) await lib.screenshot({ path: `${SHOTS}/x1-datasheet-links.png` });
+  await links.getByRole("button", { name: "Maker's PDF" }).click();
   await expect(page.locator(".pdf-container").first()).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Library", exact: true }).click();
+  await links.getByRole("button", { name: "Open the datasheet" }).click();
+  await expect(page.locator(".wiki").first()).toBeVisible({ timeout: 30_000 });
 });

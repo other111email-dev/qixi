@@ -1,8 +1,6 @@
 /**
  * 3D model records over the session (D0425–D0428): `models3d.*`. Host: packages/server/src/model-records.ts.
  */
-import type { ShapeFit, ShapePlacement } from "./cell-shape.ts";
-import type { Footprint } from "./footprints.ts";
 import type { LedColour } from "./model-gen.ts";
 import type { FootprintModels, Model3dCheck, Model3dChoice, Model3dDatasheet, Model3dDimension, Model3dRecord, Model3dSource } from "./model-records.ts";
 
@@ -11,19 +9,6 @@ export interface Model3dRecordsSummary {
   file: string;
   models: { id: string; line: string; status: Model3dRecord["status"]; kind: Model3dRecord["source"]["kind"]; checked: boolean; ok?: boolean; level: string }[];
   chosen?: { model: string; reason: string; by: string; at: string; mpn?: string };
-}
-
-/** The model a placed part shows. */
-export interface ChosenModel {
-  footprint: string;
-  model: string;
-  path: string;
-  line: string;
-  hash?: string;
-  placement?: Model3dRecord["placement"];
-  mpn?: string;
-  /** The part's own shape, from its library cell (Q0593). */
-  own?: true;
 }
 
 export interface Models3dMethods {
@@ -59,23 +44,14 @@ export interface Models3dMethods {
     result: { record: Model3dRecord; reused: boolean; check: Model3dCheck; notes: string[]; chosen?: Model3dChoice; text: string };
   };
   /**
-   * The model each part shows (the 3D views, D0431, Q0593): one picked for its part number, or by a person for its
-   * footprint; else the part's own shape, from its library cell in the version the design has (`own`); else one an agent
-   * picked for the footprint; null: the view draws the footprint's own model line. `path` is relative to the knowledge
-   * base, for footprint.model; `hash` the file's content. `unplaced`: parts whose own shape can't be shown, and why.
-   * `reading`: how many shapes are still being read for the first time; the `models3d` event says when they are in.
+   * The chosen model for each part (the 3D views, D0431): per part number when one of `mpns` has its own choice, else
+   * the footprint's; null when none is chosen (the view draws the footprint's own model line). `path` is relative to
+   * the workspace, for footprint.model.
    */
   "models3d.chosenFor": {
     params: { parts: { footprint?: string; mpns?: string[]; ref?: string }[] };
-    result: { chosen: (ChosenModel | null)[]; unplaced?: { ref: string; why: string }[]; reading?: number };
+    result: { chosen: ({ footprint: string; model: string; path: string; line: string; placement?: Model3dRecord["placement"]; mpn?: string; } | null)[] };
   };
-  /** A library cell's own shape on its footprint (Q0593): where it lies, how that is known (set, as drawn, fitted to the pads) and the footprint to draw under it. */
-  "models3d.cell": {
-    params: { library: string; cell: string };
-    result: { footprint?: string; pads?: Footprint; path?: string; hash?: string; placement?: ShapePlacement; how?: ShapeFit["how"]; text: string };
-  };
-  /** Say how a library cell's own shape lies on its footprint (a KiCad (model …) line's numbers); null: as drawn, or fitted to the pads, again. */
-  "models3d.place": { params: { library: string; cell: string; placement: ShapePlacement | null; note?: string }; result: { placement?: ShapePlacement; text: string } };
   /** A person verifies or disputes a model (D0016: only people verify; anyone may dispute with a reason). */
   "models3d.verify": { params: { footprint: string; model: string; level: "verified" | "disputed"; note: string }; result: { record: Model3dRecord } };
 }

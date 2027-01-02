@@ -17,13 +17,15 @@ export type ToKb =
   | { say: "busy"; n: number }
   /** Somebody's account is deleted (Q0400): what is kept for them alone goes. Answered when it is gone. */
   | { say: "leave"; n: number; who: LeftForGood }
+  /** What was deleted long enough before `now` is erased (Q0590); only ever said to somebody's private one. */
+  | { say: "trash"; n: number; now: string }
   /** Rooms linked with Discord (Q0340): the bridge is in the front, the rooms are here. `discordSays` answers a `discordAsks`. */
   | { say: "discord"; n: number; do: SideWord; with: unknown }
   | { say: "discordSays"; n: number; is?: unknown; refused?: string }
   /** A project to or from another knowledge base (Q0118): the front has asked who may. */
   | { [D in keyof Carrier]: { say: "carry"; n: number; do: D; with: Parameters<Carrier[D]>[0] } }[keyof Carrier];
 /** From the process: `answer` to a message with that `n`; `notice` and `answering` for people's notifications (Q0260), at any time. */
-export type FromKb = { say: "discordAsks"; n: number; do: BridgeWord; with: unknown } | { say: "notice"; of: NoticeFact } | { say: "answering"; person: string; count: number } | { say: "ready"; port: number } | { say: "failed"; why: string } | { say: "answer"; n: number; busy?: Busy; carried?: unknown; left?: true; refused?: string };
+export type FromKb = { say: "discordAsks"; n: number; do: BridgeWord; with: unknown } | { say: "notice"; of: NoticeFact } | { say: "answering"; person: string; count: number } | { say: "ready"; port: number } | { say: "failed"; why: string } | { say: "answer"; n: number; busy?: Busy; carried?: unknown; left?: true; trash?: { erased: number; next?: string }; refused?: string };
 
 /** Set for a process that has a front. */
 export const BEHIND = "QIXI_BEHIND_FRONT";

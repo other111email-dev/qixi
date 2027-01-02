@@ -64,7 +64,7 @@ it("turning an add-on off and on again keeps its data", async () => {
   // Only looked at, the cell has no folder (Q0062); a unit made of it gets one, so it is filed with its cell.
   expect((await s.call("files.list", {})).design!.exists).toBe(false);
   await s.call("units.create", { serial: "MB-1", type: "board" });
-  const cell = relative(WS, (await s.call("files.list", {})).design!.dir).split(sep).slice(0, 3).join("/");
+  const cell = relative(WS, (await s.call("files.list", {})).design!.dir).split(sep).slice(0, 2).join("/"); // projects/rc_filter.cell (Qixi Q0577)
   const home = `${cell}/production/units/MB-1`;
   expect((await s.call("units.get", { serial: "MB-1" })).record.item?.startsWith(`${cell}/`)).toBe(true);
   expect((await s.call("units.list", {})).map((u) => u.serial)).toEqual(["MB-1"]);

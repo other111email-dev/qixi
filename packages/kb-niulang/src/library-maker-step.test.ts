@@ -81,7 +81,7 @@ describe("the maker's STEP is the 3D model (batch 37 s4)", () => {
       const own = await b.call("niulang.library.add", { item: m1 });
       expect(own).toMatchObject({ revised: true });
       expect(stored("M-01")!.file).toBe("M-01/views/3d/imported/M-01-3d.step");
-      const copyRel = "libraries/parts/M-01/views/3d/imported/M-01-3d.step";
+      const copyRel = "libraries/parts/M-01.cell/views/3d/imported/M-01-3d.step";
       const copyText = readFileSync(join(dir, copyRel), "utf8");
       const brought = await b.call("models3d.add", { cell: m1, name: "m-01.step", path: makerPath, source: manufacturer });
       expect(brought.trashed).toEqual([copyRel]);
@@ -107,8 +107,8 @@ describe("the maker's STEP is the 3D model (batch 37 s4)", () => {
       expect(stored("M-01")).toEqual({ file: "M-01/views/3d/imported/M-01.step", hash: makerSha.slice(0, 16) });
       expect(existsSync(join(dir, copyRel))).toBe(false);
       expect(trashOf(copyRel)).toHaveLength(2);
-      expect(readFileSync(join(libDir, "M-01", "views", "3d", "imported", "M-01.step"), "utf8")).toBe(readFileSync(makerPath, "utf8"));
-      expect((await b.call("libraries.output", { library: "parts", cell: "M-01" })).model3d).toMatchObject({ source: "stored", file: "libraries/parts/M-01/views/3d/imported/M-01.step" });
+      expect(readFileSync(join(libDir, "M-01.cell", "views", "3d", "imported", "M-01.step"), "utf8")).toBe(readFileSync(makerPath, "utf8"));
+      expect((await b.call("libraries.output", { library: "parts", cell: "M-01" })).model3d).toMatchObject({ source: "stored", file: "libraries/parts/M-01.cell/views/3d/imported/M-01.step" });
       expect(await b.call("niulang.library.add", { item: m1 })).toMatchObject({ revised: false });
 
       // 3. The maker's is bad: Niulang writes its own, the maker's stays, its record rejected with the reason.
@@ -116,8 +116,8 @@ describe("the maker's STEP is the 3D model (batch 37 s4)", () => {
       expect(bad).toMatchObject({ revised: true });
       expect(bad.text).toMatch(/record marked rejected: in inches/);
       expect(stored("M-01")!.file).toBe("M-01/views/3d/imported/M-01-3d.step");
-      expect(existsSync(join(libDir, "M-01", "views", "3d", "imported", "M-01.step"))).toBe(true);
-      const rec = JSON.parse(readFileSync(join(libDir, "M-01", "views", "3d", "model3d-source.json"), "utf8"));
+      expect(existsSync(join(libDir, "M-01.cell", "views", "3d", "imported", "M-01.step"))).toBe(true);
+      const rec = JSON.parse(readFileSync(join(libDir, "M-01.cell", "views", "3d", "model3d-source.json"), "utf8"));
       expect(rec).toMatchObject({ status: "rejected", source: { kind: "manufacturer" }, sha256: makerSha });
       expect(rec.note).toMatch(/^in inches, 25.4 times too small \(said by Ben, /);
       expect(lib().cells["M-01"]!.revisions.at(-1)!.note).toMatch(/the maker's STEP being bad: in inches/);
@@ -133,7 +133,7 @@ describe("the maker's STEP is the 3D model (batch 37 s4)", () => {
       // 4. makerStepBad with no maker STEP: refused, nothing written.
       const n0 = await mk("N-00", 12);
       await expect(b.call("niulang.library.add", { item: n0, makerStepBad: "rotated" })).rejects.toThrow(/no maker's STEP to call bad/);
-      expect(existsSync(join(libDir, "N-00", "views", "3d", "imported"))).toBe(false);
+      expect(existsSync(join(libDir, "N-00.cell", "views", "3d", "imported"))).toBe(false);
 
       // 5. An earlier Niulang export brought in by hand (Ben's three cells): Niulang's own written, the export and its
       //    record to the trash together.
@@ -141,13 +141,13 @@ describe("the maker's STEP is the 3D model (batch 37 s4)", () => {
       const n1Export = (await b.call("niulang.export.mesh", { item: n1, format: "step" })).file;
       await b.call("models3d.add", { cell: n1, name: "n-01.step", path: n1Export.startsWith("/") ? n1Export : join(dir, n1Export), source: { kind: "niulang-from-datasheet", note: "made-up test part" } });
       expect(stored("N-01")!.file).toBe("N-01/views/3d/imported/N-01.step");
-      const n1Step = "libraries/parts/N-01/views/3d/imported/N-01.step", n1Src = "libraries/parts/N-01/views/3d/model3d-source.json";
+      const n1Step = "libraries/parts/N-01.cell/views/3d/imported/N-01.step", n1Src = "libraries/parts/N-01.cell/views/3d/model3d-source.json";
       const n1Text = readFileSync(join(dir, n1Step), "utf8");
       const saved = await b.call("niulang.library.add", { item: n1 });
       expect(saved).toMatchObject({ revised: true });
       expect(saved.text).toMatch(/in the trash/);
       expect(stored("N-01")!.file).toBe("N-01/views/3d/imported/N-01-3d.step");
-      expect(readdirSync(join(libDir, "N-01", "views", "3d", "imported"))).toEqual(["N-01-3d.step"]);
+      expect(readdirSync(join(libDir, "N-01.cell", "views", "3d", "imported"))).toEqual(["N-01-3d.step"]);
       expect(existsSync(join(dir, n1Src))).toBe(false);
       const tn = trashOf(n1Step);
       expect(tn).toHaveLength(1);
@@ -160,16 +160,16 @@ describe("the maker's STEP is the 3D model (batch 37 s4)", () => {
       const tidy = await b.call("niulang.library.add", { item: n1 });
       expect(tidy).toMatchObject({ revised: false });
       expect(tidy.text).toMatch(/earlier STEP made in Niulang is in the trash/);
-      expect(readdirSync(join(libDir, "N-01", "views", "3d", "imported"))).toEqual(["N-01-3d.step"]);
+      expect(readdirSync(join(libDir, "N-01.cell", "views", "3d", "imported"))).toEqual(["N-01-3d.step"]);
       expect(trashOf(n1Step)).toHaveLength(2);
 
       // 6. A file that isn't a STEP, with no record: Niulang writes its own; the file is left where it is.
       const n2 = await mk("N-02", 16);
-      mkdirSync(join(libDir, "N-02", "views", "3d", "imported"), { recursive: true });
-      writeFileSync(join(libDir, "N-02", "views", "3d", "imported", "N-02.step"), "not a step file\n");
+      mkdirSync(join(libDir, "N-02.cell", "views", "3d", "imported"), { recursive: true });
+      writeFileSync(join(libDir, "N-02.cell", "views", "3d", "imported", "N-02.step"), "not a step file\n");
       expect(await b.call("niulang.library.add", { item: n2 })).toMatchObject({ revised: true });
       expect(stored("N-02")!.file).toBe("N-02/views/3d/imported/N-02-3d.step");
-      expect(readFileSync(join(libDir, "N-02", "views", "3d", "imported", "N-02.step"), "utf8")).toBe("not a step file\n");
+      expect(readFileSync(join(libDir, "N-02.cell", "views", "3d", "imported", "N-02.step"), "utf8")).toBe("not a step file\n");
     } finally {
       b.close();
     }

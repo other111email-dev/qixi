@@ -93,7 +93,7 @@ test("the knob lifts the arm through the program; a heavier weight stalls it, an
   test.setTimeout(240_000);
   const main = await connectSession(`${URL_.replace("http", "ws")}/rpc`, { kind: "human", id: "Ben" }, WebSocket as never, 10_000);
   const { designId } = await main.call("examples.add", { id: "knob-arm" });
-  const code = join(dir, "kb/projects/knob-arm/knob-arm/views/code/knob-arm"), FW = join(ROOT, "fixtures/firmware");
+  const code = join(dir, "kb/projects/knob-arm/knob-arm.cell/views/code/knob-arm"), FW = join(ROOT, "fixtures/firmware");
   // The Servo library doesn't ship: the test's own program, with its committed build, in the example's place.
   copyFileSync(join(FW, "servo-tone.ino"), join(code, "knob-arm.ino"));
   mkdirSync(join(code, "build"));

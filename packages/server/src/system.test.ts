@@ -37,7 +37,7 @@ it("places two boards as blocks, wires them, and finds what's on the other end",
   await s.call("cell.create", { name: "robot" });
   const items = await s.call("system.items", {});
   const main = items.find((i) => i.name === "mainboard")!, motor = items.find((i) => i.name === "motorboard")!;
-  expect(main.item).toBe("projects/mainboard/mainboard/views/schematic"); // the cell's schematic view (Qixi Q0008)
+  expect(main.item).toBe("projects/mainboard.cell/views/schematic"); // the cell's schematic view (Qixi Q0008)
   expect(main).toMatchObject({ connectors: 1, pins: 2, system: false });
   expect(items.find((i) => i.name === "robot")!.open).toBe(true);
   const a = await s.call("system.placeBlock", { item: main.item, contacts: true });
@@ -71,9 +71,9 @@ it("places two boards as blocks, wires them, and finds what's on the other end",
   expect(other.text).toContain("A2 (motorboard) J5.1");
   expect(other.text).toContain("Connection: A1 (mainboard) J1 ↔ A2 (motorboard) J5, mated");
   expect((await s.call("system.updateBlocks", {})).updated).toEqual([]);
-  await expect(s.call("system.placeBlock", { item: "projects/robot/robot/views/schematic" })).rejects.toThrow(/itself/);
+  await expect(s.call("system.placeBlock", { item: "projects/robot.cell/views/schematic" })).rejects.toThrow(/itself/);
   // An old design path (before v6) is followed to the same design.
-  await expect(s.call("system.placeBlock", { item: "projects/robot/robot/hardware" })).rejects.toThrow(/itself/);
+  await expect(s.call("system.placeBlock", { item: "projects/robot.cell/hardware" })).rejects.toThrow(/itself/);
   s.close();
 });
 

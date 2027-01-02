@@ -107,6 +107,12 @@ export function planWrite(index: KbIndex, req: WriteRequest, node: Record<string
       const oldId = fm.id === undefined ? undefined : String(fm.id);
       if (oldId && oldId !== id) return { ok: false, reason: `${path} is node "${oldId}"; one Markdown file holds one node` };
       body ??= oldBody;
+      // A cell's README keeps who made the cell and when beside who wrote it last (Qixi Q0585): undo tells two cells of one name apart by it.
+      const had = fm.kind === "cell" || fm.kind === "item" ? (fm.provenance as Record<string, unknown> | undefined) : undefined;
+      // `created: {}`: it didn't say. Without that, the first writer after it would pass for its maker. An example's copy also has who added it.
+      // A library cell's own record (`createdAt`) is left alone.
+      const created = had?.created ?? (had?.date ? { by: had.by, date: had.date, ...(fm.exampleBy ? { exampleBy: fm.exampleBy } : {}) } : {});
+      if (fm.kind === "cell" || fm.kind === "item") if ((node.provenance || had) && !had?.createdAt) node = { ...node, provenance: { ...(node.provenance as Record<string, unknown> | undefined), created } };
     }
     const fm = stringifyYaml(node, { lineWidth: 0 }).trimEnd();
     const text = `---\n${fm}\n---\n${body ? (body.startsWith("\n") ? body : `\n${body}`) : ""}${body && !body.endsWith("\n") ? "\n" : ""}`;

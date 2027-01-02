@@ -31,7 +31,7 @@ export function accessMe(c: AccessCaller, standing: Standing | undefined, gate: 
     person: c.actor.kind === "human" ? c.actor.id : (c.actor.onBehalfOf ?? c.actor.id),
     level: standing?.level ?? "viewer", via: c.access?.via ?? "open", signIn: !!gate?.signIn, ...(c.access?.device ? { device: c.access.device } : {}),
     ...(standing?.keeps ? { keeps: true as const } : {}),
-    ...(gate?.server?.rulesLater ? { rulesLater: true as const } : {}),
+    ...(gate?.rulesLater ? { rulesLater: true as const } : {}),
     ...(hasBackups(!!gate?.signIn) ? { backups: true } : {}),
     ...(standing?.level === "owner" && gate?.waiting() ? { asking: gate.waiting() } : {}),
   };

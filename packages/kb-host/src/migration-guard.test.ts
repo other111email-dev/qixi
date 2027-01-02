@@ -20,7 +20,7 @@ function place(version: number) {
 }
 const all = (kb: string) => {
   host.migrateToProjects(kb); host.migrateRootLayout(kb); host.migrateCellFiles(kb); host.migrateChatLayout(kb); host.migrateChatIndexV4(kb); host.migrateKbV6(kb);
-  for (const s of [host.migrateKbV7, host.migrateKbV8, host.migrateKbV9, host.migrateKbV10, host.migrateKbV11, host.migrateKbV12, host.migrateKbV13, host.migrateKbV14, host.migrateKbV15, host.migrateKbV16, host.migrateKbV17, host.migrateKbV18, host.migrateKbV19, host.migrateKbV20, host.migrateKbV21]) s(kb);
+  for (const s of [host.migrateKbV7, host.migrateKbV8, host.migrateKbV9, host.migrateKbV10, host.migrateKbV11, host.migrateKbV12, host.migrateKbV13, host.migrateKbV14, host.migrateKbV15, host.migrateKbV16, host.migrateKbV17, host.migrateKbV18, host.migrateKbV19, host.migrateKbV20, host.migrateKbV21, host.migrateKbV22]) s(kb);
 };
 
 describe("names in files", () => {
@@ -67,8 +67,8 @@ describe("the guard under every step", () => {
     renameSync(join(kb, dir), away);
     symlinkSync(away, join(kb, dir));
     all(kb);
-    expect(JSON.parse(readFileSync(join(kb, "_kb/kb.json"), "utf8"))).toMatchObject({ kbSchemaVersion: 21 });
-    expect(existsSync(join(kb, "projects/p/c/views/schematic/project.json"))).toBe(true);
+    expect(JSON.parse(readFileSync(join(kb, "_kb/kb.json"), "utf8"))).toMatchObject({ kbSchemaVersion: 22 });
+    expect(existsSync(join(kb, "projects/p/c.cell/views/schematic/project.json"))).toBe(true);
     const out = join(top, "out");
     mkdirSync(out);
     symlinkSync(out, join(kb, dir, "further"));
@@ -113,10 +113,10 @@ describe("the guard under every step", () => {
   });
 
   it("an empty knowledge base of every old version still comes up to date", () => {
-    for (const v of [1, 3, 5, 8, 12, 17, 20]) {
+    for (const v of [1, 3, 5, 8, 12, 17, 20, 21]) {
       const { kb } = place(v);
       all(kb);
-      expect(JSON.parse(readFileSync(join(kb, "_kb/kb.json"), "utf8")).kbSchemaVersion).toBe(21);
+      expect(JSON.parse(readFileSync(join(kb, "_kb/kb.json"), "utf8")).kbSchemaVersion).toBe(22);
     }
   });
 });

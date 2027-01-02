@@ -18,7 +18,7 @@ import { KbList } from "./kbs.ts";
 import { emptyOwn } from "./leaving.ts";
 import { type KbProcess, startProcess } from "./spawn.ts";
 
-const ORIGIN = "https://qixi.example.com", server: ServerMode = { origin: ORIGIN, host: "qixi.example.com", limits: DEFAULT_LIMITS };
+const ORIGIN = "https://qixi.example.com", server: ServerMode = { origin: ORIGIN, host: "qixi.example.com", limits: DEFAULT_LIMITS, rulesLater: true };
 const PROXY = { host: server.host, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https" };
 const DAY = 86_400_000, GOOGLE = { service: "google", sub: "g-1", name: "mei@example.com" } as const;
 let top: string, o: { config: string; shared: string; dir: string }, store: AccessStore, kbs: KbList, f: Front, cookie: Record<string, string>, clock: number, said: string[];
@@ -42,7 +42,7 @@ const start = async (real?: NodeJS.ProcessEnv) => {
       let over = () => undefined as void;
       const ended = new Promise<void>((ok) => (over = ok)), stop = () => void (h.closeAllConnections(), h.close(() => void (ending?.(kb.id) ?? Promise.resolve()).then(over)));
       return {
-        port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => ({ work: false, waits: false }), carrier: undefined as never, stop, kill: stop, tell: async () => undefined,
+        port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => ({ work: false, waits: false }), carrier: undefined as never, stop, kill: stop, tell: async () => undefined, eraseTrash: async () => ({ erased: 0 }),
         leave: async (p) => { if (kb.id === stuck) throw new Error("the disk is full"); left.push(kb.id); whom.push(p); },
       } as KbProcess;
     },

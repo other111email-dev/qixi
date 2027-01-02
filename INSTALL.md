@@ -66,6 +66,17 @@ Setup has four pages, and nothing changes on the computer until you click a butt
 3. **Extras.** Optional: Python 3 with numpy and scipy, for computed traces in Qixi's plots. Setup shows the command first and runs it only when you click.
 4. **Uninstall** (§2.8).
 
+Before the first install, and again only if these words change, the Install page shows one short notice:
+
+> **Use at your own risk**
+>
+> - Qixi is free and comes as it is, without any warranty. It can have faults, lose data or stop.
+> - Parts, models, checks and AI answers can be wrong. **Check your design yourself before you build, power or sell it,** above all where somebody could get hurt.
+> - Whoever makes Qixi isn't liable for any damage from using it.
+> - What you make stays yours.
+
+**Continue** goes on. It is a notice, not a contract: nobody has to accept the licence to run Qixi, and its sections 15 and 16 say the same about warranty and liability in full.
+
 ### 2.4 Open Qixi
 
 Open **Qixi** from the Start menu, the desktop shortcut, the Applications folder or the app menu.
@@ -80,7 +91,7 @@ Open **Qixi** from the Start menu, the desktop shortcut, the Applications folder
 
 - **Designs:** the folder chosen on Setup's Install page (normally `Documents/Qixi`; its name is kept in `kb.json` in the settings folder below). Qixi never moves or deletes it. When a new version changes the file layout, the folder is updated the first time the new Qixi opens it, and a backup is kept inside it first (`_kb/local/backups/`).
 - **Settings** (chat model, keys, add-ons): a `.config/zhinu` folder in your home folder, on every system.
-- **Setup's own files** (its backups of AI app settings, its suggestion file): `.config/qixi-setup` in your home folder.
+- **Setup's own files** (its backups of AI app settings, its suggestion file, that you saw its notice): `.config/qixi-setup` in your home folder.
 
 ### 2.6 Simulation and Niulang's engine
 

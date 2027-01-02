@@ -36,8 +36,8 @@ test("ink in chat/ink/ and comments as knowledge; both still on the sheet, in /r
   const { designId } = await c.call("cell.create", { name });
   const cellDir = (await c.call("sim.model.entries", { cell: designId })).dir;
   made.push(cellDir);
-  // The ink names its cell by its path under projects/ (M review fix 1).
-  const cell = cellDir.replace(/^projects\//, "");
+  // The ink names its cell by its path under projects/ (M review fix 1), without `.cell` (Qixi Q0577).
+  const cell = cellDir.replace(/^projects\/|\.cell$/g, "");
   await goto(page, designId);
 
   // Ben draws on the sheet; an agent asks a question on a spot of it (the root sheet's instance path: "/<its uuid>").
