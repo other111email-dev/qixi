@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 171 records.
+Cited in code as Q0001. 172 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -272,6 +272,7 @@ Cited in code as Q0001. 171 records.
 - **Q0530** The microphone also sees what one points at — proposed
 - **Q0540** Somebody new is asked which AI they use, then shown round — proposed
 - **Q0550** A message is held, answered with a quote and reacted to, as in Signal — proposed
+- **Q0560** The interface in Simplified Chinese: the build wraps the English, a dictionary comes only to pages in Chinese — proposed
 - **Q0570** One's own agents may call each other in shared rooms once their person says so, up to a limit; Codex and Antigravity on one's computer answer there with words alone — proposed
 - **Q0571** Antigravity on one's computer is turned on and off in Your account after one yes on that computer; an AI is available or says what to do, and Update Connect is one button — proposed
 - **Q0572** Each person says who may call their agents, where these use tools and how long they go on without them; simple choices, or a list of rules — proposed
@@ -282,7 +283,7 @@ Cited in code as Q0001. 171 records.
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 492 records.
+Cited in code as D0001 (or Zhinü D0001). 495 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -775,7 +776,10 @@ Cited in code as D0001 (or Zhinü D0001). 492 records.
 - **D0555** A phone's schematic menu says each thing once; Undo | Redo is one button in halves — proposed
 - **D0556** A library part can carry its maker's pads, and the design keeps them — proposed
 - **D0557** A placed library part's order number follows its value and package — proposed
+- **D0584** A part's texts move on their own, stand close, and a rail's name keeps clear — proposed
 - **D0585** Swapping a placed part keeps its value, takes every unit and leaves wires straight — proposed
+- **D0586** Highlight net: a button that lights a whole net and joins its pieces with curved lines — proposed
+- **D0587** A run opens by its names, and only the signals shown are sent — proposed
 
 ### Niulang (mechanical CAD)
 

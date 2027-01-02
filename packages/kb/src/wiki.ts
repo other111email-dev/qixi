@@ -988,6 +988,21 @@ function equationPage(ix: WikiIndex, n: KnowledgeNode): WikiPage {
   return { key, title: recordTitle(n).replace(/\.$/, ""), lede: ["Equation", ...(groupLink.length ? [" of ", ...groupLink] : []), "."], crumbs: ["Equations", recordTitle(n)], under: "equations", infobox: { title: recordTitle(n).replace(/\.$/, ""), rows: info, pills: [] }, blocks, records: [n.id] };
 }
 
+/** What each member of a group is for, by its own role; a part with one pin (a test point) also says the net it is on, read from the schematic. */
+function memberTable(ix: WikiIndex, g: KnowledgeNode): WikiBlock[] {
+  const rows = arr<AboutSubject>(g.about).flatMap((s) => {
+    const link = subjectLink(ix, s);
+    if (!link || typeof link === "string") return [];
+    const recs = (ix.aboutPage.get(link.to) ?? []).map((id) => ix.byId.get(id)!).filter(Boolean);
+    const role = recs.find((r) => r.kind === "role") ?? recs.find((r) => r.kind === "behaviour");
+    const part = link.to.startsWith("part:") ? ix.partOfUuid.get(link.to.slice(5)) : undefined, ref = part?.ref ?? str(s.alias) ?? "", pins = part?.pins ?? [];
+    return [{ link, text: role?.text, net: pins.length === 1 ? pins[0]!.net : undefined, ref }];
+  }).sort((x, y) => refOrder(x.ref, y.ref));
+  if (!rows.some((r) => r.text || r.net)) return [];
+  const nets = rows.some((r) => r.net);
+  return [{ h: "Members" }, { table: { head: ["Member", ...(nets ? ["Net"] : []), "What it does"], rows: rows.map((r) => [[r.link], ...(nets ? [[r.net ? { to: `net:${r.net}`, text: r.net } : "—"]] : []), r.text ? linkText(ix, r.text, r.ref) : ["No role is written yet."]]) } }];
+}
+
 /** Any other record's page (a group, a note, an interface, a measurement, a decision, an answer …). */
 function recordPage(ix: WikiIndex, n: KnowledgeNode): WikiPage {
   const own = recordPageKey(n) ?? `record:${n.id}`;
@@ -1005,6 +1020,9 @@ function recordPage(ix: WikiIndex, n: KnowledgeNode): WikiPage {
     if (eqs.length) blocks.push({ h: "Equations" }, { list: eqs.map((e) => [linkTo(e)]) });
     const beh = recs.filter((r) => r.kind === "behaviour");
     for (const b of beh) blocks.push({ p: linkText(ix, b.text ?? "") });
+    blocks.push(...memberTable(ix, n));
+    const more = recs.filter((r) => !["equation", "behaviour", "probe", "expected", "failure-mode", "failure", "chain", "group"].includes(r.kind));
+    if (more.length) blocks.push({ h: "Notes and decisions" }, { list: more.map((r) => { const t = recordTitle(r), x = (r.text ?? "").trim(); return [linkTo(r), ...(x && x !== t && !/^\|/m.test(x) ? [": ", ...linkText(ix, x)] : [])]; }) });
     const chains = (ix.byKind.get("chain") ?? []).filter((c) => arr<AboutSubject>(n.about).some((s) => s.subject?.startsWith("part:") && arr<AboutSubject>(c.about).some((x) => x.subject === s.subject)));
     if (chains.length) blocks.push({ h: "See also" }, { list: chains.map((c) => [linkTo(c), " (chain)"]) });
   } else if (n.kind === "interface") {

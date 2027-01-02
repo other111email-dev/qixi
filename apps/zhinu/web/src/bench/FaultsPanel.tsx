@@ -11,6 +11,7 @@
  * "What is this window for?", the standard terms kept with a plain line on
  * hover over each tab and column, and Ask on every row.
  */
+import { said } from "@zhinu/core/words";
 import { type DiagnosisContext, FAULT_RULES, FMEA_TERMS, refIndex } from "@zhinu/core";
 import { useEffect, useMemo, useState } from "react";
 import { useZhinu } from "../context.tsx";
@@ -54,7 +55,7 @@ function Intro({ onClose, ask }: { onClose?: () => void; ask: (q: string) => Pro
       </div>
       {more && (
         <dl className="fault-terms" aria-label="FMEA terms">
-          {["FMEA", "S", "O", "D", "RPN", "Coverage gaps", "Ambiguity", "Damage", "Method", "From"].map((k) => <div key={k}><dt>{k === "S" ? "Severity (S)" : k === "O" ? "Occurrence (O)" : k === "D" ? "Detection (D)" : k}</dt><dd>{FMEA_TERMS[k]}</dd></div>)}
+          {(["FMEA", "S", "O", "D", "RPN", "Coverage gaps", "Ambiguity", "Damage", "Method", "From"] as const).map((k) => <div key={k}><dt>{k === "S" ? "Severity (S)" : k === "O" ? "Occurrence (O)" : k === "D" ? "Detection (D)" : said(k)}</dt><dd>{FMEA_TERMS[k]}</dd></div>)}
         </dl>
       )}
     </div>

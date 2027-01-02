@@ -24,7 +24,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpat
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { DIGITAL_FILE, type Element, parseRaw, type RawPlot, type Solver, spiceDeck } from "@zhinu/core";
+import { DIGITAL_FILE, type Element, parseRun, type RawPlot, type Solver, spiceDeck } from "@zhinu/core";
 import { programFolder } from "../fence.ts";
 import { JobError, type JobOwner } from "../jobs.ts";
 import { askNgspice, askPython, boxNeeded, boxState, NO_BOX, OPEN, startNgspice } from "./box.ts";
@@ -240,7 +240,7 @@ export async function runNgspice(deck: string, runs: string[][], opts: { timeout
     const body = deck.replace(/\n\.end\s*$/i, "\n");
     const control = [
       ".control",
-      "set filetype=ascii",
+      "set filetype=binary",
       "set appendwrite",
       "set noaskquit",
       // Compiled Verilog-A models (D0122): pre_ commands run before the circuit is read.
@@ -267,7 +267,7 @@ export async function runNgspice(deck: string, runs: string[][], opts: { timeout
       throw e;
     }
     if (!existsSync(raw)) throw new Error(`ngspice didn't produce results. ${problems(log) || "No message from ngspice."}`);
-    const plots = parseRaw(await readFile(raw, "utf8"));
+    const plots = parseRun(await readFile(raw));
     if (plots.length < runs.length) throw new Error(`ngspice stopped early (${plots.length} of ${runs.length} results). ${problems(log)}`);
     return { plots, log: trimLog(log) };
   } finally {
@@ -491,7 +491,7 @@ export async function runDeckIn(deck: string, dir: string, opts: { timeoutMs?: n
     if (big.length) crashed = tooBig(opts.maxResultBytes);
   }
   const unread: string[] = [];
-  const plots = existsSync(raw) && !stopped ? parseRaw(await readFile(raw, "utf8"), unread) : [];
+  const plots = existsSync(raw) && !stopped ? parseRun(await readFile(raw), unread) : [];
   const printed = log.length;
   log = (await shortLog(log)).replace(/\n{3,}/g, "\n\n") + unread.map((u) => `\nZhinü: too much for one run: ${u}.\n`).join("");
   return { plots, log, timedOut, printed, ...(unread.length ? { unread } : {}), ...(stopped ? { stopped } : {}), ...(crashed ? { crashed } : {}) };

@@ -12,6 +12,7 @@
  * only shows and asks. Shared look (@qixi/ui): .row, .chip, .mini, primary, .ctx-menu.
  */
 import { type JSX, useEffect, useMemo, useRef, useState } from "react";
+import { t } from "@zhinu/core/words";
 import { lostWords, registerCommands } from "@qixi/workbench";
 import { layoutTree, oneHop, type TreeLayout } from "./tree-layout.ts";
 import { purposeOf, typeLabel, typeNames } from "./type-names.ts";
@@ -691,7 +692,7 @@ function NewFeatureParams({ x, numberBox, chips, set, refName }: { x: Feature; n
       return (
         <>
           <span className="k">{x.result === "surface" ? "Distance" : "Thickness"}</span>{numberBox("thickness", x.thickness)}
-          <span className="k">Side</span>{chips("side", [["out", "Out"], ["in", "In"], ...(x.surface && x.result !== "surface" ? [["both", "Both ways"] as const] : [])], x.side)}
+          <span className="k">Side</span>{chips("side", [["out", "Out"], ["in", "In"], ...(x.surface && x.result !== "surface" ? [["both", t("Both ways")] as const] : [])], x.side)}
           {x.surface ? <><span className="k">Surface</span><span className="nl-small">{x.surface}</span></> : <><span className="k">Faces</span>{faces(x.faces)}</>}
         </>
       );

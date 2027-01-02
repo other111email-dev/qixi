@@ -4,6 +4,10 @@
  * `data-palette` on an element says which one holds inside it (Qixi Q0086); the page itself wears its tool's.
  */
 :root { color-scheme: light; font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif; }
+/* Chinese (Q0560): the system's own Chinese font on Mac and iPhone, Windows, Linux and Android; without a name some systems take the Japanese shapes. */
+:root:lang(zh-CN) { font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC", "WenQuanYi Micro Hei", sans-serif; }
+/* A label breaks between words, as in English: not one character to a line when its row is narrow. */
+:root:lang(zh-CN) :is(button, summary, label, legend, th, .chip, .mini, .dv-tab, .menu-label) { word-break: keep-all; overflow-wrap: break-word; }
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 [data-palette] { color: var(--fg); }
@@ -523,7 +527,7 @@ button.icon-round.primary { font-size: 15px; font-weight: 700; }
 .msg-user { align-self: flex-end; max-width: 85%; background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 14px; padding: 6px 10px; }
 .msg-ai { padding: 2px 2px; }
 /* Who said it, in one's own chat: the answer's model by name, one's own words by "You". */
-.msg-from, .chat-list > .msg-user::before { display: block; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.4; } .chat-list > .msg-user::before { content: "You"; } .chat-list > .msg-note::before { content: "Note to yourself"; }
+.msg-from, .chat-list > .msg-user::before { display: block; color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1.4; } .chat-list > .msg-user::before { content: "You"; } .chat-list > .msg-note::before { content: "Note to yourself"; } :lang(zh-CN) .chat-list > .msg-user::before { content: "你"; } :lang(zh-CN) .chat-list > .msg-note::before { content: "给自己的笔记"; }
 /* When it was written: small, at the end of the words where there is room, else under them. Not in the slim talk over a page. */
 .msg-when { display: block; color: var(--muted); font-size: 11px; font-weight: 400; line-height: 1.4; white-space: nowrap; } .msg-when::before { content: attr(data-when); } .room-msg:not(.mine) > .msg-when, .msg-ai + .msg-when { padding: 0 2px; } .room-msg.mine > .msg-when { margin-top: -4px; }
 .chat-said { display: flow-root; } .chat-said > .msg-when { float: right; margin: 5px 0 -3px 10px; } .chat-day { justify-content: center; } .chat-day > span { font-weight: 600; }
@@ -870,6 +874,7 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 :root[data-phone]:not([data-phone-chat]) .phone-foot :is(.chat-head, .chat-line, .chat-chats, .chat-over) { display: none; }
 /* Which room is written to, once the box's own words have given way to what is typed. */
 .phone-foot .chat-box[data-to]::before { content: "To " attr(data-to); position: absolute; top: -9px; left: 16px; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--bar); font-size: 11.5px; line-height: 16px; }
+.phone-foot:lang(zh-CN) .chat-box[data-to]::before { content: "发送到 " attr(data-to); }
 .phone-foot .chat-input { order: 8; }
 .phone-foot :is(.chat-attach, .chat-queued, .chat-refs, .mic-note, .chat-consent, .chat-camera, .room-error, .room-about, .room-note, .room-readonly) { order: 6; flex: 1 0 100%; box-sizing: border-box; margin: 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--bar); }
 /* In the Chat window they stand above one another: only as high as they are, and less where there are many, or the box and Send are pushed
@@ -2094,6 +2099,10 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
   .win-find:not(.open) .win-find-field { display: none; }
   .win-find:not(.open) .win-find-icon { display: inline-block; }
   .win-find.open { max-width: 70%; }
+  /* The schematic's row has one chip more (Highlight net, Zhinü D0586): it takes a second row instead of running over the edge. */
+  .win-row[data-kind="schematic"] { flex-wrap: wrap; }
+  .win-row[data-kind="schematic"] > .chip { white-space: nowrap; }
+  .win-row[data-kind="schematic"] > .win-find:not(.open) { flex: none; }
 }
 .bar-drop { position: fixed; z-index: 1500; max-height: min(60vh, 420px); overflow-y: auto; background: var(--panel, var(--bg)); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 4px; font-size: 13px; font-weight: 400; }
 .bar-drop-group { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 6px 8px 2px; }
@@ -2217,6 +2226,12 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .open-twisty { width: 1em; color: var(--muted); }
 .open-sub { margin-left: 18px; }
 .open-note { cursor: default; }
+/* Runs with nothing to plot, and earlier runs of the same simulation (D0587). */
+.open-earlier { flex: none; }
+.open-without { border-top: 1px solid var(--border); border-radius: 0; margin-top: 4px; color: var(--muted); }
+.open-no-plot { margin-left: 18px; border-left: 3px solid var(--bad); border-radius: 0 8px 8px 0; color: var(--muted); }
+.open-no-plot .open-state { font-weight: 600; }
+.open-why { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }
 .open-dim { opacity: 0.6; }
 .open-browse { margin-top: auto; border-top: 1px solid var(--border); border-radius: 0; }
 .open-dialog .small { font-size: 11px; }

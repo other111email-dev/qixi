@@ -148,7 +148,7 @@ it("opens a big text raw file, as Qixi's own runs write it, and leaves no copy b
   for (const name of ["stopped.raw", "two.raw"]) expect(await open(name)).toMatchObject({ points: 20_000, ready: true });
   expect((await open("damaged.raw")).error).toBe("The file is damaged after point 15001");
   writeFileSync(join(DIR, "notes.raw"), "no plot\n".repeat(20_000));
-  await expect(s.call("plot.big.open", { fileId: `folder:${encodeURIComponent(DIR)}:notes.raw` })).rejects.toThrow(/not a file ngspice wrote/);
+  await expect(s.call("plot.big.open", { fileId: `folder:${encodeURIComponent(DIR)}:notes.raw` })).rejects.toThrow(/not a simulation run/);
   // A connection that goes takes its copies with it.
   s.close();
   await expect.poll(copies).toEqual(before);

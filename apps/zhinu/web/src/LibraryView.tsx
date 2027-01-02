@@ -37,6 +37,7 @@
  * footprint.get); every change a command (hard rule 3). Offline (no session
  * server) it says so: libraries live in the workspace.
  */
+import { said } from "@zhinu/core/words";
 import { DatasheetRecords } from "./DatasheetRecords.tsx";
 import { CellModel3D, FootprintModel3D } from "./CellModel3D.tsx";
 import { openCellWindow } from "./ItemsPanel.tsx";
@@ -378,7 +379,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
         <p className="muted">The library view needs the Qixi server: part libraries live in the knowledge base.</p>
         {z.project && (
           <ol className="libview-offline" aria-label="Part library stack">
-            {stack.map((e) => <li key={e.library} data-library={e.library} data-policy={e.policy}>{e.library} <span className={`libview-tag libview-${e.policy}`}>{e.policy}</span></li>)}
+            {stack.map((e) => <li key={e.library} data-library={e.library} data-policy={e.policy}>{e.library} <span className={`libview-tag libview-${e.policy}`}>{said(e.policy)}</span></li>)}
           </ol>
         )}
       </div>
@@ -557,7 +558,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
                 <button className={`libview-row${l.name === library && !found ? " on" : ""}`} aria-pressed={l.name === library && !found} data-library={l.name} onClick={() => pickLibrary(l.name)} title={`${l.description || l.title}${l.error ? ` · can't be read: ${l.error}` : ""} · ${l.location}`}>
                   <span className="libview-num" aria-label={e ? `stack position ${n + 1}` : "not in the stack"}>{e ? n + 1 : ""}</span>
                   <span className="libview-name">{l.title || l.name}{l.error ? " ⚠" : ""}</span>
-                  <span className={`libview-tag${e ? ` libview-${e.policy}` : " libview-out"}`}>{e ? e.policy : "not in stack"}</span>
+                  <span className={`libview-tag${e ? ` libview-${e.policy}` : " libview-out"}`}>{e ? said(e.policy) : "not in stack"}</span>
                 </button>
                 {/* The chosen library's place in the stack (D0239): its policy, order, out of the stack; or in. */}
                 {chosen && e && <div className="libview-stack"><StackTools client={client} stack={stack} index={n} /></div>}

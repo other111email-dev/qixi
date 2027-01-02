@@ -19,6 +19,7 @@
  * client, who is looking, the theme, where dragged positions are kept, and its extras beside the map
  * (Zhinü: the design's part library stack, D0206 rule 3, D0214; Niulang: the add-ons on in the session).
  */
+import { said } from "@zhinu/core/words";
 import {
   type ActivityPulse, type Actor, buildSessionMap, type ChatAgentState, CLAUDE_CODE_MODES, type ClaudeCodeMode, DATA_TYPES, type DataType, describeLeaves, MAP_GEOMETRY, type MapNode, type MapPoint, type NodeStatus, pathMiddle, placeSessionMap, type SessionMap, wireSessionMap,
 } from "@zhinu/core";
@@ -578,7 +579,7 @@ export function SessionMapView(props: SessionMapProps) {
                       title="Claude Code's mode for this chat (new chats start in Settings → Agents' mode)"
                       onChange={(e) => props.client!.call("chat.agent", { mode: e.target.value as ClaudeCodeMode, window: c.window }).catch((er: Error) => setError(er.message))}
                     >
-                      {CLAUDE_CODE_MODES.map((m) => <option key={m.value} value={m.value}>{m.label.toLowerCase()}</option>)}
+                      {CLAUDE_CODE_MODES.map((m) => <option key={m.value} value={m.value}>{said(m.label).toLowerCase()}</option>)}
                     </select>
                   </>
                 )}

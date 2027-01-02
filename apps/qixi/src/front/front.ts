@@ -25,6 +25,7 @@ import type { Duplex } from "node:stream";
 import { CONNECT_PATHS, CONNECT_VERSION, kbOfPath, type NextReply, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS } from "@zhinu/core";
 import { refuse } from "@zhinu/server/connect-offer";
 import { Gate } from "@zhinu/server/gate";
+import { pageFor } from "@zhinu/server/chinese";
 import { pagesPolicy, nowherePage, pagePolicy, wordsPage } from "@zhinu/server/page";
 import { FRONT_KEY_HEADER, FRONT_WHO_HEADER, type KbMember, type PeopleHere, peopleHere } from "@zhinu/server/behind-front";
 import { folderBytes } from "@zhinu/server/limits";
@@ -369,7 +370,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   const nowhere = (res: ServerResponse, person: string) => {
     const nonce = randomBytes(16).toString("base64");
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": pagePolicy(nonce), "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...MARKS });
-    res.end(nowherePage({ nonce, person, ask: KBS_PATH }));
+    res.end(pageFor(res.req, nowherePage({ nonce, person, ask: KBS_PATH })));
   };
   const notHere = (res: ServerResponse) => {
     // Always the same bytes, whether it is there or not; nothing on the page is anybody's words, so nothing hangs on this one being a secret.

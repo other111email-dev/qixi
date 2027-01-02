@@ -19,6 +19,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { BrowseListing, Methods, OpenPlaces, PlaceCell, RecentCapture, RecentRun, RunPoint } from "@zhinu/core";
+import { hasPlot, runWords, sortRuns, withoutWords } from "./open-runs.ts";
 
 /** What the person chose: a file in the knowledge base (relative path) or on This computer (absolute). */
 export type OpenChoice =
@@ -86,11 +87,10 @@ function runMeta(r: RecentRun): string {
   ].filter(Boolean).join(" · ");
 }
 
-/** ok / 2 failed / failed, on the right of a run's line. */
-const runState = (r: RecentRun) => (r.error ? { text: "failed", cls: "bad" } : r.failed ? { text: `${r.failed} failed`, cls: "warn" } : { text: "ok", cls: "good" });
-
 type Row =
-  | { kind: "run"; run: RecentRun; inCell?: boolean }
+  | { kind: "run"; run: RecentRun; inCell?: boolean; /** Earlier runs of the same simulation folded under it (D0587). */ earlier?: number; /** It is one of those. */ sub?: boolean }
+  /** "2 failed runs: show" (D0587): the runs with nothing to plot come under it. */
+  | { kind: "without"; words: string; count: number }
   /** A point of a run with several, under it (b16). */
   | { kind: "point"; run: RecentRun; point: RunPoint }
   /** A multi-point run's Plot all (b16). */
@@ -103,7 +103,7 @@ type Row =
   | { kind: "note"; text: string }
   /** A unit's capture (batch 31 P, D0505), beside the runs. */
   | { kind: "capture"; capture: RecentCapture }
-  | { kind: "cell"; cell: PlaceCell; runs: number; captures: number; last?: string }
+  | { kind: "cell"; cell: PlaceCell; runs: number; captures: number; /** Its runs with nothing to plot, in words. */ without?: string; last?: string }
   | { kind: "entry"; name: string; dir: boolean; size?: number; ok: boolean }
   | { kind: "browse"; label: string; place: "kb"; dir: string };
 
@@ -125,6 +125,9 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
   const [withResults, setWithResults] = useState(true);
   /** Runs with several points opened in place (▸, b16), by path. */
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  /** Simulations whose earlier runs are shown, by the newest run's path; and the runs with nothing to plot (D0587). */
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+  const [showWithout, setShowWithout] = useState(false);
   const [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -184,18 +187,33 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
     const caps = (c?: PlaceCell): Row[] => (places.captures ?? []).filter((x) => (!c || x.cellPath === c.path) && accept(x.path.split("/").pop()!) && matches(query, x.label, x.path)).map((x) => ({ kind: "capture" as const, capture: x }));
     // Runs and captures together, newest first (a capture's time from its name, D0116).
     const when = (r: Row) => (r.kind === "run" ? r.run.at ?? r.run.path.split("/").pop()! : r.kind === "capture" ? r.capture.at ?? "" : "");
-    if (place === "runs") return [...places.runs.filter((r) => matches(query, r.label, r.path, r.by, r.name)).map((r) => ({ kind: "run" as const, run: r })), ...caps()].sort((a, b) => when(b).localeCompare(when(a)));
+    const words = (r: RecentRun) => [r.label, r.path, r.by, r.name, r.why, r.error && `failed ${r.error}`];
+    /** Runs as rows (D0587): the newest of each simulation, then the line for those with nothing to plot. What was searched for is found wherever it is, in time order. */
+    const sorted = (runs: RecentRun[], row: (r: RecentRun) => Row[]): { rows: Row[][]; without: Row[] } => {
+      if (query) return { rows: runs.map(row), without: [] };
+      const { groups, without } = sortRuns(runs);
+      return {
+        rows: groups.map(({ run, earlier }) => {
+          const [first, ...rest] = row(run);
+          const more = earlier.length && unfolded.has(run.path) ? earlier.flatMap(row).map((r) => (r.kind === "run" ? { ...r, sub: true } : r)) : [];
+          return [{ ...first!, ...(earlier.length ? { earlier: earlier.length } : {}) } as Row, ...rest, ...more];
+        }),
+        without: without.length ? [{ kind: "without", words: withoutWords(without), count: without.length }, ...(showWithout ? without.flatMap(row) : [])] : [],
+      };
+    };
+    if (place === "runs") {
+      const { rows, without } = sorted(places.runs.filter((r) => matches(query, ...words(r))), (r) => [{ kind: "run", run: r }]);
+      return [...[...rows, ...caps().map((r) => [r])].sort((a, b) => when(b[0]!).localeCompare(when(a[0]!))).flat(), ...without];
+    }
     if (place === "cells") {
       if (cell) {
         // One Runs list, newest first (b16): a multi-point run opened in place lists its points and Plot all.
-        const runs: Row[] = [];
-        for (const r of places.runs.filter((x) => x.cellPath === cell.path && matches(query, x.label, x.path, x.by, x.name, x.config, x.varies, ...(x.pointList ?? []).map((pt) => pt.label)))) {
-          runs.push({ kind: "run", run: r, inCell: true });
-          if (r.pointList && expanded.has(r.path)) {
-            for (const pt of r.pointList) runs.push({ kind: "point", run: r, point: pt });
-            runs.push({ kind: "plotAll", run: r });
-          }
-        }
+        const own = places.runs.filter((x) => x.cellPath === cell.path && matches(query, ...words(x), x.config, x.varies, ...(x.pointList ?? []).map((pt) => pt.label)));
+        const split = sorted(own, (r) => [
+          { kind: "run", run: r, inCell: true },
+          ...(r.pointList && hasPlot(r) && expanded.has(r.path) ? [...r.pointList.map((pt) => ({ kind: "point" as const, run: r, point: pt })), { kind: "plotAll" as const, run: r }] : []),
+        ]);
+        const runs: Row[] = [...split.rows.flat(), ...split.without];
         const capt = caps(cell);
         return [
           ...(runs.length ? [{ kind: "head" as const, label: "Runs" }, ...runs] : []),
@@ -208,9 +226,10 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
       const all = places.cells.filter((c) => matches(query, c.name, c.project, c.path)).map((c) => {
         const own = places.runs.filter((r) => r.cellPath === c.path);
         const captures = (places.captures ?? []).filter((x) => x.cellPath === c.path).length;
-        return { kind: "cell" as const, cell: c, runs: own.length, captures, ...(own[0] ? { last: stamp(own[0]) } : {}) };
+        const open = own.filter(hasPlot), without = own.filter((r) => !hasPlot(r));
+        return { kind: "cell" as const, cell: c, runs: open.length, captures, ...(without.length ? { without: withoutWords(without) } : {}), ...(own[0] ? { last: stamp(open[0] ?? own[0]) } : {}) };
       });
-      const shown = withResults ? all.filter((c) => c.runs || c.captures) : all;
+      const shown = withResults ? all.filter((c) => c.runs || c.captures || c.without) : all;
       const nearProject = near ? places.cells.find((c) => c.path === near || near.startsWith(`${c.path}/`))?.project ?? near.split("/")[1] : undefined;
       const groupOf = (c: PlaceCell) => c.project ?? (c.path.startsWith("libraries/") ? `libraries/${c.path.split("/")[1] ?? ""}` : c.path.split("/")[0]!);
       const groups = [...new Set(shown.map((c) => groupOf(c.cell)))].sort((a, b) => Number(b === nearProject) - Number(a === nearProject) || Number(a.startsWith("libraries/")) - Number(b.startsWith("libraries/")) || a.localeCompare(b));
@@ -226,7 +245,7 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
     }
     if (!listing || listing.place !== place || loading) return [];
     return listing.entries.filter((e) => matches(query, e.name)).map((e) => ({ kind: "entry" as const, name: e.name, dir: e.dir, ...(e.size !== undefined ? { size: e.size } : {}), ok: e.dir || accept(e.name) }));
-  }, [places, place, cell, listing, query, withResults, expanded, near, loading]);
+  }, [places, place, cell, listing, query, withResults, expanded, unfolded, showWithout, near, loading]);
 
   /** Rows that can be picked (headings and the hidden-cells note can't). */
   const pickable = (r: Row | undefined) => !!r && r.kind !== "head" && r.kind !== "hidden" && r.kind !== "note";
@@ -237,14 +256,18 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
   }, [at]);
 
   const join = (dir: string, name: string) => (dir ? `${dir.replace(/\/$/, "")}/${name}` : name);
-  const toggle = (path: string, open?: boolean) => setExpanded((s) => {
+  const flip = (path: string, open?: boolean) => (s: ReadonlySet<string>) => {
     const next = new Set(s);
     if (open ?? !next.has(path)) next.add(path);
     else next.delete(path);
     return next;
-  });
+  };
+  const toggle = (path: string, open?: boolean) => setExpanded(flip(path, open));
   const choose = (row: Row | undefined) => {
     if (!row || !pickable(row)) return;
+    if (row.kind === "without") return setShowWithout((v) => !v);
+    // Nothing to plot (D0587): a click says the whole reason, it never looks as if it opened something.
+    if (row.kind === "run" && !hasPlot(row.run)) return toggle(row.run.path);
     // A run with several points in a cell: ▸ opens its points in place (b16).
     if (row.kind === "run" && row.inCell && row.run.pointList) return toggle(row.run.path);
     if (row.kind === "run" && row.inCell) {
@@ -293,7 +316,15 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
     if (e.key === "ArrowUp") return e.preventDefault(), step(-1);
     // ▸ / ▾ on a run with several points (b16).
     const cur = rows[at];
-    if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && !query && cur?.kind === "run" && cur.inCell && cur.run.pointList) return e.preventDefault(), toggle(cur.run.path, e.key === "ArrowRight");
+    if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && !query) {
+      const open = e.key === "ArrowRight";
+      if (cur?.kind === "run" && cur.inCell && cur.run.pointList && hasPlot(cur.run)) return e.preventDefault(), toggle(cur.run.path, open);
+      // Else its earlier runs, and the line of those with nothing to plot (D0587).
+      if (cur?.kind === "run" && cur.earlier) return e.preventDefault(), setUnfolded(flip(cur.run.path, open));
+      if (cur?.kind === "without") return e.preventDefault(), setShowWithout(open);
+    }
+    // A button reached with Tab does its own thing.
+    if (e.key === "Enter" && (e.target as HTMLElement).tagName === "BUTTON") return;
     if (e.key === "Backspace" && !query) return e.preventDefault(), back();
     if (e.key === "Enter") {
       e.preventDefault();
@@ -369,15 +400,38 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
                     {row.count} cell{row.count === 1 ? "" : "s"} with nothing to plot yet: <button className="mini" onClick={() => setWithResults(false)}>All cells</button> shows them
                   </div>
                 );
+                if (row.kind === "without") return (
+                  <div key="without" className={`${cls} open-without`} {...pick} data-testid="open-without" aria-expanded={showWithout}>
+                    <span className="open-line"><span>{row.words}:</span><span className="mini">{showWithout ? "hide" : "show"}</span></span>
+                  </div>
+                );
+                if (row.kind === "run" && !hasPlot(row.run)) {
+                  // A run with nothing to plot (D0587): why first, never like one that opens.
+                  const r = row.run, st = runWords(r), open = expanded.has(r.path);
+                  return (
+                    <div key={r.path} className={`${cls} open-run open-no-plot`} {...pick} data-path={r.path} aria-expanded={open}>
+                      <span className="open-line">
+                        <span>{row.inCell ? r.name ?? r.what : r.label}</span>
+                        <span className="muted small open-meta">{row.inCell ? runMeta(r) : whenWho(r)}</span>
+                        {st && <span className={`open-state ${st.cls}`}>{st.text}</span>}
+                      </span>
+                      {open && <div className="small open-why">{r.error ?? "There is nothing to plot in this run."}<div className="muted open-path">{r.path}/</div></div>}
+                    </div>
+                  );
+                }
+                const earlier = row.kind === "run" && row.earlier ? (
+                  <button className="mini open-earlier" aria-expanded={unfolded.has(row.run.path)} title="Earlier runs of the same simulation" onClick={(e) => (e.stopPropagation(), setAt(i), setUnfolded(flip(row.run.path)), input.current?.focus())}>{row.earlier} earlier</button>
+                ) : null;
                 if (row.kind === "run" && row.inCell) {
                   // A run in a cell (b16): one line; ▸ when it has several points.
-                  const r = row.run, st = runState(r), many = !!r.pointList, open = expanded.has(r.path);
+                  const r = row.run, st = runWords(r) ?? { text: "ok", cls: "good" }, many = !!r.pointList, open = expanded.has(r.path);
                   return (
-                    <div key={r.path} className={`${cls} open-run`} {...pick} data-path={r.path} {...(many ? { "aria-expanded": open } : {})}>
+                    <div key={r.path} className={`${cls} open-run${row.sub ? " open-sub" : ""}`} {...pick} data-path={r.path} {...(many ? { "aria-expanded": open } : {})}>
                       <span className="open-line">
                         {many && <span className="open-twisty" aria-hidden>{open ? "▾" : "▸"}</span>}
                         <b>{r.name ?? r.what}</b>
                         <span className="muted small open-meta">{runMeta(r)}</span>
+                        {earlier}
                         <span className={`small open-state ${st.cls}`}>{st.text}</span>
                       </span>
                     </div>
@@ -404,10 +458,15 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
                   </div>
                 );
                 if (row.kind === "run") {
-                  const r = row.run;
+                  const r = row.run, st = runWords(r);
                   return (
-                    <div key={r.path} className={`${cls}${r.scratch ? " muted" : ""}`} {...pick} data-path={r.path}>
-                      <b>{r.label}</b>{r.name && <> · {r.name}</>} <span className="muted small">{r.scratch ? "agent's quick check" : whenWho(r)}{r.failed ? ` · ${r.failed} failed` : ""}{r.error ? " · failed" : ""}</span>
+                    <div key={r.path} className={`${cls}${r.scratch ? " muted" : ""}${row.sub ? " open-sub" : ""}`} {...pick} data-path={r.path}>
+                      <span className="open-line">
+                        <span><b>{r.label}</b>{r.name && <> · {r.name}</>}</span>
+                        <span className="muted small open-meta">{r.scratch ? "agent's quick check" : whenWho(r)}</span>
+                        {earlier}
+                        {st && <span className={`small open-state ${st.cls}`}>{st.text}</span>}
+                      </span>
                       <div className="muted small open-path">{r.files.length === 1 ? r.files[0] : `${r.path}/`}</div>
                     </div>
                   );
@@ -422,10 +481,10 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
                   );
                 }
                 if (row.kind === "cell") return (
-                  <div key={row.cell.path} className={`${cls}${row.runs || row.captures ? "" : " open-dim"}`} {...pick} data-path={row.cell.path} title={row.cell.path}>
+                  <div key={row.cell.path} className={`${cls}${row.runs || row.captures || row.without ? "" : " open-dim"}`} {...pick} data-path={row.cell.path} title={row.cell.path}>
                     <span className="open-line">
                       <b>{row.cell.name}</b>
-                      <span className="muted small open-meta">{[row.runs ? `${row.runs} run${row.runs === 1 ? "" : "s"}` : undefined, row.captures ? `${row.captures} capture${row.captures === 1 ? "" : "s"}` : undefined].filter(Boolean).join(", ") || "nothing to plot yet"}</span>
+                      <span className="muted small open-meta">{[row.runs ? `${row.runs} run${row.runs === 1 ? "" : "s"}` : undefined, row.captures ? `${row.captures} capture${row.captures === 1 ? "" : "s"}` : undefined, row.without].filter(Boolean).join(", ") || "nothing to plot yet"}</span>
                       {row.last && <span className="muted small open-state">last {row.last}</span>}
                     </span>
                   </div>

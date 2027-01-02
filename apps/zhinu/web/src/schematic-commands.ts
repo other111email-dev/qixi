@@ -5,6 +5,7 @@
  * mouse drag on a part drags it, Ctrl+drag moves it. Actions with no key (Move, Drag) still run from here. App-wide actions run as the app's keys do; schematic
  * actions go to the front schematic view as its own key would (the same code path, so they can't drift).
  */
+import { said } from "@zhinu/core/words";
 import { actionEdits, APP_ACTIONS, EDIT_ACTIONS, type EditAction, type Keymap } from "@zhinu/core";
 import type { CommandDef } from "@qixi/workbench";
 import { views } from "./views.ts";
@@ -43,7 +44,7 @@ export function schematicCommands(keymap: Keymap, runApp: (a: EditAction) => voi
     if (!app && !key && !KEYLESS.has(a)) continue;
     out.push({
       id: `schematic.${a}`,
-      title: EDIT_ACTIONS[a].label,
+      title: said(EDIT_ACTIONS[a].label),
       ...(STRIP[a] ? { short: STRIP[a] } : {}),
       words: WORDS[a] ?? [],
       ...(key ? { key } : {}),

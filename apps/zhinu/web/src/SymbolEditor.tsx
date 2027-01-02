@@ -52,7 +52,7 @@ const SHAPES: { tool: Shape; label: string }[] = [
   { tool: "arc", label: "Arc" },
 ];
 /** The fields placed with Reference and Name (Name is KiCad's Value field). */
-const FIELD_OF: Record<"reference" | "name", string> = { reference: "Reference", name: "Value" };
+const FIELD_OF = { reference: "Reference", name: "Value" };
 const KIND_CHIPS: [PinType, string][] = [["input", "Input"], ["output", "Output"], ["power_in", "Power"]];
 const DIR_WORD: Record<number, string> = { 0: "left", 180: "right", 90: "down", 270: "up" };
 type Pt = { x: number; y: number };

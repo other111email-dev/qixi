@@ -72,7 +72,7 @@ export const METHOD_ACCESS = {
   "view.show": "viewer", "view.play": "viewer", "view.openTab": "viewer", "view.bom": "viewer", "view.setLocal": "viewer", "view.point": "viewer", "view.pointed": "viewer", "view.openFile": "viewer", "view.explode": "viewer", "view.plot": "viewer", "view.plots": "viewer", "window.target": "viewer",
   "steps.resolve": "viewer", "steps.get": "viewer", "steps.show": "editor", "steps.clear": "editor",
   "plot.windows": "viewer", "plot.names": "viewer", "plot.runFile": "viewer", "plot.why": "viewer",
-  "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer",
+  "plot.big.open": "viewer", "plot.big.info": "viewer", "plot.big.view": "viewer", "plot.big.close": "viewer", "plot.run.open": "viewer", "plot.run.columns": "viewer",
 
   // Whose AI people use (ai/host.ts): the owner's list, keys and limits; everyone's own choice and keys. People only, by the handlers.
   "ai.state": "owner", "ai.offered": "owner", "ai.key.save": "owner", "ai.key.remove": "owner", "ai.model.save": "owner", "ai.model.remove": "owner", "ai.model.limits": "owner", "ai.person": "owner", "ai.more": "owner", "ai.off": "owner",
@@ -252,6 +252,8 @@ export const GUARDS: Partial<Record<keyof Methods, (params: P, c: GuardContext) 
   "files.write": readable,
   "files.fabView": (p, c) => readable({ ...p, root: "design" }, c),
   "plot.big.open": (p, c) => plotFile(p["fileId"], c),
+  "plot.run.open": (p, c) => plotFile(p["fileId"], c),
+  "plot.run.columns": (p, c) => plotFile(p["fileId"], c),
   "plot.why": (p, c) => plotFile(p["fileId"], c),
   "plot.names": (p, c) => plotFile(p["file"], c),
   "cell.importNetlist": without("path", "Reading a file from the server's disk"),

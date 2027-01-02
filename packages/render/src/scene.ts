@@ -53,6 +53,8 @@ export interface SceneRef {
   pin?: string;
   /** A power symbol (GND, +5V, …): zoomed out it keeps its own shape and is never drawn as a box (lod.ts, batch 14 item 21). */
   power?: true;
+  /** One of the part's texts (Reference, Value, …): it can be picked up on its own (D0584). */
+  field?: string;
 }
 
 interface Base {
@@ -131,6 +133,8 @@ export interface ExplodedBox {
   top: string;
   box: { min: Point; max: Point };
   level: number;
+  /** Its own sheet's coordinates on the shown sheet: a point (x, y) is drawn at (x·k + dx, y·k + dy) (D0586). */
+  place: { k: number; dx: number; dy: number };
 }
 
 const DEFAULT_WIDTH = 0.1524; // 6 mil, KiCad's default line width
@@ -246,7 +250,7 @@ function fieldPrim(name: string, text: string, fs: SymbolInstance["fieldStyles"]
   const centre = { x: fs.at.x + (a.x + b.x) / 2, y: fs.at.y + (a.y + b.y) / 2 };
   const angle: 0 | 90 = vertical !== (t.y1 !== 0) ? 90 : 0;
   const role: Role = name === "Reference" ? "reference" : name === "Value" ? "value" : "field";
-  return { t: "text", at: centre, text, size: st.size, angle, h: "center", v: "center", bold: st.bold, italic: st.italic, role, ref: { kind: "symbol", id: sym.uuid } };
+  return { t: "text", at: centre, text, size: st.size, angle, h: "center", v: "center", bold: st.bold, italic: st.italic, role, ref: { kind: "symbol", id: sym.uuid, field: name } };
 }
 
 function symbolPrims(doc: SheetDoc, sym: SymbolInstance, path: string): Prim[] {
@@ -559,7 +563,8 @@ function emitSheet(project: Project, doc: SheetDoc, path: string, explode: Explo
     const f = (q: Point): Point => ({ x: q.x * k + ox, y: q.y * k + oy });
     const placed: Placement = at ? { f: (q) => at.f(f(q)), k: k * at.k } : { f, k };
     emitSheet(project, child, childPath, explode, levels - 1, level + 1, exploded, boxes, out, top ?? s.uuid, placed, childOwn);
-    exploded.push({ path: childPath, top: top ?? s.uuid, box: here(box), level: level + 1 });
+    const zero = placed.f({ x: 0, y: 0 });
+    exploded.push({ path: childPath, top: top ?? s.uuid, box: here(box), level: level + 1, place: { k: placed.k, dx: zero.x, dy: zero.y } });
   });
   if (!afterDone) for (const p of own.after) put(p);
 }

@@ -27,6 +27,7 @@
     "./gate": "./src/access/gate.ts",
     "./connect-offer": "./src/connect/offer.ts",
     "./page": "./src/access/page.ts",
+    "./chinese": "./src/access/chinese.ts",
     "./safety": "./src/safety/index.ts",
     "./sign-in-with": "./src/access/services.ts",
     "./forget": "./src/access/forget.ts",

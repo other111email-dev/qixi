@@ -13,6 +13,7 @@
  * at every camera of the item, the whiteboards open beside it; Zhinü's sheets and views shown), kept since
  * the last message, not shown to the chat yet. "Part of one drawing" only joins places drawn close together.
  */
+import { t } from "@zhinu/core/words";
 import type { InkMark } from "../adapters.ts";
 
 /** Places drawn within this long of each other count as one drawing ("Part of one drawing in N places"). FITTED. */
@@ -81,7 +82,7 @@ const RAW = /\s*Raw strokes for niulang_draw_read[\s\S]*$/;
 export const shownInkText = (text: string | undefined) => text?.replace(RAW, "").trim();
 
 /** Is this attachment ink drawn for the chat (its title, as the ink layer gives it: "Ink on …"). */
-export const isInkAttachment = (a: { title?: string | undefined }) => /^Ink\b/.test(a.title ?? "");
+export const isInkAttachment = (a: { title?: string | undefined }) => /^Ink\b/.test(a.title ?? "") || !!a.title?.startsWith(t("Ink"));
 
 /**
  * The one row a folded ink attachment shows: "✎ Ink: line on the 3D view of Cube pyramid" (the first thing

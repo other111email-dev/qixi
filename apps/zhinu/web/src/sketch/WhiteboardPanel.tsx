@@ -24,6 +24,7 @@
  * pointer position over it or its centre, whatever has the focus (except a text field), Draw on or not;
  * pasted text becomes a sticky note.
  */
+import { said } from "@zhinu/core/words";
 import { pictureOf } from "./picture-of.ts";
 import { bbox, describeInk, findSymbols, findWhiteboard, freeWhiteboardName, type InkSpace, type Project, sheetInstances, type SketchShape, type Stroke, strokeOutline, type Overlay, whiteboards } from "@zhinu/core";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -534,7 +535,7 @@ export function WhiteboardPanel({ panelId, page: initial, onTitle }: { panelId: 
     else if (e.key === "Escape") setSelected(new Set());
   };
 
-  if (!project) return <div className="panel-empty">{z.src.status || "Loading…"}</div>;
+  if (!project) return <div className="panel-empty">{said(z.src.status || "Loading…")}</div>;
   const tabMenu = (k: { id: string }) => (e: React.MouseEvent) => (e.preventDefault(), setMenu({ x: e.clientX, y: e.clientY, at: { x: 0, y: 0 }, on: "tab", board: k.id }));
   const item = (label: string, run: () => void, title?: string, disabled?: boolean) => (
     <button role="menuitem" onClick={run} {...(title ? { title } : {})} {...(disabled ? { disabled } : {})}>{label}</button>
