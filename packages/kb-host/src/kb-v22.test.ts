@@ -140,7 +140,9 @@ it("a name that begins another's is never taken for it, in any script, and nothi
   for (const [i, n] of all.entries()) put(kb, `projects/p/${n}/README.md`, cell(`c${i}`));
   put(kb, "projects/p/amp notes/x.txt", "x");
   put(kb, "projects/p/README.md", `${all.map((n) => `projects/p/${n}/README.md\nprojects/p/${n}`).join("\n")}\nprojects/p/amp notes/x.txt\nSee projects/p/amp. And projects/p/ampere.\n`);
+  put(kb, "README.md", "[two](projects/p/amp%202/README.md), [one](projects/p/amp/README.md), 看projects/p/电机的说明\n");
   migrateKbV22(kb);
+  expect(read(kb, "README.md")).toBe("[two](projects/p/amp%202.cell/README.md), [one](projects/p/amp.cell/README.md), 看projects/p/电机.cell的说明\n");
   expect(read(kb, "projects/p/README.md")).toBe(`${all.map((n) => `projects/p/${n}.cell/README.md\nprojects/p/${n}.cell`).join("\n")}\nprojects/p/amp notes/x.txt\nSee projects/p/amp.cell. And projects/p/ampere.\n`);
   for (const n of all) expect(has(kb, `projects/p/${n}.cell/README.md`)).toBe(true);
   // What was put in isn't matched again.
@@ -162,6 +164,29 @@ it("a folder of one's own called hardware, mechanical or history hides no cell, 
   // A project may be called so; a folder inside one, where cells aren't looked for, may not, nor one that would end as a cell's.
   expect(projectFolderParts("Production")).toBeDefined();
   for (const n of ["robot/history", "robot/Views", "Solar.Cell"]) expect(projectFolderParts(n), n).toBeUndefined();
+  // One that is there already under such a name still takes cells.
+  put(kb, "projects/Solar.Cell/x.cell/README.md", cell("x"));
+  invalidateCellIndex();
+  expect(newItemPath(kb, "y", { project: "Solar.Cell" })).toBe("projects/Solar.Cell/y.cell");
+});
+
+it("a project without a README, with a folder of files called hardware or views, is never made a cell", () => {
+  const kb = makeKb();
+  put(kb, "projects/bot/hardware/bom.csv", "a,b");
+  put(kb, "projects/bot/arm2/README.md", cell("arm2"));
+  put(kb, "projects/cam/views/front.png", "x");
+  put(kb, "projects/cam/boards/main2/README.md", cell("main2"));
+  put(kb, "projects/parts-list/hardware/bom.csv", "a,b"); // no cell in it at all
+  put(kb, "projects/older/_project.json", JSON.stringify({ id: "project-older", kind: "project" }));
+  put(kb, "projects/older/hardware/project.json", "{}");
+  migrateKbV22(kb);
+  expect(["bot/hardware/bom.csv", "bot/arm2.cell/README.md", "cam/views/front.png", "cam/boards/main2.cell/README.md", "parts-list/hardware/bom.csv", "older/hardware/project.json"].filter((f) => !has(kb, `projects/${f}`))).toEqual([]);
+  expect(inProjects(kb)).toEqual(expect.arrayContaining(["projects/bot/arm2.cell", "projects/cam/boards/main2.cell"]));
+  // A cell made further down later isn't hidden by what the folder was taken for before.
+  put(kb, "projects/pics/views/front.png", "x");
+  expect(inProjects(kb)).toContain("projects/pics");
+  put(kb, "projects/pics/a/b/deep.cell/README.md", cell("deep"));
+  expect(inProjects(kb)).toContain("projects/pics/a/b/deep.cell");
 });
 
 it("a cell moves out of a project of its own name, and a lone cell doesn't answer for a folder of its name", () => {
@@ -174,6 +199,13 @@ it("a cell moves out of a project of its own name, and a lone cell doesn't answe
   invalidateCellIndex();
   expect(findCellByRef(kb, "projects/blink/button")?.id).toBe("button");
   expect(findCellByRef(kb, "projects/blink.cell/README.md")?.id).toBe("blink");
+  // The folder gone, an old path into it still means the cell it named, or none: never the lone one.
+  moveCell(kb, "button", "robot");
+  rmSync(join(kb, "projects/blink"), { recursive: true });
+  invalidateCellIndex();
+  for (const p of ["projects/blink/button", "projects/blink/button/views/schematic", "projects/blink/button.cell"]) expect(findCellByRef(kb, p)?.id, p).toBe("button");
+  expect(findCellByRef(kb, "projects/blink/other/views/schematic")?.id).not.toBe("blink");
+  expect(findCellByRef(kb, "projects/blink/views/schematic")?.id).toBe("blink");
 });
 
 it("X.cell stands before a plain X beside it", () => {

@@ -11,7 +11,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { basename, dirname, join } from "node:path";
 import { bareCellPath, cellFolderOf, cellNameOf, cellPaths, hasCellExt, frontMatterText, KB_BACKUPS_DIR, KB_LOCAL_DIR, LEGACY_CELL_JSON, LEGACY_ITEM_JSON, PROJECTS_DIR, parseFrontMatter, projectNode, readCellReadme, readProjectReadme, FORMER_PATHS, formerPathsOf, hasTestbenchMeta, inTestbenchesFolder, withTestbenchesPart, TESTBENCHES_DIR, TESTBENCHES_PATH, TESTBENCHES_README_BODY, TESTBENCHES_README_META, TESTBENCH_FOR, testbenchPlaceProblem, testbenchTests } from "@zhinu/kb";
 import { modelReported } from "@zhinu/core";
-import { rewritePaths } from "./cell-layout.ts";
+import { encoded, rewritePaths } from "./cell-layout.ts";
 import { cellFolders, isCellInside, projectCellDirs } from "./cell-walk.ts";
 import { projectFolderFor } from "./projects.ts";
 
@@ -318,6 +318,9 @@ export function duplicateCellIds(kb: string, index = cellIndex(kb)): Map<string,
   return new Map([...by].filter(([, ds]) => ds.length > 1));
 }
 
+/** What a cell's folder holds, today and before. */
+const CELL_PARTS = new Set(["README.md", "table.jsonl", "views", "knowledge", "history", "releases", "released", "production", "derived", "runs", "sim", "code", "chat", "hardware", "mechanical", "drawings", LEGACY_CELL_JSON, LEGACY_ITEM_JSON]);
+
 /**
  * The cell a path is, or is in: as it is written; then without `.cell` on its folders, which is how every path was written
  * before kbSchemaVersion 22 (Qixi Q0578), the longest that fits; then by a folder the cell had before a move (Q0045). A
@@ -325,9 +328,15 @@ export function duplicateCellIds(kb: string, index = cellIndex(kb)): Map<string,
  */
 export function cellAtPath(path: string, index: readonly CellEntry[]): CellEntry | undefined {
   const at = (p: string, dir: string) => p === dir || p.startsWith(`${dir}/`);
+  // Never in a cell when a folder further down is one, as `projects/blink/button.cell`. Straight under projects/ an old path
+  // meant a project: `projects/blink/button` is in the cell `projects/blink.cell` only if that is a cell's own part.
+  const inCell = (dir: string) => {
+    const depth = dir.split("/").length, rest = path.split("/").slice(depth);
+    return at(bareCellPath(path), bareCellPath(dir)) && !rest.some(hasCellExt) && (!rest.length || depth > 2 || CELL_PARTS.has(rest[0]!));
+  };
   const now = index.find((c) => at(path, c.dir));
   if (now) return now;
-  const bare = bareCellPath(path), fits = index.filter((c) => at(bare, bareCellPath(c.dir))), most = Math.max(...fits.map((c) => bareCellPath(c.dir).length));
+  const bare = bareCellPath(path), fits = index.filter((c) => inCell(c.dir)), most = Math.max(...fits.map((c) => bareCellPath(c.dir).length));
   const same = fits.filter((c) => bareCellPath(c.dir).length === most && !(c.dir === `${PROJECTS_DIR}/${cellFolderOf(c.folder)}` && index.some((o) => o.dir.startsWith(`${bareCellPath(c.dir)}/`))));
   if (same.length) return same.length === 1 ? same[0] : undefined;
   const former = index.filter((c) => (c.formerPaths ?? []).some((f) => at(bare, bareCellPath(f))));
@@ -507,7 +516,7 @@ function moveCellTo(kb: string, cell: CellEntry, to: string, opts: { by?: string
   const rewrites: { f: string; text: string }[] = [];
   for (const f of files) {
     const t = readText(join(kb, f));
-    if (t === undefined || !t.includes(cell.dir)) continue;
+    if (t === undefined || (!t.includes(cell.dir) && !t.includes(encoded(cell.dir)))) continue;
     const n = rewritePaths(t, moves, undefined, stay);
     if (n !== t) rewrites.push({ f: f.startsWith(`${cell.dir}/`) ? `${to}${f.slice(cell.dir.length)}` : f, text: n });
   }

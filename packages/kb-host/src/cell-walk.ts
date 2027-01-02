@@ -9,7 +9,7 @@
  */
 import { lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { CELL_PRODUCTION_DIR, cellNameOf, DERIVED_DIR, hasCellExt, HISTORY_DIR, KNOWLEDGE_DIR, LEGACY_CELL_JSON, LEGACY_HARDWARE_DIR, LEGACY_ITEM_JSON, LEGACY_MECHANICAL_DIR, LIBRARIES_DIR, PROJECTS_DIR, readCellReadme, readProjectReadme, RELEASES_DIR, VIEWS_DIR } from "@zhinu/kb";
+import { CELL_PRODUCTION_DIR, cellNameOf, DERIVED_DIR, hasCellExt, HISTORY_DIR, KNOWLEDGE_DIR, LEGACY_CELL_JSON, LEGACY_HARDWARE_DIR, LEGACY_ITEM_JSON, LEGACY_MECHANICAL_DIR, LIBRARIES_DIR, PROJECT_FILE, PROJECTS_DIR, readCellReadme, readProjectReadme, RELEASES_DIR, VIEWS_DIR } from "@zhinu/kb";
 
 /** Folders in a project that never hold cells: what its cells share, knowledge, a tool's own. One straight under `projects/` is a project, whatever its name. */
 const NOT_LOOKED_IN = new Set([CELL_PRODUCTION_DIR, KNOWLEDGE_DIR, HISTORY_DIR, RELEASES_DIR, DERIVED_DIR, VIEWS_DIR, "chat", "node_modules"]);
@@ -19,9 +19,25 @@ const NEVER_A_CELL = new Set([CELL_PRODUCTION_DIR, DERIVED_DIR, "node_modules"])
 export const notLookedIn = (name: string, depth: number): boolean => (depth > 0 ? NOT_LOOKED_IN.has(name) : name === "node_modules");
 /** Deeper than anybody sorts by hand: a stop for a folder made by a program gone wrong. */
 const MAX_DEPTH = 32;
-const CELL_FILES = [VIEWS_DIR, LEGACY_CELL_JSON, LEGACY_ITEM_JSON];
-/** A cell's folders before kbSchemaVersion 6. People call their own folders so too: one counts when files are straight in it. */
+const CELL_FILES = [LEGACY_CELL_JSON, LEGACY_ITEM_JSON];
+/** A cell's folders before kbSchemaVersion 6. People call their own so too. */
 const OLD_CELL_DIRS = [LEGACY_HARDWARE_DIR, LEGACY_MECHANICAL_DIR];
+/** What Qixi wrote in the two old ones: a folder of one's own has a parts list or a drawing in it, not these. */
+const OLD_CELL_FILES = new Set(["project.json", "schematic.jsonl", "source.json", "features.json", "assembly.json", "sketches.json", "refs.json", "interfaces.json", "parameters.json"]);
+const saysCell = (abs: string) => {
+  try {
+    return !!readCellReadme(readFileSync(join(abs, "README.md"), "utf8"));
+  } catch {
+    return false;
+  }
+};
+/** Whether a cell that says so itself is somewhere below. Asked only of a folder that has a cell's folders and no word on what it is. */
+function cellsBelow(abs: string, depth = 0): boolean {
+  return names(abs).some((n) => {
+    if (n.startsWith(".") || NEVER_A_CELL.has(n) || (depth === 0 && n === VIEWS_DIR) || !stat(join(abs, n))?.isDirectory()) return false;
+    return hasCellExt(n) || saysCell(join(abs, n)) || CELL_FILES.some((f) => !!stat(join(abs, n, f))) || (depth < MAX_DEPTH && cellsBelow(join(abs, n), depth + 1));
+  });
+}
 
 const stat = (p: string, links = false) => {
   try {
@@ -39,25 +55,28 @@ const names = (p: string): string[] => {
 };
 
 /** What a folder without the ending is, by what is in it, kept while neither it nor its README changed: the walk asks at every look. */
-const known = new Map<string, { at: string; cell: boolean }>();
+const known = new Map<string, { at: string; cell: boolean | "maybe" }>();
 const KNOWN_MAX = 20_000;
 function holdsCell(abs: string, dirTime: number): boolean {
   const readme = join(abs, "README.md"), at = [dirTime, ...[readme, ...OLD_CELL_DIRS.map((n) => join(abs, n))].map((p) => stat(p)?.mtimeMs ?? -1)].join("|"), had = known.get(abs);
-  if (had?.at === at) return had.cell;
-  let cell = false, project = false;
-  try {
-    const text = readFileSync(readme, "utf8");
-    cell = !!readCellReadme(text);
-    project = !cell && !!readProjectReadme(text);
-  } catch {
-    /* none, or one that can't be read */
+  let cell = had?.at === at ? had.cell : undefined;
+  if (cell === undefined) {
+    let text = "";
+    try {
+      text = readFileSync(readme, "utf8");
+    } catch {
+      /* none, or one that can't be read */
+    }
+    // A project that keeps a folder of such a name beside its cells is still a project.
+    if (readCellReadme(text)) cell = true;
+    else if (readProjectReadme(text) || stat(join(abs, PROJECT_FILE))) cell = false;
+    else if (CELL_FILES.some((n) => !!stat(join(abs, n)))) cell = true;
+    else cell = stat(join(abs, VIEWS_DIR)) || OLD_CELL_DIRS.some((n) => names(join(abs, n)).some((f) => OLD_CELL_FILES.has(f))) ? "maybe" : false;
+    if (known.size >= KNOWN_MAX) known.clear();
+    known.set(abs, { at, cell });
   }
-  // A project that keeps a folder of such a name beside its cells is still a project.
-  // Nor is a folder that has a cell straight in it: a cell never holds another.
-  cell ||= !project && !names(abs).some(hasCellExt) && (CELL_FILES.some((n) => !!stat(join(abs, n))) || OLD_CELL_DIRS.some((n) => names(join(abs, n)).some((f) => f !== "README.md" && !f.startsWith(".") && !!stat(join(abs, n, f))?.isFile())));
-  if (known.size >= KNOWN_MAX) known.clear();
-  known.set(abs, { at, cell });
-  return cell;
+  // By its folders alone it is one only when no cell is below it: a cell never holds another. Looked at each time, as one may be made further down.
+  return cell === "maybe" ? !cellsBelow(abs) : cell;
 }
 
 /**
@@ -76,7 +95,7 @@ export function projectCellDirs(kb: string, opts: { links?: boolean; named?: str
       if (!st?.isDirectory()) continue;
       if (hasCellExt(n)) out.push(d);
       else {
-        opts.seen?.(d, st.mtimeMs);
+        if (!closed) opts.seen?.(d, st.mtimeMs);
         if (holdsCell(abs, st.mtimeMs)) out.push(d);
         else if (!closed && depth < MAX_DEPTH) look(d, depth + 1);
       }

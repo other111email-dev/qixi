@@ -235,12 +235,16 @@ export function cellHomeOf(kb: string, dir: string): string | undefined {
 }
 
 /** A folder under projects/ that a cell can go in, from what was asked: `robot`, `robot/boards`, or `.` for straight under projects/. Undefined: it can't be one. */
-export function projectFolderParts(asked: string): string[] | undefined {
+export function projectFolderParts(asked: string, kb?: string): string[] | undefined {
   const t = asked.trim();
   if (t === ".") return [];
   const parts = t.split("/");
   // Nor one whose slug would end as a cell's does ("Solar.Cell"), or that cells aren't looked for in ("robot/history").
-  return parts.every((p, i) => isSafeFolderName(p) && !hasCellExt(p) && !hasCellExt(folderSlug(p)) && !notLookedIn(folderSlug(p), i)) ? parts : undefined;
+  // Asked of the folder's own name where it is there already (`kb`).
+  return parts.every((p, i) => {
+    const as = kb !== undefined && isDir(join(kb, PROJECTS_DIR, ...parts.slice(0, i + 1))) ? p : folderSlug(p);
+    return isSafeFolderName(p) && !hasCellExt(p) && !hasCellExt(as) && !notLookedIn(as, i);
+  }) ? parts : undefined;
 }
 
 /**
@@ -248,7 +252,7 @@ export function projectFolderParts(asked: string): string[] | undefined {
  * that is there, else a new one, each of its new parts a slug (D0471's rule, e8). Refuses a cell: a cell never holds a cell.
  */
 export function projectFolderFor(kb: string, asked: string): { folder: string; there: boolean } {
-  const parts = projectFolderParts(asked);
+  const parts = projectFolderParts(asked, kb);
   if (!parts) throw new Error(`"${asked}" can't be a project folder name (${hasCellExt(asked.trim()) ? "it is a cell, and a cell can't hold another" : "no folder of it empty, hidden, starting with _, ending in .cell, or called what Qixi keeps its own files in, as history or views"})`);
   let at = "", there = true;
   for (const p of parts) {
@@ -272,7 +276,7 @@ export function newItemPath(kb: string, name: string, opts: { project?: string; 
   // outside the knowledge base, because the existing-project branch ran before the check).
   if (!isSafeFolderName(name, true)) throw new Error(`"${name}" can't be a cell folder name (no slashes, and not starting with .)`);
   const asked = opts.project?.trim();
-  if (opts.project !== undefined && !projectFolderParts(opts.project)) throw new Error(`"${opts.project}" can't be a project folder name (no folder of it empty, hidden, a cell's, starting with _, or called what Qixi keeps its own files in)`);
+  if (opts.project !== undefined && !projectFolderParts(opts.project, kb)) throw new Error(`"${opts.project}" can't be a project folder name (no folder of it empty, hidden, a cell's, starting with _, or called what Qixi keeps its own files in)`);
   const projects = resolve(kb, PROJECTS_DIR);
   const made = (folder: string): string => {
     const dir = join(projects, folder, cellFolderOf(name));

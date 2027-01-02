@@ -26,6 +26,10 @@ import { duplicateCellIds, invalidateCellIndex, isInside } from "@zhinu/kb-host"
 
 interface FileChange { before: Buffer | null; after: Buffer | null }
 
+/** Which cell one is, whatever is edited in its README: who made it and when, or its id where that isn't said. */
+interface CellMark { id: string; made?: string }
+const sameCell = (a: CellMark, b: CellMark) => (a.made || b.made ? a.made === b.made : a.id === b.id);
+
 interface Entry {
   seq: number;
   by: string;
@@ -37,6 +41,8 @@ interface Entry {
   /** An undo or redo: the entries it acted on (its own first). */
   undid?: number[];
   kind: "do" | "undo" | "redo";
+  /** The cells it wrote in, by folder, as it left them; null: it took the cell away. To know another that stands there later. */
+  cells?: Map<string, CellMark | null>;
   /** An undo anyway: the others' changes it took with it (said again by its redo). */
   with?: { by: string; who: string; label: string }[];
   /** Taken back by someone's undo anyway, or undone: not on anyone's stack any more. */
@@ -169,6 +175,7 @@ export class UndoJournal {
       e.label = label(result);
       if (!failed && e.files.size) {
         for (const [rel, c] of e.files) c.after = read(join(this.root, rel));
+        e.cells = this.cellsOf(e.files);
         if ([...e.files.values()].some((c) => !same(c.before, c.after))) {
           e.seq = this.log.length + 1;
           this.log.push(e);
@@ -375,6 +382,27 @@ export class UndoJournal {
     return u;
   }
 
+  /** The cell in a folder (relative to the root), if its README says it is one. */
+  private cellIn(dir: string): CellMark | undefined {
+    const meta = readCellReadme(read(join(this.root, dir, "README.md"))?.toString("utf8") ?? "")?.meta as Record<string, unknown> | undefined;
+    if (!meta) return undefined;
+    const p = (meta["provenance"] ?? {}) as Record<string, unknown>;
+    return { id: String(meta["id"]), ...(p["date"] ? { made: JSON.stringify([p["by"], p["date"]]) } : {}) };
+  }
+
+  /** The cells these files are in, and those whose README went. */
+  private cellsOf(files: ReadonlyMap<string, FileChange>): Map<string, CellMark | null> {
+    const out = new Map<string, CellMark | null>();
+    for (const [rel, c] of files) {
+      if (basename(rel) === "README.md" && c.after === null && c.before && readCellReadme(c.before.toString("utf8"))) out.set(dirname(rel), null);
+      for (let d = dirname(rel); d !== "." && d !== dirname(d) && !out.has(d); d = dirname(d)) {
+        const m = this.cellIn(d);
+        if (m) { out.set(d, m); break; }
+      }
+    }
+    return out;
+  }
+
   /** Where a unit is now. */
   private now(u: Unit): unknown {
     const abs = join(this.root, u.file);
@@ -425,24 +453,13 @@ export class UndoJournal {
     const verb = kind === "undo" ? "Undid" : "Redid";
     const lower = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
     const labelOf = (l: Entry) => (l.kind === "do" ? l.label : `${l.kind === "undo" ? "undone" : "redone"} ${l.label}`);
-    // Another cell may stand where this made or removed one: made in Niulang, in Zhinü, or come with a pull. It is never
-    // overwritten or removed with it, "anyway" or not (cells of one name stand in one place, Qixi Q0577).
-    const inTheWay = (dir: string): never => {
-      throw new Error(`Can't ${kind} ${lower(own.label)}: another cell "${cellNameOf(dir)}" is in ${dir} by now, or its README was changed since. Move or rename that one first. Nothing was changed`);
-    };
-    for (const [rel, c] of own.files) {
-      if (basename(rel) !== "README.md" || (c.before !== null && c.after !== null)) continue;
-      const now = read(join(this.root, rel));
-      if (now && !eq(now, c.after) && readCellReadme(now.toString("utf8"))) inTheWay(dirname(rel));
-    }
-    for (const l of later) {
-      if (l.who === me.who) continue;
-      for (const [rel, c] of l.files) {
-        if (basename(rel) !== "README.md" || c.before !== null || ![...own.files.keys()].some((f) => f.startsWith(`${dirname(rel)}/`))) continue;
-        const now = read(join(this.root, rel));
-        if (now && readCellReadme(now.toString("utf8"))) inTheWay(dirname(rel));
+    // Another cell may stand in the place by now: made in Niulang, in Zhinü, or come with a pull. Nothing is put into it
+    // or taken from it, "anyway" or not (cells of one name stand in one place, Qixi Q0577).
+    for (const l of [own, ...later])
+      for (const [dir, was] of l.cells ?? []) {
+        const now = this.cellIn(dir);
+        if (now && (was === null || !sameCell(was, now))) throw new Error(`Can't ${kind} ${lower(own.label)}: another cell "${cellNameOf(dir)}" is in ${dir} by now. Move or rename that one first. Nothing was changed`);
       }
-    }
     if ((later.length || outside.length) && !anyway) {
       const blocking = later.map((l) => ({ by: l.by, label: labelOf(l) }));
       const who = later.length
@@ -470,7 +487,7 @@ export class UndoJournal {
       }
     }
     const withThem = [...later.map((l) => ({ by: l.by, who: l.who, label: labelOf(l) })), ...(own.with ?? [])];
-    const e: Entry = { seq: this.log.length + 1, ...me, label: own.label, files, kind, at: new Date().toISOString(), agent: own.agent && own.who === me.who, undid: [own.seq, ...later.map((l) => l.seq).reverse()], ...(withThem.length ? { with: withThem } : {}) };
+    const e: Entry = { seq: this.log.length + 1, ...me, label: own.label, files, kind, at: new Date().toISOString(), agent: own.agent && own.who === me.who, cells: this.cellsOf(files), undid: [own.seq, ...later.map((l) => l.seq).reverse()], ...(withThem.length ? { with: withThem } : {}) };
     this.log.push(e);
     st.splice(st.indexOf(seq), 1);
     own.gone = true;

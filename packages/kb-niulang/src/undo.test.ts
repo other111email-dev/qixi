@@ -210,6 +210,33 @@ describe("undo your own changes in Niulang (D0107)", () => {
     expect(existsSync(join(dir, files[1]!))).toBe(false);
   }, 240_000);
 
+  it("an older change of one's own isn't put into another's cell; a README edited since doesn't make it another", async () => {
+    const [b, g] = [await join_(url, { kind: "human", id: "Edit B" }), await join_(url, { kind: "human", id: "Edit G" })];
+    const at = "projects/p5.cell", readme = `${at}/README.md`, file = `${at}/views/3d/3d.jsonl`;
+    const pad = (c: typeof b, length: number, more = false) => c.call("niulang.pad", { item: "p5", ...(more ? { newBody: true, title: "Second" } : { itemTitle: "P5" }), sketch: plate as never, length } as never);
+    await pad(b, 3);
+    await pad(b, 4, true);
+    renameSync(join(dir, at), join(dir, "_kb/p5-gone"));
+    invalidateCellIndex(dir);
+    await pad(g, 5);
+    const hers = [readme, file].map(read);
+    for (const anyway of [false, true]) {
+      const r = await b.call("niulang.undo", { anyway }).catch((e: Error) => ({ text: e.message, refused: undefined }));
+      expect(r?.refused ?? r?.text).toMatch(/another cell "p5"/);
+      expect([readme, file].map(read)).toEqual(hers);
+    }
+    await g.call("niulang.undo", {});
+    rmSync(join(dir, at), { recursive: true, force: true });
+    renameSync(join(dir, "_kb/p5-gone"), join(dir, at));
+    invalidateCellIndex(dir);
+    // B's own again, with words added to its README: the edit is undone, and its making "anyway", as before.
+    writeFileSync(join(dir, readme), `${read(readme)}\nMore about it.\n`);
+    expect(await b.call("niulang.undo", {})).toMatchObject({ text: expect.stringMatching(/^Undid/) });
+    expect(await b.call("niulang.undo", {})).toMatchObject({ refused: expect.stringMatching(/changed outside Niulang since/) });
+    expect(await b.call("niulang.undo", { anyway: true })).toMatchObject({ text: expect.stringMatching(/^Undid/) });
+    expect(existsSync(join(dir, readme))).toBe(false);
+  }, 240_000);
+
   it("a part whose folder came without the ending (Qixi Q0577), in a project of its name: changed, undone and redone where it is", async () => {
     const at = "projects/older/older", file = `${at}/views/3d/3d.jsonl`, b = await join_(url, { kind: "human", id: "Old B" });
     await b.call("niulang.pad", { item: "older", itemTitle: "Older", project: "older", sketch: plate as never, length: 3 });
