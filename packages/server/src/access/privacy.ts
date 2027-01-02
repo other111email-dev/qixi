@@ -38,6 +38,7 @@ ${list(
     "People you share a knowledge base or room with.",
     "The AI service you choose, when you ask it something. Qixi asks you first, and you can take it back in Your account.",
     "Discord, in rooms that are linked with it.",
+    "Google or GitHub if you sign in with them, a speech service if you speak to Qixi, part shops when you look up parts, and AIs that other people in your rooms have connected.",
     "The company whose computer this server runs on, and your browser's maker if you turn on notifications there.",
     "Whoever runs the server can read what is on it.",
   )}

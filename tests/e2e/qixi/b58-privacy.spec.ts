@@ -32,7 +32,7 @@ for (const [name, viewport] of SIZES)
     await p.goto(`${q!.base}/sign-in`);
     await p.getByRole("link", { name: "Privacy" }).click();
     await expect(p.getByRole("heading", { name: "Privacy policy", exact: true })).toBeVisible();
-    await expect(p.getByText("Ann Example")).toBeVisible();
+    await expect(p.getByText("Ann Example", { exact: true })).toBeVisible();
     // Nothing runs out of the page at the side.
     expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await shot(p, `privacy-${name}`);

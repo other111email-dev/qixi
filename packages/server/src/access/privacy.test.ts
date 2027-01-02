@@ -70,7 +70,7 @@ describe("the page", () => {
 
   it("says it in the words that Ben approved, 2027-01-01", () => {
     const body = privacyPage({ nonce: "n", operator: ANN, deletes: true, host: HOST });
-    for (const x of ["that account's number, e-mail address or user name, and picture. Never a password.", "<li>People you share a knowledge base or room with.</li>", "<li>The AI service you choose, when you ask it something. Qixi asks you first, and you can take it back in Your account.</li>", "<li>The company whose computer this server runs on, and your browser's maker if you turn on notifications there.</li>", "<li>Backups keep a copy until newer ones replace them.</li>", "You have 7 days to change your mind.</li>", "and the phone asks you first."]) expect(body, x).toContain(x);
+    for (const x of ["that account's number, e-mail address or user name, and picture. Never a password.", "<li>People you share a knowledge base or room with.</li>", "<li>The AI service you choose, when you ask it something. Qixi asks you first, and you can take it back in Your account.</li>", "<li>Discord, in rooms that are linked with it.</li><li>Google or GitHub if you sign in with them, a speech service if you speak to Qixi, part shops when you look up parts, and AIs that other people in your rooms have connected.</li>", "<li>The company whose computer this server runs on, and your browser's maker if you turn on notifications there.</li>", "<li>Backups keep a copy until newer ones replace them.</li>", "You have 7 days to change your mind.</li>", "and the phone asks you first."]) expect(body, x).toContain(x);
   });
 
   it("without an address: one is coming, and until then a room here", async () => {

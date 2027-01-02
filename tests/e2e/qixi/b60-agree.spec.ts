@@ -133,8 +133,14 @@ test("the rules change while a page is open: it loads itself again onto them, an
   const input = p.locator(".chat-input:visible textarea").first();
   await input.fill("Half a thought about R1");
   await p.waitForTimeout(1500); // kept as it is typed
-  const file = join(q!.config, "safety.json"), all = readFileSync(file, "utf8");
-  await q!.restart(() => writeFileSync(file, all.replace(/"version":\s*\d+\}/g, (m) => m.replace(/\d+/, "1"))));
+  // As if everybody had agreed to older rules: read once the server has ended, so that nothing of its own is lost.
+  let older = 0;
+  await q!.restart(() => {
+    const file = join(q!.config, "safety.json"), all = JSON.parse(readFileSync(file, "utf8")) as { people: Record<string, { rules?: { version: number } }> };
+    for (const x of Object.values(all.people)) if (x.rules) (x.rules.version -= 1), older++;
+    writeFileSync(file, JSON.stringify(all));
+  });
+  expect(older).toBeGreaterThan(0);
   await expect(p.getByRole("heading", { name: "The rules have changed" })).toBeVisible({ timeout: 90_000 });
   await box(p).evaluate((b) => b.scrollTo(0, b.scrollHeight));
   await agree(p).click();
