@@ -911,7 +911,8 @@ test("Plot's Measure says what to do where it is seen, and two touches measure",
   await drag((i) => [{ x: g.x + g.width / 2, y: g.y + g.height / 2 - 5 * i }]);
   await expect.poll(() => height(0)).toBeLessThan(above - 35);
   expect(await height(1)).toBeGreaterThan(below + 35);
-  expect(await strips.nth(0).locator(".plot-chart").evaluate((e) => (e.firstElementChild as HTMLElement).getBoundingClientRect().bottom - e.getBoundingClientRect().bottom)).toBeLessThan(2);
+  // The chart takes its strip's new height a moment after the strip has it.
+  await expect.poll(() => strips.nth(0).locator(".plot-chart").evaluate((e) => (e.firstElementChild as HTMLElement).getBoundingClientRect().bottom - e.getBoundingClientRect().bottom)).toBeLessThan(2);
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/plot-strips.png` });
   await expect.poll(() => { try { return (JSON.parse(readFileSync(resolve(dir, "two.csv.view.json"), "utf8")) as { strips: { height?: number }[] }).strips.map((x) => x.height! < 1); } catch { return []; } }).toEqual([true, false]);
   c.close();
