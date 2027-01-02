@@ -2,8 +2,9 @@
  * The datasheet as records (Qixi Q0036, batch 37 X1; kbSchemaVersion 18): a cell's datasheet view is
  *
  *   <cell>/views/datasheet/
- *     datasheet.jsonl   line 1 the header (kind "datasheet", schemaVersion 4, part, sources); then one record a line,
- *                       each with its own provenance (`by`): claim · variants · ordering · figure · issue · drawing · edit
+ *     datasheet.jsonl   line 1 the header (kind "datasheet", schemaVersion 5, part, sources); then one record a line,
+ *                       each with its own provenance (`by`): claim · variants · ordering · figure ·
+ *                       table · issue · drawing · inventory · edit
  *     data/*.csv        family tables and traced curves as plain CSV, header `quantity [unit]`; what a column means is
  *                       said in datasheet.jsonl (a claim's `column`, a figure's axes, a variants record's `table`)
  *     source/*.pdf      the makers' PDFs (several sources in one view, Ben 2026-12-14: "Yes I'm thinking several sources in a view")
@@ -21,12 +22,48 @@
  * marked "model not reported" (Ben, 2026-12-14: "No need refuse AI made entries without model id ... but strongly
  * encourage"). No trust grade anywhere (Ben: "Let each user decide from the facts").
  *
+ * A claim keeps the datasheet's words beside ours (schemaVersion 5, Q0579):
+ *
+ *   {"kind":"claim","id":"q7","quantity":"thermal_resistance_junction_ambient","unit":"K/W","max":"357",
+ *    "printed":{"symbol":"RθJA","name":"Thermal Resistance From Junction To Ambient","unit":"℃/W"},
+ *    "matched":{"kind":"agent","id":"…","model":"…","at":"2027-01-01T…","how":"read off page 1","list":"1"},
+ *    "from":{"source":"s1","page":1},"by":{…}}
+ *
+ * - `printed`: the symbol, name and unit as they stand on the page (`from`), letter for letter as far as text can. Only
+ *   what somebody or plain code read there: what isn't known is left out. A later standard never changes it.
+ * - `quantity`, `unit` and the names in `at`: Qixi's own, from the shared list (core's quantities.ts). The unit keeps the
+ *   printed prefix, so min, typ, max and value are the page's numbers.
+ * - `matched`: who put the two together and when (DsMatched). None: nobody has; the words may still be right.
+ * - `symbol` and `parameter` beside them are what Qixi had before schema 5, or a name of ours: not known to be the page's.
+ *   `label` is a short name in our words, for people.
+ *
+ * What isn't a number is a claim too: its quantity is one of the list's words that are said in words (rohs,
+ * moisture_sensitivity, marking, application_advice, …) and its `value` a short statement of ours, never the page's prose.
+ *
+ * A `table` is a table of the page that isn't rows of one quantity over the part's variants (a function table, commands,
+ * the bits of a register, tape sizes): `data` holds the cells, `columns` what each column is.
+ *
+ * `inventory` (Q0583): a line for each table, figure, drawing, note and section of each source, saying whether it was taken:
+ *
+ *   {"kind":"inventory","id":"p5-fig3","from":{"source":"s1","page":5},"what":"figure","name":"Fig. 3",
+ *    "taken":"part","records":["fig3-25c"],"why":"the curve at -55 °C can't be told from the grid","by":{…}}
+ *
+ * `taken`: yes (every fact of it), part or no, and then `why`. A page on which nothing is to be taken has a line too, so a
+ * gap is seen. `pages` lists the other pages of something longer than one. A table or drawing that was taken also says what
+ * stands over its rows (`heads`: a column's or the table's conditions, a line above a group; `at` in Qixi's names, or the
+ * words that each row's `conditions` has; `unless`: "unless otherwise noted", a row may have its own) and how many numbers
+ * and rows the page has for this part (`count`, with `why` where as many aren't recorded). Lost conditions and lost rows
+ * were what second readers found (2027-01-01); the library's check compares both with the records.
+ *
+ * A claim that qualifies other records (a footnote) names them in `about`. A `table` with `layout: "timing"` is a timing
+ * diagram: one time a row, from one signal's edge and level to another's (TIMING_COLUMNS).
+ *
  * No invented numbers (Ben, 2026-12-14): a value, range or uncertainty is only ever what a source printed, what code
  * computed (with its method), or what a person entered (kind `estimated` when they say so). A figure's reading error
  * is only there when code computed it (`error.method`).
  */
 
-export const DATASHEET_RECORDS_SCHEMA_VERSION = 4;
+export const DATASHEET_RECORDS_SCHEMA_VERSION = 5;
 export const DATASHEET_RECORDS_FILE = "datasheet.jsonl";
 export const DATASHEET_DATA_DIR = "data";
 export const DATASHEET_SOURCE_DIR = "source";
@@ -47,6 +84,22 @@ export interface DsRecordBy {
   how?: string;
   /** An agent's model id; "model not reported" when it gave none (accepted, weaker provenance). */
   model?: string;
+}
+
+/** A claim's words as they stand on the page; each only when it is known to be the page's (Q0579). */
+export interface DsPrinted {
+  symbol?: string;
+  name?: string;
+  unit?: string;
+}
+export const PRINTED_FIELDS = ["symbol", "name", "unit"] as const;
+
+/** Who matched a claim's printed words with Qixi's name and unit, and when (Q0579). */
+export interface DsMatched extends DsRecordBy {
+  /** The state of the shared list it was matched with (core's QUANTITIES_VERSION). */
+  list?: string;
+  /** What stood in the record before plain code changed it to today's name or spelling: not said to be the page's. */
+  from?: { quantity?: string; unit?: string; at?: Record<string, string> };
 }
 
 /** Where on which source a record came from. */
@@ -91,8 +144,14 @@ export interface DsHeader {
   [k: string]: unknown;
 }
 
-export const RECORD_KINDS = ["claim", "variants", "ordering", "figure", "issue", "drawing", "edit"] as const;
+export const RECORD_KINDS = ["claim", "variants", "ordering", "figure", "table", "issue", "drawing", "inventory", "edit"] as const;
 export type DsRecordKind = (typeof RECORD_KINDS)[number];
+/** What an inventory line is about, whether it was taken, and by how a figure's points were read (Q0583). */
+export const INVENTORY_WHAT = ["table", "figure", "drawing", "note", "section", "page"] as const;
+/** The columns of a timing diagram's table (`layout: "timing"`); an edge is rise, fall or change, `records` are separated by ";". */
+export const TIMING_COLUMNS = ["time", "from", "from edge", "from level", "to", "to edge", "to level", "records"] as const;
+export const INVENTORY_TAKEN = ["yes", "part", "no"] as const;
+export const POINTS_READ = ["vectors", "pixels", "eye"] as const;
 export const ISSUE_TYPES = ["contradicts", "unreadable", "missing", "conflicting-sources", "disputes"] as const;
 
 /** One record (line 2 on). Fields beyond `kind`, `id` and `by` depend on the kind; unknown fields are kept. */
@@ -120,7 +179,7 @@ export interface DsParsed {
 
 /** One header line's object → the header, or a reason it isn't one. */
 function headerOf(o: unknown): DsHeader | string {
-  if (!isObj(o) || o.kind !== "datasheet") return 'line 1 is the header ({"kind":"datasheet","schemaVersion":4,"part":{…},"sources":[…]})';
+  if (!isObj(o) || o.kind !== "datasheet") return 'line 1 is the header ({"kind":"datasheet","schemaVersion":5,"part":{…},"sources":[…]})';
   if (typeof o.schemaVersion !== "number") return "the header has no schemaVersion";
   if (o.schemaVersion > DATASHEET_RECORDS_SCHEMA_VERSION) return `datasheet schema ${o.schemaVersion} is newer than this Zhinü (${DATASHEET_RECORDS_SCHEMA_VERSION}); update Zhinü`;
   const part = isObj(o.part) && typeof o.part.mpn === "string" ? (o.part as DsHeader["part"]) : { mpn: "" };
@@ -138,15 +197,39 @@ export function recordProblem(o: unknown): string | undefined {
     if (!isObj(b) || !["extracted", "human", "agent"].includes(String(b.kind)) || typeof b.id !== "string") return `${o.id}: by is { kind: extracted | human | agent, id }`;
   }
   if (o.kind === "claim") {
-    if (typeof o.quantity !== "string" && typeof o.parameter !== "string") return `${o.id}: a claim names its quantity (or the parameter as printed)`;
+    if (o.printed !== undefined) {
+      if (!isObj(o.printed)) return `${o.id}: printed is { symbol, name, unit } as they stand on the page`;
+      for (const [k, v] of Object.entries(o.printed)) if (!(PRINTED_FIELDS as readonly string[]).includes(k) || typeof v !== "string" || !v) return `${o.id}: printed has symbol, name and unit, each the page's own text; leave out what isn't known`;
+    }
+    if (o.matched !== undefined && (!isObj(o.matched) || !["extracted", "human", "agent"].includes(String(o.matched.kind)) || typeof o.matched.id !== "string")) return `${o.id}: matched is who matched it: { kind: extracted | human | agent, id, at }`;
+    if (!["quantity", "parameter", "label"].some((f) => typeof o[f] === "string") && !(isObj(o.printed) && typeof o.printed.name === "string")) return `${o.id}: a claim names its quantity (or the parameter as printed, or has a label)`;
     for (const f of ["min", "typ", "max", "value"]) if (o[f] !== undefined && typeof o[f] !== "string") return `${o.id}: ${f} is text as printed ("4.7", "-30 to +70")`;
     if (o.column !== undefined && (typeof o.column !== "string" || !/^data\/[^/#]+\.csv#.+$/.test(o.column))) return `${o.id}: column is "data/<file>.csv#<column>"`;
     if (o.at !== undefined && !isObj(o.at)) return `${o.id}: at is { condition: "value unit" }`;
+    if (o.about !== undefined && !(Array.isArray(o.about) && o.about.length && o.about.every((x) => typeof x === "string"))) return `${o.id}: about is a list of record ids`;
   }
   if (o.kind === "figure") {
     if (!isObj(o.x) || !isObj(o.y)) return `${o.id}: a figure has x and y axes ({ quantity, unit, log })`;
     if (o.data !== undefined && (typeof o.data !== "string" || !/^data\/[^/]+\.csv$/.test(o.data))) return `${o.id}: data is "data/<file>.csv"`;
+    if (o.read !== undefined && !(POINTS_READ as readonly unknown[]).includes(o.read)) return `${o.id}: read is how the points were read: ${POINTS_READ.join(", ")}`;
     if (o.error !== undefined && (!isObj(o.error) || typeof o.error.method !== "string" || !o.error.method)) return `${o.id}: a reading error is only kept with the method code used to compute it (error.method)`;
+  }
+  if (o.kind === "table") {
+    if (typeof o.title !== "string" || !o.title) return `${o.id}: a table has a title, in our words`;
+    if (!isDataFile(o.data)) return `${o.id}: data is "data/<file>.csv"`;
+    if (o.columns !== undefined && !isObj(o.columns)) return `${o.id}: columns is { column: what it is }`;
+    if (o.layout !== undefined && o.layout !== "timing") return `${o.id}: the one layout is "timing" (columns ${TIMING_COLUMNS.join(", ")})`;
+  }
+  if (o.kind === "inventory") {
+    if (!(INVENTORY_WHAT as readonly unknown[]).includes(o.what) || typeof o.name !== "string" || !o.name) return `${o.id}: an inventory line says what (${INVENTORY_WHAT.join(", ")}) and its name on the page ("Fig. 3", "Table 7", "Features")`;
+    if (!(INVENTORY_TAKEN as readonly unknown[]).includes(o.taken)) return `${o.id}: taken is ${INVENTORY_TAKEN.join(", ")}`;
+    if (!isObj(o.from) || typeof o.from.page !== "number") return `${o.id}: from says the source and page`;
+    if (o.pages !== undefined && !(Array.isArray(o.pages) && o.pages.every((x) => Number.isInteger(x) && x > 0))) return `${o.id}: pages is a list of page numbers`;
+    if (o.records !== undefined && !(Array.isArray(o.records) && o.records.every((x) => typeof x === "string"))) return `${o.id}: records is a list of record ids`;
+    if (o.taken !== "no" && !(o.records as unknown[] | undefined)?.length) return `${o.id}: taken, so it names the records that hold it`;
+    if (o.taken !== "yes" && (typeof o.why !== "string" || !o.why)) return `${o.id}: not taken in full, so it says why`;
+    if (o.heads !== undefined && !(Array.isArray(o.heads) && o.heads.every((h) => isObj(h) && typeof h.says === "string" && !!h.says && (h.at === undefined || isObj(h.at))))) return `${o.id}: heads is a list of { says, at, unless, records }, [] when nothing stands over the rows`;
+    if (o.count !== undefined && !(isObj(o.count) && [o.count.numbers, o.count.rows].every((n) => n === undefined || (Number.isInteger(n) && (n as number) >= 0)))) return `${o.id}: count is { numbers, rows, why }: how many the page has for this part`;
   }
   if (o.kind === "variants" && o.table !== undefined && (typeof o.table !== "string" || !/^data\/[^/]+\.csv$/.test(o.table))) return `${o.id}: table is "data/<file>.csv"`;
   if (o.kind === "issue" && !(ISSUE_TYPES as readonly string[]).includes(String(o.type))) return `${o.id}: an issue's type is one of ${ISSUE_TYPES.join(", ")}`;
@@ -209,7 +292,7 @@ export function recordLine(r: Obj): string {
   const { kind, id, ...rest } = r;
   return JSON.stringify({ kind, ...(id !== undefined ? { id } : {}), ...(sortKeys(JSON.parse(JSON.stringify(rest))) as Obj) });
 }
-const ORDER: Record<string, number> = { ordering: 0, variants: 1, claim: 2, figure: 3, drawing: 4, issue: 5, edit: 6 };
+const ORDER: Record<string, number> = { ordering: 0, variants: 1, claim: 2, figure: 3, table: 4, drawing: 5, issue: 6, inventory: 7, edit: 8 };
 /** Header, records, and any unreadable lines kept → datasheet.jsonl's text. Records keep their order within a kind. */
 export function datasheetRecordsText(header: DsHeader, records: DsRecord[], kept: { text: string }[] = []): string {
   const rs = records.map((r, i) => ({ r, i })).sort((a, b) => (ORDER[a.r.kind] ?? 9) - (ORDER[b.r.kind] ?? 9) || a.i - b.i).map((x) => x.r);

@@ -12,10 +12,8 @@ import { ClaudeCodeModel } from "./providers/claude-code.ts";
 import { AnthropicModel } from "./providers/anthropic.ts";
 import { OpenAICompatModel } from "./providers/openai.ts";
 import type { ChatEvent, ChatImage, ChatModel, ContextPart, TurnContext } from "./providers/types.ts";
-import { answerTool } from "./answer-tool.ts";
-import { afterMessage, haveItRead, isChat, keepDocumenting, leaveOut, withoutNote } from "./document-tools.ts";
 import { notOffered } from "./tool-search.ts";
-import { hostTool, type ToolContext, type ToolDef, TOOLS, toolsFor } from "./tools.ts";
+import { hostTool, runTool, type ToolContext, type ToolDef, TOOLS, toolsFor } from "./tools.ts";
 
 
 /** Only me, with its person's No to tools there (Qixi Q0572). */
@@ -80,7 +78,7 @@ Drafting: ${DRAFTING_RULES}
 
 Net names (D0502): a net's name is knowledge about what it does. Every net you draw that carries a signal or a supply gets a name saying its function (vin, vout, vref, fb, clk, v3v3; add_label on one of its pins), never left with KiCad's automatic name (Net-(R1-Pad2)). Before you simulate, probe or write knowledge about an unnamed net, name it first and say why in the tool's why. On a cell you didn't draw (imported, or the person's), don't rename on your own: propose the names (list them and ask, or add them while the person's Agent changes setting is propose, so they keep or drop each). check_cell lists the unnamed nets that join parts. Signals are named as paths from the simulated cell (its top is /): a net's voltage /IN or /amp/FB (a sub-sheet's net), a pin's current /R1/1 or /U1/OUT. Write them as V(IN), V(amp/FB), I(R1), I(U1/OUT); the tools also accept /IN, IN, U1.3 and ngspice's own v(/in).
 
-Knowledge (for analysing, explaining or debugging a cell): check get_knowledge before analysing from scratch, and kb_about for what the wider knowledge base (other projects, unit records, captures, notes) says about a part or net. Signal chains (Q0038): when you have worked out how a signal or a supply runs through the cell, write it with chain_write (the exact path plus named stages; analog signal and power chains first, then whatever is critical), without asking: it is saved unverified for people and other models to verify. chain_list shows the cell's chains and which are out of date (refresh those with chain_edit); chain_walkthrough plays one forward, chain_walk_back walks back from a stage with a symptom to where to probe. When parts work together (decoupling caps on one rail, an op-amp with its resistors as an inverting amplifier, a tube with its bias parts), record them as a knowledge group and attach the governing equations to the group, ideal or with non-idealities as the use calls for, stating the assumptions. Members inherit a group's facts; a member's own fact on the same topic replaces the inherited one. When the person says why something is there or how it should be (what a part is for, a choice of theirs and its reason), record it at once with add_knowledge, without asking first: kind "role" for what a part or net is for, "decision" for a choice, their words quoted in the text ("Ben: \u201cto keep the hum down\u201d"), and say so in one line ("Noted in the knowledge base: …"); it stays unverified until they check it. What you design yourself you also explain, without being asked and without announcing it (Qixi Q0592): role for each part when you place it (draw_circuit, place_part), and document_cell for the rest (what a net carries, why this part and not another, what works together, what the cell is for), only what the schematic, a datasheet, a run or the person supports. If the person wants no documentation, call document_cell with leave_out and their words, once. Facts shown OUT OF DATE (a value, part or wiring changed) can only be re-confirmed or retired by the person: use suggest_knowledge, never re-add them silently. People and models verify (Q0040): after checking another agent's or a person's item yourself (re-derive it, read the parts, simulate), give your own verdict with verify_knowledge, saying how; never on your own work. verify_with_model asks another model for a second look. A person's verdict is final, and record_verdict records theirs from chat. Before exports or when asked whether the cell is ready, run release_check. Zhinü has no review windows (D0137): you are how people hear what needs them. After a big batch of work, before an export, or when asked, bring up only the few items that matter most, in the check's order (blockers on critical parts, out-of-date facts, ERC errors, disputed items first), in a sentence or two with their #ids, never the whole list; say "/check" or "/review" shows the rest. People can type /check, /review, /why, /stale, /verify #id, /still-right #id themselves (plain code, no model).
+Knowledge (for analysing, explaining or debugging; a small circuit you have just drawn needs none of it unless asked, its why is kept with every change): check get_knowledge before analysing from scratch, and kb_about for what the wider knowledge base (other projects, unit records, captures, notes) says about a part or net. Signal chains (Q0038): when you have worked out how a signal or a supply runs through the cell, write it with chain_write (the exact path plus named stages; analog signal and power chains first, then whatever is critical), without asking: it is saved unverified for people and other models to verify. chain_list shows the cell's chains and which are out of date (refresh those with chain_edit); chain_walkthrough plays one forward, chain_walk_back walks back from a stage with a symptom to where to probe. When parts work together (decoupling caps on one rail, an op-amp with its resistors as an inverting amplifier, a tube with its bias parts), record them as a knowledge group and attach the governing equations to the group, ideal or with non-idealities as the use calls for, stating the assumptions. Members inherit a group's facts; a member's own fact on the same topic replaces the inherited one. When the person says why something is there or how it should be (what a part is for, a choice of theirs and its reason), record it at once with add_knowledge, without asking first: kind "role" for what a part or net is for, "decision" for a choice, their words quoted in the text ("Ben: \u201cto keep the hum down\u201d"), and say so in one line ("Noted in the knowledge base: …"); it stays unverified until they check it. When you make a design choice yourself, record it as a kind "decision" fact too (D0355: the same rule as Niulang's agent). Facts shown OUT OF DATE (a value, part or wiring changed) can only be re-confirmed or retired by the person: use suggest_knowledge, never re-add them silently. People and models verify (Q0040): after checking another agent's or a person's item yourself (re-derive it, read the parts, simulate), give your own verdict with verify_knowledge, saying how; never on your own work. verify_with_model asks another model for a second look. A person's verdict is final, and record_verdict records theirs from chat. Before exports or when asked whether the cell is ready, run release_check. Zhinü has no review windows (D0137): you are how people hear what needs them. After a big batch of work, before an export, or when asked, bring up only the few items that matter most, in the check's order (blockers on critical parts, out-of-date facts, ERC errors, disputed items first), in a sentence or two with their #ids, never the whole list; say "/check" or "/review" shows the rest. People can type /check, /review, /why, /stale, /verify #id, /still-right #id themselves (plain code, no model).
 
 Ink: the person can draw over the schematic or the layout and show it to you. You then get, with their message, what the ink means in words (worked out by Zhinü's own code: "circled R3 and C4", "arrow from U1 pin 5 toward J2", "crossed out R7"), the anchors of what it hit, and, if you can see images, a picture of the view with the ink. Trust the anchors for which parts are meant; use the picture for handwriting and anything the words miss. get_ink reads their latest ink again. A stroke drawn across two windows (the schematic and a datasheet, say) is one mark: its places come in the order it went through them, and draw_across draws one like it.
 
@@ -165,17 +163,10 @@ export function createModel(c: ChatConfig, host?: ClaudeCodeHost, access?: Model
   return new OpenAICompatModel({ baseUrl: c.baseUrl ?? DEFAULT_CONFIG.baseUrl!, model: c.model, ...(safeHost(c.baseUrl ?? "") === "generativelanguage.googleapis.com" ? { google: true } : {}), ...(key ? { apiKey: key } : {}) });
 }
 
-/** Steps for writing down what a message left out: the call, one more for what was refused, and the end. */
-const DOCUMENT_STEPS = 3;
-/** Claude Code counts no steps: after so many calls it is stopped. */
-const DOCUMENT_CALLS = 6;
-
 export class ChatAgent {
   private model: ChatModel;
   private tools: ToolContext;
   private busy?: AbortController;
-  /** Writing down what the last message left out, after its answer: it gives way to whatever comes next. */
-  private documenting?: { stop: AbortController; over: Promise<void> };
   private context: () => string | ContextPart[] | undefined;
   /** Where the answer check says what it found (e12, D0494), so the pattern can be tuned. How many places, never which: they are words of a person's chat, and a server's log is its admin's to read. */
   log: (entry: AnswerFinding & { at: "answer" | "retry" }) => void = (e) => {
@@ -187,14 +178,11 @@ export class ChatAgent {
     this.model = model;
     this.tools = tools;
     this.context = context;
-    isChat(tools);
   }
 
   /** The same conversation, by another model from now on: `tools` is its own link, so that its changes carry its name. */
   goOnWith(tools: ToolContext) {
-    this.documenting?.stop.abort();
     keepDrawings(this.tools, tools);
-    keepDocumenting(this.tools, tools);
     this.tools = tools;
   }
 
@@ -207,10 +195,7 @@ export class ChatAgent {
     const maxSteps = opts.maxSteps ?? 12;
     if (this.busy) throw new Error("Still answering the previous message");
     const ac = (this.busy = new AbortController());
-    let after: (() => Promise<void>) | undefined;
     try {
-      this.documenting?.stop.abort();
-      await this.documenting?.over;
       // The person's "Agent changes" mode (D0380), read each message: a change in Settings applies to the next one.
       const mode = await Promise.resolve(this.tools.call("prefs.get", {})).then((p) => agentChangesLine(agentEditsOf(p)), () => undefined);
       const given = this.context(), about: ContextPart[] = typeof given === "string" ? [{ about: "what is open", text: given }] : (given ?? []).slice();
@@ -231,22 +216,13 @@ export class ChatAgent {
       let said = "";
       const called = new Map<string, string>();
       const ok = new Set<string>();
-      const since = new Date().toISOString();
-      /** It ended before it was done: what it drew isn't finished either. */
-      let cut = false;
       const watch = (e: ChatEvent) => {
         if (e.type === "text") said += e.text;
-        else if ((e.type === "info" && e.short) || e.type === "error") cut = true;
-        else if (e.type === "tool_call") {
-          called.set(e.id, e.name);
-          // Claude Code calls it over a connection of its own, so the person's wish is heard here too.
-          const wish = /(^|__)document_cell$/.test(e.name) ? (e.args as { leave_out?: unknown } | null)?.leave_out : undefined;
-          if (typeof wish === "string" && wish.trim()) leaveOut(this.tools, wish.trim());
-        }
+        else if (e.type === "tool_call") called.set(e.id, e.name);
         else if (e.type === "tool_result" && !e.isError && called.has(e.id)) ok.add(called.get(e.id)!);
-        emit(e.type === "tool_result" ? { ...e, text: withoutNote(e.text) } : e);
+        emit(e);
       };
-      const turn = (message: string, images?: ChatImage[], apart?: { emit: (e: ChatEvent) => void; signal: AbortSignal }) => {
+      const turn = (message: string, images?: ChatImage[]) => {
         const ctx: TurnContext = {
           system: context ? `${base}\n\n${context}` : base,
           ...(context ? { context } : {}),
@@ -257,13 +233,13 @@ export class ChatAgent {
             // Porting (batch 32 g11, D0509) is a long job by design (a design takes tens of tool calls, a folder
             // hundreds): once the agent reads the porting guide, this message may take up to PORT_STEPS steps.
             if (name === "schematic_porting_guide") ctx.maxSteps = Math.max(ctx.maxSteps, PORT_STEPS);
-            return offered.has(name) ? answerTool(name, args, this.tools, extra) : Promise.resolve({ text: `Error: ${host?.words ? NO_TOOLS : notOffered(name)}`, isError: true });
+            return offered.has(name) ? runTool(name, args, this.tools, extra) : Promise.resolve({ text: `Error: ${host?.words ? NO_TOOLS : notOffered(name)}`, isError: true });
           },
-          emit: apart?.emit ?? watch,
-          signal: apart?.signal ?? ac.signal,
-          maxSteps: apart ? DOCUMENT_STEPS : maxSteps,
+          emit: watch,
+          signal: ac.signal,
+          maxSteps,
           ...(opts.onUsage ? { usage: opts.onUsage } : {}),
-          ...(opts.askPermission && !apart ? { askPermission: opts.askPermission } : {}),
+          ...(opts.askPermission ? { askPermission: opts.askPermission } : {}),
         };
         return this.model.send(message, ctx, images);
       };
@@ -282,52 +258,17 @@ export class ChatAgent {
         // Still none: the person can ask for them with one click.
         if (![...ok].some((t) => STEP_CARD_TOOLS.has(t)) && !ac.signal.aborted) emit({ type: "info", text: "The steps didn't come as cards.", actions: [MAKE_STEPS_ACTION] });
       }
-      if (ok.size && !cut && !ac.signal.aborted && offered.has("document_cell") && this.model.callsTools?.() !== false) {
-        after = () => this.document(since, (note, stop) => {
-          let calls = 0;
-          return turn(note, undefined, { signal: stop.signal, emit: (e) => void (e.type === "tool_call" && ++calls > DOCUMENT_CALLS && stop.abort()) });
-        });
-      }
     } catch (e) {
       const goOn = (e as { goOn?: { model: string; name: string } }).goOn;
       if (!ac.signal.aborted) emit({ type: "error", text: (e as Error).message, ...(goOn ? { goOn } : {}) });
     } finally {
       this.busy = undefined;
-      if (after && !ac.signal.aborted) void after();
       emit({ type: "done" });
     }
   }
 
-  /**
-   * What the message drew and didn't say the purpose of: the agent is asked once, and writes it down (Qixi Q0592). The
-   * person has their answer and may go on: nothing of this is shown in the chat, and their next message ends it.
-   */
-  private document(since: string, ask: (note: string, stop: AbortController) => Promise<void>): Promise<void> {
-    const stop = new AbortController(), tools = this.tools, bridged = this.model instanceof ClaudeCodeModel;
-    const over = (async () => {
-      try {
-        const note = await afterMessage(tools, since, bridged);
-        if (note && !stop.signal.aborted) await ask(note, stop);
-        // Its model calls go on by themselves: the next message needn't wait for them.
-        if (!stop.signal.aborted) void haveItRead(tools, since, bridged).catch(() => undefined);
-      } catch (e) {
-        if (!stop.signal.aborted) console.info(`[knowledge-check] not written down: ${(e as Error).message}`);
-      } finally {
-        if (this.documenting?.stop === stop) delete this.documenting;
-      }
-    })();
-    this.documenting = { stop, over };
-    return over;
-  }
-
-  /** When nothing of the last message is still being written down. */
-  async settled(): Promise<void> {
-    await this.documenting?.over;
-  }
-
   stop() {
     this.busy?.abort();
-    this.documenting?.stop.abort();
   }
 
   reset() {

@@ -1,9 +1,9 @@
 {
   "from": "qixi-library",
-  "commit": "3157b8f8df6beb84e844ef2c3c737a9e82c286e6",
+  "commit": "e612ca5248fdb6ed381b113a13c406b3ff46d7f9",
   "licence": "CC0-1.0",
   "sha256": {
-    "rules.mjs": "85382d6f197ebe9f44487b6b876df973f0274f18d86114fef1fd4adb7e476118",
-    "bad-samples.mjs": "05f8e3dc75e857c614e83242036c35894dafcdf8d0150fbce85c55afe6913f2e"
+    "rules.mjs": "55ac54bc441b5020a419b6b95d6d9ae2e08cdb3ea26ce370fde8b14c8375793f",
+    "bad-samples.mjs": "ea687d3df7a588662ab682b6a6f5b34c68b6c00be83893f3031bea046c349676"
   }
 }

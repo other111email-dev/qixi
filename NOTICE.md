@@ -37,7 +37,7 @@ The content below is what Qixi copies, or writes as text and data, into a person
 
 - The examples' schematics, program sources and text: `fixtures/kicad/blink/`, `fixtures/kicad/knob_dimmer/`, `fixtures/kicad/knob_servo/`, `fixtures/kicad/knob_arm/`, `fixtures/kicad/knob_motor/`, `fixtures/kicad/uno_lcd/`, `fixtures/kicad/uno_oled/`, `fixtures/kicad/pico_button/`, `fixtures/firmware/blink.ino`, `fixtures/firmware/knob-dimmer.ino`, `fixtures/firmware/knob-servo.ino`, `fixtures/firmware/knob-arm.ino`, `fixtures/firmware/knob-motor.ino`, `fixtures/firmware/lcd.ino`, `fixtures/firmware/oled.ino`, `fixtures/firmware/pico-button.ino`, `fixtures/examples/`. A built program (`.hex`, `.elf`) also holds parts of the Arduino AVR core (LGPL-2.1-or-later) and avr-libc, or for the Pico parts of Arduino's Mbed OS core, which keep their own licences.
 
-- The shared parts library's rules, planted bad samples and one part, copied from `qixi-library`: `packages/server/src/shared-library/rules.mjs`, `fixtures/shared-library/`.
+- The shared parts library's rules, planted bad samples and the made-up part they change, copied from `qixi-library`: `packages/server/src/shared-library/rules.mjs`, `fixtures/shared-library/`.
 
 **Text and data written into a knowledge base**
 

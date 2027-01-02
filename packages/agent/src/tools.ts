@@ -5,7 +5,7 @@
  * errors. Every change goes through the session's command API and carries
  * the agent's identity (D0004, D0016, D0024).
  */
-import { type Actor, applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, ercMarkText, readabilityMarkText, readabilityAnchor, noteGroup, checkReadability, fieldBox, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification, alsoText, fileThereWords, type ShownTo } from "@zhinu/core";
+import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, ercMarkText, readabilityMarkText, readabilityAnchor, noteGroup, checkReadability, fieldBox, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification, alsoText, fileThereWords, type ShownTo } from "@zhinu/core";
 import { BOARD_DELETE_TOOLS, DELETE_TOOLS } from "./delete-tools.ts";
 import { PROJECT_COPY_TOOLS } from "./project-copy-tools.ts";
 import { z } from "zod";
@@ -33,7 +33,6 @@ import { WORKBENCH_TOOLS } from "./workbench-tools.ts";
 import { CHAT_WINDOW_TOOLS } from "./chat-tools.ts";
 import { KB_TOOLS } from "./kb-tools.ts";
 import { CHAIN_TOOLS } from "./chain-tools.ts";
-import { DOCUMENT_TOOLS, withRole } from "./document-tools.ts";
 import { KNOWLEDGE_NODE_TOOLS, otherNodesText } from "./knowledge-node-tools.ts";
 import { NOTE_TOOLS } from "./note-tools.ts";
 import { SYSTEM_TOOLS } from "./system-tools.ts";
@@ -90,8 +89,6 @@ export interface ToolContext {
    * agent runs inside the server). What the session runs for them goes through `call`, with its checks and limits.
    */
   programs?: boolean;
-  /** Who the agent is, as its changes are recorded; not said: nothing is asked of it afterwards (Qixi Q0592). */
-  me?(): Actor;
 }
 
 /** A picture a tool shows the model (D0308): models that can see get it; the text always says it in words too. */
@@ -2359,7 +2356,6 @@ export const TOOLS: ToolDef[] = [
   ...PART_TOOLS,
   ...LIBRARY_TOOLS,
   ...CIRCUIT_TOOLS,
-  ...DOCUMENT_TOOLS,
   // Library cells edited in place and read as the Library view shows them (D0514, batch 34 k3).
   ...LIBRARY_CELL_TOOLS,
   ...MASK_TOOLS,
@@ -2386,7 +2382,7 @@ export const TOOLS: ToolDef[] = [
   // Single tools of add-ons whose list is otherwise core (D0127).
   const tag = SINGLE_TOOL_MODULES[t.name];
   return tag ? { ...t, ...tag } : t;
-}).map((t) => (t.name === "place_part" || t.name === "place_library_part" ? withRole(t) : t)); // what the part is for, said as it is placed (Qixi Q0592)
+});
 
 /** The tools to offer with these add-ons on (D0127): the core's, and those of add-ons that are on. */
 export function toolsFor(on: ReadonlySet<string>): ToolDef[] {
