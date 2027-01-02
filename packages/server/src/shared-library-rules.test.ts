@@ -1,6 +1,6 @@
 // Qixi's copy of the shared parts library's rules (Q0057): it is exact, and it refuses every planted bad part.
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CATEGORIES, LIBRARY_SCHEMA_VERSION, loadLibrary, QUANTITIES, UNIT_ATOMS } from "@zhinu/core";
@@ -53,8 +53,10 @@ describe("the shared library's rules in Qixi", () => {
     expect(Object.keys(RECORDS.datasheet).filter((k) => !k.includes(".") && k !== "header").sort()).toEqual(RECORD_KINDS.filter((k) => k !== "edit").sort()); // the log of edits stays in a person's own library (Q0583)
     expect(VIEWS.filter((v) => !(VIEW_NAMES as readonly string[]).includes(v))).toEqual([]);
     // Each decision named there is one of ours. A file that waits names one that may still be on its way.
-    const ours = readdirSync(fileURLToPath(new URL("../../../docs/decisions/", import.meta.url)));
-    for (const { decision } of FORMATS) expect(ours.filter((f) => f.startsWith(`${decision.slice(1)}-`)), decision).toHaveLength(1);
+    // The public copy of this repository has no decision records: there, only how a decision is written is checked.
+    const records = fileURLToPath(new URL("../../../docs/decisions/", import.meta.url));
+    const ours = existsSync(records) ? readdirSync(records) : undefined;
+    for (const { decision } of FORMATS) if (!ours) expect(decision).toMatch(/^Q\d{4}$/); else expect(ours.filter((f) => f.startsWith(`${decision.slice(1)}-`)), decision).toHaveLength(1);
     for (const f of PART_FILES) if (f.waits) expect(f.waits).toMatch(/^Q\d{4}$/);
   });
 

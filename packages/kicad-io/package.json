@@ -8,7 +8,8 @@
   "description": "KiCad file import/export (portable, D0019)",
   "exports": {
     ".": "./src/index.ts",
-    "./board-files": "./src/board-files.ts"
+    "./board-files": "./src/board-files.ts",
+    "./pcb": "./src/pcb.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
