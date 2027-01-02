@@ -60,7 +60,7 @@ Node, Electron or the browser page.
 | `packages/kb` | `@zhinu/kb` | The knowledge base engine: a folder of files read as a graph. Imports nothing from the editor packages. | portable |
 | `packages/niulang-core` | `@niulang/core` | Niulang's file formats (bodies, sketches, features, named references, assemblies, interfaces, drawings) and the checks on them. | portable |
 | `packages/step` | `@qixi/step` | STEP reading for both apps (occt-import-js, OpenCascade in WebAssembly, loaded on first use). | portable |
-| `packages/words` | `@qixi/words` | The rules, as data: the server's pages show them. | any |
+| `packages/words` | `@qixi/words` | The rules and the notice about risk, as data: the server's pages and Setup show the same words. | any |
 | `packages/ui` | `@qixi/ui` | The shared look: one stylesheet on theme variables, a palette per app, light and dark. | browser |
 | `packages/workbench` | `@qixi/workbench` | Shared workbench pieces: file explorer, ink layer, chat core, whiteboard drawing, behind adapters each app supplies. | browser |
 | `packages/view3d` | `@qixi/view3d` | The 3D view of an assembly and its breadboard, drawn by both apps: the viewer, part shapes and colours, where a live run has the parts. | browser |

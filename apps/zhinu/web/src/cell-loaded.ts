@@ -1,5 +1,8 @@
 import type { DesignSource } from "./live.ts";
 
+/** The status while a cell is on its way. One constant, since it is compared with: on a page in Chinese the word is another. */
+export const OPENING = "Opening…";
+
 /**
  * The page has the state of the cell it asks for (batch 41 z1). Side panels wait for it before their first call on
  * an open or a switch. Kept apart from live.ts so it can be tested without a page.
@@ -10,13 +13,13 @@ export const cellLoaded = (s: Pick<DesignSource, "project" | "projectId" | "desi
 export const noCellOpen = (s: Pick<DesignSource, "client" | "designId" | "status">): boolean => !!s.client && !s.designId && !s.status;
 
 /** Nothing here keeps ink with the cell (Qixi Q0575): none is open, or it has no schematic (a mechanical part), isn't there or didn't open. Not while one is on its way. */
-export const noCellInk = (s: Pick<DesignSource, "client" | "project" | "projectId" | "designId" | "status">): boolean => noCellOpen(s) || (!!s.client && !!s.designId && !cellLoaded(s) && !!s.status && s.status !== "Opening…");
+export const noCellInk = (s: Pick<DesignSource, "client" | "project" | "projectId" | "designId" | "status">): boolean => noCellOpen(s) || (!!s.client && !!s.designId && !cellLoaded(s) && !!s.status && s.status !== OPENING);
 
 /**
  * What a window says while the page moves to its cell (review rb of batch 41 z1): "Opening…", or the page's error when
  * the open failed (a cell removed meanwhile), which would otherwise stay hidden behind "Opening…" for good.
  */
-export const openingStatus = (pageStatus: string): string => (pageStatus.startsWith("Error") || pageStatus === CELL_GONE || pageStatus === NO_SCHEMATIC ? pageStatus : "Opening…");
+export const openingStatus = (pageStatus: string): string => (pageStatus.startsWith("Error") || pageStatus === CELL_GONE || pageStatus === NO_SCHEMATIC ? pageStatus : OPENING);
 
 /**
  * Counts what the page made by itself in place of the session's answer (batch 41 fx7): "items" (the Workspace's rows,

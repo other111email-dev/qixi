@@ -5,6 +5,7 @@ import { devDesigns } from "./dev-designs.ts";
 import { answerPageVisit, isPageVisit } from "./page-visits.ts";
 import { pdfjsAssets } from "./pdfjs-assets.ts";
 import { bundleReport } from "../../../scripts/bundle-report.ts";
+import { words } from "../../../scripts/words/plugin.ts";
 import { answerOrAway, isOtherVisit } from "../../qixi/src/away.ts";
 import { keepWasmCode } from "../../qixi/src/keep-wasm-code.ts";
 
@@ -12,6 +13,7 @@ keepWasmCode(); // before any thread starts
 
 export default defineConfig({
   plugins: [
+    words(),
     react(),
     devDesigns(),
     pdfjsAssets(),

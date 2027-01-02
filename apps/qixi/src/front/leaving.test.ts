@@ -42,7 +42,7 @@ const start = async (real?: NodeJS.ProcessEnv) => {
       let over = () => undefined as void;
       const ended = new Promise<void>((ok) => (over = ok)), stop = () => void (h.closeAllConnections(), h.close(() => void (ending?.(kb.id) ?? Promise.resolve()).then(over)));
       return {
-        port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => ({ work: false, waits: false }), carrier: undefined as never, stop, kill: stop, tell: async () => undefined,
+        port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => ({ work: false, waits: false }), carrier: undefined as never, stop, kill: stop, tell: async () => undefined, eraseTrash: async () => ({ erased: 0 }),
         leave: async (p) => { if (kb.id === stuck) throw new Error("the disk is full"); left.push(kb.id); whom.push(p); },
       } as KbProcess;
     },

@@ -377,7 +377,7 @@ export function InfoPanel({ info, project, cell, open, onToggle, onClose, settin
           <dl>
             {fields.map(([k, v]) => (
               <div key={k}>
-                <dt>{k}</dt>
+                <dt>{k === "Library" ? <>Library</> : k}</dt>
                 <dd>
                   {onEditField && k !== "Library" ? (
                     <FieldInput key={info.ids[0]} name={k} value={v} onSave={(nv) => onEditField(k, nv)} {...(recheck?.fields.includes(k) ? { recheck: true } : {})} {...(k === "Value" && editValueKey ? { focusKey: editValueKey } : {})} />

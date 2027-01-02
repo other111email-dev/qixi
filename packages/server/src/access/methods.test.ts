@@ -60,6 +60,7 @@ describe("what a non-owner's parameters may reach", () => {
     expect(lets("files.read", { root: "kb", path: "outside" })).toBe(false);
     expect(lets("plot.big.open", { fileId: "disk:kb:projects/a.raw" })).toBe(true);
     expect(lets("plot.big.open", { fileId: "folder:/etc/passwd" })).toBe(false);
+    for (const m of ["plot.run.open", "plot.run.columns"] as const) expect([lets(m, { fileId: "disk:kb:projects/a.raw" }), lets(m, { fileId: "folder:/etc/passwd" })], m).toEqual([true, false]);
     expect(lets("cell.importNetlist", { text: "x" })).toBe(true);
     expect(lets("cell.importNetlist", { path: "/etc/passwd" })).toBe(false);
     expect(lets("layout.fab.write", { dir: "/tmp" })).toBe(false);

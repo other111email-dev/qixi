@@ -75,7 +75,7 @@ const SAME: Record<string, string[]> = {
   component: ["part"], device: ["part"], module: ["part"], resistor: ["part"], capacitor: ["part"],
   design: ["cell"], item: ["cell"], schematic: ["cell"], pcb: ["layout", "board"], board: ["layout"],
   wire: ["connect", "wire"], join: ["connect"], port: ["pin"], terminal: ["pin"],
-  dark: ["theme"], colour: ["color"], color: ["colour"], shortcut: ["hotkey"], key: ["hotkey"], setting: ["preference"], option: ["preference"],
+  dark: ["theme"], colour: ["color"], color: ["colour"], shortcut: ["hotkey"], key: ["hotkey"], setting: ["preference"], option: ["preference"], grid: ["preference"], language: ["preference"], chinese: ["preference", "language"], 中文: ["preference", "language"], 简体中文: ["preference", "language"],
   sim: ["simulate"], simulation: ["simulate"], spice: ["simulate"], waveform: ["plot", "simulate"], graph: ["plot"], chart: ["plot"],
   bill: ["bom"], gerber: ["fab"], manufacture: ["fab"], buy: ["distributor"], buying: ["distributor"], price: ["distributor"], stock: ["distributor"],
   cheap: ["distributor"], cheaper: ["distributor"], cheapest: ["distributor"], cost: ["distributor"], supplier: ["distributor"], digikey: ["distributor"], mouser: ["distributor"],

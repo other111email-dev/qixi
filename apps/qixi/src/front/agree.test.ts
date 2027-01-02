@@ -36,7 +36,7 @@ beforeAll(async () => {
       await new Promise<void>((ok) => h.listen(0, "127.0.0.1", ok));
       let over = () => undefined as void;
       const ended = new Promise<void>((ok) => (over = ok)), stop = () => void (h.closeAllConnections(), h.close(() => over()));
-      return { port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => ({ work: false, waits: false }), leave: async () => undefined, carrier: undefined as never, stop, kill: stop, tell: async () => undefined } as KbProcess;
+      return { port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => ({ work: false, waits: false }), leave: async () => undefined, eraseTrash: async () => ({ erased: 0 }), carrier: undefined as never, stop, kill: stop, tell: async () => undefined } as KbProcess;
     },
   });
 });

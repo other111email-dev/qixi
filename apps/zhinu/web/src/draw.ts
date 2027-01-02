@@ -281,6 +281,25 @@ export function objectBoxes(scene: Scene): Map<string, { min: { x: number; y: nu
 
 type Box = { min: { x: number; y: number }; max: { x: number; y: number } };
 
+/** What the live layer hides when one text of a part is dragged (D0584): that text alone, not its part. */
+export const fieldKey = (id: string, field: string) => `${id}#${field}`;
+
+/** The texts of the sheet's own parts (`field`) and its net labels, each with its box (sheet mm), for picking one up (D0584). */
+export function textBoxes(scene: Scene): { id: string; kind: "symbol" | "label"; field?: string; size: number; box: Box }[] {
+  const out: ReturnType<typeof textBoxes> = [];
+  for (const p of scene.prims) {
+    if (p.t !== "text" || !p.ref || p.inner || !(p.ref.field || p.ref.kind === "label")) continue;
+    // Along the text and up from it (a part's text is drawn centred on its point; a label's runs from its own).
+    const w = textWidth(p.text, p.size), h = p.size * 1.2;
+    const a = p.h === "left" ? 0 : p.h === "right" ? -w : -w / 2, u = p.v === "bottom" ? 0 : p.v === "top" ? -h : -h / 2;
+    const box = p.angle === 90
+      ? { min: { x: p.at.x - u - h, y: p.at.y - a - w }, max: { x: p.at.x - u, y: p.at.y - a } }
+      : { min: { x: p.at.x + a, y: p.at.y - u - h }, max: { x: p.at.x + a + w, y: p.at.y - u } };
+    out.push({ id: p.ref.id, kind: p.ref.field ? "symbol" : "label", ...(p.ref.field ? { field: p.ref.field } : {}), size: p.size, box });
+  }
+  return out;
+}
+
 /**
  * What a sheet draws, as boxes (sheet mm), so the companion stands beside the
  * drawing rather than on it (D0147): one box per part (its body and pins), one per text,

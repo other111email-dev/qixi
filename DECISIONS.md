@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 177 records.
+Cited in code as Q0001. 179 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -272,6 +272,7 @@ Cited in code as Q0001. 177 records.
 - **Q0530** The microphone also sees what one points at — proposed
 - **Q0540** Somebody new is asked which AI they use, then shown round — proposed
 - **Q0550** A message is held, answered with a quote and reacted to, as in Signal — proposed
+- **Q0560** The interface in Simplified Chinese: the build wraps the English, a dictionary comes only to pages in Chinese — proposed
 - **Q0570** One's own agents may call each other in shared rooms once their person says so, up to a limit; Codex and Antigravity on one's computer answer there with words alone — proposed
 - **Q0571** Antigravity on one's computer is turned on and off in Your account after one yes on that computer; an AI is available or says what to do, and Update Connect is one button — proposed
 - **Q0572** Each person says who may call their agents, where these use tools and how long they go on without them; simple choices, or a list of rules — proposed
@@ -285,10 +286,11 @@ Cited in code as Q0001. 177 records.
 - **Q0583** The datasheet view aims to hold every fact of the maker's datasheet, and lists each page, table and figure as taken or not taken, with why — accepted
 - **Q0584** People on one cell see each other's pointers in every drawing and 3D window, on the same spot of the thing itself — proposed
 - **Q0590** What is deleted in a private knowledge base on a server is erased after 30 days; the privacy page and the rules are short, from 13 on, agreed to once at the first sign-in, and Setup and GitHub say "at your own risk" — proposed
+- **Q0591** Drawings, what was pointed at, and pictures reach one's own agent with the words — proposed
 
 ### Zhinü (schematic editor)
 
-Cited in code as D0001 (or Zhinü D0001). 491 records.
+Cited in code as D0001 (or Zhinü D0001). 495 records.
 
 - **D0001** Record design decisions in the repo — accepted
 - **D0002** Build our own schematic editor; use KiCad for PCB layout — accepted
@@ -781,6 +783,10 @@ Cited in code as D0001 (or Zhinü D0001). 491 records.
 - **D0555** A phone's schematic menu says each thing once; Undo | Redo is one button in halves — proposed
 - **D0556** A library part can carry its maker's pads, and the design keeps them — proposed
 - **D0557** A placed library part's order number follows its value and package — proposed
+- **D0584** A part's texts move on their own, stand close, and a rail's name keeps clear — proposed
+- **D0585** Swapping a placed part keeps its value, takes every unit and leaves wires straight — proposed
+- **D0586** Highlight net: a button that lights a whole net and joins its pieces with curved lines — proposed
+- **D0587** A run opens by its names, and only the signals shown are sent — proposed
 
 ### Niulang (mechanical CAD)
 

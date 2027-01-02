@@ -7,6 +7,7 @@
  * it was (App.tsx before batch 10), so Zhinü looks the same; each tool fills the slots from its manifest.
  * On a phone or a tablet there is no top bar: the same things are at the bottom (PhoneFoot.tsx, Qixi Q0126).
  */
+import { said } from "@zhinu/core/words";
 import { useLineSays } from "../reconnect.ts";
 import { closeLostWords, useLostWords, useNotSaved } from "../settings/not-saved.ts";
 import type { IDockviewPanel } from "dockview-react";
@@ -196,7 +197,7 @@ function WideBar(p: ShellBarProps) {
       ) : (
         <span className={`conn conn-${p.conn.mode}`} title={p.conn.title}>{p.conn.mode === "live" && <i className="conn-dot" aria-hidden />}{p.conn.label}</span>
       )}
-      {p.status ? <span className="status">{p.status}</span> : null}
+      {p.status ? <span className="status">{said(p.status)}</span> : null}
       </div>
     </header>
   );

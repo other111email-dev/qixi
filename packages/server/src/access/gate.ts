@@ -32,6 +32,7 @@ import { ASK_DAYS } from "./asks.ts";
 import { addressOf, BeforeSignIn } from "./before-sign-in.ts";
 import { connectPage, CONNECT_PAGE, CONNECT_PATH } from "./connect-page.ts";
 import { fromLoopback, isLocal, localHost, localOrigin, proxied, sameOrigin } from "./local.ts";
+import { answerFor, pageFor } from "./chinese.ts";
 import { afterServicePage, appLeavesPage, INSTALL_FILES, pagePolicy, signInPage, wordsPage } from "./page.ts";
 import { PRIVACY_PATH, privacyPage } from "./privacy.ts";
 import { deleteAccountPage, leavingPage } from "./delete-page.ts";
@@ -243,6 +244,8 @@ export class Gate {
   onlyLooks: (id: string) => boolean = () => false;
   /** Whether they own the knowledge base this process serves (`Standing.keeps`). */
   keeps: (id: string) => boolean = () => false;
+  /** This knowledge base is one person's own, and nobody else can ever be in it (Q0590). Only a front knows that; anywhere else: no. */
+  isPrivate: () => boolean = () => false;
 
   standing(a: Access): Standing | undefined {
     if (a.via !== "device" && a.via !== "key") return { level: "owner" };
@@ -822,12 +825,12 @@ export class Gate {
   }
   private json(res: ServerResponse, status: number, body: unknown, more: Record<string, string | string[]> = {}) {
     this.head(res, status, "application/json", more);
-    res.end(JSON.stringify(body));
+    res.end(JSON.stringify(answerFor(res.req, body)));
   }
   private html(res: ServerResponse, status: number, page: (nonce: string) => string, more: Record<string, string | string[]> = {}) {
     const nonce = randomBytes(16).toString("base64");
     this.head(res, status, "text/html; charset=utf-8", { "content-security-policy": pagePolicy(nonce), "referrer-policy": "no-referrer", ...more });
-    res.end(page(nonce));
+    res.end(pageFor(res.req, page(nonce)));
   }
   private page(res: ServerResponse, status: number, form: boolean, leaving?: string) {
     this.html(res, status, (nonce) => signInPage({ nonce, form, ...(leaving ? { leaving } : {}), services: this.services(), asking: this.store.asking(), anyone: !!this.store.anyone(), ...(this.rulesLater ? { rulesLater: true as const } : {}) }));

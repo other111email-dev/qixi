@@ -216,14 +216,14 @@ export function opResult(plot: RawPlot, netlist: Pick<SpiceNetlist, "nodes" | "e
 }
 
 /** The x vector and node-voltage traces of a sweep, transient or AC plot (AC: magnitude dB and phase). */
-export function plotsFrom(plot: RawPlot, netlist: Pick<SpiceNetlist, "nodes" | "elements">, title: string, opts: { saveAll?: boolean } = {}): PlotData[] {
+export function plotsFrom(plot: RawPlot, netlist: Pick<SpiceNetlist, "nodes" | "elements">, title: string, opts: { saveAll?: boolean; /** Points per trace, default MAX_POINTS. */ max?: number } = {}): PlotData[] {
   const nets = nodeNets(netlist);
   const [xv, ...rest] = plot.vectors;
   if (!xv) return [];
   const isAc = plot.complex;
   const xName = /^time$/i.test(xv.name) ? "time" : /^frequency$/i.test(xv.name) ? "frequency" : xv.name.replace(/^v\((.+)\)$/, "$1").replace(/-sweep$/, "");
   const xUnit = xName === "time" ? "s" : xName === "frequency" ? "Hz" : /^i/i.test(xName) ? "A" : "V";
-  const idx = thin(xv.real.map((_, i) => i));
+  const idx = thin(xv.real.map((_, i) => i), opts.max);
   const x = idx.map((i) => xv.real[i]!);
   const byName = new Map(netlist.elements.map((e) => [e.name.toLowerCase(), e]));
   const speeds = new Map(netlist.elements.flatMap((e) => (e.motor ? e.pins : []).filter((p) => p.port === MOTOR_SPEED).map((p) => [p.node.toLowerCase(), e.ref] as const)));
@@ -231,7 +231,9 @@ export function plotsFrom(plot: RawPlot, netlist: Pick<SpiceNetlist, "nodes" | "
   const ph: PlotTrace[] = [];
   for (const raw of rest) {
     // AC: a node with no AC signal at all (a DC rail) is -∞ dB: no points to draw (NaN, null in JSON), rather than -6000 dB that spoils the scale.
-    const silent = isAc && raw.real.every((r, i) => r === 0 && !raw.imag?.[i]);
+    // A signal whose values weren't read (raw-columns.ts) hands its own empty list on.
+    const unread = !raw.real.length;
+    const silent = isAc && !unread && raw.real.every((r, i) => r === 0 && !raw.imag?.[i]);
     // A device's internal node inside a sub-circuit, as ngspice names it: "n.xy1.n1#m1" (OSDI device N1 of XY1, node m1) → "xy1.n1#m1" (D0132).
     const v = { ...raw, name: raw.name.replace(/^v\([a-z]\.(x[^.()]*)\.([^()#]*#.*)\)$/i, "v($1.$2)") };
     const vm = v.name.match(/^v\((.+)\)$/);
@@ -266,9 +268,9 @@ export function plotsFrom(plot: RawPlot, netlist: Pick<SpiceNetlist, "nodes" | "
       } else continue;
     }
     if (isAc) {
-      mag.push({ name: `${name} dB`, unit: "dB", y: idx.map((i) => (silent ? NaN : magDb(v.real[i]!, v.imag![i]!))) });
-      ph.push({ name: `${name} phase`, unit: "°", y: idx.map((i) => (silent ? NaN : phaseDeg(v.real[i]!, v.imag![i]!))) });
-    } else mag.push({ name, unit, y: idx.map((i) => v.real[i]!) });
+      mag.push({ name: `${name} dB`, unit: "dB", y: unread ? raw.real : idx.map((i) => (silent ? NaN : magDb(v.real[i]!, v.imag![i]!))) });
+      ph.push({ name: `${name} phase`, unit: "°", y: unread ? raw.real : idx.map((i) => (silent ? NaN : phaseDeg(v.real[i]!, v.imag![i]!))) });
+    } else mag.push({ name, unit, y: unread ? raw.real : idx.map((i) => v.real[i]!) });
   }
   if (!mag.length) return [];
   // Voltages first, then currents.

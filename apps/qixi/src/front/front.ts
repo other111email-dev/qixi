@@ -25,6 +25,7 @@ import type { Duplex } from "node:stream";
 import { CONNECT_PATHS, CONNECT_VERSION, kbOfPath, type NextReply, ROOM_WATCH_HEAD, ROOM_WATCH_SAYS } from "@zhinu/core";
 import { refuse } from "@zhinu/server/connect-offer";
 import { Gate } from "@zhinu/server/gate";
+import { pageFor } from "@zhinu/server/chinese";
 import { pagesPolicy, nowherePage, pagePolicy, wordsPage } from "@zhinu/server/page";
 import { FRONT_KEY_HEADER, FRONT_WHO_HEADER, type KbMember, type PeopleHere, peopleHere } from "@zhinu/server/behind-front";
 import { folderBytes } from "@zhinu/server/limits";
@@ -41,6 +42,7 @@ import { ACCESS_PATH, askAccess } from "./access-api.ts";
 import { KbApi, KBS_PATH, NOT_HERE, setMostThrough } from "./kb-api.ts";
 import { carrying } from "./carry.ts";
 import { leavings } from "./leaving.ts";
+import { isPrivate, trashDays } from "./trash-days.ts";
 import { type Found, type KbEntry, type KbList, lastUsed, SHARED } from "./kbs.ts";
 import { KbAway, Processes, type Start } from "./processes.ts";
 import type { KbProcess } from "./spawn.ts";
@@ -59,6 +61,8 @@ export interface FrontOptions {
   dist: { zhinu: string; niulang: string };
   sleepMs: number;
   max: number;
+  /** The clock for what is erased by time (tests: their own). */
+  now?: () => number;
   /** How often it looks for ones to put to sleep, and asks again who belongs where (tests: shorter). */
   lookMs?: number;
   log?: (line: string) => void;
@@ -370,7 +374,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
   const nowhere = (res: ServerResponse, person: string) => {
     const nonce = randomBytes(16).toString("base64");
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": pagePolicy(nonce), "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", ...MARKS });
-    res.end(nowherePage({ nonce, person, ask: KBS_PATH }));
+    res.end(pageFor(res.req, nowherePage({ nonce, person, ask: KBS_PATH })));
   };
   const notHere = (res: ServerResponse) => {
     // Always the same bytes, whether it is there or not; nothing on the page is anybody's words, so nothing hangs on this one being a secret.
@@ -587,9 +591,21 @@ export async function startFront(o: FrontOptions): Promise<Front> {
       for (const d of [kb.folder, kb.config]) rmSync(d, { recursive: true, force: true });
     },
   });
+  /** What was deleted 30 days ago in somebody's private one (Q0590, trash-days.ts). */
+  const erase = trashDays({
+    kbs, dir: gate.store.dir, log, ...(o.now ? { now: o.now } : {}),
+    async erase(kb, now) {
+      const l = await awake(kb);
+      try {
+        return await l.running.eraseTrash(now);
+      } finally {
+        l.done();
+      }
+    },
+  });
   /** One at a time: with a process to start it takes longer than from one look to the next. */
   // Not begun before `forgetting` is there: taking somebody off the list calls `look`, and so this, in the middle of it.
-  const forget = () => (forgetting ??= Promise.resolve().then(leave).then(forgetNow).finally(() => (forgetting = undefined)));
+  const forget = () => (forgetting ??= Promise.resolve().then(leave).then(forgetNow).then(erase).finally(() => (forgetting = undefined)));
   const forgetNow = async () => {
     try {
       const gone = gate.store.removed(), upTo = `${gone.length} ${gone.at(-1)?.id}`, there = [...kbs.list(), ...kbs.deleted()];
@@ -659,7 +675,7 @@ export async function startFront(o: FrontOptions): Promise<Front> {
 
 /** All that a process hears of the server's people. */
 export const peopleIn = (gate: Gate, kb: KbEntry, members: readonly KbMember[]): PeopleHere =>
-  peopleHere(gate.store, members, { safety: gate.safety, was: (id) => !!kb.people?.some((p) => p.id === id), ...(kb.id === SHARED ? { server: { asking: gate.waiting() } } : {}) });
+  peopleHere(gate.store, members, { safety: gate.safety, private: isPrivate(kb) && !kb.paused, was: (id) => !!kb.people?.some((p) => p.id === id), ...(kb.id === SHARED ? { server: { asking: gate.waiting() } } : {}) });
 
 /** The knowledge base of the page of this server that led here, if one did. */
 function cameFrom(req: IncomingMessage, origin: string): string | undefined {

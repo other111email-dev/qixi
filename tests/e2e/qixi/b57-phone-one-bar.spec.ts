@@ -92,7 +92,7 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
     // One list, and the one seen is marked: nothing to close, and nothing "at the side" (Q0280).
     expect(await windows.getByRole("heading").allTextContents()).toEqual(["Which chat", "Windows", "Qixi"]);
     await expect(windows.getByRole("button", { name: /^Close|^New / })).toHaveCount(0);
-    expect(await windows.locator('[aria-pressed="true"]').allTextContents()).toEqual([app === "zhinu" ? "Schematic" : "3D", "Auto"]);
+    expect(await windows.locator('[aria-pressed="true"]').allTextContents()).toEqual([app === "zhinu" ? "Schematic" : "3D", "Auto", "Auto"]); // the theme's, and the language's (Q0560)
     await fits(p);
     await shot("windows");
     const rows = await menu(p, "Tools");
@@ -670,7 +670,7 @@ test("one window at a time: the one before is found again as it was left, also w
   await expect(p.locator(".dock .viewer, .dock input").filter({ visible: true })).toHaveCount(0);
   await expect(tools(p).getByRole("button", { name: /^Tools:/ })).toHaveCount(0);
   const marked = (await menu(p, "Windows")).locator('[aria-pressed="true"]');
-  expect(await marked.allTextContents()).toEqual(["Chat", "Auto"]);
+  expect(await marked.allTextContents()).toEqual(["Chat", "Auto", "Auto"]);
   await p.goBack();
   await name("Simul");
   await p.goBack();

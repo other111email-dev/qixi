@@ -13,7 +13,8 @@
  *   measurements are a Measurements group at the bottom.
  * - **Import…** adds a source (a run, a file of the cell or another, or one
  *   from this computer). Importing reads names only; a signal's data is read
- *   when it's ticked (plotHeader / plotColumns, cached per file stamp). The
+ *   when it's ticked (plotHeader / plotColumns, cached per file stamp; a
+ *   simulation run's from the server, D0587: run-file.ts). The
  *   first import of an empty window becomes the window's own, ticked as Open
  *   did. A source's right-click: time offset, line up its first edge, remove.
  * - **Each strip its own zoom and pan** (x and y). Fit (F) fits the strip under
@@ -29,9 +30,10 @@
  * (view.plot, sim.run.plotView). Files too big to send whole go to BigPlotView.
  */
 import { touchPlot } from "./plot-touch.ts";
+import { said } from "@zhinu/core/words";
 import { useGone } from "@qixi/workbench/reconnect";
 import { isSharedInstrument, type LabSharedFrame,
-  alignPlot, applyPlotOps, looksDigital, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotFromRaw, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, spiceNodeName, tickLabels, traceKind, unsavedCount, traceAt, firstView, zoomRange,
+  alignPlot, applyPlotOps, looksDigital, sayDigital, nextPart, viewSamples, PLOT_WHOLE_POINTS, type ViewPart, type XRange, axisKey, computedIdOf, computedKey, isComputedKey, pickSignals, unkept, type ComputeAnswer, type ComputedTrace, checkPlotView, differenceName, differenceTrace, filterSignalTree, firstCrossing, fitRange, fitValues, gestureAxes, niceTicks, panRange, parsePlot, plotColumns, plotHeader, plotJudge, plotOpenWhy, plotToCsv, plotViewPathFor, PLOT_LOCK_DEFAULTS, resolvePlotMouse, runsOf, shownSignals, siFormat, signalSource, signalsUnder, signalTree, sourceSignal, tickLabels, traceKind, unsavedCount, traceAt, firstView, zoomRange,
   flatOfTrace, fromTraceName, netAnchor, netNameOf, pathOfTrace, signalHoverText, withAnchors, type SignalContext,
   badgeOf, cellDirOfPath, kbPathOf, kbRefOf, plotFileWhat, type PlotNames, type PlotWindowInfo, signalPath,
   type BigPlotInfo, type Join, type Marker, type PlotData, type PlotGesture, type PlotGestureAction, type PlotLock, type PlotMeasurement, type PlotOp, type PlotPoint, type PlotSource, type PlotSourceKind, type PlotTrace, type PlotView, type SignalNode, type SimRun, type TickNotation, type TraceKind, type TraceStyle, kbAddress } from "@zhinu/core";
@@ -52,6 +54,7 @@ import { openedByPerson, trackOpenGestures } from "./plot-gestures.ts";
 import { drawCut } from "./plot-cut.ts";
 import { type StripZoom, zoomFromView } from "./plot-zoom-merge.ts";
 import { askInChat } from "../ask-about.tsx";
+import { openRunFile, RUN_PIECES, type RunFile, runOfBytes } from "./run-file.ts";
 import { fileIdOf, openTab, type OpenTab, readBytes, readText } from "./tabs.ts";
 
 /** Lab's code, for a scope somebody shares (Qixi Q0116): it comes when such a trace is opened. */
@@ -75,6 +78,11 @@ const MARKER_GLYPH: Record<Marker, string> = { dot: "●", cross: "×", plus: "+
 const DASH_GLYPH: Record<string, string> = { solid: "—", dash: "┄", dot: "┈", dashdot: "-·-" };
 /** How near (CSS px) a click, a measure or the hover bubble finds a point. */
 const NEAR = 24;
+/**
+ * How many numbers a computed trace may send, x counted: they go as text, up to 25 letters each, and the server closes
+ * the connection over 32 MB.
+ */
+const COMPUTE_MAX = 1_200_000;
 
 /** The plot tab used last: agents' view.plot without a title goes there. */
 let lastActive = "";
@@ -101,6 +109,108 @@ interface SourceData {
   text?: string;
   /** Parsed columns, by trace name (with their x). */
   columns: Map<string, PlotTrace & { x: number[] }>;
+  /** A simulation run (D0587): its signals come from the server as they are shown. `columnsOf` asks for them. */
+  run?: RunFile;
+  /** Signals asked for and not here yet, and those that couldn't be read, with why. */
+  coming?: Map<string, Promise<void>>;
+  failed?: Map<string, string>;
+  /** Of a long run: which part of it each signal was asked for in full, every signal read whole (to compute with), and how often anything came. */
+  parts?: Map<string, ViewPart>;
+  whole?: { x: number[]; traces: Map<string, PlotTrace> };
+  wholeComing?: Promise<void>;
+  times?: number;
+}
+
+/** The open Plot windows, told when a run's signals have come (two windows may show one run). */
+const waiting = new Set<() => void>();
+const came = () => waiting.forEach((f) => f());
+
+function runSource(key: string, run: RunFile): SourceData {
+  const { full: _full, ...sd } = fullSource(key, run.plot);
+  return { ...sd, rows: run.long ?? sd.rows, run, coming: new Map(), failed: new Map(), parts: new Map(), times: 0 };
+}
+
+// A chart is made anew when more of a signal comes, and a drag in it would be lost: that waits until the button is up.
+let pressed = false;
+const whenUp: (() => void)[] = [];
+/** From the lowest to the highest x. */
+function endsOf(x: number[]): XRange {
+  let lo = Infinity, hi = -Infinity;
+  for (const v of x) (v < lo && (lo = v), v > hi && (hi = v));
+  return [lo, hi];
+}
+const up = () => ((pressed = false), whenUp.splice(0).forEach((f) => f()));
+const watched = new WeakSet<Window>();
+/** A Plot popped out has a window of its own. */
+function watchPress(w: Window) {
+  if (watched.has(w)) return;
+  watched.add(w);
+  w.addEventListener("pointerdown", () => (pressed = true), true);
+  // After the chart's own handlers.
+  for (const e of ["pointerup", "pointercancel", "blur"]) w.addEventListener(e, () => setTimeout(up), true);
+}
+
+/** More of signals already shown, for the part of a long run that a strip shows now (`want`, in the run's own x). */
+function closer(sd: SourceData, name: string, want: XRange) {
+  const { run, parts } = sd;
+  if (!run?.long || !parts || !sd.columns.has(name)) return;
+  const x = run.plot.x.values, range = nextPart(want, endsOf(sd.columns.get(name)!.x), parts.get(name) ?? {}, !!sd.x.log);
+  if (!range) return;
+  parts.set(name, { range });
+  run.load([name], (traces) => {
+    const take = () => {
+      for (const { all, ...t } of traces) {
+        if (parts.get(t.name)?.range !== range) continue; // zoomed on since
+        parts.set(t.name, { range, ...(all ? { all } : {}) });
+        sd.columns.set(t.name, { ...t, x: t.x ?? x });
+      }
+      sd.times!++;
+      came();
+    };
+    if (pressed) whenUp.push(take);
+    else take();
+  }, range).catch((e: Error) => toast(e.message));
+}
+
+/** A run's signals with every sample, for what computes with them; of a run that isn't long those are the ones shown. */
+async function wholeOf(sd: SourceData, names: string[]): Promise<void> {
+  if (!sd.run?.whole) return columnsOf(sd, names);
+  await sd.wholeComing?.catch(() => undefined); // one ask at a time: it may bring these
+  const need = names.filter((n) => !sd.whole?.traces.has(n));
+  if (sd.whole && !need.length) return;
+  await (sd.wholeComing = readWhole(sd, need).finally(() => delete sd.wholeComing));
+}
+async function readWhole(sd: SourceData, need: string[]) {
+  const got = await sd.run!.whole!(need), whole = (sd.whole ??= { x: got.x, traces: new Map() });
+  for (const t of got.traces) whole.traces.set(t.name, t.x === got.x ? { ...t, x: whole.x } : t);
+  const gone = need.find((n) => !whole.traces.has(n));
+  if (gone) throw new Error(`${gone} isn't in the file`);
+  came();
+}
+const wholeNow = (sd: SourceData | undefined, name: string) => (sd?.run?.whole ? sd.whole?.traces.get(name) : sd?.columns.get(name));
+
+/** Have a source read these signals, unless it did, is doing so, or couldn't; done when they are all there or not to be had. */
+async function columnsOf(sd: SourceData, names: string[]): Promise<void> {
+  const { run, coming, failed } = sd;
+  if (!run || !coming || !failed) return;
+  const has = new Set(sd.traces.map((t) => t.name));
+  const ask = [...new Set(names)].filter((n) => has.has(n) && !sd.columns.has(n) && !coming.has(n) && !failed.has(n));
+  if (ask.length) {
+    const all = run.load(ask, (traces) => {
+      for (const { all, ...t } of traces) {
+        sd.columns.set(t.name, { ...t, x: t.x ?? run.plot.x.values });
+        sd.parts?.set(t.name, all ? { all } : {});
+        coming.delete(t.name);
+      }
+      if (run.long) sd.times!++;
+      came();
+    }).then(() => "it isn't in the file", (e: Error) => e.message).then((why) => {
+      for (const n of ask) if (coming.delete(n)) failed.set(n, why);
+      came();
+    });
+    for (const n of ask) coming.set(n, all);
+  }
+  await Promise.all(names.map((n) => coming.get(n)));
 }
 
 /** Parsed sources by `${ref}#${plot}|${stamp}`: a file that changes on disk (a new stamp) is read again (D0501). */
@@ -131,32 +241,6 @@ function columnOf(sd: SourceData, trace: string): (PlotTrace & { x: number[] }) 
   }
   if (t) sd.columns.set(trace, t);
   return t;
-}
-
-/**
- * A raw file's plot, named by its own run folder (D0505, f5): the deck beside it and its run's record (run.json, read
- * through M's paths), never the open cell. `names` is what `plot.names` said of the file (its cell's nets).
- */
-async function rawPlotOf(client: Parameters<typeof readText>[0], fileId: string, names: PlotNames | undefined, plotIndex: number | undefined, title: string | undefined): Promise<{ plot: PlotData }> {
-  const dir = fileId.replace(/[^/:]*$/, "");
-  const deck = await readText(client, `${dir}deck.cir`).catch(() => undefined);
-  const nodes = names?.run?.nodes ?? Object.fromEntries((names?.nets ?? []).map((n) => [n, spiceNodeName(n)]));
-  // A run's digital nodes (D0510): ngspice's eprvcd output beside out.raw, as digital traces of the transient.
-  const vcd = /(^|[/:])out\.raw$/i.test(fileId) ? await readText(client, `${dir}digital.vcd`).catch(() => undefined) : undefined;
-  const plots = plotFromRaw(await readBytes(client, fileId), { ...(deck ? { deck } : {}), nodes, ...(title ? { title } : {}), ...(vcd ? { vcd } : {}) });
-  let plot: PlotData;
-  if (plotIndex !== undefined) plot = plots[Math.min(plotIndex, plots.length - 1)]!;
-  else {
-    // Several results of one kind (a .step): side by side; of different kinds: the first (as main's raw reader did).
-    const first = plots[0]!;
-    const same = plots.filter((x) => x.x.name === first.x.name && x.title?.endsWith("(phase)") === first.title?.endsWith("(phase)"));
-    plot = same.length > 1 ? { ...first, traces: same.flatMap((x, i) => x.traces.map((tr) => ({ ...tr, name: `${tr.name} (${i + 1})`, x: x.x.values }))) } : first;
-  }
-  // A column the file has twice (ngspice writes a B source's current that way, f5) is kept once.
-  plot = { ...plot, traces: plot.traces.filter((t, i, all) => all.findIndex((x) => x.name === t.name) === i) };
-  // Only a save-all run has every signal; others grey what they didn't keep (run.json says which it was).
-  if (names?.run && !names.run.saveAll) delete plot.saved;
-  return { plot };
 }
 
 /** What the session says of a file's names (plot.names), cached per file id for this page. */
@@ -246,6 +330,14 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   const run = p.run ? z.project?.simulation?.runs[p.run] ?? runsOf(z.project ?? {}).find((r) => r.uuid.startsWith(p.run!)) : undefined;
   const runPlot = run?.plots[p.plot ?? 0];
   const [loaded, setLoaded] = useState<PlotData | undefined>(p.data);
+  // The window's own run (D0587): `loaded` has its names, this its signals' values as they come.
+  const [own, setOwn] = useState<{ of: PlotData; source: SourceData }>();
+  const [, setCame] = useState(0);
+  useEffect(() => {
+    const f = () => setCame((n) => n + 1);
+    waiting.add(f);
+    return () => void waiting.delete(f);
+  }, []);
   const [error, setError] = useState<string>();
   // Its file's stamp in the file list: a file written again (the same run re-read, a CSV saved) is read again (f4: live).
   const ownEntry = fileId ? z.files.find((x) => x.id === fileId) : undefined;
@@ -331,12 +423,9 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     setError(undefined);
     let live = true;
     (async () => {
-      if (client && /^(disk|folder):/.test(fileId)) {
-        // A server without big plots (older) reads it the small way; any other refusal ("budget full", "not a binary raw file") is shown.
-        const r = await client.call("plot.big.open", { fileId, ...(p.title ? { title: p.title } : {}) }).catch((e: Error) => {
-          if (/Unknown method/i.test(e.message)) return { small: true as const };
-          throw e;
-        });
+      const raw = /\.raw$/i.test(fileId), run = raw ? await openRunFile(client, fileId, { title: p.title, plot: p.plot }) : undefined;
+      if (client && (raw ? "big" in run! : /^(disk|folder):/.test(fileId))) {
+        const r = await client.call("plot.big.open", { fileId, ...(p.title ? { title: p.title } : {}), ...(raw ? { always: true } : {}) });
         if ("info" in r) {
           if (live) setBig(r.info);
           else void client.call("plot.big.close", { id: r.info.id }).catch(() => undefined);
@@ -346,7 +435,12 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       let plot: PlotData;
       const n = await namesOf(client, fileId, ownStamp);
       if (live) setNames(n);
-      if (/\.raw$/i.test(fileId)) plot = (await rawPlotOf(client, fileId, n, p.plot, p.title)).plot;
+      const source = run && "plot" in run ? runSource(fileId, run) : undefined;
+      if (source) {
+        plot = { ...source.run!.plot };
+        // Only a save-all run has every signal; others grey what they didn't keep (run.json says which it was).
+        if (n?.run && !n.run.saveAll) delete plot.saved;
+      }
       else plot = parseOrSayWhy(await readText(client, fileId), fileId.split(/[/:]/).pop()!);
       // Its view, kept as its own file beside it.
       const w = writable(fileId);
@@ -358,7 +452,10 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
           // A broken view file: start from the default view.
         }
       }
-      if (live) setLoaded(plot);
+      if (!live) return;
+      setOwn(source && { of: plot, source });
+      setBig(undefined); // written again, shorter
+      setLoaded(plot);
     })().catch((e: Error) => live && setError(e.message));
     return () => {
       live = false;
@@ -439,13 +536,15 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         const ref = local ? s.ref : refOf(s.ref);
         if (!ref) throw new Error("kept as a file of the cell that was open (before D0505): open it again with Open…");
         if (s.kind === "raw") {
-          if (local) return fullSource(key, plotFromRaw(local.bytes, { title: local.name })[s.plot ?? 0]!);
-          return fullSource(key, (await rawPlotOf(client, ref, await namesOf(client, ref), s.plot, s.label)).plot);
+          const run = local ? await runOfBytes(local.bytes, { title: local.name, plot: s.plot }) : await openRunFile(client, ref, { title: s.label, plot: s.plot, beside: true });
+          if ("plot" in run) return runSource(key, run);
         }
         return textSource(key, local ? new TextDecoder().decode(local.bytes) : await readText(client, ref));
       })().then(
         (sd) => {
-          sourceCache.set(key, sd);
+          // A long run has in it what one window is zoomed to: each window has its own (the server keeps the values).
+          // And one the file list doesn't have has no stamp to tell that it was written again.
+          if (!sd.run?.long && !(sd.run && key.endsWith("|"))) sourceCache.set(key, sd);
           if (live) setSrcData((d) => ({ ...d, [s.id]: sd }));
         },
         (e: Error) => live && setSrcData((d) => ({ ...d, [s.id]: { key, error: e.message } })),
@@ -474,50 +573,113 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   // The shown signals of sources, with their data (read now if not yet): only these are parsed (D0501).
   const shownList = view ? shownSignals(view) : [];
   const srcShown = shownList.filter((n) => signalSource(view ?? {}, n).source);
-  const srcKey = `${srcShown.join("\n")}|${sources.map((s) => `${s.id}:${s.offset ?? 0}:${srcData[s.id]?.key ?? ""}`).join(",")}`;
+  const ownRun = own && own.of === stable ? own.source : undefined;
+  /** What a run has to read for the window: its shown signals. Called at every render; it asks for each once. */
+  const shownOf = (sd: SourceData) => (sd === ownRun ? shownList.filter((n) => !signalSource(view ?? {}, n).source) : srcShown.flatMap((n) => {
+    const { source, trace } = signalSource(view ?? {}, n);
+    return source && loadedSource(source.id) === sd ? [trace] : [];
+  }));
+  const runs = [...new Set([ownRun, ...sources.map((s) => loadedSource(s.id))])].filter((sd) => !!sd?.run) as SourceData[];
+  const reading = runs.map((sd) => shownOf(sd).join("\n")).join("\n\n");
+  useEffect(() => {
+    for (const sd of runs) {
+      const names = shownOf(sd);
+      // One that couldn't be read is tried again when it is ticked again.
+      for (const n of sd.failed!.keys()) if (!names.includes(n)) sd.failed!.delete(n);
+      void columnsOf(sd, names);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reading, ownRun, srcData]);
+  /** A shown signal that isn't drawn yet: being read, or why it can't be. */
+  const stateOf = (name: string): { reading: true } | { error: string } | undefined => {
+    const { source, trace } = signalSource(view ?? {}, name), sd = source ? loadedSource(source.id) : ownRun;
+    const error = sd?.failed?.get(trace);
+    return error ? { error } : sd?.run && !sd.columns.has(trace) && sd.traces.some((t) => t.name === trace) ? { reading: true } : undefined;
+  };
+  const ownShown = ownRun ? shownOf(ownRun) : [];
+  const srcKey = `${srcShown.join("\n")}|${sources.map((s) => `${s.id}:${s.offset ?? 0}:${srcData[s.id]?.key ?? ""}`).join(",")}|${srcShown.filter((n) => stateOf(n)).join("\n")}|${sources.map((s) => loadedSource(s.id)?.times ?? 0).join()}`;
   const srcTraces = useMemo<PlotTrace[]>(() => {
     if (!view) return [];
-    const out: PlotTrace[] = [];
+    const out: PlotTrace[] = [], moved = new Map<number[], Map<number, number[]>>();
+    /** The signals of a run keep sharing one x. */
+    const shift = (x: number[], off: number) => {
+      const m = moved.get(x) ?? moved.set(x, new Map()).get(x)!;
+      return m.get(off) ?? m.set(off, x.map((v) => v + off)).get(off)!;
+    };
     for (const n of srcShown) {
       const { source, trace } = signalSource(view, n);
       const sd = source && loadedSource(source.id);
       const t = sd && columnOf(sd, trace);
       if (!t) continue;
       const off = source!.offset ?? 0;
-      out.push({ ...t, name: n, x: off ? t.x.map((v) => v + off) : t.x });
+      const x = off ? shift(t.x, off) : t.x;
+      if (off && sd.run?.long) sayDigital(x, t.y, looksDigital(t.x, t.y));
+      out.push({ ...t, name: n, x });
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [srcKey]);
   // ---------- Computed traces (D0503): Python on the window's signals, run again when the script or a source changes ----------
   const computedList = useMemo<ComputedTrace[]>(() => view?.computed ?? [], [view?.computed]);
-  const [results, setResults] = useState<Record<string, { key: string; answer?: ComputeAnswer }>>({});
+  const [results, setResults] = useState<Record<string, { key: string; answer?: ComputeAnswer; /** The x it was worked out on, when not the window's. */ x?: number[] }>>({});
   const asked = useRef(new Map<string, string>());
+  const comingKey = runs.map((sd) => [...(sd.run!.long ? sd.whole?.traces ?? new Map<string, PlotTrace>() : sd.columns).keys(), sd.whole ? "x" : "", "", ...sd.failed!.keys()].join("\n")).join("\n\n");
   const dataKey = `${sig}|${sources.map((s) => `${s.id}:${s.offset ?? 0}:${srcData[s.id]?.key ?? ""}`).join(",")}`;
   useEffect(() => {
     if (!client || !stable) return;
     for (const c of computedList) {
       const key = `${c.code}\n${dataKey}`;
       if (asked.current.get(c.id) === key) continue;
-      asked.current.set(c.id, key);
-      setResults((r) => ({ ...r, [c.id]: { key } }));
       // Only the signals the script names go to Python: the window's own, and each loaded source's (`<source>:<trace>`, its own name too).
       const own = stable.traces.map((t) => ({ name: t.name, ...(t.unit ? { unit: t.unit } : {}), t }));
       const imported = sources.flatMap((src) => (loadedSource(src.id)?.traces ?? []).map((t) => ({ name: sourceSignal(src.id, t.name), ...(t.unit ? { unit: t.unit } : {}), aliases: [t.name], src, trace: t.name })));
-      const signals = pickSignals(c.code, [...own, ...imported]).flatMap((n) => {
-        if ("t" in n) return [{ name: n.name, ...(n.unit ? { unit: n.unit } : {}), y: n.t.y, ...(n.t.x ? { x: n.t.x } : {}) }];
-        const col = columnOf(loadedSource(n.src.id)!, n.trace);
+      const picked = pickSignals(c.code, [...own, ...imported]);
+      // A run's signals are read first; this runs again when they have come.
+      const need = new Map<SourceData, string[]>();
+      for (const n of picked) {
+        const sd = "t" in n ? ownRun : loadedSource(n.src.id), name = "t" in n ? n.name : n.trace;
+        if (sd?.run) need.set(sd, [...(need.get(sd) ?? []), name]);
+      }
+      // A long run's own x is needed whole too: it is what the script works on.
+      if (ownRun?.run?.long && !need.has(ownRun)) need.set(ownRun, []);
+      const tooMuch = (n: number) => `It reads ${n.toLocaleString("en")} numbers (at most ${COMPUTE_MAX.toLocaleString("en")}): name the signals it needs, V("OUT"), instead of reading them all${picked.length < 4 ? ", or simulate a shorter time" : ""}`;
+      // A signal of another run takes its x along.
+      const values = [...need].reduce((n, [sd, names]) => n + sd.rows * (sd === ownRun ? names.length + 1 : 2 * names.length), 0);
+      const why = values > COMPUTE_MAX ? tooMuch(values) : [...need].flatMap(([sd, names]) => names.flatMap((n) => sd.failed!.get(n) ?? []))[0];
+      if (!why && [...need].some(([sd, names]) => (sd.run!.long && !sd.whole) || names.some((n) => !wholeNow(sd, n)))) {
+        for (const [sd, names] of need) wholeOf(sd, names).catch((e: Error) => {
+          asked.current.set(c.id, key);
+          setResults((r) => ({ ...r, [c.id]: { key, answer: { ok: false, error: e.message } as ComputeAnswer } }));
+        });
+        setResults((r) => (r[c.id] ? { ...r, [c.id]: { key } } : r));
+        continue;
+      }
+      asked.current.set(c.id, key);
+      setResults((r) => ({ ...r, [c.id]: { key, ...(why ? { answer: { ok: false, error: why } as ComputeAnswer } : {}) } }));
+      if (why) continue;
+      const ax = ownRun?.run?.long ? ownRun.whole!.x : stable.x.values;
+      const signals = picked.flatMap((n) => {
+        if ("t" in n) {
+          const t = wholeNow(ownRun, n.name) ?? n.t;
+          return [{ name: n.name, ...(n.unit ? { unit: n.unit } : {}), y: t.y, ...(t.x && t.x !== ax ? { x: t.x } : {}) }];
+        }
+        const sd = loadedSource(n.src.id)!, col = sd.run?.long ? sd.whole!.traces.get(n.trace) : columnOf(sd, n.trace);
         if (!col) return [];
         const off = n.src.offset ?? 0;
-        return [{ name: n.name, ...(n.unit ? { unit: n.unit } : {}), aliases: n.aliases, y: col.y, x: off ? col.x.map((v) => v + off) : col.x }];
+        return [{ name: n.name, ...(n.unit ? { unit: n.unit } : {}), aliases: n.aliases, y: col.y, x: off ? col.x!.map((v) => v + off) : col.x! }];
       });
+      const sent = ax.length + signals.reduce((n, t) => n + t.y.length + (t.x?.length ?? 0), 0);
+      if (sent > COMPUTE_MAX) {
+        setResults((r) => ({ ...r, [c.id]: { key, answer: { ok: false, error: tooMuch(sent) } as ComputeAnswer } }));
+        continue;
+      }
       client
-        .call("python.evaluate", { code: c.code, data: { x: stable.x.values, xName: stable.x.name, ...(stable.x.unit ? { xUnit: stable.x.unit } : {}), signals }, why: `computed trace ${c.name}` })
+        .call("python.evaluate", { code: c.code, data: { x: ax, xName: stable.x.name, ...(stable.x.unit ? { xUnit: stable.x.unit } : {}), signals }, why: `computed trace ${c.name}` })
         .then((a) => a, (e: Error) => ({ ok: false, error: e.message }) as ComputeAnswer)
-        .then((answer) => setResults((r) => (asked.current.get(c.id) === key ? { ...r, [c.id]: { key, answer } } : r)));
+        .then((answer) => setResults((r) => (asked.current.get(c.id) === key ? { ...r, [c.id]: { key, answer, ...(ax === stable.x.values ? {} : { x: ax }) } } : r)));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [client, computedList, dataKey]);
+  }, [client, computedList, dataKey, comingKey]);
   // Python starts ahead of time while a Plot window is open (a warm worker; Pyodide preloads when it's the one that runs).
   useEffect(() => {
     if (client && stable) void client.call("python.warm", {}).catch(() => undefined);
@@ -530,24 +692,50 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       const a = results[c.id]?.answer;
       if (!a?.ok) continue;
       const base = { name: computedKey(c.id), ...(c.unit ? { unit: c.unit } : {}), kind: "function" as const };
-      if (a.kind === "wave" && a.y) out.push({ ...base, y: a.y.map((v) => v ?? NaN) });
+      if (a.kind === "wave" && a.y) out.push({ ...base, ...(results[c.id]!.x ? { x: results[c.id]!.x! } : {}), y: a.y.map((v) => v ?? NaN) });
       else if (a.kind === "xy" && a.x && a.y) out.push({ ...base, x: a.x.map((v) => v ?? NaN), y: a.y.map((v) => v ?? NaN) });
       else if (a.kind === "scalar" && typeof a.value === "number" && stable.x.values.length) out.push({ ...base, x: [stable.x.values[0]!, stable.x.values[stable.x.values.length - 1]!], y: [a.value, a.value] });
     }
     return out;
   }, [computedList, results, stable]);
   const [card, setCard] = useState<string>();
-  const data = useMemo<PlotData | undefined>(() => (stable ? { ...stable, view: undefined, traces: [...stable.traces, ...extra, ...srcTraces, ...computedTraces] } : undefined), [stable, extra, srcTraces, computedTraces]);
-  const aligned = useMemo(() => (data ? alignPlot(data) : undefined), [data]);
+  // A run's own signals: those shown, as they come (D0587); anything else has all it has.
+  const ownKey = ownShown.filter((n) => ownRun!.columns.has(n)).join("\n"), ownTimes = ownRun?.times ?? 0;
+  const ownTraces = useMemo<PlotTrace[]>(() => {
+    if (!stable || !ownRun) return stable?.traces ?? [];
+    const on = new Set(ownKey.split("\n"));
+    return stable.traces.flatMap(({ name }) => {
+      if (!on.has(name)) return [];
+      const { x, ...t } = ownRun.columns.get(name)!;
+      return [x === stable.x.values ? t : { ...t, x }];
+    });
+  }, [stable, ownRun, ownKey, ownTimes]);
+  const data = useMemo<PlotData | undefined>(() => (stable ? { ...stable, view: undefined, traces: [...ownTraces, ...extra, ...srcTraces, ...computedTraces] } : undefined), [stable, ownTraces, extra, srcTraces, computedTraces]);
   const indexOf = useMemo(() => new Map(data?.traces.map((t, i) => [t.name, i]) ?? []), [data]);
+  // What this window worked out itself from a long run (differences, computed traces) is long too: drawn the same way (D0587).
+  const longMade = useMemo(() => new Set([...extra, ...computedTraces].filter((t) => t.y.length > PLOT_WHOLE_POINTS && !t.cut).map((t) => t.name)), [extra, computedTraces]);
+  const [near, setNear] = useState<Record<string, ViewPart>>({});
+  const outlines = useRef(new WeakMap<number[], { range?: XRange | undefined; x: number[]; y: number[] }>());
+  const drawnData = useMemo<PlotData | undefined>(() => data && longMade.size ? { ...data, traces: data.traces.map((t) => {
+    if (!longMade.has(t.name)) return t;
+    const range = near[t.name]?.range, kept = outlines.current.get(t.y);
+    if (kept && kept.range === range) return { ...t, x: kept.x, y: kept.y };
+    const own = t.x ?? data.x.values, { at } = viewSamples(own, t.y, RUN_PIECES, range, data.x.log), x = at.map((i) => own[i]!), y = at.map((i) => t.y[i]!);
+    sayDigital(x, y, looksDigital(own, t.y));
+    outlines.current.set(t.y, { range, x, y });
+    return { ...t, x, y };
+  }) } : data, [data, longMade, near]);
+  const aligned = useMemo(() => (drawnData ? alignPlot(drawnData) : undefined), [drawnData]);
   // What ops are checked against: the data, and every source's signal by name and unit (data or not).
   const opsPlot = useMemo(() => {
     if (!data) return undefined;
-    const stubs: PlotTrace[] = [];
+    const stubs: PlotTrace[] = ownRun ? stable!.traces.filter((t) => !indexOf.has(t.name)) : [];
     for (const s of sources) for (const t of loadedSource(s.id)?.traces ?? []) if (!indexOf.has(sourceSignal(s.id, t.name))) stubs.push({ name: sourceSignal(s.id, t.name), ...(t.unit ? { unit: t.unit } : {}), y: [] });
     return { traces: [...data.traces, ...stubs] };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, sources, srcData, indexOf]);
+  /** A signal's unit and kind, drawn or not. */
+  const about = useMemo(() => new Map(opsPlot?.traces.map((t) => [t.name, t]) ?? []), [opsPlot]);
 
   const persist = useRef<ReturnType<typeof setTimeout>>(undefined);
   const save = useCallback(
@@ -571,9 +759,40 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     },
     [p.run, p.plot, client, run?.uuid, runPlot, fileId, loaded, z.project, ownCellOpen],
   );
+  /** A signal with every value, if they are here; `bring` has those of a run read. */
+  const traceNow = (n: string): PlotTrace | undefined => {
+    const { source, trace } = signalSource(view ?? {}, n), off = source?.offset ?? 0;
+    const sd = source ? loadedSource(source.id) : ownRun, t = wholeNow(sd, trace);
+    if (!t && sd?.run?.long && sd.traces.some((x) => x.name === trace)) return undefined;
+    return t ? { ...t, name: n, x: off ? t.x!.map((v) => v + off) : t.x! } : data?.traces[indexOf.get(n) ?? -1];
+  };
+  const isLong = (n: string) => {
+    const { source } = signalSource(view ?? {}, n);
+    return !!(source ? loadedSource(source.id) : ownRun)?.run?.long;
+  };
+  /** A signal's value between its samples, where those drawn are only an outline of it: read from the real ones. None: all are drawn. */
+  const exactAt = (n: string, at: number): Promise<number | undefined> | undefined => {
+    const { source, trace } = signalSource(view ?? {}, n), sd = source ? loadedSource(source.id) : ownRun, x = at - (source?.offset ?? 0);
+    if (longMade.has(n)) return Promise.resolve(traceAt(data!.traces[indexOf.get(n)!]!, data!.x.values, at));
+    if (!sd?.run?.long || sd.parts?.get(trace)?.all && !sd.parts.get(trace)!.range) return undefined;
+    let y: number | undefined;
+    return sd.run.load([trace], ([t]) => void (y = t && traceAt(t, sd.run!.plot.x.values, x)), [x, x]).then(() => y);
+  };
+  const bring = (names: string[]) => Promise.all(names.map((n) => {
+    const { source, trace } = signalSource(view ?? {}, n), sd = source ? loadedSource(source.id) : ownRun;
+    return sd && wholeOf(sd, [trace]).then(() => {
+      const why = sd.failed?.get(trace);
+      if (why) throw new Error(why);
+    });
+  }));
+  const applyLater = useRef<(ops: PlotOp[], by?: string) => void>(() => undefined);
   const apply = useCallback(
     (ops: PlotOp[], by?: string) => {
       if (!data || !opsPlot) return;
+      const lost = ops.flatMap((o) => (o.op === "difference" ? [o.a, o.b] : [])).map(stateOf).find((x) => x && "error" in x);
+      if (lost && "error" in lost) return toast(lost.error);
+      const far = ops.flatMap((o) => (o.op === "difference" ? [o.a, o.b] : [])).filter((n) => !traceNow(n) && (isLong(n) || "reading" in (stateOf(n) ?? {})));
+      if (far.length) return void bring(far).then(() => applyLater.current(ops, by), (e: Error) => toast(e.message));
       // A difference (D0501: an op, no longer a bar control): the window computes the trace, then shows it.
       let against = opsPlot;
       const added: PlotTrace[] = [];
@@ -581,9 +800,8 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
         if (o.op !== "difference") continue;
         const name = differenceName(o.a, o.b);
         if (against.traces.some((t) => t.name === name)) continue;
-        const ia = indexOf.get(o.a), ib = indexOf.get(o.b);
-        if (ia === undefined || ib === undefined) continue;
-        added.push(differenceTrace(data, ia, ib));
+        const a = traceNow(o.a), b = traceNow(o.b);
+        if (a && b) added.push(differenceTrace({ ...data, traces: [a, b] }, 0, 1));
       }
       if (added.length) {
         setExtra((e) => [...e, ...added]);
@@ -602,6 +820,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     },
     [data, opsPlot, indexOf, save],
   );
+  applyLater.current = apply;
   // Agents' plot ops (view.plot): for the window with that title, else the one used last.
   useEffect(() => {
     if (!client) return;
@@ -705,6 +924,22 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       if (x) u.setScale("x", x);
     }
   }
+  /** Long runs: the part each strip shows now, in more detail where there is more (D0587). */
+  const lookCloser = () => {
+    for (const s of stripsRef.current) {
+      const x = zoom.current.x[s.id];
+      if (!x) continue;
+      for (const n of s.signals) {
+        const { source, trace } = signalSource(view ?? {}, n), sd = source ? loadedSource(source.id) : ownRun, off = source?.offset ?? 0;
+        if (longMade.has(n)) {
+          const t = data!.traces[indexOf.get(n)!]!, range = nextPart([x.min, x.max], endsOf(t.x ?? data!.x.values), near[n] ?? {}, !!data!.x.log);
+          if (range) setNear((v) => ({ ...v, [n]: { range } }));
+        } else if (sd?.run?.long) closer(sd, trace, [x.min - off, x.max - off]);
+      }
+    }
+  };
+  const lookRef = useRef(lookCloser);
+  lookRef.current = lookCloser;
   // The zoom the view gave last: a strip zoomed here since keeps its zoom when the view changes (plot-zoom-merge.ts, batch 41 fx2).
   const fromView = useRef<StripZoom>({ x: {}, y: {} });
   useEffect(() => {
@@ -714,6 +949,8 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     redraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(strips.map((s) => [s.id, s.x ?? null, s.y ?? null]))]);
+  const longKey = `${[...longMade].join("\n")}|${runs.map((sd) => sd.times ?? 0).join()}|${JSON.stringify(strips.map((s) => [s.signals, s.x ?? null]))}`;
+  useEffect(() => lookRef.current(), [longKey]);
   const commitTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const stripsRef = useRef(strips);
   stripsRef.current = strips;
@@ -723,6 +960,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     redraw();
     clearTimeout(commitTimer.current);
     commitTimer.current = setTimeout(() => {
+      lookRef.current();
       const z0 = zoom.current;
       applyRef.current(stripsRef.current.map((s): PlotOp => ({ op: "zoom", strip: s.id, x: z0.x[s.id] ?? null, y: Object.keys(z0.y[s.id] ?? {}).length ? z0.y[s.id]! : null })));
     }, 300);
@@ -773,7 +1011,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   useEffect(() => {
     for (const u of plots.current.values()) u.redraw(false, true);
   }, [pending, selected, view?.measurements, notation, measuring]);
-  const unitOfSignal = (n: string) => data?.traces[indexOf.get(n) ?? -1]?.unit;
+  const unitOfSignal = (n: string) => about.get(n)?.unit;
   const keepMeasurement = (a: PlotPoint, b?: PlotPoint) => {
     if (!data) return;
     if (b && b.signal === a.signal && b.x === a.x && b.y === a.y) return;
@@ -886,7 +1124,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
   // ---------- Names (D0502): V(IN) on chips and in the strip, /IN with what it is on hover, /IN in an export ----------
   const traceOfName = (name: string) => {
     const src = view ? signalSource(view, name) : undefined;
-    return { trace: src?.source ? src.trace : name, unit: data?.traces[indexOf.get(name) ?? -1]?.unit };
+    return { trace: src?.source ? src.trace : name, unit: about.get(name)?.unit };
   };
   /** A signal's flat name (D0505): /IN, /amp/FB, /amp/U1.OUT; a computed trace by its name (D0503); a column as it is. */
   const flatOf = (name: string) => {
@@ -992,31 +1230,42 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     armKeys();
   };
   // Line up a source's first edge with the window's first trace (what "line up edges" did, D0501: now a source's menu).
-  const lineUp = (s: PlotSource) => {
+  const lineUp = async (s: PlotSource) => {
     const sd = loadedSource(s.id);
-    const first = stable?.traces[0];
     const other = sd?.traces.find((t) => !t.kind || t.kind === "samples" || t.kind === "function");
-    const ot = sd && other && columnOf(sd, other.name);
+    try {
+      if (sd && other) await Promise.all([wholeOf(sd, [other.name]), ownRun && stable?.traces[0] && wholeOf(ownRun, [stable.traces[0].name])]);
+    } catch (e) {
+      return toast((e as Error).message);
+    }
+    const first = (stable?.traces[0] && wholeNow(ownRun, stable.traces[0].name)) ?? (ownRun ? undefined : stable?.traces[0]);
+    const ot = sd && other && (sd.run?.long ? wholeNow(sd, other.name) : columnOf(sd, other.name));
     if (!first || !ot || !stable) return toast("Nothing to line up: tick a signal of each first");
     const fin = first.y.filter(Number.isFinite);
-    const level = (Math.min(...fin) + Math.max(...fin)) / 2;
+    const level = fin.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)] as const, [Infinity, -Infinity] as const).reduce((a, v) => a + v / 2, 0);
     const a = firstCrossing(first.x ?? stable.x.values, first.y, level);
-    const b = firstCrossing(ot.x, ot.y, level);
+    const b = firstCrossing(ot.x!, ot.y, level);
     if (a === undefined || b === undefined) return toast("No edge through the middle of the first trace's range to line up");
     apply([{ op: "source.offset", id: s.id, offset: a - b }]);
   };
 
   // ---------- Export (D0464): the shown traces as CSV, units in the header, provenance in # lines ----------
-  const exportCsv = () => {
+  const exportCsv = async () => {
     if (!data) return;
+    const missing = [...shown].filter((n) => stateOf(n));
+    if (missing.some((n) => "reading" in stateOf(n)!)) return toast("Some signals are still being read: export again in a moment");
     try {
-      const who = personName();
-      const csv = plotToCsv(data, { name: csvName, traces: [...shown].filter((n) => indexOf.has(n)), provenance: [`${data.title ?? p.title ?? "plot"}`, `from ${p.run ? `simulation run ${p.run}` : fileId ?? "data sent to this window"}${sources.length ? `, with ${sources.map((s) => s.label ?? s.ref).join(", ")}` : ""}`, `exported by ${who}, ${new Date().toISOString()} (Zhinü)`] });
+      const who = personName(), far = [...shown].filter((n) => isLong(n) && indexOf.has(n));
+      // A long run's signals are written with every sample, not those drawn.
+      if (far.length) await bring(far);
+      const whole = new Map(far.map((n) => [n, traceNow(n)]));
+      const csv = plotToCsv(far.length ? { ...data, traces: data.traces.map((t) => whole.get(t.name) ?? t) } : data, { name: csvName, traces: [...shown].filter((n) => indexOf.has(n)), provenance: [`${data.title ?? p.title ?? "plot"}`, `from ${p.run ? `simulation run ${p.run}` : fileId ?? "data sent to this window"}${sources.length ? `, with ${sources.map((s) => s.label ?? s.ref).join(", ")}` : ""}`, `exported by ${who}, ${new Date().toISOString()} (Zhinü)`] });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
       a.download = `${(data.title ?? p.title ?? "plot").replace(/[^\w.-]+/g, "_")}.csv`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      if (missing.length) toast(`Without ${missing.map(nameOf).join(", ")}: couldn't be read`);
     } catch (e) {
       toast((e as Error).message);
     }
@@ -1050,7 +1299,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
     setStyling((s) => (s?.signal === signal ? undefined : { signal, x: Math.max(4, Math.min(at.left - r.left, r.width - 240)), y: at.bottom - r.top + 4 }));
   };
   const kindOf = (signal: string): TraceKind => {
-    const t = data?.traces[indexOf.get(signal) ?? -1];
+    const t = about.get(signal);
     if (t) return traceKind(t);
     const { source, trace } = signalSource(view ?? {}, signal);
     return (source && loadedSource(source.id)?.traces.find((x) => x.name === trace)?.kind) ?? "samples";
@@ -1126,7 +1375,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
       className="wb plot-panel"
       data-own-zoom
       tabIndex={-1}
-      data-traces={data?.traces.length ?? 0}
+      data-traces={data ? data.traces.length + (ownRun ? ownRun.traces.length - ownTraces.length : 0) : 0}
       data-shown={shown.size}
       data-strips={strips.length}
       data-measuring={measuring ? 1 : 0}
@@ -1144,6 +1393,7 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
             {(!shared || (client?.hello.access?.level ?? "owner") !== "viewer") && <button className="mini primary" disabled={gone} onClick={keepFrame} title="Keep a frame as a capture (with the scope, its settings and who)">Keep frame</button>}
           </span>
         )}
+        {ownRun?.run?.every && <span className="muted" title={`The run has more points than this window draws for each signal. A short pulse between two of them isn't seen.`}>{everyWord(ownRun.run.every)}</span>}
         <span className="plot-grow" />
         {(p.follows || narrowed || listed !== undefined) && data && <button className={`chip${list ? " on" : ""}`} aria-pressed={list} onClick={() => setListed(!list)} title="The list of signals, to tick more or fewer">Signals</button>}
         <button className={`chip${opening ? " on" : ""}`} onClick={() => setOpening(true)} title="Open a run or a file into this window, beside what it shows: names first, a signal's data when you tick it">Open…</button>
@@ -1175,7 +1425,8 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
               nameOf={nameOf}
               kindOf={kindOf}
               params={(n) => data.traces[indexOf.get(n) ?? -1]?.params}
-              loaded={(n) => indexOf.has(n)}
+              loaded={(n) => indexOf.has(n) || (!ownRun && !signalSource(view, n).source)}
+              failed={(n) => { const st = stateOf(n); return st && "error" in st ? st.error : undefined; }}
               styling={styling?.signal}
               onToggle={(signal, on) => apply([on ? { op: "add", signal } : { op: "remove", signal }])}
               onAddAll={(signals) => apply(signals.filter((s) => !shown.has(s)).slice(0, 40).map((signal) => ({ op: "add", signal })))}
@@ -1198,8 +1449,8 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
           </aside>
         )}
         <div className="plot-box plot-strips" onDragOver={(e) => e.dataTransfer.types.includes(DRAG_TYPE) && e.preventDefault()} onDrop={(e) => onDropStrip(e, "new")}>
-          {error && <div className="wb-message error" role="alert">{/^Nothing to plot/.test(error) ? error : `Couldn't read the plot data: ${error}`}</div>}
-          {!data && !error && <div className="wb-message">{p.run ? "That simulation run isn't in the cell any more." : "Loading…"}</div>}
+          {error && <div className="wb-message error" role="alert">{/^Nothing to plot/.test(error) ? said(error) : `This can't be plotted: ${error}`}</div>}
+          {!data && !error && <div className="wb-message">{p.run ? "That simulation run isn't in the cell any more." : "Reading the signals' names…"}</div>}
           {data && !strips.length && <div className="wb-message">Nothing plotted. Tick signals on the left, or drag them here.</div>}
           {data && aligned && view &&
             strips.map((s, k) => (
@@ -1250,14 +1501,20 @@ export function PlotPanel(p: OpenTab & { /** Switch this window to another run o
                   {!narrowed && <span className="muted plot-strip-hint" title="Each strip zooms and pans on its own; F fits the strip under the mouse">own zoom and pan · Fit F</span>}
                   {strips.length > 1 && <button className="mini plot-x plot-strip-x" title="Remove this strip and its signals" aria-label={`Remove strip ${k + 1}`} onClick={() => apply([{ op: "removeStrip", strip: s.id }])}>×</button>}
                 </div>
+                {(() => {
+                  const states = s.signals.flatMap((n) => stateOf(n) ?? []), why = states.flatMap((x) => ("error" in x ? [x.error] : []));
+                  const left = states.length - why.length;
+                  return states.length > 0 && <div className="plot-warning" role="status">{why.length ? `Couldn't read ${why.length === 1 ? "one signal" : `${why.length} signals`}: ${why[0]}. ` : ""}{left ? `Reading ${left === 1 ? "one signal" : `${left} signals`}…` : ""}</div>;
+                })()}
                 {shared && k === 0 && <div className="plot-middle" ref={setMiddle} />}
                 {!shared && s.signals.map((name) => {
                   const warning = data.traces[indexOf.get(name) ?? -1]?.warning;
                   return warning && view.styles[name]?.visible !== false && <div key={name} className="plot-warning" role="note">{nameOf(name)}: {warning}.</div>;
                 })}
                 <Strip
-                  data={data}
+                  data={drawnData!}
                   aligned={aligned}
+                  exactAt={exactAt}
                   stripId={s.id}
                   signals={s.signals.filter((n) => indexOf.has(n))}
                   styles={view.styles}
@@ -1374,6 +1631,7 @@ function TraceKey(p: { kind: TraceKind; style: TraceStyle; colour: string; /** S
 interface StripProps {
   data: PlotData;
   aligned: { x: number[]; ys: (number | null)[][] };
+  exactAt(signal: string, x: number): Promise<number | undefined> | undefined;
   stripId: string;
   signals: string[];
   styles: Record<string, TraceStyle>;
@@ -1430,6 +1688,30 @@ function drawMarker(ctx: CanvasRenderingContext2D, m: Marker, x: number, y: numb
     ctx.moveTo(x, y - r);
     ctx.lineTo(x, y + r);
   } else ctx.arc(x, y, r, 0, 2 * Math.PI);
+}
+
+/**
+ * The points worth drawing when there are far more than pixels: of those that would fall on one pixel, the first. So a
+ * long run zooms as quickly as a short one, and looks the same (D0587). Null: all of them.
+ */
+function seenDots(u: uPlot, i: number, scale: string): number[] | null {
+  const [from, to] = u.series[0]!.idxs ?? [0, u.data[0]!.length - 1];
+  if (to - from < 2 * u.bbox.width) return null;
+  const xs = u.data[0]!, ys = u.data[i]!, out: number[] = [], here = new Set<number>();
+  const place = (k: string, size: number) => {
+    const { min, max, distr } = u.scales[k]!;
+    return distr === 3 ? (v: number) => Math.round(u.valToPos(v, k)) : (v: number) => Math.round(((v - min!) / (max! - min!)) * size);
+  };
+  const px = place("x", u.bbox.width / devicePixelRatio), py = place(scale, u.bbox.height / devicePixelRatio);
+  let col = NaN;
+  for (let j = from; j <= to; j++) {
+    const y = ys[j];
+    if (y === null || y === undefined) continue;
+    const c = px(xs[j]!), r = py(y);
+    if (c !== col) (here.clear(), (col = c));
+    if (!here.has(r)) (here.add(r), out.push(j));
+  }
+  return out;
 }
 
 function Strip(s: StripProps) {
@@ -1529,7 +1811,7 @@ function Strip(s: StripProps) {
             ...common,
             width: join === "none" ? 0 : st.width ?? 1,
             ...(join === "none" ? { paths: () => null } : join === "steps" ? { paths: uPlot.paths.stepped!({ align: 1 }) } : {}),
-            points: marker === "dot" ? { show: true, size, width: 0, fill: s.colourOf(n), stroke: s.colourOf(n) } : { show: false },
+            points: marker === "dot" ? { show: true, filter: (u, i) => seenDots(u, i, keyOf(n)) as number[], size, width: 0, fill: s.colourOf(n), stroke: s.colourOf(n) } : { show: false },
           };
         }
         // A bus (D0510) draws only its value boxes (drawDigital), not a line.
@@ -1580,8 +1862,9 @@ function Strip(s: StripProps) {
               ctx.save();
               ctx.strokeStyle = ctx.fillStyle = s.colourOf(c.n);
               ctx.lineWidth = 1.5 * dpr;
-              for (let i = 0; i < xs.length; i++) {
-                const y = ys[i];
+              const some = seenDots(u, c.i, k);
+              for (let j = 0; j < (some ?? xs).length; j++) {
+                const i = some ? some[j]! : j, y = ys[i];
                 if (y === null || y === undefined || xs[i]! < x0 || xs[i]! > x1) continue;
                 drawMarker(ctx, c.marker, u.valToPos(xs[i]!, "x", true), u.valToPos(y, k, true), c.size * dpr);
                 if (c.marker === "square" || c.marker === "triangle") ctx.fill();
@@ -1685,6 +1968,7 @@ function Strip(s: StripProps) {
       },
     };
     const cols = [aligned.x, ...signals.map((n) => aligned.ys[s.indexOf.get(n) ?? 0]!)] as uPlot.AlignedData;
+    watchPress(el.ownerDocument.defaultView ?? window);
     const u = new uPlot(opts, cols, el);
     const x0 = s.zoom.current.x[stripId] ?? s.fullX();
     if (x0) u.setScale("x", x0);
@@ -1858,7 +2142,11 @@ function Strip(s: StripProps) {
         const cx = e.clientX - b.left, cy = e.clientY - b.top;
         let to = nearestDot(cx, cy, NEAR * 1.5);
         if (!to) {
-          const xv = u.posToVal(cx, "x"), t = traceOf(d.from.signal);
+          const xv = u.posToVal(cx, "x"), t = traceOf(d.from.signal), from = d.from, far = live.current.exactAt(from.signal, xv);
+          if (far) {
+            live.current.pending.current = undefined;
+            return void far.then((y) => live.current.onMeasure(from, y === undefined ? undefined : { signal: from.signal, x: xv, y }, false), (e: Error) => toast(e.message));
+          }
           const yv = traceAt(t, data.x.values, xv);
           if (yv !== undefined) to = { signal: d.from.signal, x: xv, y: yv };
           else if (t.cut || t.warning) {
@@ -2004,6 +2292,8 @@ function SourceTree(t: {
   kindOf(s: string): TraceKind;
   params(s: string): Record<string, string | number> | undefined;
   loaded(s: string): boolean;
+  /** Why a run's signal couldn't be read. */
+  failed(s: string): string | undefined;
   styling?: string | undefined;
   onToggle(signal: string, on: boolean): void;
   onAddAll(signals: string[]): void;
@@ -2046,7 +2336,8 @@ function SourceTree(t: {
     const sig = n.signal;
     const on = !!sig && t.shown.has(sig);
     const params = sig ? t.params(sig) : undefined;
-    const status = !sig ? undefined : imported && !t.loaded(sig) ? (on ? "reading…" : "not loaded") : imported ? kindWord(t.kindOf(sig)) : undefined;
+    const failed = sig && on ? t.failed(sig) : undefined;
+    const status = !sig ? undefined : failed ? "can't read" : !t.loaded(sig) ? (on ? "reading…" : imported ? "not loaded" : undefined) : imported ? kindWord(t.kindOf(sig)) : undefined;
     return (
       <li key={n.id} className={`sig-leaf${n.saved ? "" : " unsaved"}`} role="treeitem" aria-selected={on} title={n.saved ? `${n.hover ?? `${sig}${n.unit ? ` (${n.unit})` : ""}`}${sig && t.view.by?.[sig] ? `\nadded by ${t.view.by[sig]}` : ""}` : `${n.hover ? `${n.hover}\n` : ""}Not saved in this run: re-run with save all`}>
         <label className="tree-file" style={pad} draggable={n.saved} onDragStart={(e) => sig && e.dataTransfer.setData(DRAG_TYPE, sig)}>
@@ -2071,7 +2362,7 @@ function SourceTree(t: {
           {n.badge && <span className={`sig-badge ${n.badge.toLowerCase()}`} aria-label={n.badge === "V" ? "voltage" : "current"}>{n.badge}</span>}
           <span className="tree-name">{(sig && t.view.aliases?.[sig]) ?? n.label}</span>
           {params && <span className="muted sig-params">{Object.entries(params).map(([k, v]) => `${k}=${v}`).join(" ")}</span>}
-          {status && <span className="tree-size muted">{status}</span>}
+          {status && <span className="tree-size muted" title={failed}>{status}</span>}
         </label>
       </li>
     );
@@ -2098,7 +2389,7 @@ function SourceTree(t: {
         {folder("src:own", t.own.label, t.own.kind, ownNodes.length ? ownNodes.map((n) => row(n, 1, false)) : <li className="muted sig-none">No signals match.</li>)}
         {t.sources.map(({ source: s, data: d, error }) => {
           const nodes = d ? filterSignalTree(sourceNodes(s, d), t.query) : [];
-          const word = error ? "can't read" : !d ? "reading…" : s.kind === "run" ? "simulation" : `imported${d.traces.length > 4 ? ` · ${d.traces.length} columns` : ""}`;
+          const word = error ? "can't read" : !d ? "reading…" : s.kind === "run" ? "simulation" : `imported${d.traces.length > 4 ? ` · ${d.traces.length} ${d.run ? "signals" : "columns"}` : ""}${d.run?.every ? ` · ${everyWord(d.run.every)}` : ""}`;
           return folder(
             `src:${s.id}`,
             <>{s.label ?? s.id}{s.offset ? <span className="muted"> {s.offset > 0 ? "+" : ""}{siFormat(s.offset, 4)}{t.xUnit}</span> : null}{s.by && <span className="badge badge-unverified" aria-label="imported by an AI">AI</span>}</>,
@@ -2239,6 +2530,9 @@ function drawDigital(u: uPlot, t: PlotTrace | undefined, key: string, colour: st
   ctx.restore();
 }
 
+/** "every 3rd point": a run too long to draw whole. */
+const everyWord = (n: number) => `every ${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")} point`;
+
 const kindWord = (k: TraceKind) => (k === "samples" ? "samples" : k === "steps" ? "digital" : "continuous");
 
 /** Close on a click outside or Esc (the style card, a source's menu, the offset card, Import's list). */
@@ -2364,10 +2658,10 @@ function PlotEmpty(p: { onSwitch?: ((req: OpenTab) => void) | undefined }) {
         <strong className="plot-title muted">Nothing plotted yet</strong>
         <span className="plot-grow" />
         <button className="chip" onClick={() => pick({ tab: "plot", title: "Plot: live run", follow: true })} title="The program running with this cell's circuit, as it runs">Live run</button>
-        <button className="chip" onClick={() => setOpen(true)} title="Open a run, a CSV or an ngspice raw file">Open…</button>
+        <button className="chip" onClick={() => setOpen(true)} title="Open a simulation run or a CSV file">Open…</button>
       </div>
       <div className="wb-body plot-empty-body">
-        <p className="muted">Open a run, a CSV or an ngspice raw file: from Recent runs, a cell, the knowledge base or this computer. A Lab capture or Live, and an agent asked to plot, open here too.</p>
+        <p className="muted">Open a simulation run or a CSV file: from Recent runs, a cell, the knowledge base or this computer. A Lab capture or Live, and an agent asked to plot, open here too.</p>
       </div>
       {open && z.src.client && createPortal(<OpenDialog client={z.src.client} title="Open a run or file" accept={plotAccept} placeholder="Filter: tran, divider, .csv…" {...(z.cellInKb ? { near: z.cellInKb } : {})} onClose={() => setOpen(false)} onOpen={choose} />, document.body)}
     </div>

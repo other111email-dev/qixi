@@ -299,6 +299,9 @@ importers:
       '@qixi/ui':
         specifier: workspace:*
         version: link:../../packages/ui
+      '@qixi/words':
+        specifier: workspace:*
+        version: link:../../packages/words
       zod:
         specifier: ^4.6.7
         version: 4.6.7

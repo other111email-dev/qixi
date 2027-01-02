@@ -3,14 +3,14 @@
  * first, shown by what it is), folder listings with compact single-child folders, This computer for people only;
  * the knowledge base's structure can't be deleted by anyone, and a delete's report counts what goes.
  */
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Actor, connectSession, isKbStructure } from "@zhinu/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serve } from "./index.ts";
-import { findCells, findCaptures, findRuns, listFolder } from "./open-dialog-host.ts";
+import { findCells, findCaptures, findRuns, listFolder, shortWhy } from "./open-dialog-host.ts";
 import { refusal } from "./trash.ts";
 
 const WS = mkdtempSync(join(tmpdir(), "zhinu-ws-"));
@@ -97,6 +97,35 @@ describe("the Open… dialog's places (f4)", () => {
     // Without results.jsonl a point is named by its folder.
     const old = findRuns(WS, findCells(WS).filter((c) => c.name === "preamp_tb")).find((r) => r.points === 3)!;
     expect(old.pointList?.map((x) => [x.label, x.files.length])).toEqual([["point 1", 2], ["point 2", 2], ["point 3", 2]]);
+  });
+
+  it("says why a run failed in a few words, from its record, its points or its log (D0587)", () => {
+    const cell = "projects/plc/plc-dc", runsDir = `${cell}/views/simulation/runs`;
+    put(`${cell}/views/schematic/schematic.jsonl`, "");
+    const run = (time: string, rec: object, result?: object, files: Record<string, string> = {}) => {
+      put(`${runsDir}/2026-12-20_${time}/run.json`, JSON.stringify({ runSchemaVersion: 2, kind: "run", at: `2026-12-20T${time.replaceAll("-", ":")}.000Z`, by: "Ben", tests: ["tran"], points: 1, ...rec }));
+      if (result) put(`${runsDir}/2026-12-20_${time}/results.jsonl`, `${JSON.stringify({ point: 1, dir: "1", values: {}, at: "2026-12-20T10:00:00.000Z", tests: { tran: result } })}\n`);
+      for (const [f, text] of Object.entries(files)) put(`${runsDir}/2026-12-20_${time}/points/1/tran/${f}`, text);
+    };
+    run("10-00-00", { state: "failed" }, { state: "failed", error: "ngspice took too long and was stopped" }, { "log.txt": "Zhinü: ngspice took longer than 60 s and was stopped.\n", "out.raw": "" });
+    run("10-01-00", { state: "failed" }, { state: "failed", error: "ngspice couldn't read the circuit. Unknown subckt: xu1 lm358" });
+    run("10-02-00", { state: "running", pid: process.pid });
+    run("10-03-00", { state: "running", pid: 2 ** 22 + 1 });
+    run("10-04-00", { state: "done" }, { state: "done" });
+    run("10-05-00", { state: "done" }, { state: "done" }, { "out.raw": "x" });
+    run("10-06-00", { state: "stopped" }, undefined, { "out.raw": "x" });
+    const runs = findRuns(WS, findCells(WS).filter((c) => c.name === "plc-dc")).reverse();
+    expect(runs.map((r) => [r.files.length, r.error !== undefined, r.why])).toEqual([
+      [0, true, "stopped after 60 s"],
+      [0, true, "ngspice couldn't read the circuit"],
+      [0, false, "still running"],
+      [0, false, "never finished"],
+      [0, false, "no waveforms kept"],
+      [1, false, undefined],
+      [1, false, "stopped before its end"],
+    ]);
+    expect(shortWhy("x".repeat(200)).length).toBeLessThanOrEqual(70);
+    rmSync(join(WS, "projects/plc"), { recursive: true }); // the tests below count what is there
   });
 
   it("lists units' captures beside the runs, newest first, never a BOM or export (batch 31 P, D0505)", async () => {

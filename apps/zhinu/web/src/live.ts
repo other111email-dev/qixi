@@ -10,7 +10,7 @@
  *   Offline opens nothing by itself (D0076): the person picks a design kept on
  *   this device or opens a file, so a preview is never mistaken for the session.
  */
-import { CELL_GONE, NO_SCHEMATIC } from "./cell-loaded.ts";
+import { CELL_GONE, NO_SCHEMATIC, OPENING } from "./cell-loaded.ts";
 import { LOCAL_PREFIX, localDesigns, localSession, openStored } from "./local.ts";
 import { connectionLost, justReloaded, usePeopleHere, watchLine, watchTyping, whoami } from "@qixi/workbench";
 import { movedText } from "./people.tsx";
@@ -399,7 +399,7 @@ export function useDesignSource(initialId: string, opts: SourceOptions = {}): De
     asked.current = { designId: id, client: c };
     missed.current = undefined;
     setNoSchematic(undefined);
-    setStatus("Opening…");
+    setStatus(OPENING);
     wanted.current = id;
     c.call("cell.open", { id }).then((r) => {
       renamed(c, id, r.designId, r.guess);

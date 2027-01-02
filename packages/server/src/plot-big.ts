@@ -6,7 +6,9 @@
  * the event loop free between them (other requests, and closing, never wait
  * for it), and a view reads only the rows it shows (zoomed in) or answers from
  * the pyramid (one min / max per pixel column per trace). Nothing reads the
- * whole file into memory. Each plot's summaries have a memory budget (and all
+ * whole file into memory. A text raw file, which is what Qixi's own runs write,
+ * is first turned into a binary one in a temporary folder, in chunks too
+ * (D0464); that copy goes when the plot closes. Each plot's summaries have a memory budget (and all
  * of them together a second one); over it, opening says so in words instead
  * of trying.
  *
@@ -16,9 +18,10 @@
  * (an AC run's complex data is read whole, the small way); only the file's
  * first plot.
  */
-import { open, stat } from "node:fs/promises";
+import { mkdtemp, open, readdir, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { type BigPlotInfo, type BigPlotSlice, columnsFromSamples, PyramidBuilder, type Pyramid, pyramidBytes, SAMPLES_PER_COLUMN, summarize, traceExtent, type TraceKind } from "@zhinu/core";
 
 /** Files below this are read whole, the small way (D0123's Plot tab). */
@@ -43,17 +46,20 @@ interface RawHeader {
   plotname: string;
   title: string;
   vars: { name: string; type: string }[];
+  /** The values are written as text; `offset` is where they begin. */
+  text?: true;
 }
 
-/** The header of a binary raw file, or undefined when it isn't one (ASCII raw, CSV, …). */
+/** The header of a raw file, binary or text, or undefined when it isn't one (CSV, …). */
 export async function readRawHeader(path: string): Promise<RawHeader | undefined> {
   const fh = await open(path, "r");
   try {
     const buf = Buffer.alloc(256 * 1024);
     const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
     const text = buf.subarray(0, bytesRead).toString("latin1");
-    const at = text.indexOf("Binary:\n");
-    if (at < 0) return undefined;
+    const m = text.match(/^(Binary|Values):[ \t]*\r?\n/m);
+    if (!m) return undefined;
+    const at = m.index!;
     const head: Record<string, string> = {};
     const lines = text.slice(0, at).split("\n");
     let i = 0;
@@ -69,7 +75,7 @@ export async function readRawHeader(path: string): Promise<RawHeader | undefined
     const nvars = Number(head["no. variables"]);
     const points = Number(head["no. points"]);
     if (!(nvars > 0) || !(points >= 0) || vars.length !== nvars) return undefined;
-    return { nvars, points, offset: at + "Binary:\n".length, complex: /complex/i.test(head["flags"] ?? ""), plotname: head["plotname"] ?? "", title: head["title"] ?? "", vars };
+    return { nvars, points, offset: at + m[0].length, ...(m[1] === "Values" ? { text: true as const } : {}), complex: /complex/i.test(head["flags"] ?? ""), plotname: head["plotname"] ?? "", title: head["title"] ?? "", vars };
   } finally {
     await fh.close();
   }
@@ -80,7 +86,59 @@ const unitOf = (type: string) => ({ time: "s", frequency: "Hz", voltage: "V", cu
 /** ngspice names (v(/out), i(r1)) the way the Plot window shows them. */
 const nameOf = (n: string) => n.replace(/^([vi])\(/, (_, c: string) => `${c.toUpperCase()}(`).replace(/#branch$/, "");
 
+/**
+ * A text raw file's values as a binary file at `to`, rows as in the original: per point its number, then every variable.
+ * `go` hears how far it is and says whether to go on. Gives the points written (a run that was stopped has fewer than it says).
+ */
+async function textToBinary(path: string, header: RawHeader, to: string, go: (part: number) => boolean): Promise<number> {
+  const width = header.nvars + 1, size = Math.max(1, (await stat(path)).size - header.offset);
+  const from = await open(path, "r");
+  try {
+    const out = await open(to, "w");
+    try {
+      const buf = Buffer.alloc(MB);
+      let rest = "", points = 0, at = 0, read = 0;
+      const row = new Float64Array(width);
+      for (;;) {
+        const { bytesRead } = await from.read(buf, 0, buf.length, header.offset + read);
+        read += bytesRead;
+        const words = (rest + buf.toString("latin1", 0, bytesRead)).split(/\s+/);
+        // The last word may go on in the next chunk.
+        rest = bytesRead ? words.pop()! : "";
+        if (rest.length > 1000) throw new Error("This isn't a simulation's waveform file: a number is too long");
+        const rows = new Float64Array(Math.ceil((words.length + at) / width) * header.nvars);
+        let n = 0;
+        for (const w of words) {
+          if (!w || points + n >= header.points) continue;
+          const v = Number(w);
+          // Out of step would put every value under another name.
+          if (at === 0 && v !== points + n) {
+            if (/^[A-Za-z]/.test(w)) { header.points = points + n; break; } // another plot begins: this one was shorter than it says
+            throw new Error(`The file is damaged after point ${points + n}`);
+          }
+          row[at++] = v;
+          if (at === width) {
+            rows.set(row.subarray(1), n++ * header.nvars);
+            at = 0;
+          }
+        }
+        if (n) await out.write(Buffer.from(rows.buffer, 0, n * header.nvars * 8));
+        points += n;
+        if (!bytesRead || points >= header.points || !go(Math.min(1, read / size))) return points;
+        await new Promise((r) => setImmediate(r));
+      }
+    } finally {
+      await out.close();
+    }
+  } finally {
+    await from.close();
+  }
+}
+
 interface Open {
+  /** The folder of the binary copy of a text file, while there is one. */
+  copy?: string;
+  building?: boolean;
   info: BigPlotInfo;
   path: string;
   header: RawHeader;
@@ -107,17 +165,18 @@ export class BigPlots {
   }
 
   /** Open a file: small ones are read the old way; big binary raw files start building their summaries and answer at once. */
-  async open(path: string, owner: string, title?: string): Promise<{ small: true } | { info: BigPlotInfo }> {
+  async open(path: string, owner: string, title?: string, always = false): Promise<{ small: true } | { info: BigPlotInfo }> {
     const size = (await stat(path)).size;
-    if (size < BIG_PLOT_BYTES) return { small: true };
+    if (size < BIG_PLOT_BYTES && !always) return { small: true };
     const header = await readRawHeader(path);
-    if (!header) throw new Error(`${basename(path)} is ${Math.round(size / MB)} MB and not a binary ngspice raw file: only binary raw files that big can be plotted (write them with "set filetype=binary")`);
+    if (!header) throw new Error(`${basename(path)} is ${Math.round(size / MB)} MB and not a simulation run: other files can be plotted up to ${Math.round(BIG_PLOT_BYTES / MB)} MB`);
+    if (header.complex && header.text) throw new Error(`${basename(path)} is a frequency response of ${Math.round(size / MB)} MB: too big to plot. Run it with fewer points`);
     if (header.complex) return { small: true };
     const stride = header.nvars * 8;
-    const points = Math.min(header.points, Math.floor((size - header.offset) / stride));
+    const points = Math.min(header.points, Math.floor((size - header.offset) / (header.text ? header.nvars * 2 : stride)));
     const traces = header.nvars - 1;
     const bytes = pyramidBytes(points, traces);
-    if (bytes > BUDGET) throw new Error(`Too big for one plot window: its summaries need ${Math.ceil(bytes / MB)} MB and the budget per plot window is ${Math.round(BUDGET / MB)} MB. Split the run, or raise ZHINU_PLOT_BUDGET_MB.`);
+    if (bytes > BUDGET) throw new Error(`Too big for one plot window: its summaries need ${Math.ceil(bytes / MB)} MB and the budget per plot window is ${Math.round(BUDGET / MB)} MB. Simulate a shorter time, or save fewer signals.`);
     if (this.used() + bytes > TOTAL) throw new Error(`The plot memory budget is full: open big plots use ${Math.ceil(this.used() / MB)} MB of ${Math.round(TOTAL / MB)} MB and this one needs ${Math.ceil(bytes / MB)} MB. Close a big plot first.`);
     const x = header.vars[0]!;
     const id = randomUUID().slice(0, 12);
@@ -142,16 +201,39 @@ export class BigPlots {
 
   /** Build the pyramid in chunks; between chunks the event loop is free (a close just sets `cancelled`). */
   private async build(o: Open) {
-    const { nvars, offset, points } = o.header;
+    const { nvars } = o.header;
+    let { offset, points } = o.header;
     const stride = nvars;
     const rowsPerChunk = Math.max(1, Math.floor(CHUNK / (stride * 8)));
     const ab = new ArrayBuffer(rowsPerChunk * stride * 8);
     const buf = Buffer.from(ab);
     const data = new Float64Array(ab);
     const cols = Array.from({ length: nvars - 1 }, (_, i) => i + 1);
-    const b = new PyramidBuilder(points, nvars - 1);
     let fh;
+    // A text file is read twice: its copy is the first part of the bar.
+    const first0 = o.header.text ? 0.7 : 0;
+    let sent = 0;
+    o.building = true;
     try {
+      if (o.header.text) {
+        await dropLeftCopies();
+        o.copy = await mkdtemp(join(tmpdir(), `qixi-plot-${process.pid}-`));
+        const to = join(o.copy, "values.bin");
+        points = await textToBinary(o.path, o.header, to, (part) => {
+          o.info.progress = part * first0;
+          if (Date.now() - sent > 250 && !o.cancelled) {
+            sent = Date.now();
+            this.emit(o.owner, { ...o.info });
+          }
+          return !o.cancelled;
+        });
+        if (o.cancelled) return;
+        o.path = to;
+        o.header = { ...o.header, points, offset: 0 };
+        offset = 0;
+        o.info.points = points;
+      }
+      const b = new PyramidBuilder(points, nvars - 1);
       fh = await open(o.path, "r");
       let first = Number.NaN, last = Number.NaN;
       let lastSent = 0;
@@ -164,7 +246,7 @@ export class BigPlots {
         if (row === 0) first = data[0]!;
         last = data[(got - 1) * stride]!;
         b.add(data, got, stride, 0, cols);
-        o.info.progress = Math.min(0.999, (row + got) / points);
+        o.info.progress = Math.min(0.999, first0 + ((1 - first0) * (row + got)) / points);
         const now = Date.now();
         if (now - lastSent > 250) {
           lastSent = now;
@@ -183,6 +265,8 @@ export class BigPlots {
       o.info.error = (e as Error).message;
     } finally {
       await fh?.close().catch(() => undefined);
+      o.building = false;
+      if (o.cancelled || o.info.error) await dropCopy(o);
     }
     if (!o.cancelled) this.emit(o.owner, { ...o.info });
   }
@@ -284,12 +368,37 @@ export class BigPlots {
     if (!o) return;
     o.cancelled = true;
     this.plots.delete(id);
+    if (!o.building) void dropCopy(o);
+  }
+
+  /** The server stops: every plot and its copy go. */
+  closeAll() {
+    for (const id of [...this.plots.keys()]) this.close(id);
   }
 
   /** A connection went: its plots go too. */
   closeOwner(owner: string) {
     for (const [id, o] of this.plots) if (o.owner === owner) this.close(id);
   }
+}
+
+let swept: Promise<void> | undefined;
+/** Copies of a server that ended without closing its plots: the folder's name has its process number. Once per server. */
+const dropLeftCopies = () => (swept ??= (async () => {
+  for (const name of await readdir(tmpdir()).catch(() => [])) {
+    const pid = Number(name.match(/^qixi-plot-(\d+)-/)?.[1]);
+    if (!pid || pid === process.pid) continue;
+    try {
+      process.kill(pid, 0); // only asks whether it runs
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ESRCH") await rm(join(tmpdir(), name), { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+})());
+
+/** The binary copy of a text file goes with its plot; the run's own file stays. */
+async function dropCopy(o: Open) {
+  if (o.copy) await rm(o.copy, { recursive: true, force: true }).catch(() => undefined);
 }
 
 function bisect(a: Float64Array, x: number): number {

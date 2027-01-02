@@ -4,8 +4,8 @@
  * design, and where a plot file's view is kept.
  */
 import { describe, expect, it } from "vitest";
-import { deckNetlist, parseRawBytes, plotFromRaw, plotViewPathFor } from "./plot-raw.ts";
-import { parseRaw } from "./sim-raw.ts";
+import { deckNetlist, parseRawBytes, parseRun, plotFromRaw, plotViewPathFor } from "./plot-raw.ts";
+import { parseRaw, RAW_MAX } from "./sim-raw.ts";
 import { signalTree } from "./plot-signals.ts";
 import { isPlotViewPath } from "@zhinu/kb";
 
@@ -53,6 +53,24 @@ describe("ngspice raw files", () => {
 
   it("a cut-short binary file says so", () => {
     expect(() => parseRawBytes(binary().slice(0, -8))).toThrow(/cut short/);
+  });
+
+  it("a run reads the same from binary and text; one that was stopped has the points that are there, and limits hold (D0587)", () => {
+    const text = parseRun(enc(ascii)), bin = parseRun(binary());
+    expect(bin.map((p) => p.vectors.map((v) => [v.name, v.real]))).toEqual(text.map((p) => p.vectors.map((v) => [v.name, v.real])));
+    const cut = parseRun(binary().slice(0, -8));
+    expect(cut[0]!.points).toBe(text[0]!.points - 1);
+    expect(cut[0]!.vectors[0]!.real).toEqual(text[0]!.vectors[0]!.real.slice(0, -1));
+    // Two plots after each other, as `set appendwrite` leaves them.
+    expect(parseRun(new Uint8Array([...binary(), ...binary()]))).toHaveLength(2);
+    const most = RAW_MAX.values, said: string[] = [];
+    RAW_MAX.values = text[0]!.vectors.length;
+    try {
+      expect(parseRun(binary(), said)[0]!.points).toBe(1);
+      expect(said).toEqual([`only the first ${RAW_MAX.values} values were read`]);
+    } finally {
+      RAW_MAX.values = most;
+    }
   });
 
   it("names nodes and elements from the frozen deck, sub-circuit insides skipped", () => {

@@ -31,7 +31,7 @@ async function open(page: Page) {
   }).toPass({ timeout: 10_000 });
 }
 const shot = (page: Page, name: string) => page.screenshot({ path: `${process.env["ZHINU_SHOTS"] ?? "shots"}/schematic-menu-${name}.png` });
-const LOOK = ["Cell | View only", "Find", "Sheet notes 0 | Checks | Netlist | Fit", "All commands | Export…"];
+const LOOK = ["Cell | View only", "Find", "Highlight net | Sheet notes 0", "Checks | Netlist | Fit", "All commands | Export…"];
 const ALL = ["Select | Wire | Label | Add part", "Undo | Redo", ...LOOK];
 
 test("the schematic's Tools menu: even rows, Undo | Redo in one pill, one Checks, KiCad one tap into Export…", async ({ page }) => {
@@ -74,7 +74,7 @@ test("the schematic's Tools menu: even rows, Undo | Redo in one pill, one Checks
   await open(page);
   for (const name of ["Value", "Rotate", "Delete", "Let go"]) await expect(button(page, name)).toBeVisible();
   const picked = await lines(page);
-  expect([picked[0], ...picked.slice(-5)]).toEqual([ALL[0], ...ALL.slice(1)]);
+  expect([picked[0], ...picked.slice(1 - ALL.length)]).toEqual([ALL[0], ...ALL.slice(1)]);
   await shot(page, "picked");
   await button(page, "Rotate").tap();
   await expect.poll(turned).not.toBe(part.rotation);

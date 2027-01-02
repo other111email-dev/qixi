@@ -360,7 +360,7 @@ export const SIM_TOOLS: ToolDef[] = [
 
   tool(
     "sim_file_write",
-    "Write or change a simulation file sims/<name>.cir (D0124): the test setup that includes circuit.cir (first line: a title; then `.include ../circuit.cir`; then sources/stimulus, analyses, .options, .param, .step, .meas, .temp, .lib corner sections, .control scripts; any ngspice). Give the whole `text`, or `replace` exact lines. It is a cell edit (undoable, in the history with your provenance) and the result shows the diff for the person. Writing doesn't run it: use simulate with `sim`. A .control script that reaches outside the run folder (shell, writing other files, loading code) won't run until the person approves it in Simulate; say so.",
+    "Write or change a simulation file sims/<name>.cir (D0124): the test setup that includes circuit.cir (first line: a title; then `.include ../schematic/derived/circuit.cir`; then sources/stimulus, analyses, .options, .param, .step, .meas, .temp, .lib corner sections, .control scripts; any ngspice). Give the whole `text`, or `replace` exact lines. It is a cell edit (undoable, in the history with your provenance) and the result shows the diff for the person. Writing doesn't run it: use simulate with `sim`. A .control script that reaches outside the run folder (shell, writing other files, loading code) won't run until the person approves it in Simulate; say so.",
     {
       name: z.string().describe('e.g. "tran-startup"'),
       text: z.string().optional().describe("The whole file"),

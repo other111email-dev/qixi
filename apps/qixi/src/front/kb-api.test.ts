@@ -35,7 +35,7 @@ const start = async () => {
       let over = () => undefined as void;
       const ended = new Promise<void>((ok) => (over = ok));
       const stop = () => void (h.closeAllConnections(), h.close(() => over()));
-      return { port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => (hang ? new Promise(() => undefined) : { work: false, waits: false }), leave: async () => undefined, carrier: undefined as never, stop, kill: stop, tell: async (m) => void (hang && kb.name === "A" ? await new Promise(() => undefined) : say(m.members)) };
+      return { port: (h.address() as AddressInfo).port, key: "k", pid: 0, ended, busy: async () => (hang ? new Promise(() => undefined) : { work: false, waits: false }), leave: async () => undefined, eraseTrash: async () => ({ erased: 0 }), carrier: undefined as never, stop, kill: stop, tell: async (m) => void (hang && kb.name === "A" ? await new Promise(() => undefined) : say(m.members)) };
     },
   });
 };

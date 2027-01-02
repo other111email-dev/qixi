@@ -55,7 +55,7 @@ export const FROM_A_NEW_BROWSER = {
   "ai.model.limits": "free", "ai.person": "free", "ai.more": "free", "ai.off": "free", "ai.mine": "free", "ai.choose": "free",
   "ai.own.set": "free", "ai.own.remove": "free", "ai.ask": "free", "ai.programs": "free", "ai.program.add": "free", "ai.program.end": "free",
   "rooms.list": "free", "rooms.read": "free", "rooms.remove": "free", "rooms.react": "free", "rooms.people": "free", "rooms.file": "free",
-  "rooms.news": "free", "rooms.hint": "free", "rooms.watch": "free", "rooms.own.programs": "free", "rooms.own.back": "free", "rooms.own.answer": "free",
+  "rooms.news": "free", "rooms.hint": "free", "rooms.watch": "free", "rooms.own.programs": "free", "rooms.own.back": "free", "rooms.own.picture": "free", "rooms.own.answer": "free",
   "rooms.ai.pause": "free", "rooms.ai.stop": "free", "rooms.start": "free", "rooms.set": "free", "rooms.delete": "free", "rooms.discord.notMe": "free",
   "rooms.discord.code": "free", "rooms.discord.unlink": "free", "rooms.discord.state": "free",
   "tasks.list": "free", "tasks.get": "free", "tasks.changes": "free", "tasks.here": "free", "tasks.forMe": "free", "tasks.hint": "free",

@@ -26,6 +26,7 @@
  * the app's `ChatHost.attachInk`. What only one app has (agent-ink toggles, whiteboards, talking while
  * drawing) comes in through props.
  */
+import { said } from "@zhinu/core/words";
 import { fitStrokes, acrossIsWhole, acrossWords, type InkAcross, type InkAcrossAnchor, actionIn, comboOf, DRAW_ACTIONS, type DrawAction, inkCrossings, keymapOf, type InkDescription, type InkPlaces, inkSpaceKey, type InkSpace, isDesignSpace, placeName, showCombo, splitStroke, type Stroke, strokeOutline, type ChatAttachment, wholeStroke } from "@zhinu/core";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -567,7 +568,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     if (no !== fail && kept?.length) void store?.erase(kept).catch(() => undefined);
   };
   /** The line with Try again says it (below): no passing message as well. */
-  const said = (e: Error, no: (e: Error) => void) => no === fail && !!(e as Error & { kept?: string[] }).kept?.length && !!store?.refused?.();
+  const toldBelow = (e: Error, no: (e: Error) => void) => no === fail && !!(e as Error & { kept?: string[] }).kept?.length && !!store?.refused?.();
   /** `no`: instead of a passing message when it is refused. */
   const add = (list: Item[], no: (e: Error) => void = fail) => {
     if (!list.length) return;
@@ -585,7 +586,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     void sent?.catch((e: Error) => {
       setPending((p) => p.filter((i) => !items.includes(i)));
       giveUp(e, no);
-      if (!said(e, no)) no(e);
+      if (!toldBelow(e, no)) no(e);
     });
   };
   /** Of these strokes, the ones sent but not back in this page's state yet: erased once their add has landed. */
@@ -638,7 +639,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       setHidden(new Set());
       setPending((p) => p.filter((i) => !after.includes(i)));
       giveUp(e, no);
-      if (!said(e, no)) no(e);
+      if (!toldBelow(e, no)) no(e);
     });
   };
   // Strokes across places (Q0030): kept and removed as whole strokes, one undo step each change.
@@ -1276,7 +1277,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
   // The main window's layer names them once (a pop-out's keys go to its own layer, below).
   useEffect(() => (nested ? undefined : registerCommands((Object.keys(DRAW_ACTIONS) as DrawAction[]).map((a) => ({
     id: `draw.${a}`,
-    title: DRAW_ACTIONS[a].label.replace(/^Drawing: /, ""),
+    title: said(DRAW_ACTIONS[a].label).replace(/^(Drawing: |手绘：)/, ""),
     short: DRAW_SHORT[a],
     where: "Drawing",
     words: ["draw", "ink", "sketch"],

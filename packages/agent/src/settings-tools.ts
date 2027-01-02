@@ -64,7 +64,7 @@ const styleText = (s: SymbolStyle | undefined) =>
 
 const DESCRIPTION =
   "Settings (the Settings page, Zhinü and Niulang): the one tool for any setting the person asks to change. Never say a setting can't be changed before calling this with no arguments: it lists every setting, its value and the tool that changes it. " +
-  "It changes: grid background / grid / dots behind the schematic or the 2D layout (gridBackground); drag selects with a lasso or a box (selectShape); page infinite or bounded to the paper (page); pin ends show squares (pinMarks); Markdown files open as preview or source (markdownView); the Knowledge wiki's indexes as a list or tiles (wikiIndexes); simulation runs that keep their raw results (simKeepRaw); the edit toolbar (toolbar); agent changes Auto / Manual (agentEdits); agents' drawings: rough, live or instant, hidden (agentInk); talking while drawing: send at once or review first (talkSend); the microphone beside the message box on a phone too (phoneMic); the windows that show through the chat lying over them on a phone (clearTalk); the Plot window's mouse: what the wheel, Shift/Ctrl/Alt+wheel and each drag do (plotMouse, Settings › Plot); symbol style ANSI / IEC / JIS / GB, supply rails drawn as arrow or bar, per-kind exceptions (symbolStyle, the person's); this cell's style (cellSymbolStyle: one undoable change to the open cell, its parts redrawn); theme / dark mode / light mode (theme) and the key strip / key hints (keyStrip), kept in each browser and sent to every window of the person in both apps. " +
+  "It changes: grid background / grid / dots behind the schematic or the 2D layout (gridBackground); drag selects with a lasso or a box (selectShape); page infinite or bounded to the paper (page); pin ends show squares (pinMarks); Markdown files open as preview or source (markdownView); the Knowledge wiki's indexes as a list or tiles (wikiIndexes); simulation runs that keep their raw results (simKeepRaw); the edit toolbar (toolbar); agent changes Auto / Manual (agentEdits); agents' drawings: rough, live or instant, hidden (agentInk); talking while drawing: send at once or review first (talkSend); the microphone beside the message box on a phone too (phoneMic); the windows that show through the chat lying over them on a phone (clearTalk); the Plot window's mouse: what the wheel, Shift/Ctrl/Alt+wheel and each drag do (plotMouse, Settings › Plot); symbol style ANSI / IEC / JIS / GB, supply rails drawn as arrow or bar, per-kind exceptions (symbolStyle, the person's); this cell's style (cellSymbolStyle: one undoable change to the open cell, its parts redrawn); theme / dark mode / light mode (theme), the interface's language (language) and the key strip / key hints (keyStrip), kept in each browser and sent to every window of the person in both apps. " +
   "Elsewhere: keys → set_hotkey / reset_hotkeys; breaks, night, scene (the companion) → companion_settings; an add-on on or off → request_feature (the person allows it); chat model, images and voice → only the person, open_tab settings section \"chat\"; which Python runs computed traces, how agents' scripts are contained, downloads for it → only the person, open_tab settings section \"python\" (D0503); whether agents ask before adding an Arduino library → only the person, open_tab settings section \"agents\". " +
   "Only change what the person asked for.";
 
@@ -90,12 +90,13 @@ export const SETTINGS_TOOLS: ToolDef[] = [
       symbolStyle: StyleArg.optional().describe("The person's symbol style for parts placed from the generic library (D0331), changed over what they have. A cell's own style wins over it."),
       cellSymbolStyle: StyleArg.extend({ clear: z.boolean().optional().describe("true: the cell has no style of its own (each person's own)") }).optional().describe("This cell's symbol style (the open cell): set, and its parts redrawn in it, in one undo step, as Settings' \"Switch this cell\". Wires stay on their pins. Only when the person asks to change the cell."),
       theme: z.enum(["light", "dark", "system"]).optional().describe('Theme: "dark" (dark mode), "light", or "system" (follow the computer). Kept in each browser; every window of the person changes, in Zhinü and Niulang.'),
+      language: z.enum(["auto", "en", "zh-CN"]).optional().describe("zh-CN: 简体中文; auto: the browser's. Not the language you answer in."),
       keyStrip: z.enum(["shown", "hidden"]).optional().describe("The key strip (words and keys under the schematic, the layout and the 3D view). Kept in each browser; every window of the person changes."),
       clock: z.enum(["auto", "12", "24"]).optional().describe("12 or 24 hours"),
       viewCube: z.array(z.enum(["shown on phones", "hidden on phones", "shown on computers", "hidden on computers"])).min(1).optional().describe("The view cube with its axes in the corner of the 3D views. Off by default on a phone's narrow screen, on elsewhere; kept in each browser per kind of screen. Name the kind the person means; ask if it isn't clear."),
     },
     async (a, ctx) => {
-      const { theme, keyStrip, clock, viewCube, symbolStyle, cellSymbolStyle, ...rest } = a;
+      const { theme, keyStrip, clock, viewCube, language, symbolStyle, cellSymbolStyle, ...rest } = a;
       const { plotMouse, ...plain } = rest;
       const patch: Prefs = Object.fromEntries(Object.entries(plain).filter(([, v]) => v !== undefined));
       if (plotMouse) patch.plotMouse = Object.keys(plotMouse).length ? { ...(await ctx.call("prefs.get", {})).plotMouse, ...plotMouse } : {};
@@ -125,10 +126,10 @@ export const SETTINGS_TOOLS: ToolDef[] = [
           done.push(`this cell's style (${project.name}) = ${styleText(style)}, its parts redrawn (one undo step)`);
         }
       }
-      if (theme !== undefined || keyStrip !== undefined || clock !== undefined || viewCube) {
+      if (theme !== undefined || keyStrip !== undefined || clock !== undefined || viewCube || language) {
         const cube = viewCube && Object.fromEntries(viewCube.map((v) => [v.endsWith("phones") ? "phone" : "computer", v.startsWith("shown")]));
-        const r = await ctx.call("view.setLocal", { ...(theme ? { theme } : {}), ...(keyStrip ? { keyStrip: keyStrip === "shown" } : {}), ...(clock ? { clock } : {}), ...(cube ? { viewCube: cube } : {}) });
-        const what = [theme ? `theme = ${theme}` : "", keyStrip ? `key strip ${keyStrip}` : "", clock ? `clock = ${clock}` : "", viewCube ? `view cube ${viewCube.join(", ")}` : ""].filter(Boolean).join(", ");
+        const r = await ctx.call("view.setLocal", { ...(theme ? { theme } : {}), ...(keyStrip ? { keyStrip: keyStrip === "shown" } : {}), ...(clock ? { clock } : {}), ...(cube ? { viewCube: cube } : {}), ...(language ? { language } : {}) });
+        const what = [theme ? `theme = ${theme}` : "", keyStrip ? `key strip ${keyStrip}` : "", clock ? `clock = ${clock}` : "", viewCube ? `view cube ${viewCube.join(", ")}` : "", language ? `language = ${language}` : ""].filter(Boolean).join(", ");
         done.push(r.delivered ? `${what} (sent to ${r.delivered} window${r.delivered === 1 ? "" : "s"} of the person; each browser keeps it)` : `${what}: not applied, no window of the person is open (it is kept in their browser, so it changes when they set it there)`);
       }
       return done.length ? `Updated: ${done.join("; ")}.` : await settingsList(ctx);
@@ -173,6 +174,7 @@ async function settingsList(ctx: ToolContext): Promise<string> {
     `- Chat over the drawing on a phone: ${p.clearTalk?.length ? `see-through over ${p.clearTalk.join(", ")}` : "solid"} (clearTalk; the person has both under Your account, On your phone)`,
     `- Plot window mouse: ${p.plotMouse && Object.keys(p.plotMouse).length ? Object.entries(p.plotMouse).map(([g, a]) => `${g} ${a}`).join(", ") : "the defaults"} (plotMouse)`,
     "- Theme (light, dark, follow the system): kept in each browser, not readable here (theme; every window of the person, both apps)",
+    "- Language of the interface (auto, en, zh-CN 简体中文): kept in each browser, not readable here (language; every window of the person, both apps)",
     "- Key strip: kept in each browser, not readable here (keyStrip; every window of the person, both apps)",
     "- Clock (12 or 24 hours, or auto): kept in each browser, not readable here (clock; every window of the person, both apps)",
     "- View cube in the 3D views: off on phones and on elsewhere unless changed; kept in each browser, not readable here (viewCube; the command \"View cube\" switches it too)",

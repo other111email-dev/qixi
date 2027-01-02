@@ -27,6 +27,8 @@ export interface SchematicPhoneMenuProps {
   cell: ReactNode;
   viewOnly: ReactNode;
   notes: ReactNode;
+  /** Highlight net (D0586). */
+  highlight: ReactNode;
   find: ReactNode;
   fit(): void;
 }
@@ -56,8 +58,8 @@ export function SchematicPhoneMenu(p: SchematicPhoneMenuProps) {
           {p.find && <div className="phone-even">{p.find}</div>}
         </div>
         {/* As a strip's: what is pressed here wants the sheet seen again, so the menu closes (PhoneFoot). */}
+        <div className="key-strip phone-even">{p.highlight}{p.notes}</div>
         <div className="key-strip phone-even" role="toolbar" aria-label="Look and check">
-          {p.notes}
           {here && <button type="button" className={`chip${z.erc ? " on" : ""}`} aria-pressed={!!z.erc} data-testid="view-bar-checks" onClick={() => z.toggleErc()} title="Electrical check (ERC) of this cell: the findings on the sheet. Again to hide them">Checks</button>}
           {here && <button type="button" className="chip" data-testid="view-bar-netlist" onClick={() => openTab({ tab: "table", table: "nets" })} title="The Netlist window: this cell's nets (D0517)">Netlist</button>}
           <button type="button" className="chip" onClick={p.fit} title="The whole sheet">Fit</button>

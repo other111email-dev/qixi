@@ -44,6 +44,8 @@ export const EDIT_ACTIONS = {
   fit: { label: "Zoom to fit", keys: ["home", "f"] },
   /** KiCad's Find is Ctrl+F (common/tool/actions.cpp, ACTIONS::find); here it finds a part, pin or net and cross-probes it (D0082). */
   find: { label: "Find a part, pin or net (schematic and layout)", keys: ["ctrl+f"] },
+  /** KiCad 9.0.8 eeschema/tools/sch_actions.cpp SCH_ACTIONS::highlightNet: '`', the net under the cursor (D0586). */
+  highlightNet: { label: "Highlight net: the one under the pointer, or click one (again: off)", keys: ["`"] },
   /** Browsers keep Ctrl+N for a new window, so no default key (D0039). */
   newDesign: { label: "New cell", keys: [] },
   exportKicad: { label: "Export to KiCad (for PCB layout)", keys: ["ctrl+shift+e"] },

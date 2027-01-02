@@ -70,7 +70,7 @@ describe("the page", () => {
 
   it("says it in the words that Ben approved, 2027-01-01", () => {
     const body = privacyPage({ nonce: "n", operator: ANN, deletes: true, host: HOST });
-    for (const x of ["that account's number, e-mail address or user name, and picture. Never a password.", "<li>People you share a knowledge base or room with.</li>", "<li>The AI service you choose, when you ask it something. Qixi asks you first, and you can take it back in Your account.</li>", "<li>Discord, in rooms that are linked with it.</li><li>Google or GitHub if you sign in with them, a speech service if you speak to Qixi, part shops when you look up parts, and AIs that other people in your rooms have connected.</li>", "<li>The company whose computer this server runs on, and your browser's maker if you turn on notifications there.</li>", "<li>Backups keep a copy until newer ones replace them.</li>", "You have 7 days to change your mind.</li>", "and the phone asks you first."]) expect(body, x).toContain(x);
+    for (const x of ["that account's number, with its e-mail address (Google) or its user name and picture (GitHub). Never a password.", "<li>What you agreed to, whom you blocked, how much you use the server's AIs, and a log of errors.</li>", "<li>People you share a knowledge base or room with.</li>", "<li>The AI service you choose, when you ask it something. Qixi asks you first, and you can take it back in Your account.</li>", "<li>Discord, in rooms that are linked with it.</li><li>Google or GitHub if you sign in with them, a speech service if you speak to Qixi, part shops when you look up parts, and AIs that other people in your rooms have connected.</li>", "<li>The company whose computer this server runs on, and your browser's maker if you turn on notifications there.</li>", "<li>Backups keep a copy until newer ones replace them, or whoever runs the server deletes them.</li>", "You have 7 days to change your mind.</li>", "and the phone asks you first where it can."]) expect(body, x).toContain(x);
   });
 
   it("without an address: one is coming, and until then a room here", async () => {
@@ -82,12 +82,13 @@ describe("the page", () => {
     expect(pages[0]).toContain("<h1>Privacy policy</h1>");
   });
 
-  it("promises to delete an account by oneself only where that is there", () => {
+  it("promises to delete an account by oneself, and the 30 days, only where that is there", () => {
     const one = privacyPage({ nonce: "n", deletes: false }), several = privacyPage({ nonce: "n", deletes: true, host: HOST });
     expect(one).not.toContain("/delete-account");
+    expect(one).not.toMatch(/erased after/);
     expect(one).toContain("stay there until whoever runs the server removes it");
     expect(several).toContain(`href="/delete-account">${HOST}/delete-account</a>. You have 7 days`);
-    expect(several).toContain("<li>What you delete goes to a trash, and stays there until whoever runs the server removes it.</li>");
+    expect(several).toContain("<li>What you delete in a private knowledge base is erased after 30 days, unless something there still uses it. A whole knowledge base that you delete is kept until you delete your account.</li>");
     expect(several).toContain("What you shared may stay");
   });
 

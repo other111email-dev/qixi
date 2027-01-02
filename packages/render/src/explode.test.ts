@@ -57,7 +57,7 @@ describe("exploding sub-sheets (D0081)", () => {
     }
     // The wire keeps its own identity for later (net highlighting): its sheet path and uuid.
     expect(a.find((p) => p.role === "wire")?.inner).toEqual({ path: "/root/sa", ref: { kind: "wire", id: "w1" } });
-    expect(s.exploded).toEqual([{ path: "/root/sa", top: "sa", box: boxA, level: 1 }]);
+    expect(s.exploded).toEqual([{ path: "/root/sa", top: "sa", box: boxA, level: 1, place: { k: expect.any(Number), dx: expect.any(Number), dy: expect.any(Number) } }]);
   });
 
   it("all levels: B inside A, R1 with B's reference, smaller, still picked as A", () => {

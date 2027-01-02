@@ -40,7 +40,7 @@ import {
   designFilePlace,
   SCRATCH_SIM,
   runsOf,
-  plotFromRaw,
+  spiceNodeName,
   parsePlot,
   type PlotData,
   savedSheetFiles,
@@ -195,6 +195,7 @@ import { LAYOUT_EDIT_CAPABILITIES, LayoutEditor, layoutEditHandlers } from "./la
 import { DELETE_CAPABILITIES, deleteHandlers } from "./delete-host.ts";
 import { openDialogHandlers } from "./open-dialog-host.ts";
 import { moveToTrash, restoreTrash, whoOf } from "./trash.ts";
+import { type Erased, eraseOld } from "./trash-days.ts";
 import { POUR_CAPABILITIES, pourHandlers } from "./pour-host.ts";
 import { TOUCHUP_CAPABILITIES, touchupHandlers } from "./touchup-host.ts";
 import { poursStale, renamePours } from "./pour-state.ts";
@@ -250,15 +251,16 @@ import { chatsLeave, type LeftForGood } from "./leave-for-good.ts";
 import { cellLinks, type CellNow, changeIn } from "./tasks/cells.ts";
 import { Tasks } from "./tasks/tasks.ts";
 import { BigPlots } from "./plot-big.ts";
+import { type Naming, openRun, runColumns, runSignals } from "./plot-run.ts";
 import { diagnosisHandlers } from "./diagnosis.ts";
 import { deviceOf, isAgentBrowser, SessionMapHost } from "./session-map.ts";
 import { DEFAULT_CONFIG, type ModelAccess, probeOpenAICompat } from "@zhinu/agent";
 import { boardsOf, parseVerdict, quickNetlist, VERIFY_SYSTEM, verifyCandidates, verifyPrompt } from "@zhinu/core";
-import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, NetlistCache, cellSymbolPins, DIGITAL_FILE, type CommandCall, JLC_DRAWN_IN_PLACE, notesForExport, notesSummary } from "@zhinu/core";
+import { clampStep, fnv1a64, GUIDE_ID, GUIDES, makeReal, REAL_ID, realText, NetlistCache, cellSymbolPins, type CommandCall, JLC_DRAWN_IN_PLACE, notesForExport, notesSummary } from "@zhinu/core";
 import { editCellHeadless, writeDerivedFiles } from "./cell-edit.ts";
 import { type CellRowsTable, type CellThere, type FileMap, cellFolderName, cellNameKey, filesHash, takenWords, type FeaturesState, kbRootOf, modelRecordLine, pageList, schematicRefs, withoutKbEnv } from "@zhinu/core";
 import { UndoRefused, undoNote, shortActor, type UndoReply, agentEditsDefault, agentEditsOf, CLAUDE_CODE_MODE_DEFAULT, isClaudeCodeMode } from "@zhinu/core";
-import { type AiAsk, ROOM_LIMITS, type ToProgram, askedIn, needsAiOk, withoutAsk, type AiMethods, accessAllows, amongOthers, type AccessLevel, AccessRefusal, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
+import { looksAtMarks, resolvedMarks, type AiAsk, ROOM_LIMITS, type ToProgram, askedIn, needsAiOk, withoutAsk, type AiMethods, accessAllows, amongOthers, type AccessLevel, AccessRefusal, accessRefusal, parseReading, planReading, READING_PROMPT, runErc, type BlockShape, type Sketch, buildReading, type LibSymbol as CoreLibSymbol, type SymbolPlan } from "@zhinu/core";
 import { type DrcEnv, drcRules, keepWaiver, lastDrc, ownLayoutRules, renameDrc, runDesignDrc, unwaive, waiveFinding } from "./drc-host.ts";
 import { lastFabFiles, renameFabFiles, writeDesignFabFiles } from "./fab-host.ts";
 import { drcLayout } from "./drc-host.ts";
@@ -353,6 +355,9 @@ const OWN_CELL_FIRST = "Nothing was changed. Several programs of your person are
 /** Agents of others that one person's Your account asks about at once. */
 const MOST_WANTED = 20;
 /** How long until a person is told again that their agent waits for an OK. Chosen. */
+/** Takes a check's marks away once their problem is gone (Qixi's own code, no model). */
+const CHECKS: Actor = { kind: "agent", id: "qixi-checks", model: "plain code (electrical rules and readability checks)", provider: "qixi", role: "engineer" };
+const MARKS_PAUSE_MS = 1500;
 const WANTED_AGAIN_MS = 600_000;
 METHOD_CAPABILITIES["sketch.recognize"] = "edit_design";
 METHOD_CAPABILITIES["sketch.image"] = "edit_design";
@@ -605,6 +610,9 @@ interface OpenDesign {
   /** Its fills being loaded (the same way, only when asked for). */
   fillsLoading?: Promise<string>;
   saveTimer?: ReturnType<typeof setTimeout>;
+  /** Looks whether a check's marks are still true (settleMarks), and how long it waits. */
+  marksTimer?: ReturnType<typeof setTimeout>;
+  marksPause?: number;
 }
 
 /** Messages that say someone is using a connection (for an agent that follows its person's latest window, D0189). */
@@ -799,6 +807,17 @@ export class Session {
       else forgetIn(new MembersStore(this.settingsDir), { id: whomKey(w), name: w.name });
     }
     this.prefs.erase(named);
+  }
+  /**
+   * What was deleted 30 days ago goes for good (Q0590). For the front process alone, as `leaveForGood`. Refused where others are or were, whatever it was asked.
+   */
+  async eraseTrash(now: Date): Promise<Erased> {
+    if (!this.gate?.isPrivate()) throw new Error("Only in a private knowledge base is anything erased by time");
+    if (!this.workspace || !isKb(this.workspace)) return { erased: 0 };
+    this.flush();
+    const r = await eraseOld(this.workspace, now);
+    if (r.erased) this.broadcast("deleted", { paths: [], designs: [], restored: false, by: "Qixi" });
+    return r;
   }
   /**
    * A project to and from another knowledge base of this server (Q0118). For the front process alone, which has asked who
@@ -1356,7 +1375,7 @@ export class Session {
     const names = this.programNames(list), caller = this.ownCaller(c);
     if (others.length + names.length > ROOM_LIMITS.calls) throw new Error(`A message calls at most ${ROOM_LIMITS.calls} AIs`);
     if (!caller) throw new Error("Programs of your own can't be called here now: the shared rooms are off, and they hear a call through them");
-    if (!text.trim()) throw new Error("Only words go to a program of your own from here: write something");
+    if (!text.trim()) throw new Error("Write something first");
     const to = list.map((x, i): ToProgram => {
       const beyond = [...others, ...names.filter((_, j) => j !== i)];
       return { ...this.ownCalls().to(caller, x), ...(beyond.length ? { with: beyond } : {}), ...(beside === "question" || i ? { beside } : {}), ...(without ? { without } : {}) };
@@ -2715,9 +2734,28 @@ export class Session {
         this.sendRaw(c, c.lean ? lean! : full!);
       }
       this.taskChange(od, txn);
+      this.settleMarks(od);
       if (txn.kind === "do") this.partsMoved(od, "schematic", txn.actor, movedSymbols(txn.patches, state).map((m) => ({ key: m.uuid, ref: m.ref })));
       this.scheduleSave(od);
     });
+    this.settleMarks(od);
+  }
+
+  /** A check's marks go once their problem is gone, whoever fixed it: looked at when the changes pause, and only while there are marks. */
+  private settleMarks(od: OpenDesign): void {
+    clearTimeout(od.marksTimer);
+    if (!looksAtMarks(od.engine.state)) return;
+    od.marksTimer = setTimeout(() => {
+      if (this.opened.get(od.design.id) !== od) return;
+      const t = performance.now();
+      try {
+        const resolved = resolvedMarks(od.engine.state);
+        if (resolved.length) od.engine.dispatch(CHECKS, [{ type: "overlay.clear", args: { resolved } }], { why: "the problem is gone" });
+      } catch (e) { console.warn(`Marks of a check not looked at: ${(e as Error).message}`); }
+      // A big cell's check takes long: it then waits for a longer pause.
+      od.marksPause = Math.min(60_000, Math.max(MARKS_PAUSE_MS, (performance.now() - t) * 50));
+    }, od.marksPause ?? MARKS_PAUSE_MS);
+    od.marksTimer.unref?.();
   }
 
   /** A folder of its own for changes that can't be saved in the cell's; an earlier one stays. */
@@ -3079,30 +3117,45 @@ export class Session {
     throw new Error("Folders outside the knowledge base are for the person only: ask them to open it in Files (Add a folder…), or work in the knowledge base");
   }
 
-  /** A plot file of the knowledge base as plot data (D0505): an ngspice raw file named by its run folder, else a CSV / JSON. */
-  private async plotOfKbFile(file: string, plot: number): Promise<PlotData> {
+  /**
+   * A plot file of the knowledge base as plot data (D0505): an ngspice raw file named by its run folder, else a CSV / JSON.
+   * Of a run only the signals `pick` names are read (D0587); without it, and for the others, there are names and units.
+   */
+  private async plotOfKbFile(file: string, plot: number, pick?: (p: PlotData) => string[]): Promise<PlotData> {
     if (!this.workspace) throw new Error("No knowledge base folder");
     const rel = (kbPathOf(file) ?? file).replace(/^\/+/, "");
     const full = this.folderPath("kb", rel);
     if (/\.raw$/i.test(rel)) {
-      const dir = dirname(full);
-      const deck = existsSync(join(dir, "deck.cir")) ? readFileSync(join(dir, "deck.cir"), "utf8") : undefined;
-      // run.json is in the run folder (Q0016: above points/<n>/<test>/), read through M's paths (plotFileWhat).
-      const runDir = plotFileWhat(rel).runDir;
-      let nodes: Record<string, string> | undefined;
-      try {
-        nodes = (JSON.parse(readFileSync(runDir ? this.folderPath("kb", `${runDir}/run.json`) : join(dir, "run.json"), "utf8")) as { nodes?: Record<string, string> }).nodes;
-      } catch {
-        /* no run.json: the deck's own names */
-      }
-      // A run's digital nodes (D0510): ngspice's eprvcd output beside out.raw.
-      const vcd = existsSync(join(dir, DIGITAL_FILE)) ? readFileSync(join(dir, DIGITAL_FILE), "utf8") : undefined;
-      const plots = plotFromRaw(new Uint8Array(readFileSync(full)), { ...(deck ? { deck } : {}), ...(nodes ? { nodes } : {}), ...(vcd ? { vcd } : {}) });
-      const pl = plots[Math.min(plot, plots.length - 1)];
-      if (!pl) throw new Error(`No plot ${plot} in ${rel}`);
-      return pl;
+      const run = await runColumns(full, {
+        id: "record",
+        nodes: () => {
+          // run.json is in the run folder (Q0016: above points/<n>/<test>/), read through M's paths (plotFileWhat).
+          const runDir = plotFileWhat(rel).runDir;
+          try {
+            return (JSON.parse(readFileSync(runDir ? this.folderPath("kb", `${runDir}/run.json`) : join(dirname(full), "run.json"), "utf8")) as { nodes?: Record<string, string> }).nodes;
+          } catch {
+            return undefined; // no run.json: the deck's own names
+          }
+        },
+      });
+      const { plot: pl } = run.run.head(plot), names = pick?.(pl) ?? [];
+      if (!names.length) return pl;
+      const read = new Map((await run.columns(names, plot)).map((t) => [t.name, t]));
+      return { ...pl, traces: pl.traces.map((t) => read.get(t.name) ?? t) };
     }
     return parsePlot(readFileSync(full, "utf8"));
+  }
+
+  /** How a Plot window names a run's signals: by the run's own record, else its cell's nets (`plot.names`, D0505). */
+  private runNaming(fileId: string, client: Client & { actor: Actor }): Naming {
+    return {
+      id: "window",
+      nodes: async () => {
+        const kb = kbPathOf(fileId);
+        const n = kb ? await Promise.resolve(this.handlers["plot.names"]({ file: kb }, client)).catch(() => undefined) : undefined;
+        return n && (n.run?.nodes ?? Object.fromEntries(n.nets.map((net) => [net, spiceNodeName(net)])));
+      },
+    };
   }
 
   /** A Plot window's file id (D0464: disk:<root>:<path> or folder:<dir>:<path>) as a path on this machine. */
@@ -3275,6 +3328,7 @@ export class Session {
     for (const a of this.away.values()) clearTimeout(a.timer);
     for (const od of this.opened.values()) clearTimeout(od.reread);
     this.forgetRemoved(); // removed in the terminal a moment ago: what is in the files now may be from this server's memory
+    this.bigPlots.closeAll();
     this.python.stop();
     this.code.close();
     this.offJobs();
@@ -5476,10 +5530,17 @@ export class Session {
       return { text: readFileSync(full, "utf8") };
     },
     // Big plots (D0464): a file too big to send whole is summarised on the server and read by range.
-    "plot.big.open": async ({ fileId, title }, client) => this.bigPlots.open(this.plotFilePath(fileId, client.actor), client.id, title),
+    "plot.big.open": async ({ fileId, title, always }, client) => {
+      const r = await this.bigPlots.open(this.plotFilePath(fileId, client.actor), client.id, title, always);
+      if (!this.clients.has(client.id)) this.bigPlots.closeOwner(client.id); // gone while the file's head was read
+      return r;
+    },
     "plot.big.info": ({ id }) => this.bigPlots.info(id),
     "plot.big.view": ({ id, x0, x1, columns, traces }) => this.bigPlots.view(id, x0, x1, columns, traces),
     "plot.big.close": ({ id }) => (this.bigPlots.close(id), null),
+    // A run by its signals (D0587): names first, then the ones a window shows.
+    "plot.run.open": ({ fileId, plot, title, beside }, client) => openRun(this.plotFilePath(fileId, client.actor), this.runNaming(fileId, client), { plot, title, beside }),
+    "plot.run.columns": ({ fileId, plot, rev, names, view, x }, client) => runSignals(this.plotFilePath(fileId, client.actor), this.runNaming(fileId, client), { plot, rev, names, ...(view ? { view } : {}), ...(x ? { x } : {}) }),
     "plot.why": async ({ fileId }, client) => {
       const why = await openWhyOfFile(this.plotFilePath(fileId, client.actor));
       return why ? { why } : {};
@@ -6200,6 +6261,7 @@ export class Session {
       },
       proposalsChanged: (pending) => this.broadcast("deleteProposals", { pending }),
       now: () => new Date().toISOString(),
+      erases: () => !!this.gate?.isPrivate(),
     }),
     // Copying a project to and from another Qixi as one file (Q0063): packages/server/src/project-copy/.
     ...projectCopyHandlers({
@@ -6588,7 +6650,7 @@ export class Session {
     // Computed traces in Python (D0503): the person's Python first, Pyodide the backup.
     ...pythonHandlers({
       runner: () => this.python,
-      plotOfFile: async (file, plot) => this.plotOfKbFile(file, plot),
+      plotOfFile: async (file, plot, pick) => this.plotOfKbFile(file, plot, pick),
       project: () => (this.design && this.engine ? this.engine.state : undefined),
       prefsOf: (a) => this.pythonPrefs(a),
     }),
@@ -6715,7 +6777,7 @@ export class Session {
         return r;
       })];
       // Programs of their own that it calls as well (Q0510): all of them can get it, or nothing is sent. Once, not again for the next in the row.
-      const programs = again || !p.programs?.length ? undefined : this.toPrograms(client, p.programs, text, [row.me, ...row.next.map((x) => x.called)], "question", attachments.length);
+      const programs = again || !p.programs?.length ? undefined : this.toPrograms(client, p.programs, text, [row.me, ...row.next.map((x) => x.called)], "question", attachments.filter((a) => a.kind === "file").length);
       this.ai.settle(client.id);
       this.chat.refresh(client.id, as); // another AI than the last answer's: told where the person is and what was said
       // The person's own images leave the computer only after they said yes for that host (D0144).
@@ -6903,7 +6965,8 @@ export class Session {
       // It went, so the programs get it too: now, and not when the answers here are there.
       if (programs) try {
         const dir = target.dir ?? home!.ensure();
-        this.keepFor(client, programs, text, { dir, id: target.id }, onCell ?? (!target.dir && home!.ensureCell ? home!.ensureCell() : undefined), { ...(app ? { app } : {}), ...whereSaved });
+        const pictures = attachments.filter((a) => a.kind !== "file");
+        this.keepFor(client, programs, text, { dir, id: target.id }, onCell ?? (!target.dir && home!.ensureCell ? home!.ensureCell() : undefined), { ...(pictures.length ? { noteAttachments: saveAttachments(dir, host.now(), pictures) } : {}), ...(app ? { app } : {}), ...whereSaved });
         if (target.title) renameChat(dir, target.id, target.title, "agent");
         target = { dir, id: target.id };
         turn.chat = { dir, id: target.id };
@@ -6937,7 +7000,7 @@ export class Session {
       const had = asked && cur.dir && !cur.fresh ? this.withCalls(client, readChat(cur.dir, cur.id)).slice(-40).filter((x) => x.asked === asked) : [];
       if (had[0]) return { ...had[0], ...(had[1] ? { beside: had.slice(1).flatMap((x) => x.toProgram ?? []) } : {}) }; // sent again by a page that didn't hear that it arrived
       // To a program of the person's own (Q0490): kept like a note, so no other AI is told of it.
-      if (program !== undefined && attachments.length) throw new Error("Only words go to a program of your own from here: take the pictures and files out, or show them to it in its own window");
+      if (program !== undefined && attachments.some((a) => a.kind === "file")) throw new Error("Words, drawings and pictures go to a program of your own from here, and a PDF doesn't yet: take it out, or show it to it in its own window");
       const programs = program === undefined ? undefined : this.toPrograms(client, [program, ...(more ?? [])], text, [], "note");
       const own = this.ownHome(client), onCell = typeof own?.cell === "string" ? own.cell : undefined;
       const dir = cur.dir ?? home!.ensure(), cell = onCell ?? (!cur.dir && home!.ensureCell ? home!.ensureCell() : undefined);

@@ -4,6 +4,7 @@
  * connected through MCP: it can look at the design and show things on the
  * schematic. Optional: everything else works without it (D0009).
  */
+import { said as inWords } from "@zhinu/core/words";
 import { findSymbols, type RoomAbout, type SessionClient, type SpokenWord, type Symbology, type VoiceStatus } from "@zhinu/core";
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useZhinu } from "./context.tsx";
@@ -128,7 +129,7 @@ export function ChatPanel() {
     if (action) {
       // Simple commands run at once, no AI involved.
       window.dispatchEvent(new CustomEvent("zhinu-action", { detail: action }));
-      store.set([...store.items, { kind: "info", text: `🎤 “${t}” → ${EDIT_ACTIONS[action].label}` }]);
+      store.set([...store.items, { kind: "info", text: `🎤 “${t}” → ${inWords(EDIT_ACTIONS[action].label)}` }]);
     } else void sendRef.current?.(t, true);
   };
   /**

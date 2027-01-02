@@ -115,7 +115,7 @@ if (behind) {
     s.session.discordBridge = d.attach("shared", s.session.discordRooms()).side;
   }
 }
-behind?.serves(s.port, () => s.session.working(), s.session.carrier(), (who) => s.session.leaveForGood(who));
+behind?.serves(s.port, () => s.session.working(), s.session.carrier(), (who) => s.session.leaveForGood(who), (now) => s.session.eraseTrash(now));
 const base = `http://localhost:${s.port}`;
 console.log(`Qixi server on ${base}: Zhinü at ${base}/, Niulang at ${base}${NIULANG_BASE}, the session at ws://localhost:${s.port}/rpc, over ${s.workspace} (pages: ${s.pages === "built" ? "built, dist/" : s.pages === "dev" ? "Vite dev mode" : "none"})`);
 if (signIn) {

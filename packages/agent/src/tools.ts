@@ -5,7 +5,7 @@
  * errors. Every change goes through the session's command API and carries
  * the agent's identity (D0004, D0016, D0024).
  */
-import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, checkReadability, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification, alsoText, fileThereWords, type ShownTo } from "@zhinu/core";
+import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, ercMarkText, readabilityMarkText, readabilityAnchor, noteGroup, checkReadability, fieldBox, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification, alsoText, fileThereWords, type ShownTo } from "@zhinu/core";
 import { BOARD_DELETE_TOOLS, DELETE_TOOLS } from "./delete-tools.ts";
 import { PROJECT_COPY_TOOLS } from "./project-copy-tools.ts";
 import { z } from "zod";
@@ -154,6 +154,32 @@ async function design(ctx: ToolContext): Promise<Project> {
 const resolve = async (ctx: ToolContext, target: string): Promise<Anchor[]> => (await ctx.call("query.resolve", { target })).anchors;
 const one = async (ctx: ToolContext, target: string): Promise<Anchor> => (await resolve(ctx, target))[0]!;
 const dispatch = (ctx: ToolContext, commands: unknown[], why: string) => ctx.call("dispatch", { commands: commands as never, why });
+
+/** move_part with `text` (D0584): one text of a part to a place, or all of them back beside it. */
+async function moveText(ctx: ToolContext, uuid: string, ref: string, text: string, at: Point | undefined, turn: string | undefined, why: string | undefined): Promise<string> {
+  const part = async () => Object.values((await design(ctx)).sheets).flatMap((d) => d.symbols).find((s) => s.uuid === uuid)!;
+  const s = await part();
+  if (turn) throw new Error("Give turn in a call of its own: it turns the part, not its text");
+  const shown = (x: typeof s) => Object.entries(x.fieldStyles).filter(([n, f]) => !f.style.hidden && x.fields[n]);
+  const middle = (x: typeof s, n: string) => {
+    const b = fieldBox(x, x.fieldStyles[n]!, x.fields[n]!);
+    return { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2 };
+  };
+  if (text === "auto") {
+    if (at) throw new Error('text: "auto" places the texts itself: leave at out');
+    await dispatch(ctx, [{ type: "symbol.autoplaceFields", args: { uuid } }], why ?? `put ${ref}'s texts back beside it`);
+  } else {
+    const name = shown(s).find(([n]) => n.toLowerCase() === text.toLowerCase())?.[0];
+    if (!name) throw new Error(`${ref} shows no text "${text}". It shows: ${shown(s).map(([n]) => n).join(", ") || "none"}`);
+    if (!at) throw new Error(`Say where: at, in mm. ${ref}'s ${name} is at ${fmtPt(middle(s, name))} now`);
+    const m = middle(s, name), a = s.fieldStyles[name]!.at;
+    await dispatch(ctx, [{ type: "symbol.moveField", args: { uuid, name, at: { x: snapTextMm(a.x + at.x - m.x), y: snapTextMm(a.y + at.y - m.y) }, partAt: s.at } }], why ?? `moved ${ref}'s ${name}`);
+  }
+  const now = await part();
+  return `${ref}'s texts: ${shown(now).map(([n]) => `${n} "${now.fields[n]}" at ${fmtPt(middle(now, n))}`).join(", ")}.`;
+}
+/** Texts go on half the 1.27 mm grid, as in the editor. */
+const snapTextMm = (v: number) => Math.round(Math.round(v / 0.635) * 0.635 * 1e4) / 1e4;
 
 /** Overlay ids as tools report them: the first 8 characters (clear_my_overlays takes these, D0170). */
 const idsText = (ids: string[]) => (ids.length > 6 ? `${ids.slice(0, 6).map((u) => u.slice(0, 8)).join(", ")} and ${ids.length - 6} more` : ids.map((u) => u.slice(0, 8)).join(", ") || "none");
@@ -819,7 +845,7 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "check_cell",
-    "Electrical rules check, the same rules and results as KiCad's ERC: unconnected pins, conflicting pin types (two outputs joined…), inputs and power inputs with nothing driving them (a power net needs a power output, or mark_powered when its supply comes from outside: never place PWR_FLAG symbols). Also Zhinü's own warnings: power symbols upside down or drawn on top of a part, connections with no wire so the net can't be clicked (add_net_wires fixes them), and supply rails made by a resistor divider feeding active parts (use a regulator, or ask the person). As info (not an error), the nets that join parts but have no name (KiCad's Net-(R1-Pad2)): name each by its function with add_label (D0502). With show=true the problems are marked on the schematic. The person can also run it without AI (its hotkey, listed under ?).",
+    "Electrical rules check, the same rules and results as KiCad's ERC: unconnected pins, conflicting pin types (two outputs joined…), inputs and power inputs with nothing driving them (a power net needs a power output, or mark_powered when its supply comes from outside: never place PWR_FLAG symbols). Also Zhinü's own warnings: power symbols upside down or drawn on top of a part, connections with no wire so the net can't be clicked (add_net_wires fixes them), and supply rails made by a resistor divider feeding active parts (use a regulator, or ask the person). As info (not an error), the nets that join parts but have no name (KiCad's Net-(R1-Pad2)): name each by its function with add_label (D0502). With show=true the problems are marked on the schematic; a mark goes by itself once its problem is gone. The person can also run it without AI (its hotkey, listed under ?).",
     { show: z.boolean().default(true), why: z.string().optional() },
     async ({ show, why }, ctx) => {
       const project = await design(ctx);
@@ -828,7 +854,7 @@ export const TOOLS: ToolDef[] = [
       if (show) {
         const group = "erc";
         const cmds: unknown[] = [{ type: "overlay.clear", args: { group, mine: true } }];
-        for (const x of v.slice(0, 60)) cmds.push({ type: "overlay.add", args: { kind: "comment", text: `${x.message} (${who(x)})`, color: x.severity === "error" ? "attention" : "warn", anchor: ercAnchor(project, x), group } });
+        for (const x of v.slice(0, 60)) cmds.push({ type: "overlay.add", args: { kind: "comment", text: ercMarkText(x), color: x.severity === "error" ? "attention" : "warn", anchor: ercAnchor(project, x), group } });
         await dispatch(ctx, cmds, why ?? "electrical rules check");
       }
       // Info, not an error (D0502): nets that join parts but nobody named; a name says what a net does.
@@ -864,7 +890,7 @@ export const TOOLS: ToolDef[] = [
       const old = Object.values(project.overlays).some((o) => o.group === group && (!sheet || pages.includes((o.anchor as { path?: string }).path ?? "")));
       if (show || old) {
         const cmds: unknown[] = sheet ? pages.map((page) => ({ type: "overlay.clear", args: { group, mine: true, page } })) : [{ type: "overlay.clear", args: { group, mine: true } }];
-        if (show) for (const x of r.findings.slice(0, 60)) cmds.push({ type: "overlay.add", args: { kind: "comment", text: `${x.message}: ${x.fix}`, color: "warn", anchor: ercAnchor(project, { ...x, rule: "endpoint_off_grid" }), group } });
+        if (show) for (const x of r.findings.slice(0, 60)) cmds.push({ type: "overlay.add", args: { kind: "comment", text: readabilityMarkText(x), color: "warn", anchor: readabilityAnchor(project, x), group } });
         await dispatch(ctx, cmds, why ?? (show ? "readability check" : "cleared the readability check's old marks"));
       }
       return readabilityText(r) + (show && r.findings.length ? "\n(Marked on the schematic; clear_my_overlays removes the marks.)" : "");
@@ -1099,7 +1125,7 @@ export const TOOLS: ToolDef[] = [
       if (control) return pointAt(ctx, { control, ...(window ? { window } : {}), ...(note ? { text: note } : {}) });
       if (!targets?.length) throw new Error("Say targets (parts, pins or nets), or control (a button's name)");
       await design(ctx);
-      const g = group ?? `note:${targets[0]}`;
+      const g = noteGroup(group ?? `note:${targets[0]}`);
       const cmds: unknown[] = [];
       for (const [i, t] of targets.entries()) {
         for (const anchor of await resolve(ctx, t)) {
@@ -1117,7 +1143,7 @@ export const TOOLS: ToolDef[] = [
     { target: z.string(), text: z.string(), kind: z.enum(["callout", "comment"]).default("callout"), color: Color, lifetime: Lifetime, group: z.string().optional().describe('Default "note:<target>"'), why: z.string().optional() },
     async ({ target, text: note, kind, color, lifetime, group, why }, ctx) => {
       await design(ctx);
-      const g = group ?? `note:${target}`;
+      const g = noteGroup(group ?? `note:${target}`);
       const r = await dispatch(ctx, [{ type: "overlay.add", args: { kind, anchor: await one(ctx, target), text: note, color, lifetime, group: g } }], why ?? `note on ${target}`);
       return `Added a ${kind} on ${target} (id ${idsText(r.created)}, group ${g}).`;
     },
@@ -1129,7 +1155,7 @@ export const TOOLS: ToolDef[] = [
     { from: z.string(), to: z.string(), text: z.string().optional(), color: Color, lifetime: Lifetime, group: z.string().optional().describe('Default "note:<from>→<to>"') },
     async ({ from, to, text: note, color, lifetime, group }, ctx) => {
       await design(ctx);
-      const g = group ?? `note:${from}→${to}`;
+      const g = noteGroup(group ?? `note:${from}→${to}`);
       const r = await dispatch(ctx, [{ type: "overlay.add", args: { kind: "arrow", anchor: await one(ctx, from), to: await one(ctx, to), color, lifetime, group: g, ...(note ? { text: note } : {}) } }], `arrow ${from} → ${to}`);
       return `Arrow ${from} → ${to} drawn (id ${idsText(r.created)}, group ${g}).`;
     },
@@ -1973,11 +1999,12 @@ export const TOOLS: ToolDef[] = [
 
   tool(
     "move_part",
-    "Move a part (its designator and value move with it); or rotate/mirror it in place like KiCad's R / X / Y. Wires don't follow: reconnect afterwards if needed.",
-    { ref: z.string(), at: z.object({ x: z.number(), y: z.number() }).optional(), turn: z.enum(["rotateCCW", "rotateCW", "mirrorX", "mirrorY"]).optional(), why: z.string().optional() },
-    async ({ ref, at, turn, why }, ctx) => {
+    "Move a part (its designator and value move with it); or rotate/mirror it in place like KiCad's R / X / Y. Wires don't follow: reconnect afterwards if needed. With `text` only that text moves, its middle to `at`, and the part stays; a power symbol by its #PWR reference.",
+    { ref: z.string(), at: z.object({ x: z.number(), y: z.number() }).optional(), text: z.string().optional().describe('"Reference", "Value" or another shown field; "auto" (without at) puts all its texts back beside it'), turn: z.enum(["rotateCCW", "rotateCW", "mirrorX", "mirrorY"]).optional(), why: z.string().optional() },
+    async ({ ref, at, text, turn, why }, ctx) => {
       const a = await one(ctx, ref);
       if (a.type !== "symbol") throw new Error(`${ref} isn't a part`);
+      if (text !== undefined) return moveText(ctx, a.id, ref, text, at, turn, why);
       const cmds: unknown[] = [];
       const before = await design(ctx);
       let to = at ? { x: snapMm(at.x), y: snapMm(at.y) } : undefined, note = "";

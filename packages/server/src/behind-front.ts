@@ -52,6 +52,8 @@ export const levelHere = (member: AccessLevel, onServer: AccessLevel): AccessLev
  */
 export interface PeopleHere {
   members: readonly KbMember[];
+  /** Somebody's own, where nobody else is, was or can come (Q0590): what is deleted here is erased after a time. */
+  private?: true;
   /** Those who belong here; `level` is theirs on the server. */
   people: readonly { id: string; name: string; level: AccessLevel; before?: true; all?: true }[];
   devices: readonly { id: string; person: string; expires: string; program?: string; /** Its AI answers in their chat (Q0270). */ computer?: true; /** What its person turned off there (Q0571). */ off?: readonly string[]; /** Nobody has said yet that this browser is theirs (Q0117). */ new?: true }[];
@@ -67,7 +69,7 @@ export interface PeopleHere {
 export const NOBODY_HERE: PeopleHere = { members: [], people: [], devices: [], gone: [] };
 
 /** Made by the front, from the sign-in files. `was`: whether somebody who was removed had been in this one. */
-export function peopleHere(store: AccessStore, members: readonly KbMember[], o: { was(id: string): boolean; server?: { asking: number }; safety?: SafetyStore }): PeopleHere {
+export function peopleHere(store: AccessStore, members: readonly KbMember[], o: { was(id: string): boolean; private?: boolean; server?: { asking: number }; safety?: SafetyStore }): PeopleHere {
   const all = store.people(), people = all.filter((p) => members.some((m) => m.id === p.id)), here = new Set(people.map((p) => p.name)), { devices } = store.list();
   const lastSeen = (name: string) => devices.filter((d) => samePerson(d.person, name)).map((d) => d.lastSeen).sort().at(-1);
   const { gone, lost } = store.leftTheServer();
@@ -75,6 +77,7 @@ export function peopleHere(store: AccessStore, members: readonly KbMember[], o: 
   const leaving = store.leaving(), out = (name: string) => leaving.length > 0 && leaving.some((l) => people.some((p) => p.id === l.id && p.name === name));
   return {
     members,
+    ...(o.private ? { private: true as const } : {}),
     people: people.map(({ id, name, level, before, all }) => ({ id, name, level, ...(before ? { before } : {}), ...(all ? { all } : {}) })),
     devices: devices.filter((d) => !d.idle && here.has(d.person) && !out(d.person)).map((d) => ({ id: d.id, person: d.person, expires: d.expires, ...(d.program ? { program: d.label } : {}), ...(d.program && store.isComputer(d.id) ? { computer: true as const, ...(store.offOn(d.id).length ? { off: store.offOn(d.id) } : {}) } : {}), ...(store.unconfirmed(d.id) ? { new: true as const } : {}) })),
     ...(o.safety ? { safety: o.safety.here(people.map((p) => p.id)) } : {}),
@@ -106,6 +109,9 @@ class StoreOfKb extends AccessStore {
   }
   member(id: string | undefined): KbMember | undefined {
     return id === undefined ? undefined : this.now_.members.find((m) => m.id === id);
+  }
+  get private(): boolean {
+    return !!this.now_.private;
   }
   get server(): PeopleHere["server"] {
     return this.now_.server;
@@ -192,6 +198,7 @@ export class GateBehindFront extends Gate {
     const m = this.here.member(id);
     return !!m?.keeps && m.level === "editor";
   };
+  override isPrivate = (): boolean => this.here.private;
   override asking(): undefined {
     return undefined;
   }

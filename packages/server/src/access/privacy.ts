@@ -7,7 +7,7 @@
  * code: whoever changes what is kept, sent or deleted brings a new sentence to Ben, and raises CHANGED.
  * Nothing of this server is in it but its public name and what its owner wrote for it.
  */
-import { LEAVE_DAYS } from "@zhinu/core";
+import { LEAVE_DAYS, TRASH_DAYS } from "@zhinu/core";
 import { type Operator, runByHtml } from "./operator.ts";
 import { escape, HEAD, PAGE_CSS } from "./page.ts";
 import { inShort, list, TEXT_CSS, why } from "./terms.ts";
@@ -15,7 +15,7 @@ import { inShort, list, TEXT_CSS, why } from "./terms.ts";
 export const PRIVACY_PATH = "/privacy";
 const CHANGED = "1 January 2027";
 
-export function privacyPage(o: { nonce: string; operator?: Operator | undefined; host?: string | undefined; /** Several knowledge bases: people delete their account themselves (Q0400). */ deletes?: boolean }): string {
+export function privacyPage(o: { nonce: string; operator?: Operator | undefined; host?: string | undefined; /** Several knowledge bases: people delete their account themselves (Q0400), and a private one's trash is erased by time (Q0590). */ deletes?: boolean }): string {
   const { operator: by } = o, where = o.host ? ` at ${escape(o.host)}` : "", title = by ? "Privacy policy" : "What Qixi keeps, and who gets it";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">${HEAD}<title>${title} · Qixi</title><style nonce="${o.nonce}">${PAGE_CSS}${TEXT_CSS}</style></head><body><main>
 <h1>${title}</h1>
@@ -26,10 +26,11 @@ ${inShort("we keep what you make and who you are here, so that Qixi works. We se
 
 <h2>What we keep</h2>
 ${list(
-    "<b>Your account:</b> your name and, if you sign in with Google or GitHub, that account's number, e-mail address or user name, and picture. Never a password.",
+    "<b>Your account:</b> your name and, if you sign in with Google or GitHub, that account's number, with its e-mail address (Google) or its user name and picture (GitHub). Never a password.",
     "<b>What you make and write:</b> designs, files, chats, messages, settings, reports you send, and who changed what and when.",
     "<b>Sign-ins:</b> which browser or app, and when it was last used.",
     "<b>AI keys and notification addresses,</b> if you add them. Keys aren't encrypted on the server.",
+    "What you agreed to, whom you blocked, how much you use the server's AIs, and a log of errors.",
   )}
 ${why("Your designs have to be somewhere for you to open them on another computer. The history of who changed what lets people work together and take a mistake back. Sign-ins are listed so that you can end one you don't know.")}
 
@@ -52,19 +53,19 @@ ${why("An AI can only answer what it is sent. Whoever runs a server has to be ab
 ${list(
     ...(o.deletes
       ? [
-          "What you delete goes to a trash, and stays there until whoever runs the server removes it.",
+          `What you delete in a private knowledge base is erased after ${TRASH_DAYS} days, unless something there still uses it. A whole knowledge base that you delete is kept until you delete your account.`,
           "What you shared may stay, because other people's designs can depend on it.",
         ]
       : ["Files, designs and chats that you delete go to a trash, and stay there until whoever runs the server removes it."]),
-    "Backups keep a copy until newer ones replace them.",
+    "Backups keep a copy until newer ones replace them, or whoever runs the server deletes them.",
     o.deletes
       ? `Delete your account in Qixi under Your account, or at <a href="/delete-account">${o.host ? escape(o.host) : ""}/delete-account</a>. You have ${LEAVE_DAYS} days to change your mind.`
       : `To delete your account, ask ${by ? escape(by.name) : "whoever runs this server"}.`,
   )}
-${o.deletes ? why("Shared things stay, because somebody else's design may be built on yours.") : ""}
+${o.deletes ? why(`${TRASH_DAYS} days, so that a click by mistake isn't the end. Shared things stay, because somebody else's design may be built on yours.`) : ""}
 
 <h2>On the phone</h2>
-<p>Camera, microphone and notifications are used only when you start them, and the phone asks you first. Qixi never asks for your location or contacts.</p>
+<p>Camera, microphone and notifications are used only when you start them, and the phone asks you first where it can. Qixi never asks for your location or contacts.</p>
 
 <p class="muted">Last changed on ${CHANGED}. <a href="/terms">Rules</a></p>
 <p><a href="/">Back to Qixi</a></p>

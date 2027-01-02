@@ -314,16 +314,14 @@ test("one's own agent as the default: its @ is filled in, and what nobody typed 
     await card.getByRole("button", { name: "OK" }).click();
     await expect(talk).toContainText("Waits for Codex, which hasn't looked yet.");
     await expect(box).toHaveValue("@Codex ");
-    // A picture doesn't go there: said, and picture and words stay.
+    // A picture goes there too (Q0591), also without a word.
     await p.getByLabel("Attach images or PDFs").first().setInputFiles({ name: "a.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAIAAAADnC86AAAAMElEQVR4nO3NQQkAAAgEsItkBCMa2RKCn8H+S0+9iFgsFovFYrFYLBaLxWKxWHxnAe1QQFstVmEfAAAAAElFTkSuQmCC", "base64") });
     await expect(send).toBeEnabled();
     await send.click();
-    await expect(talk).toContainText("Only words go to Codex.");
-    await ask("and this?");
-    await expect(box).toHaveValue("@Codex and this?");
-    await expect(talk).toContainText("Only words go to a program of your own");
+    await expect(talk).toContainText("Look at what I drew.");
+    await expect(talk.locator("img")).toHaveCount(1);
     await shot(p, "own-default-picture");
-    expect((await codex.call("rooms.news", {})).own?.map((x) => x.text)).toEqual(["what is R1 for?"]);
+    expect((await codex.call("rooms.news", {})).own?.map((x) => x.text)).toEqual(["what is R1 for?", "Look at what I drew."]);
   } finally {
     await me.call("ai.choose", { choice: before });
     for (const c of [me, codex]) c.close();

@@ -43,6 +43,23 @@ test("find a pin: a pill, the pin selected on its page, the layout's pad lit, no
   await expect(list).toHaveCount(0);
 });
 
+test("Tab takes the match in front as Enter does, and with nothing typed it goes on to the next field (Ben, 2027-01-01)", async ({ page }) => {
+  test.skip(!existsSync("/usr/share/kicad/demos/complex_hierarchy"), "KiCad demos not installed");
+  const { field, list } = await openHierarchy(page);
+  const pills = page.locator('.win-bar[data-kind="schematic"]').first().locator(".win-pill");
+  await field.fill("Q301 pin 1");
+  await expect(list.getByRole("option").first()).toContainText("Q301 pin 1");
+  await page.keyboard.press("Tab");
+  await expect(pills).toContainText("Q301 pin 1");
+  // The layout opens beside it for the pin's pad, and the dock moves this window: the field still has the keyboard.
+  await expect(page.locator(".board-panel").first()).toBeVisible({ timeout: 20_000 });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("");
+  await page.keyboard.press("Tab");
+  await expect(field).not.toBeFocused();
+  await expect(pills).toHaveCount(1);
+});
+
 test("find doesn't block: every form names the same pin; the schematic zooms and pans meanwhile; ↓ picks (D0339)", async ({ page }) => {
   test.skip(!existsSync("/usr/share/kicad/demos/complex_hierarchy"), "KiCad demos not installed");
   const { canvas, field, list } = await openHierarchy(page);
