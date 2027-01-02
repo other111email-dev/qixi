@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { type Actor, connectSession, type SessionClient } from "@zhinu/core";
+import { type Actor, connectSession, type FolderListing, type SessionClient } from "@zhinu/core";
 import { byCell } from "./cell-id.ts";
 
 const RPC = `ws://localhost:${process.env["ZHINU_E2E_PORT"] ?? 5190}/rpc`;
