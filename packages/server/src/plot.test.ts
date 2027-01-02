@@ -145,8 +145,10 @@ describe.skipIf(!ngspice.available)(`plot views of runs with ${ngspice.version ?
     expect(v.strips.map((s) => s.x)).toEqual(v.strips.map(() => ({ min: 0, max: 1e-3 })));
     expect(v.by?.[current]).toMatch(/qwen3-coder-30b/);
     expect(shownSignals(v)).toContain(current);
-    // Recorded with the agent's provenance; the person's tab was asked to show the run's plot.
     expect(p.provenance[all.uuid]?.createdBy).toMatchObject({ kind: "agent" });
+    // The agent worked in the background (D0598): the person's tab opens only when it asks for that.
+    expect(tabs).toEqual([]);
+    expect((await runTool("arrange_plot", { run: all.uuid.slice(0, 8), show: true }, ctx)).isError).toBe(false);
     await expect.poll(() => tabs.length).toBeGreaterThan(0);
     expect(tabs.at(-1)).toMatchObject({ tab: "plot", kbFile: expect.stringMatching(/out\.raw$/) });
 

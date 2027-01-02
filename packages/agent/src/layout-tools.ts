@@ -115,10 +115,10 @@ export const LAYOUT_TOOLS: ToolDef[] = [
   ),
   tool(
     "review_layout",
-    "Review the cell's routed board (its .kicad_pcb) against the knowledge, by plain code: decoupling caps' distance to their IC's power pin, track widths against current facts, length limits, switching loop area (groups of kind buck/boost/switcher/hot loop), ground copper under fast nets (differential pairs, impedance or frequency facts). Shows each finding on the layout and the schematic as overlays (attributed to you) and lists them; use explain_layout_finding for the reasoning behind one. KiCad's own DRC (with the rules the export wrote) is the check for clearances.",
+    "Review the cell's routed board (its .kicad_pcb) against the knowledge, by plain code: decoupling caps' distance to their IC's power pin, track widths against current facts, length limits, switching loop area (groups of kind buck/boost/switcher/hot loop), ground copper under fast nets (differential pairs, impedance or frequency facts). And whether a person can read the board (\"Reading the board\"): names that stand closer to another part than to their own, lie under a part or over a hole, run off the board or in many directions, parts with no name, rows almost in line or almost even; each with the distances and a free place (place_parts: move_text, or place_texts with only_unclear for all). Run it at the end of a layout and fix those before you say you are done. Shows each finding against the knowledge on the layout and the schematic as overlays (attributed to you; those about reading only as text) and lists them; use explain_layout_finding for the reasoning behind one. KiCad's own DRC (with the rules the export wrote) is the check for clearances.",
     { show: z.boolean().default(true).describe("Put the findings on the layout and schematic (replaces the earlier review's overlays)") },
     async ({ show }, ctx) => {
-      const r = await ctx.call("layout.review", { show });
+      const r = await ctx.call("layout.review", { show, reading: true });
       return `${r.text}${r.overlays ? `\n(${r.overlays} overlays on the layout and schematic, group "layout-review")` : ""}`;
     },
   ),

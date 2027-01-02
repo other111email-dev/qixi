@@ -15,7 +15,7 @@ const sym = (uuid: string, ref: string, x: number) => ({ uuid, libId: "Device:R"
 
 function session() {
   const p: Project = {
-    schemaVersion: 31, name: "F24", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "F24", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "root.kicad_sch": { file: "root.kicad_sch", uuid: "root", libSymbols: { "Device:R": R }, symbols: [sym("rv1", "RV1", 50), sym("m2", "M2", 80), sym("r10", "R10", 110)], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   };
   let n = 0;

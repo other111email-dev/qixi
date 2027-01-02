@@ -226,6 +226,33 @@ test.describe("the arrangement", () => {
     await expect(typed(page)).toBeVisible();
     await expect(page.locator("canvas.viewer")).toHaveCount(0);
   });
+  test("keeps its widths, however often the page is loaded again", async ({ page }) => {
+    test.setTimeout(180_000);
+    await page.addInitScript(() => localStorage.setItem("zhinu.e2e.dockMemory", "on"));
+    me = await connectSession(RPC, ben, WebSocket as never, 20_000);
+    cell = (await me.call("cell.create", { name: "window widths" })).designId;
+    const saved = async () => JSON.stringify((await me!.call("prefs.get", {})).dockLayouts?.zhinu?.[cell!]?.layout ?? "");
+    const widths = () => page.locator(".dv-groupview").evaluateAll((l) => l.map((g) => g.getBoundingClientRect()).sort((a, b) => a.x - b.x).map((r) => Math.round(r.width)));
+    await open(page, cell);
+    // Files made wider by hand: then there is an arrangement to keep.
+    const files = await box(windowOfTab(page, "explorer")), at = { x: files.x + files.width + 5, y: files.y + files.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 60, at.y, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await widths())[0]!).toBeGreaterThan(files.width + 40);
+    await expect.poll(saved, { timeout: 15_000 }).not.toBe('""');
+    await page.waitForTimeout(1500); // written down a moment after the last change
+    const was = await widths(), all: number[][] = [];
+    for (let i = 0; i < 5; i++) {
+      await page.reload();
+      await expect(page.locator(`.app[data-design="${cell}"]`)).toBeVisible({ timeout: 60_000 });
+      await expect(page.locator("canvas.viewer")).toBeVisible({ timeout: 30_000 });
+      await page.waitForTimeout(2500); // put back, and written down again
+      all.push(await widths());
+    }
+    for (const now of all) for (const [i, w] of was.entries()) expect(Math.abs(now[i]! - w), JSON.stringify({ was, all })).toBeLessThanOrEqual(2);
+  });
 });
 
 test("a phone keeps its own layout: no menu on a title", async ({ page }) => {

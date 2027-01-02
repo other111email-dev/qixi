@@ -105,6 +105,16 @@ export interface GridJson {
   root: GridJsonNode;
   orientation: string;
 }
+/** The same with each window's views and each node's size along the row or column it stands in. */
+export type SizedNode = { size?: number } & ({ type: "leaf"; data: { id: string; views: string[] } } | { type: "branch"; data: SizedNode[] });
+export type SizedLeaf = Extract<SizedNode, { type: "leaf" }>;
+export interface SizedGrid {
+  root: SizedNode;
+  orientation: string;
+}
+export const sizedLeaves = (n: SizedNode): SizedLeaf[] => (n.type === "leaf" ? [n] : n.data.flatMap(sizedLeaves));
+/** Which windows stand where, without their sizes. */
+export const shapeOf = (n: SizedNode): string => (n.type === "leaf" ? [...n.data.views].sort().join("\n") : `[${n.data.map(shapeOf).join("|")}]`);
 export type GridJsonNode = { type: "leaf"; data: { id: string } } | { type: "branch"; data: GridJsonNode[] };
 
 /**
@@ -204,6 +214,8 @@ export interface Folded {
   panels: string[];
   /** The one that was in front there. */
   front?: string | undefined;
+  /** The window they were, which others' places may name: it has another id once it is out again. */
+  group?: string;
   /** The window the app put them into (followed when that window folds in turn). */
   host: string;
   /** Where it goes back, the first that still exists: its own old neighbour, then beside the window it folded into. */

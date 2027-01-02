@@ -71,7 +71,7 @@ import { bomViews } from "./table/bom-view-store.ts";
 import { isNiulangWindow, NIULANG_LIBRARY, NIULANG_WINDOW_EVENT, type NiulangWindowRequest, openNiulangWindow, planThreeD, THREE_D_ADDON, THREE_D_EVENT, THREE_D_IDS, type ThreeDParams, type ThreeDRequest } from "./three-d-open.ts";
 import { threeDKeys, threeDWindows } from "./three-d-windows.ts";
 import type { KnowledgeTarget } from "@qixi/workbench";
-import { CHAT_PANEL, drawMode, FilesWindow, filesWindow, keptChatWidth, cellName, dropOverlay, narrowWindow, OwnWindow, phoneDevice, phoneDock, phoneSide, popOut, rememberedChatWidth, usePhoneLayout, useLeavesMarker, setUpWindow, setUpWindows, ShellBar, useDrawing, windowActions, WindowTab, type WindowSetup } from "@qixi/workbench";
+import { CHAT_PANEL, drawMode, FilesWindow, filesWindow, keptChatWidth, cellName, dropOverlay, narrowWindow, OwnWindow, phoneDevice, phoneDock, phoneSide, popOut, rememberedChatWidth, usePhoneLayout, useLeavesMarker, setUpWindow, setUpWindows, ShellBar, useDrawing, windowActions, WindowTab, type WindowSetup, withGaps } from "@qixi/workbench";
 import { type DeletePlace, OpenDialog, PanelInkTarget, useExplorerDelete } from "@qixi/workbench";
 import { fileEntryOfChoice } from "./open-choice.ts";
 import { UniversalInk } from "./ink/UniversalInk.tsx";
@@ -1001,7 +1001,7 @@ function useDockMemory(api: React.RefObject<DockviewApi | null>, ready: boolean,
     const layout = layoutToRestore(z.prefs.dockLayouts, cell, new Set(Object.keys(components)), allowed);
     if (!layout) return;
     try {
-      d.fromJSON(layout as never, { reuseExistingPanels: true });
+      d.fromJSON(withGaps(layout as never) as never, { reuseExistingPanels: true });
       phoneDock.arrangementBack();
     } catch (err) {
       // dockview empties the dock when a layout doesn't load: forget it and put the default windows back.
@@ -1778,8 +1778,10 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
                 if (tab && tab.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
               });
               // Any window opened or closed: side windows back to their widths (dockview hands the space to a neighbour).
+              // Not for a phone's page, nor for the windows put back after one: those have their widths, and a moment later, on a
+              // page not yet as wide as before, these would be squeezed and stay so.
               const restore = () =>
-                setTimeout(() => {
+                void (narrow() || phoneDock.puttingBack() || setTimeout(() => {
                   if (narrow()) return;
                   const middle = centre();
                   for (const id of sideIds) {
@@ -1793,7 +1795,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
                     // comes out a few px narrower: ask again for the difference.
                     for (let i = 0; i < 2 && Math.abs(g.api.width - want) > 1; i++) g.api.setSize({ width: want + (i ? want - g.api.width : 0) });
                   }
-                }, 0);
+                }, 0));
               e.api.onDidRemovePanel(restore);
               e.api.onDidAddPanel(restore);
               e.api.onDidAddPanel(sync);

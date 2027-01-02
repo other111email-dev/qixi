@@ -20,7 +20,7 @@ const part = (uuid: string, ref: string, libId: string, at: Point) => ({
 
 function project(): Project {
   return {
-    schemaVersion: 31, name: "t", rootFile: S, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "t", rootFile: S, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       [S]: {
         file: S, uuid: "root", libSymbols: { "X:Right": lib("X:Right", 1), "X:Left": lib("X:Left", -1) },

@@ -12,7 +12,7 @@ const res: LibSymbol = { libId: "Device:R", fields: { Reference: "R", Value: "R"
 function start() {
   let t = 0, n = 0;
   const e = new Engine({
-    schemaVersion: 31, name: "t", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "t", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { [SHEET]: { file: SHEET, uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as unknown as Project, { now: () => `2026-12-22T23:00:${String(t++).padStart(2, "0")}Z`, newId: () => `id-${++n}` });
   const place = (x: number) => e.dispatch(ben, { type: "symbol.place", args: { sheet: SHEET, libSymbol: res, at: { x, y: 50.8 }, rotation: 0, fields: {} } }).created[0]!;

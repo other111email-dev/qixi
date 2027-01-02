@@ -19,7 +19,7 @@ function host(): Host {
 }
 function project(notes: string[] = []): Project {
   return {
-    schemaVersion: 31, name: "t", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "t", rootFile: "root.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "root.kicad_sch": { file: "root.kicad_sch", uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {},
       notes: notes.map((text) => ({ kind: "text" as const, at: { x: 10, y: 10 }, text, style: { size: 1.27, angle: 0, h: "left", v: "center", hidden: false, bold: false, italic: false } as never })), paper: { x: 297, y: 210 } } },
   };

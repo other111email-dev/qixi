@@ -7,7 +7,7 @@ import type { Actor } from "./provenance.ts";
 const ben: Actor = { kind: "human", id: "Ben" };
 const agent: Actor = { kind: "agent", id: "chat-1", model: "qwen3-coder-30b", provider: "ollama (local)", onBehalfOf: "Ben" };
 const project = (): Project => ({
-  schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+  schemaVersion: 32, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
   sheets: { "r.kicad_sch": { file: "r.kicad_sch", uuid: "r", libSymbols: {}, wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 },
     symbols: [{ uuid: "u1", libId: "Device:R", at: { x: 100, y: 80 }, rotation: 0, mirror: null, unit: 1, bodyStyle: 1,
       fields: { Reference: "R1", Value: "10k" }, fieldStyles: {}, inBom: true, onBoard: true, dnp: false, fieldsAutoplaced: false, annotations: [{ path: "/r", reference: "R1", unit: 1 }] }] } },

@@ -2513,6 +2513,7 @@ span.bw-fold { cursor: default; }
 .wiki-list .wiki-item:hover { background: var(--soft); }
 .wiki-item-h { font-weight: 600; color: var(--accent-blue); }
 .wiki-item-d { font-size: 12.5px; }
+.wiki-item-math { overflow-x: auto; overflow-y: hidden; padding: 3px 0; }
 .wiki-item-f { font-size: 11.5px; color: var(--muted); }
 .wiki-talk, .wiki-hist { max-width: 860px; font-size: 13px; }
 .wiki-post { border-left: 3px solid var(--border); padding: 4px 10px; margin: 8px 0; }

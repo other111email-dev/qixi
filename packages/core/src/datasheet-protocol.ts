@@ -13,7 +13,7 @@ import type { LandDensity } from "./land-pattern.ts";
 import type { PartsPolicy, PartsPolicyChange } from "./parts-policy.ts";
 import type { LibraryCell } from "./library.ts";
 import type { DsHeader, DsRecord, DsSource } from "@zhinu/kb";
-import type { ClaimInput, DatasheetFinding, FigureInput, IssueInput } from "./datasheet-records.ts";
+import type { ClaimInput, DatasheetFinding, FigureInput, InventoryInput, IssueInput, MisfitInput, TableInput } from "./datasheet-records.ts";
 
 /** A footprint a person brought for the cross-check (exported from JLC/EasyEDA or a distributor by them, D0244): its .kicad_mod text. */
 export interface OtherFootprint { source: string; name: string; text: string }
@@ -161,6 +161,14 @@ export interface DatasheetMethods {
   "datasheet.claim.edit": { params: { mpn?: string; path?: string; id: string; set: Partial<ClaimInput>; why?: string }; result: { path: string; claim: DsRecord } };
   /** A figure from traced points (CSV, `data/<id>.csv`); a reading error only when code computed it (`error.method`). */
   "datasheet.figure.add": { params: { mpn?: string; path?: string; figure: FigureInput; why?: string }; result: { path: string; figure: DsRecord; file: string } };
+  /** A table of the page that isn't rows of one quantity (a function table, commands, register bits): `data/<id>.csv` (Q0583). */
+  "datasheet.table.add": { params: { mpn?: string; path?: string; table: TableInput; why?: string }; result: { path: string; table: DsRecord; file: string } };
+  /** A fact the format has no place for yet: whole, in plain words, with its page (Q0583). */
+  "datasheet.misfit.add": { params: { mpn?: string; path?: string; misfit: MisfitInput }; result: { path: string; misfit: DsRecord } };
+  /** Someone who didn't take the datasheet has read the view against its pages; what wasn't read, in words. */
+  "datasheet.reading.second": { params: { mpn?: string; path?: string; notRead?: string }; result: { path: string; readings: number } };
+  /** Lines of the inventory (what is on which page, taken or not, and why), and what is still open. No lines: only says what is open. */
+  "datasheet.inventory.set": { params: { mpn?: string; path?: string; lines: InventoryInput[] }; result: { path: string; lines: DsRecord[]; open: string[] } };
   /** An issue: contradicts, unreadable, missing, conflicting-sources; which side a model follows. */
   "datasheet.issue.raise": { params: { mpn?: string; path?: string; issue: IssueInput }; result: { path: string; issue: DsRecord } };
   /** Groups of a variants table: given, or one per distinct value of a column (`byColumn`, plain code). */

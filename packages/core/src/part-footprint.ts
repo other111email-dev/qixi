@@ -20,7 +20,9 @@ const At = z.object({ x: z.number(), y: z.number() });
 /** A pad, centre and size in mm, seen from above, y down (KiCad's). */
 const Pad = z.object({
   number: z.string(), x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive(),
-  shape: z.enum(["roundrect", "rect"]), rratio: z.number().optional(), layers: z.array(z.string()), heatsink: z.boolean().optional(),
+  shape: z.enum(["roundrect", "rect", "oval"]), rratio: z.number().optional(), layers: z.array(z.string()), heatsink: z.boolean().optional(),
+  /** A plated hole through its middle, a slot when longer one way (design v32). */
+  drill: z.object({ w: z.number().positive(), h: z.number().positive() }).optional(),
 });
 
 export const PartFootprint = z.object({
@@ -31,6 +33,8 @@ export const PartFootprint = z.object({
   pads: z.array(Pad),
   /** Paste openings of an exposed pad (unnumbered, paste only). */
   paste: z.array(Pad),
+  /** Holes without copper, for locating pegs (design v32). */
+  holes: z.array(z.object({ x: z.number(), y: z.number(), d: z.number().positive() })).optional(),
   lines: z.array(z.object({ a: At, b: At, layer: z.string(), width: z.number() })),
   polys: z.array(z.object({ pts: z.array(At), layer: z.string(), width: z.number(), fill: z.boolean() })),
   courtyard: z.object({ x0: z.number(), y0: z.number(), x1: z.number(), y1: z.number() }),

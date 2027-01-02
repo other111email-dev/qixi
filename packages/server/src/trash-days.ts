@@ -10,6 +10,7 @@
  *  - Nothing outside the two folders is touched, and no link is followed: a folder of theirs that is a link is left alone.
  *  - Entries that were restored hold no files; they stay, as the record of the restore.
  */
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { TRASH_DAYS, type TrashEntry } from "@zhinu/core";
@@ -27,6 +28,8 @@ import { inside, TRASH_DIR, TRASH_FORMAT } from "./trash.ts";
 const DAY_MS = 86_400_000;
 /** When something that is still in use is looked at again. Chosen. */
 const AGAIN_MS = 7 * DAY_MS;
+/** When it is tried again after somebody changed something while it was looked at. Chosen. */
+const SOON_MS = 3_600_000;
 const AT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
 /** An entry on its way out: under this name nothing lists or restores it, and what was cut off in the middle is found again. */
 const GOING = ".erasing-";
@@ -67,8 +70,8 @@ function filesBelow(root: string, rel = ""): string[] {
 }
 /** The ids a page gives itself, read as plain text: two of them where a merge conflict is in it. */
 const idsSaid = (text: string): string[] => [...text.matchAll(/^id: *["']?([^\s"'#]+)/gm)].map((m) => m[1]!);
-/** The ids a cell in the trash may have. Undefined: its README can't be read and says none that could be made out. */
-function idsOf(root: string, c: CellEntry): string[] | undefined {
+/** The ids a cell in the trash has. Undefined: its README can't be read, so nobody knows what it was called. */
+function idsOf(root: string, c: Pick<CellEntry, "dir" | "id">): string[] | undefined {
   let text: string;
   try {
     text = readFileSync(join(root, c.dir, "README.md"), "utf8");
@@ -79,23 +82,40 @@ function idsOf(root: string, c: CellEntry): string[] | undefined {
     readCellReadme(text);
     return [c.id];
   } catch {
-    const said = idsSaid(text);
-    return said.length ? [...said, c.id] : undefined;
+    return undefined;
   }
+}
+/** Files that Qixi calls so in every project, library or cell: the name alone says nothing about which one is meant. */
+const COMMON = new Set(["readme.md", "agents.md", "claude.md", "schematic.jsonl", "layout.jsonl", "3d.jsonl", "assembly.jsonl", "breadboard.jsonl", "config.jsonl", "datasheet.jsonl", "drawing.jsonl", "model3d.json", "setup.json", "run.json", "circuit.cir", "ordering.csv", "buying.json", "knowledge.jsonl", "library.json", "technology.json", "index.json"]);
+/** The ids that a record gives itself, in a file of its own or a line each. */
+function idsIn(file: string): string[] {
+  return readFileSync(file, "utf8").split(/\.jsonl$/i.test(file) ? "\n" : "\0").flatMap((t) => {
+    try {
+      const id = (JSON.parse(t) as { id?: unknown } | null)?.id;
+      return typeof id === "string" ? [id] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 /** What a cell may be called where it is used, in lower case; `ids` of one in the trash, when its page is broken. */
 const namesOf = (c: CellEntry, ids: string[] = [c.id]): string[] => [...ids, c.folder, c.title, c.name ?? ""].filter(Boolean).map((n) => n.toLowerCase());
 
+const isView = (p: string) => /^(projects|libraries)\/.+\/views\/[^/]+$/.test(p), viewOf = (p: string) => p.split("/").slice(-2).join("/").toLowerCase();
 /** One entry, and what in it may be named. */
 interface Inside {
   /** The cells that are whole in it, and their ids; none: one's own page doesn't say. */
   cells: { cell: CellEntry; ids: string[] | undefined }[];
+  /** A page of a cell, a project or a library in it can't be read. */
+  broken: boolean;
   /** Files that aren't at their place again, relative to the knowledge base. */
   missing: string[];
   /** Those of them in no cell of the entry: a file, a view or a folder out of something that stayed. */
   loose: string[];
-  /** The ids of its loose pages and, with no cell in it, what was deleted by its own name (a run that a plot shows). */
+  /** The ids of its loose pages and records and the names of what was deleted that holds no cell (a run that a plot shows). */
   called: string[];
+  /** Whole views in it, as a cell's files name them: `views/spice`. "schematic" alone says nothing about which one is meant. */
+  views: string[];
   /** The cells here that the entry was taken out of. */
   from: CellEntry[];
 }
@@ -109,14 +129,19 @@ function lookInto(kb: string, e: TrashEntry, here: readonly CellEntry[]): Inside
   invalidateCellIndex(old);
   const loose = missing.filter((f) => !cells.some(({ cell }) => inside(f, cell.dir)));
   // A page's id, also of a cell whose page is broken: it isn't among the cells then.
-  const ids = loose.filter((f) => /\.md$/i.test(f)).flatMap((f) => idsSaid(readFileSync(join(old, f), "utf8")));
-  const called = [...(cells.length || !missing.length ? [] : e.paths.map((p) => basename(p))), ...ids].map((n) => n.toLowerCase());
-  return { cells, missing, loose, called, from: here.filter((c) => e.paths.some((p) => p !== c.dir && inside(p, c.dir))) };
+  const ids = loose.flatMap((f) => {
+    const name = basename(f);
+    if (/\.md$/i.test(f)) return idsSaid(readFileSync(join(old, f), "utf8"));
+    return /\.jsonl?$/i.test(f) && !isPastInKb(f) && !COMMON.has(name.toLowerCase()) ? [name.replace(/\.jsonl?$/i, ""), ...idsIn(join(old, f))] : [];
+  });
+  const broken = loose.some((f) => /^(projects|libraries)\/.*\/README\.md$/i.test(f) && !idsOf(old, { dir: f.slice(0, -"/README.md".length), id: "" }));
+  const called = [...(missing.length ? e.paths.filter((p) => !isView(p) && !cells.some(({ cell }) => inside(cell.dir, p))).map((p) => basename(p)) : []), ...ids].map((n) => n.toLowerCase());
+  return { cells, broken, missing, loose, called, views: missing.length ? e.paths.filter(isView).map(viewOf) : [], from: here.filter((c) => e.paths.some((p) => p !== c.dir && inside(p, c.dir))) };
 }
 
 /** Says of these entries whether something that is here now uses what is in it, or may. Made once for a look: it reads the whole knowledge base. */
-async function usesIn(kb: string, entries: readonly TrashEntry[]): Promise<(e: TrashEntry) => boolean> {
-  const links = noLinks(), here = cellIndex(kb), dirs = new Set(here.map((c) => c.dir)), { files, whole } = await textsOf(kb, dirs);
+async function usesIn(kb: string, entries: readonly TrashEntry[]): Promise<{ used: (e: TrashEntry) => boolean; stamp: string }> {
+  const links = noLinks(), here = cellIndex(kb), dirs = new Set(here.map((c) => c.dir)), { files, whole, stamp } = await textsOf(kb, dirs);
   await collectLinks(kb, files, links, dirs);
   const { index } = await openZhinuKb(kb);
   const nodes = Object.values(index.nodes), refs = [...new Set([...links.ids, ...links.paths, ...nodes.flatMap((n) => n.links.flatMap((l) => l.to ?? []))])];
@@ -138,15 +163,21 @@ async function usesIn(kb: string, entries: readonly TrashEntry[]): Promise<(e: T
   }
   const all = [...looked.values()].filter((x) => x !== undefined);
   const named = await namedIn(kb, files.map((f) => f.path), {
-    names: new Set(all.flatMap((x) => [...x.called, ...x.cells.flatMap(({ cell, ids }) => namesOf(cell, ids)), ...x.from.flatMap((c) => namesOf(c))])),
-    files: new Set(all.flatMap((x) => x.loose.map((f) => low(basename(f))))),
+    names: new Set(all.flatMap((x) => [...x.called, ...x.views, ...x.cells.flatMap(({ cell, ids }) => namesOf(cell, ids)), ...x.from.flatMap((c) => namesOf(c))])),
+    files: new Set(all.flatMap((x) => x.loose.map((f) => low(basename(f))).filter((n) => !COMMON.has(n)))),
   });
-  const ids = new Set(here.map((c) => low(c.id))), names = new Set(here.flatMap((c) => namesOf(c)));
+  // Its own project's page names a cell as its main one, and is often called like it: that is no use of it. Any other field, a path or a link there is.
+  const saysMore = (f: string, n: string) => {
+    const rest = readFileSync(join(kb, f), "utf8").toLowerCase().replace(/^(main|title|id):.*$/gm, ""), name = low(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:[:/(\\["'\`,]\\s*|^\\s*- )${name}(?![\\w-])`, "m").test(rest);
+  };
+  const isNamed = (n: string, c: CellEntry) => !!named.get(low(n))?.some((f) => !inside(f, c.dir) && (c.top !== "projects" || f !== `projects/${c.home}/README.md` || saysMore(f, n)));
+  const ids = new Set(here.map((c) => c.id)), names = new Set(here.flatMap((c) => namesOf(c)));
 
   const uses = (e: TrashEntry): boolean => {
     const it = looked.get(e.id);
     if (!it) return looked.has(e.id) ? false : true; // no files: nothing is left to keep
-    if (!whole) return true;
+    if (!whole || it.broken) return true;
     const was = (p: string) => e.paths.some((g) => inside(low(p), low(g))) && !existsSync(join(kb, p));
     if (pages.some(was)) return true;
     // The cell it was in may have been moved to another folder, and says so: that one is what is meant.
@@ -159,27 +190,31 @@ async function usesIn(kb: string, entries: readonly TrashEntry[]): Promise<(e: T
     if (it.missing.some((f) => f.startsWith(`${LIBRARIES_DIR}/`) && stored.has(low(f.split("/").slice(2).join("/"))))) return true;
     // A file, or a view, out of something that stayed: while a file here has its name, or something else uses the cell it was in.
     if (it.loose.some((f) => named.has(low(basename(f)))) || it.called.some((n) => named.has(n))) return true;
-    if (it.loose.some((f) => !isPastInKb(f, dirs)) && it.from.some((c) => namesOf(c).some((n) => named.get(n)?.some((f) => !inside(f, c.dir))))) return true;
+    // Said in a cell: a page about all cells names them too.
+    if (it.views.some((v) => named.get(v)?.some((f) => f.split("/").length > 3))) return true;
+    if (it.loose.some((f) => !isPastInKb(f, dirs)) && it.from.some((c) => namesOf(c).some((n) => isNamed(n, c)))) return true;
     const old = join(kb, TRASH_DIR, e.id, "files"), cells = it.cells.map((c) => c.cell);
     for (const { cell, ids: own } of it.cells) {
       if (!own) return true;
       // By its id: unless a cell here has that id. By another name: unless the same library's cell is here again, or for a project's, one of that name.
-      if (own.some((id) => named.has(low(id)) && !ids.has(low(id)))) return true;
-      if (namesOf(cell, []).some((n) => named.has(n) && !ids.has(n) && (cell.top === "libraries" ? !places.has(low(cell.dir)) : !names.has(n)))) return true;
+      if (own.some((id) => isNamed(id, cell) && !ids.has(id))) return true;
+      if (namesOf(cell, []).some((n) => isNamed(n, cell) && (cell.top === "libraries" ? !places.has(low(cell.dir)) : !names.has(n)))) return true;
       if (nowhere.includes(low(cell.dir))) return true;
     }
     return refs.some((r) => findCellByRef(old, r, cells) && !findCellByRef(kb, r, here));
   };
-  return (e) => {
+  const used = (e: TrashEntry) => {
     try {
       return uses(e);
     } catch {
       return true; // it couldn't be looked at: it stays
     }
   };
+  return { used, stamp };
 }
-/** The files in which something may be used: not the past, the chats, nor what Qixi keeps for itself, but for the kept versions of shared parts. `whole`: every folder could be listed. */
-async function textsOf(kb: string, cells: ReadonlySet<string>): Promise<{ files: Walked["files"]; whole: boolean }> {
+const cellDirs = (kb: string): ReadonlySet<string> => new Set(cellIndex(kb).map((c) => c.dir));
+/** The files in which something may be used: not the past, the chats, nor what Qixi keeps for itself, but for the kept versions of shared parts. `whole`: every folder could be listed. `stamp`: another one when a file came, went or changed. */
+async function textsOf(kb: string, cells: ReadonlySet<string>): Promise<{ files: Walked["files"]; whole: boolean; stamp: string }> {
   const files: Walked["files"] = [];
   let whole = true;
   const add = async (rel: string) => {
@@ -192,7 +227,9 @@ async function textsOf(kb: string, cells: ReadonlySet<string>): Promise<{ files:
     else if (d.isDirectory() && !d.name.startsWith(".") && d.name !== "_kb" && d.name !== CHAT_DIR && d.name !== "node_modules") await add(d.name);
   }
   if (existsSync(join(kb, SHARED_VERSIONS))) await add(SHARED_VERSIONS);
-  return { files, whole };
+  const stamp = createHash("sha256");
+  for (const f of files) stamp.update(`${f.path}|${f.size}|${lstatSync(join(kb, f.path), { throwIfNoEntry: false })?.mtimeMs}\n`);
+  return { files, whole, stamp: stamp.digest("hex") };
 }
 
 export interface Erased {
@@ -231,12 +268,15 @@ export async function eraseOld(kb: string, now: Date): Promise<Erased> {
       const e = entryIn(trash, n);
       return !!e && !e.restored && dates(e.at) === "due";
     });
-    const used = due.length ? await usesIn(kb, due.flatMap((n) => entryIn(trash, n) ?? [])) : () => false;
-    for (const n of due) {
+    const look = due.length ? await usesIn(kb, due.flatMap((n) => entryIn(trash, n) ?? [])) : undefined;
+    // Reading takes a while: what somebody saved meanwhile may use one of these.
+    const still = !!look && look.stamp === (await textsOf(kb, cellDirs(kb))).stamp;
+    if (look && !still) next = Math.min(next, ms + SOON_MS);
+    for (const n of still ? due : []) {
       // Read again: it may have been restored meanwhile. From here to the new name nothing waits.
       const e = entryIn(trash, n);
       if (!e || e.restored || dates(e.at) !== "due") continue;
-      if (used(e)) {
+      if (look!.used(e)) {
         next = Math.min(next, ms + AGAIN_MS);
         continue;
       }
@@ -247,7 +287,8 @@ export async function eraseOld(kb: string, now: Date): Promise<Erased> {
   if (plainDir(kb, CHAT_DIR)) {
     const dir = join(kb, CHAT_DIR), isDue = (at: unknown) => dates(at) === "due";
     const alone = await picturesAlone(kb, dir, isDue);
-    attempt(() => void (erased += chats(dir, isDue, alone)));
+    if (typeof alone === "number") next = Math.min(next, ms + alone);
+    else attempt(() => void (erased += chats(dir, isDue, alone)));
   }
   if (failed) throw failed;
   return { erased, ...(Number.isFinite(next) ? { next: new Date(next).toISOString() } : {}) };
@@ -262,15 +303,16 @@ function dueChats(dir: string, due: (at: unknown) => boolean) {
   const names = new Set(go.map((c) => c.file.slice("trash/".length))), files = readdirSync(trash).filter((n) => names.has(n.replace(/\.jsonl\..*$/, ".jsonl")) && lstatSync(join(trash, n)).isFile());
   return { idx, go, trash, files, pictures: new Set(files.flatMap((n) => attachmentsIn(join(trash, n)))) };
 }
-/** Their pictures whose names are written nowhere else: on no page, and in no other chat, also where a line of it can't be read. */
-async function picturesAlone(kb: string, dir: string, due: (at: unknown) => boolean): Promise<ReadonlySet<string>> {
+/** Their pictures whose names are written nowhere else: on no page, and in no other chat, also where a line of it can't be read. A number: it couldn't be told, try again after so long (ms). */
+async function picturesAlone(kb: string, dir: string, due: (at: unknown) => boolean): Promise<ReadonlySet<string> | number> {
   const d = dueChats(dir, due);
   if (!d?.pictures.size) return new Set();
-  const { files, whole } = await textsOf(kb, new Set(cellIndex(kb).map((c) => c.dir)));
-  if (!whole) return new Set();
+  const { files, whole, stamp } = await textsOf(kb, cellDirs(kb));
+  if (!whole) return AGAIN_MS;
   const gone = new Set(d.files.map((n) => `${CHAT_DIR}/trash/${n}`));
   const paths = [...files, ...(await walk(kb, CHAT_DIR)).files].map((f) => f.path).filter((p) => !gone.has(p) && !p.startsWith(`${CHAT_DIR}/attachments/`));
   const named = await namedIn(kb, paths, { names: new Set(), files: new Set([...d.pictures].map((p) => basename(p).toLowerCase())) });
+  if (stamp !== (await textsOf(kb, cellDirs(kb))).stamp) return SOON_MS;
   return new Set([...d.pictures].filter((p) => !named.has(basename(p).toLowerCase())));
 }
 /** Deleted chats, with the pictures and videos that nothing else shows (`alone`). */

@@ -94,6 +94,7 @@ export * from "./shell/AddCellForm.tsx";
 export * from "./shell/manifest.ts";
 // Window buttons, pop-outs and zoom per window (batch 11 item 8, Zhinü D0255, Niulang D0025).
 export * from "./shell/windows.tsx";
+export { type LayoutJson, withGaps } from "./shell/wide-layout.ts";
 export { dropOverlay, toOwnWindow } from "./shell/window-tabs.ts";
 export * from "./shell/window-palette.ts";
 export * from "./shell/before-close.ts";

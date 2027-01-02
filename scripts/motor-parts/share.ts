@@ -7,6 +7,7 @@
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { DATASHEET_RECORDS_SCHEMA_VERSION } from "../../packages/kb/src/index.ts";
 import { DRV8833, genericLibrary, type LibGraphic, type Library, LibraryCell, type LibPin, MOTOR_FIGURES, MOTOR_SOURCE, type PinType, saveLibraryCell } from "../../packages/core/src/index.ts";
 
 const LIB = "shared", AT = "2026-12-28T00:00:00.000Z", BY = "claude-opus-5-6";
@@ -18,7 +19,7 @@ const pin = (number: string, name: string, type: PinType, x: number, y: number, 
 const box = (w: number, h: number): LibGraphic => ({ kind: "rect", a: { x: -w, y: h }, b: { x: w, y: -h }, unit: 1, bodyStyle: 1, width: 0.254, fill: "background" });
 
 interface Source { id: string; title: string; url: string; where: string }
-export interface SharedPart { cell: LibraryCell; source: Source; gaps: string[] }
+export interface SharedPart { cell: LibraryCell; partClass: string; source: Source; gaps: string[] }
 
 const MOTOR_PAGE: Source = { id: "s1", title: "Pololu item 1098, 50:1 Micro Metal Gearmotor LP 6V, the maker's specification page", url: "https://www.pololu.com/product/1098/specs", where: "read as a web page 2026-12-28" };
 /** As the page gives them; what isn't here isn't on it. In brackets what it says of a value: the speed is typical, ±20 %, the current turning free typical, ±50 % (it follows the friction inside, the page says, so the temperature and how long it has run), and both stall values are theoretical. */
@@ -45,6 +46,7 @@ export function motorParts(): SharedPart[] {
         },
         datasheet: MOTOR_PAGE.url, sourcing: { manufacturer: "Pololu", mpn: "1098" }, provenance,
       }),
+      partClass: "dc_motor",
       source: MOTOR_PAGE,
       gaps: [
         "The page gives the no-load speed as typical, ±20 %, and the no-load current as typical, ±50 %: a real one may differ that much from what is simulated.",
@@ -61,6 +63,7 @@ export function motorParts(): SharedPart[] {
         parameters: { package: { type: "choice", choices: ["HTSSOP-16"], default: "HTSSOP-16" } },
         datasheet: "https://www.ti.com/document-viewer/DRV8833/datasheet", sourcing: { manufacturer: "Texas Instruments", mpn: chip }, provenance,
       }),
+      partClass: "motor_driver",
       source: { id: "s1", title: "DRV8833 Dual H-Bridge Motor Driver, SLVSAR1E, revised July 2015", url: "https://www.ti.com/document-viewer/DRV8833/datasheet", where: "sections 5, 6.3, 6.5 and 7.3, read as web pages 2026-12-28, which have no page numbers" },
       gaps: [
         `In a simulation it is Qixi's own model of this chip (typical resistances ${DRV8833.up} and ${DRV8833.down} ohm at 5 V and 25 °C); its warming, its protection and the supply current while it limits aren't followed.`,
@@ -78,9 +81,9 @@ export function partFiles(p: SharedPart, sha256?: string): Record<string, string
   if (!readme) throw new Error(`${p.cell.name}: the library's files are named ${Object.keys(files).join(", ")}`);
   files[at("README.md")] = `${readme.trimEnd()}\n\n## Known gaps\n\n${["Nobody has checked this part or measured one. An AI read its numbers from the source.", ...p.gaps].map((g) => `- ${g}`).join("\n")}\n`;
   const head = {
-    kind: "datasheet", schemaVersion: 4, id: `datasheet:${p.cell.name}`, title: `Where the numbers of ${p.cell.name} come from`, part: { mpn: p.cell.sourcing?.mpn, manufacturer: p.cell.sourcing?.manufacturer, description: p.cell.description },
+    kind: "datasheet", schemaVersion: DATASHEET_RECORDS_SCHEMA_VERSION, partClass: p.partClass, id: `datasheet:${p.cell.name}`, title: `Where the numbers of ${p.cell.name} come from`, part: { mpn: p.cell.sourcing?.mpn, manufacturer: p.cell.sourcing?.manufacturer, description: p.cell.description },
     provenance: { by: BY, date: AT, model: BY, on_behalf_of: "Ben", origin: "ai", provider: "anthropic", verification: { level: "unverified" } },
-    sources: [{ id: p.source.id, title: p.source.title, url: p.source.url, note: p.source.where, ...(sha256 ? { sha256 } : {}) }],
+    sources: [{ id: p.source.id, name: p.source.title, url: p.source.url, note: p.source.where, ...(sha256 ? { sha256 } : {}) }],
   };
   const rows = (files[sheet] ?? "").split("\n").filter((l) => l.trim() && (JSON.parse(l) as { kind: string }).kind !== "datasheet");
   files[sheet] = `${[JSON.stringify(head), ...rows].join("\n")}\n`;

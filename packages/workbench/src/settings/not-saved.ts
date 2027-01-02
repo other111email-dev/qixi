@@ -11,7 +11,7 @@ import { holder } from "../reconnect.ts";
 const nameOf = (key: string) => NAMES[key.split(":")[0]!] ?? "your settings";
 const NAMES: Record<string, string> = {
   dockLayouts: "the window layout", library: "the library window's layout", keymap: "your keys", keymaps: "your keys", companion: "the companion's settings",
-  workspace: "your list of cells in the Workspace", agentEdits: "how agents' changes are kept", claudeCodeMode: "Claude Code's mode", agentLibraries: "whether agents ask before they add a library",
+  workspace: "your list of cells in the Workspace", agentEdits: "how agents' changes are kept", claudeCodeMode: "Claude Code's mode", agentLibraries: "whether agents ask before they add a library", secondReader: "which AI reads what agents wrote down", documentTurn: "whether the chat's AI is asked once more to explain what it drew",
 };
 /** Written by the page itself, about nothing the person set. */
 const QUIET = new Set(["recent"]);
