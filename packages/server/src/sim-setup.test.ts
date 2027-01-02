@@ -193,7 +193,7 @@ describe.skipIf(!ngspice.available)("runs of the setup with ngspice", () => {
     const net = (name: string, ...pins: string[]) => `(\n${name}\n${pins.join("\n")}\n)\n`;
     await c.call("cell.importNetlist", { name: "divnet", text: part("R1", "10k") + part("R2", "4.7k") + part("R3", "1Meg") + net("VIN", "R1-1", "R3-1") + net("VOUT", "R1-2", "R2-1") + net("GND", "R2-2", "R3-2") });
     const tb = await c.call("sim.testbench.create", { dut: "divnet", why: "test the divider" });
-    expect(tb.path).toMatch(/^projects\/divnet-testbench\.cell$/);
+    expect(tb.path).toMatch(/^projects\/divnet\//);
     expect(tb.line).toMatch(/^X1 .*VIN.* divnet$|^X1 .* divnet$/);
     expect(tb.ports.join(" ")).toMatch(/VIN/);
     const kb = process.env.ZHINU_KB!;
@@ -212,7 +212,7 @@ describe.skipIf(!ngspice.available)("runs of the setup with ngspice", () => {
     const got = await c.call("sim.runs.get", { dir: r.dir });
     expect(got.summary.record.state).toBe("done");
     expect(got.summary.record.cells.map((x) => x.role)).toEqual(["testbench", "placed"]);
-    expect(got.summary.record.cells[1]!.path).toMatch(/^projects\/divnet\.cell$/);
+    expect(got.summary.record.cells[1]!.path).toMatch(/divnet\/divnet$/);
     const o = got.results[0]!.outputs["tran/vout"]!;
     if (o.error === undefined) expect(o.value).toBeCloseTo(3.8367, 3);
     c.close();

@@ -203,10 +203,6 @@ export interface ProjectInfo {
   /** The item it is about (its board or top assembly), by folder name. */
   main?: string;
   items: string[];
-  /** Its cells' folders from the knowledge base's top, in the order of `items`: a cell may be in folders of one's own (Qixi Q0577; optional and additive). */
-  dirs?: string[];
-  /** A cell that stands by itself under projects/: `folder` is the cell's own (Q0577; optional and additive). */
-  lone?: true;
   /** Its cells' ids, in the order of `items` (Qixi Q0084; optional and additive). */
   cells?: string[];
   /** Where people sign in (Q0074; optional and additive): who made it, if known. */

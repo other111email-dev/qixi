@@ -55,13 +55,13 @@ test("Niulang: Ctrl+Z undoes making an assembly, Keep this angle and drive limit
   await loaded(page);
   const hinge = join(root(), "projects", "e2e-undo-hinge");
   // The v7 files (batch 27 e18): an assembly view is views/assembly/assembly.jsonl.
-  expect(existsSync(join(hinge, "e2e-undo-hinge.cell", "views", "assembly", "assembly.jsonl"))).toBe(true);
+  expect(existsSync(join(hinge, "e2e-undo-hinge", "views", "assembly", "assembly.jsonl"))).toBe(true);
   await undo();
   await expect(say).toContainText("Undid: made assembly E2E undo hinge (you)", { timeout: 30_000 });
   await expect.poll(() => existsSync(hinge)).toBe(false);
   await undo("Control+y");
   await expect(say).toContainText("Redid: made assembly E2E undo hinge (you)", { timeout: 30_000 });
-  await expect.poll(() => existsSync(join(hinge, "e2e-undo-hinge.cell", "views", "assembly", "assembly.jsonl"))).toBe(true);
+  await expect.poll(() => existsSync(join(hinge, "e2e-undo-hinge", "views", "assembly", "assembly.jsonl"))).toBe(true);
   await page.goto("/?item=e2e-undo-hinge");
   await loaded(page);
 
@@ -69,7 +69,7 @@ test("Niulang: Ctrl+Z undoes making an assembly, Keep this angle and drive limit
   const end = (instance: string, ref: string) => ({ instance, ref });
   await h.call("niulang.mate.add", { assembly: "e2e-undo-hinge", mate: { mate: "concentric", title: "Pin", a: end("e2e-undo-b", "Pad 1 side hole1"), b: end("e2e-undo-a", "Pad 1 side hole1") } });
   await h.call("niulang.mate.add", { assembly: "e2e-undo-hinge", mate: { mate: "coincident", title: "B on A", a: end("e2e-undo-b", "Pad 1 start face"), b: end("e2e-undo-a", "Pad 1 end face") } });
-  const asmFile = join(hinge, "e2e-undo-hinge.cell", "views", "assembly", "assembly.jsonl");
+  const asmFile = join(hinge, "e2e-undo-hinge", "views", "assembly", "assembly.jsonl");
   const placed = readFileSync(asmFile, "utf8");
 
   // Keep this angle in the app, then Ctrl+Z: the part goes back where it was.

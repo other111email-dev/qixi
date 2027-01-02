@@ -5,7 +5,7 @@
  * pick keeps the cell's id in the person's Workspace (prefs, in the config folder): nothing is written in the
  * library. Its rows are its views (`cell.views`, names only); Zhinü's open the Library view on it, Niulang's open there.
  */
-import { bareCellPath, cellFolder, cellFolderOf, type KbCellInfo, type SessionClient } from "@zhinu/core";
+import { cellFolder, type KbCellInfo, type SessionClient } from "@zhinu/core";
 import { useEffect, useState } from "react";
 import { openLibrary } from "./library-open.ts";
 
@@ -19,8 +19,8 @@ export function parseLibCellId(id: string): LibCellRef | undefined {
   const at = rest.indexOf("/");
   return at > 0 && at < rest.length - 1 ? { library: rest.slice(0, at), name: rest.slice(at + 1) } : undefined;
 }
-/** Its folder in the knowledge base (`libraries/<library>/<folder>.cell`; in a library not renamed yet, without the ending). */
-export const libCellDir = (c: LibCellRef) => `libraries/${c.library}/${cellFolderOf(cellFolder(c.name))}`;
+/** Its folder in the knowledge base (`libraries/<library>/<folder>`). */
+export const libCellDir = (c: LibCellRef) => `libraries/${c.library}/${cellFolder(c.name)}`;
 
 export interface LibCellEntry extends LibCellRef { id: string; description: string }
 
@@ -49,13 +49,13 @@ export function useLibraryCells(client: SessionClient | undefined, active = true
         const { libraries } = await client.call("libraries.list", {});
         const own = libraries.filter((l) => !l.builtin && !l.error && l.location.startsWith("libraries/"));
         const all: LibCellEntry[] = [];
-        const ids = new Map((await kbCells(client)).map((c) => [bareCellPath(c.dir), c.id]));
+        const ids = new Map((await kbCells(client)).map((c) => [c.dir, c.id]));
         for (const l of own) {
           try {
             const r = await client.call("libraries.cells", { library: l.name });
             for (const c of r.cells) {
               const ref = { library: l.name, name: c.name };
-              all.push({ ...ref, id: ids.get(bareCellPath(libCellDir(ref))) ?? libCellId(ref), description: c.description });
+              all.push({ ...ref, id: ids.get(libCellDir(ref)) ?? libCellId(ref), description: c.description });
             }
           } catch {
             // a library that won't read: Library view says why

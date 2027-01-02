@@ -184,7 +184,7 @@ it.skipIf(!KICAD_SYMBOLS)("a cell deleted while its blocks are being built stays
   ] as never });
   const building = a.call("sketch.expand", { sketch: "sk", pace: 1500 }).then(() => "all built", (e: Error) => e.message);
   await new Promise((done) => setTimeout(done, 300));
-  const cell = "projects/doomed.cell", at = join(process.env.ZHINU_KB!, cell);
+  const cell = "projects/doomed/doomed", at = join(process.env.ZHINU_KB!, cell);
   expect((await a.call("files.delete", { paths: [cell], confirm: true })).status).toBe("trashed");
   expect(existsSync(at)).toBe(false);
   expect(await building).toMatch(/^Building stopped: the cell was deleted, or read again from disk, .* Built before that: one\./);

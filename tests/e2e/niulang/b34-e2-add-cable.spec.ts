@@ -15,7 +15,7 @@ const RPC = `ws://localhost:${PORT}/rpc`;
 const ben: Actor = { kind: "human", id: "Ben" };
 const root = () => readFileSync(join(tmpdir(), `niulang-e2e-root-${PORT}`), "utf8").trim();
 const ASM = "ecc83-in-enclosure";
-const HARNESS = "projects/ecc83-pp/e2e-e2-harness.cell";
+const HARNESS = "projects/ecc83-pp/e2e-e2-harness";
 
 /** Two 2-pin connectors, J1.n to J2.n by net labels (vin, gnd): a cable's schematic. */
 function harness(): Project {

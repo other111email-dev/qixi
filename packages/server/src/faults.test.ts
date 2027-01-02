@@ -48,12 +48,12 @@ it("generates, stores, reports, goes stale after an edit, and takes an agent's r
   expect(g.rows).toBeGreaterThan(20);
   expect(g.stats.simulated).toBeGreaterThan(0);
   // With the design, generated: the schematic view's derived/faults/ (e19, Qixi Q0012; was its knowledge/ in v6).
-  const dir = join(WS, "projects", "divider.cell", "views", "schematic");
+  const dir = join(WS, "projects", "divider", "divider", "views", "schematic");
   const file = placeOf(dir, "derived/faults/library.json");
   expect(file).toBe(join(dir, "derived", "faults", "library.json"));
   expect(g.saved).toBe(file);
   const stored = FaultLibrary.parse(JSON.parse(readFileSync(file, "utf8")));
-  expect(stored.item).toBe("projects/divider.cell/views/schematic");
+  expect(stored.item).toBe("projects/divider/divider/views/schematic");
   expect(stored.rows.find((r) => r.id === "R1.open")!.predictions.some((p) => p.observable.type === "dc_voltage" && "net" in p.observable.at && /VREF/.test(p.observable.at.net) && p.expect.value === 0)).toBe(true);
 
   const rep = await s.call("faults.report", { csv: true });
@@ -123,7 +123,7 @@ it("keeps the simulated rows' circuits under the design's sims/faults/, checkabl
   const s = await connectSession(url, ben, WebSocket as never);
   await s.call("cell.importNetlist", { another: true, name: "divider2", text: part("J1", "Conn") + part("R1", "10k") + part("R2", "10k") + part("C1", "100n") + net("+12V", "J1-1", "R1-1") + net("VREF", "R1-2", "R2-1", "C1-1") + net("GND", "J1-2", "R2-2", "C1-2") });
   await s.call("faults.generate", {});
-  const hw = join(WS, "projects", "divider2.cell", "views", "schematic");
+  const hw = join(WS, "projects", "divider2", "divider2", "views", "schematic");
   // The decks are derived (rebuilt by faults.generate): the schematic view's derived/faults/ (Qixi Q0008).
   const decks = placeOf(hw, "sims/faults");
   expect(decks).toBe(join(hw, "derived", "faults"));
@@ -185,7 +185,7 @@ it("FMEA rows in the cell's knowledge (batch 37 H3, Q0039): none without chains,
   expect(await a.call("faults.fmeaWrite", { row: "C1.cracked_body", ref: "C1", mode: "crack", cause: "board flex" })).toEqual({ id: "fmea:C1.cracked_body", created: true });
   // Saved in the cell's knowledge.jsonl.
   await s.call("kb.check", {});
-  const cell = join(WS, "projects", "fmea-divider.cell");
+  const cell = join(WS, "projects", "fmea-divider", "fmea-divider");
   const kn = knowledgeTextAt(join(cell, "knowledge", "knowledge.jsonl"));
   expect(kn).toContain('"id":"fmea:R1.open"');
   expect(kn).toContain('"kind":"failure-mode"');

@@ -14,7 +14,7 @@ import { AgentMade } from "./AgentMade.tsx";
 import { exampleRows } from "./example-rows.ts";
 import { useExamples } from "./examples.ts";
 import { onProjectCopy, openCopyProject, type ProjectCopyAsk } from "./project-copy-open.ts";
-import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, hasCellExt, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo, kbAddress } from "@zhinu/core";
+import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo, kbAddress } from "@zhinu/core";
 import {
   type DockviewApi,
   DockviewReact,
@@ -128,9 +128,6 @@ const KnowledgePanel = lazyPanel(() => import("./KnowledgePanel.tsx"), "Knowledg
 
 /** `lines`: 0-based first and last line to highlight (D0142: an agent pointing at lines). */
 type FileParams = { fileId: string; line?: number; key?: number; lines?: [number, number] };
-
-/** A click on a cell in Files. Its code comes with the first one: it is not on the first screen. */
-const openCellAt = (z: ReturnType<typeof useZhinu>, dir: string) => import("./open-there.ts").then((m) => m.openCellAt(z, dir));
 
 /** The file explorer as a dock panel; marks the file whose tab is active. */
 function ExplorerPanel({ containerApi }: Pick<IDockviewPanelProps, "containerApi">) {
@@ -260,9 +257,8 @@ function ExplorerPanel({ containerApi }: Pick<IDockviewPanelProps, "containerApi
         const all = withDesign();
         save(moveRoot({ schemaVersion: EXPLORER_ROOTS_VERSION, roots: all }, key, all.findIndex((x) => rootKey(x) === before)).roots);
       } } : {})}
-      {...(z.product && !designOwn && keys.includes("product") ? (hasCellExt(z.product.dir) ? {} /* the root is the open cell: its folders start closed */ : { reveal: { group: "product", path: z.product.designPath } }) : z.designInWorkspace && !designOwn ? { reveal: { group: "kb", path: z.designInWorkspace } } : {})}
+      {...(z.product && !designOwn && keys.includes("product") ? { reveal: { group: "product", path: z.product.designPath } } : z.designInWorkspace && !designOwn ? { reveal: { group: "kb", path: z.designInWorkspace } } : {})}
       onOpen={open}
-      {...(client ? { onOpenCell: (dir: string) => void openCellAt(z, dir) } : {})}
       {...(client ? { browse: (dir?: string) => client.call("folder.browse", dir ? { dir } : {}), openFolder: z.openFolder, canPlot: (f: FileEntry) => readText(client, f.id).then((t) => !plotOpenWhy(t), () => false) } : {})}
       {...(simDecor ? { decorate: simDecor } : {})}
       {...(client && can(client, "edit_design") ? { onDelete: del.onDelete, canDelete: del.canDelete } : {})}

@@ -1,6 +1,6 @@
 /** Cells from a distributor result (D0231): sourcing, kind, names. The result is TEST DATA shaped like parts.search's. */
 import { expect, it } from "vitest";
-import { cellFromSources, cellNameFrom, guessPartKind, sourcingOfPart } from "./library-author.ts";
+import { cellFromSources, cellNameOf, guessPartKind, sourcingOfPart } from "./library-author.ts";
 import { LibraryCell } from "./library.ts";
 import { genericLibrary } from "./generic-library.ts";
 import type { PartResult } from "./parts.ts";
@@ -24,7 +24,7 @@ it("guesses a library kind from the symbol", () => {
   expect(guessPartKind({ libId: "Device:R", reference: "R" })).toBe("resistor");
   // KiCad's Oscillator library is a "crystal" to part-kind.ts (D0209).
   expect(guessPartKind({ libId: "Oscillator:SiT8008xx-7x-xxE", reference: "X" })).toBe("crystal");
-  expect(cellNameFrom(" SiT8008BI 12/33E ")).toBe("SiT8008BI_12_33E");
+  expect(cellNameOf(" SiT8008BI 12/33E ")).toBe("SiT8008BI_12_33E");
 });
 
 it("builds a real-part cell that the library schema accepts: fixed Value, its package, the result's datasheet", () => {

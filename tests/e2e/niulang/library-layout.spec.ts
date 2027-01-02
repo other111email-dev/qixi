@@ -39,8 +39,10 @@ test("Niulang: the library has Category and View, search, one big 3D pane, and s
   await col("Category").locator('[data-category="Screws"]').click();
   await expect(col("Cell").locator("[data-cell]")).toHaveCount(2);
   await col("Cell").locator('[data-cell="ISO4762"]').click();
-  await expect(lib.getByLabel("Path")).toContainText("Standard hardware (built in) › Screws › Socket head cap screw › 3D");
-  await expect(col("View").getByRole("button")).toHaveText(["3D"]);
+  await expect(lib.getByLabel("Path")).toContainText("Standard hardware (built in) › Screws › Socket head cap screw › 3D model");
+  await expect(col("View").locator('[data-view="model3d"]')).toContainText("✓");
+  await expect(col("View").locator('[data-view="datasheet"]')).toContainText("–");
+  await expect(col("View").locator('[data-view="sourcing"]')).toContainText("–");
   const inputs = lib.getByLabel("Inputs", { exact: true });
   await inputs.getByRole("group", { name: "Size" }).getByRole("button", { name: "M3", exact: true }).click();
   await inputs.getByLabel("Length", { exact: true }).selectOption("10");
@@ -53,6 +55,12 @@ test("Niulang: the library has Category and View, search, one big 3D pane, and s
   expect(whole.y + whole.height - (out.y + out.height)).toBeLessThan(30);
   await expect(lib.getByRole("button", { name: /^Place in/ })).toBeEnabled();
   if (process.env.ZHINU_SHOT) await lib.screenshot({ path: process.env.ZHINU_SHOT.replace(/\.png$/, "-niulang-library-layout.png") });
+
+  // Another view replaces the 3D pane.
+  await col("View").locator('[data-view="sourcing"]').click();
+  await expect(lib.getByLabel("Sourcing")).toContainText("No sourcing");
+  await col("View").locator('[data-view="model3d"]').click();
+  await expect(preview).toHaveAttribute("data-state", "ready");
 
   // The splitter under the columns: drag it up → the output gets taller (saved in the prefs); double-click resets.
   // Maximised first: the library's tile under the 3D view is ~330 px high in this window, where the columns (120 px)

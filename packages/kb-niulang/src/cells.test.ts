@@ -105,7 +105,7 @@ describe("a part as a library cell, through the session", () => {
       const lib = join(dir, "libraries", "my-parts");
       // Library format v5 (Qixi Q0009): the library's README, the cell's folder.
       expect(readLibraryReadme(readFileSync(join(lib, "README.md"), "utf8"))).toMatchObject({ format: "zhinu-library", schemaVersion: LIBRARY_SCHEMA_VERSION, name: "my-parts", title: "My parts" });
-      expect(existsSync(join(lib, "Bracket.cell", "views", "3d", "model3d.json"))).toBe(true);
+      expect(existsSync(join(lib, "Bracket", "views", "3d", "model3d.json"))).toBe(true);
       const cell = JSON.parse(JSON.stringify(loadLibrary(readLibraryFolderFiles(lib)).cells["Bracket"]));
       expect(cell).toMatchObject({ name: "Bracket", revision: 1, parameters: { length: { type: "choice", choices: ["20", "30", "40"], default: "20", unit: "mm" } }, views: { model3d: { generator: { id: "niulang.feature-tree", version: 1, settings: { function: "functions/Bracket/r1.json", source: { item: "bracket" } } }, stored: { file: "models/Bracket-r1.step", inputs: { length: "20" } } } } });
       expect(existsSync(join(lib, "functions", "Bracket", "r1.json"))).toBe(true);
@@ -227,7 +227,7 @@ describe("a part as a library cell, through the session", () => {
       expect(p2.item).not.toBe(p1.item);
       expect(p2.built).toBe(true);
       // 3: uses works while the source part has an unkept proposal (only saving refuses).
-      const ff = join(dir, readdirSync(join(dir, "projects"), { recursive: true, encoding: "utf8" }).map((f) => join("projects", f)).find((f) => f.replace(/\\/g, "/").endsWith("rv-a.cell/views/3d/3d.jsonl"))!);
+      const ff = join(dir, readdirSync(join(dir, "projects"), { recursive: true, encoding: "utf8" }).map((f) => join("projects", f)).find((f) => f.replace(/\\/g, "/").endsWith("rv-a/views/3d/3d.jsonl"))!);
       const before = readFileSync(ff, "utf8");
       const rel = ff.slice(dir.length + 1);
       const j = readNodeMap(dir, rel);

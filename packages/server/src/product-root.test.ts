@@ -45,14 +45,14 @@ it("lists the open design's project and the units about its items, and follows t
   }
   await c.call("cell.open", { id: "fixture/reused_sheet" });
   await c.call("cell.open", { id: "fixture/rc_filter" });
-  unit("RC-2", "projects/rc_filter.cell");
-  unit("RC-1", "projects/rc_filter.cell");
-  unit("RS-1", "projects/reused_sheet.cell", true);
+  unit("RC-2", "projects/rc_filter/rc_filter");
+  unit("RC-1", "projects/rc_filter/rc_filter");
+  unit("RS-1", "projects/reused_sheet/reused_sheet", true);
   let l = await c.call("files.list", {});
-  expect(l.design?.dir).toBe(join(WS, "projects", "rc_filter.cell", "views", "schematic"));
-  expect(l.product).toEqual({ dir: "projects/rc_filter.cell", name: "rc_filter", units: [{ serial: "RC-1", title: "board RC-1" }, { serial: "RC-2", title: "board RC-2" }] });
-  // The root is the project folder, or the cell that stands by itself (Qixi Q0577); its files are the knowledge base's under it.
-  expect(l.kb!.files.some((f) => f.path.startsWith("projects/rc_filter.cell/knowledge/"))).toBe(true);
+  expect(l.design?.dir).toBe(join(WS, "projects", "rc_filter", "rc_filter", "views", "schematic"));
+  expect(l.product).toEqual({ dir: "projects/rc_filter", name: "rc_filter", units: [{ serial: "RC-1", title: "board RC-1" }, { serial: "RC-2", title: "board RC-2" }] });
+  // The root is the project folder; its files are the knowledge base's under projects/rc_filter/.
+  expect(l.kb!.files.some((f) => f.path.startsWith("projects/rc_filter/rc_filter/knowledge/"))).toBe(true);
   await c.call("cell.open", { id: "fixture/reused_sheet" });
   l = await c.call("files.list", {});
   expect(l.product?.name).toBe("reused_sheet");

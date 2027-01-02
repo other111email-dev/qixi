@@ -39,7 +39,7 @@ it("the open cell's wiki: home from its overview, indexes, a part's page with ba
 
   const home = await human.call("knowledge.wiki", {});
   expect(home.open).toBe(true);
-  expect(home.dir).toBe("projects/rc_filter.cell");
+  expect(home.dir).toBe("projects/rc_filter/rc_filter");
   expect(home.page.key).toBe("home");
   expect(home.nav.map((n) => n.key)).toEqual(expect.arrayContaining(["home", "parts", "nets", "probes", "fmea"]));
   const prose = JSON.stringify(home.page.blocks);
@@ -65,7 +65,7 @@ it("the open cell's wiki: home from its overview, indexes, a part's page with ba
   const topic = talk.talk!.find((x) => x.id === t.id)!;
   expect(topic).toMatchObject({ by: "Ben", model: false, title: "Tolerance" });
   expect(topic.replies[0]).toMatchObject({ by: "test-model", model: true });
-  const talkFile = readFileSync(join(ws, "projects/rc_filter.cell/knowledge/talk.jsonl"), "utf8");
+  const talkFile = readFileSync(join(ws, "projects/rc_filter/rc_filter/knowledge/talk.jsonl"), "utf8");
   expect(talkFile).toContain("Should R1 be 1% here?");
 
   // History: the role's versions; a person's edit, then Restore brings the agent's version back as a new change.
@@ -119,7 +119,7 @@ it("a library part's wiki (by its cell id), its experience on a placed part's pa
   // Read live on the project's page for R1 (never copied into the project).
   const r1Page = await human.call("knowledge.wiki", { page: items.find((i) => i.title.startsWith("R1"))!.to });
   expect(JSON.stringify(r1Page.page.blocks)).toContain("Known from experience");
-  expect(existsSync(join(ws, "projects/rc_filter.cell/knowledge/notes.jsonl")) && readFileSync(join(ws, "projects/rc_filter.cell/knowledge/notes.jsonl"), "utf8").includes("Runs warm")).toBe(false);
+  expect(existsSync(join(ws, "projects/rc_filter/rc_filter/knowledge/notes.jsonl")) && readFileSync(join(ws, "projects/rc_filter/rc_filter/knowledge/notes.jsonl"), "utf8").includes("Runs warm")).toBe(false);
 
   // Talk on a cell that isn't open goes straight to its talk.jsonl, in the poster's name.
   await human.call("knowledge.talk", { cell: `lib:${library}/${name}`, page: "home", text: "Which load was that?" });
@@ -140,7 +140,7 @@ it("batch 38 trial: a family placed on a generic symbol shows its library part's
   const placed = await human.call("libraries.place", { library: "trialparts", cell: "LDR-X", at: { x: 50.8, y: 50.8 }, why: "test" });
   const sym = Object.values((await human.call("state.get", {}))!.project.sheets).flatMap((s) => s.symbols).find((s) => s.uuid === placed.uuid)!;
   expect(sym.libId).not.toBe("trialparts:LDR-X"); // the generic symbol: the libId alone doesn't find the library part
-  const libDir = join(ws, "libraries", "trialparts", "LDR-X.cell");
+  const libDir = join(ws, "libraries", "trialparts", "LDR-X");
   mkdirSync(join(libDir, "knowledge"), { recursive: true });
   writeFileSync(join(libDir, "knowledge", "notes.jsonl"), `${JSON.stringify({ kind: "knowledge", schemaVersion: 1 })}\n${JSON.stringify({ id: "exp-ldr", kind: "experience", text: "Leads crack if bent at the body.", prov: { by: "Ben", at: "2026-12-16T00:00:00.000Z" } })}\n`);
   const page = await human.call("knowledge.wiki", { page: `part:${placed.uuid}` });
@@ -161,8 +161,8 @@ it("names outside the knowledge base or through a link are refused", async () =>
   const outside = mkdtempSync(join(tmpdir(), "zhinu-outside-"));
   mkdirSync(join(ws, "projects", "linked"), { recursive: true });
   symlinkSync(outside, join(ws, "projects", "linked", "cell"));
-  await expect(human.call("knowledge.wiki", { dir: "projects/linked/cell.cell" })).rejects.toThrow(/link/);
-  await expect(human.call("knowledge.talk", { dir: "projects/linked/cell.cell", page: "home", text: "x" })).rejects.toThrow(/link/);
+  await expect(human.call("knowledge.wiki", { dir: "projects/linked/cell" })).rejects.toThrow(/link/);
+  await expect(human.call("knowledge.talk", { dir: "projects/linked/cell", page: "home", text: "x" })).rejects.toThrow(/link/);
   expect(existsSync(join(outside, "knowledge"))).toBe(false);
   human.close();
 });
@@ -184,9 +184,9 @@ it("fixK6: crafted names, links on the way, agents' restores, Talk never rewritt
   const outside = mkdtempSync(join(tmpdir(), "zhinu-outside-"));
   mkdirSync(join(outside, "cell", "knowledge"), { recursive: true });
   symlinkSync(outside, join(ws, "projects", "via-link"));
-  await expect(human.call("knowledge.wiki", { dir: "projects/via-link/cell.cell" })).rejects.toThrow(/link/);
-  await expect(human.call("knowledge.talk", { dir: "projects/via-link/cell.cell", page: "home", text: "x" })).rejects.toThrow(/link/);
-  await expect(human.call("knowledge.wikiExport", { dir: "projects/via-link/cell.cell" })).rejects.toThrow(/link/);
+  await expect(human.call("knowledge.wiki", { dir: "projects/via-link/cell" })).rejects.toThrow(/link/);
+  await expect(human.call("knowledge.talk", { dir: "projects/via-link/cell", page: "home", text: "x" })).rejects.toThrow(/link/);
+  await expect(human.call("knowledge.wikiExport", { dir: "projects/via-link/cell" })).rejects.toThrow(/link/);
   expect(existsSync(join(outside, "cell", "knowledge", "talk.jsonl"))).toBe(false);
   expect(existsSync(join(outside, "cell", "knowledge", "derived"))).toBe(false);
 
@@ -220,7 +220,7 @@ it("fixK6: crafted names, links on the way, agents' restores, Talk never rewritt
   expect(JSON.stringify((await human.call("knowledge.wiki", { page: r1To })).page.blocks)).toContain("Hums at first, then quiet.");
 
   // The export never follows a link at derived/wiki (it would have been emptied and written through).
-  const cellK = join(ws, "projects/rc_filter.cell/knowledge");
+  const cellK = join(ws, "projects/rc_filter/rc_filter/knowledge");
   const elsewhere = mkdtempSync(join(tmpdir(), "zhinu-elsewhere-"));
   writeFileSync(join(elsewhere, "keep.txt"), "mine");
   mkdirSync(join(cellK, "derived"), { recursive: true });

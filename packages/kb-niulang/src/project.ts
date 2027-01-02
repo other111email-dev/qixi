@@ -1,17 +1,15 @@
 /**
  * Where a new Niulang item goes (Niulang D0115, Zhinü D0364): into a project. The one asked for (`project`, a folder
  * under projects/), else the project its parts are in when they share one (a new assembly of the ECC83 board and
- * its enclosure joins the ECC83 project), else straight
- * under projects/ (Qixi Q0577); an assembly then gets a folder of its name, where the parts it makes stand beside it.
+ * its enclosure joins the ECC83 project), else a new project of its own named after the item.
  */
+import { projectOfPath } from "@zhinu/kb";
 import { beginCell, cellOfId, cellOfIdThere, cellsOfName, CellTaken, newItemPath } from "@zhinu/kb-host";
 import { whose } from "@zhinu/server/turns";
 import type { NiulangData } from "./kb.ts";
 
-/** The folder under projects/ an item is in (`robot`, `robot/boards`), for what goes beside it; none for a cell straight under projects/ (Qixi Q0577) and before projects. */
-export const projectOfItemDir = (dir: string): string | undefined => dir.split("/").slice(1, -1).join("/") || undefined;
-/** The project an item is in: the folder straight under projects/; none for a cell that stands there by itself. */
-export const projectFolderOfItem = (dir: string): string | undefined => projectOfItemDir(dir)?.split("/")[0];
+/** The project folder an item is in, from its folder (relative to the knowledge base); none before projects. */
+export const projectOfItemDir = (dir: string): string | undefined => projectOfPath(dir)?.project;
 
 type As = "part" | "assembly";
 const freeId = (root: string, d: NiulangData, base: string): string => {
@@ -59,5 +57,5 @@ export function projectFor(d: NiulangData, opts: { project?: string; parts?: str
 export function newItemDir(root: string, d: NiulangData, id: string, opts: { project?: string; title?: string; parts?: string[]; by?: string } = {}): string {
   const project = projectFor(d, opts);
   const person = whose(); // an agent's call is its person's: the project is theirs (Q0074)
-  return newItemPath(root, id, { ...(project ? { project } : opts.parts ? { group: true } : {}), ...(opts.title ? { title: opts.title } : {}), ...(opts.by ? { by: opts.by } : {}), ...(person && person !== opts.by ? { onBehalfOf: person } : {}) });
+  return newItemPath(root, id, { ...(project ? { project } : {}), ...(opts.title ? { title: opts.title } : {}), ...(opts.by ? { by: opts.by } : {}), ...(person && person !== opts.by ? { onBehalfOf: person } : {}) });
 }

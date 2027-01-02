@@ -107,7 +107,7 @@ describe("without OpenVAF (mocked; always runs)", { timeout: 120_000 }, () => {
     const w = await c.call("sim.model.write", { ...toWrite(diode), part: { mpn: "VA-BROKEN", aliases: [] } } as never);
     if (!ngspice.available) return c.close();
     expect(w.validation?.pass).toBe(false);
-    expect(w.validation!.checks[0]!.error).toBe("OpenVAF couldn't compile the model: libraries/parts/VA-BROKEN.cell/views/models/agent/agent.va line 4: 'q' was not found in the current scope (analog I(p, n) <+ V(p, q) / r;)");
+    expect(w.validation!.checks[0]!.error).toBe("OpenVAF couldn't compile the model: libraries/parts/VA-BROKEN/views/models/agent/agent.va line 4: 'q' was not found in the current scope (analog I(p, n) <+ V(p, q) / r;)");
     expect(w.model.usable).toBe(false);
     c.close();
   });
@@ -150,7 +150,7 @@ describe.skipIf(!ngspice.available || !openvaf.available)(`with ${openvaf.versio
     const dir = join(CACHE, "osdi", mpn.replace(/[^A-Za-z0-9._-]+/g, "_"));
     expect(readdirSync(dir).filter((f) => f.endsWith(".osdi"))).toHaveLength(1);
     // Q0020: the agent entry of the part's cell (a new cell in libraries/parts: no cell has these part numbers).
-    const entryDir = join(WS, "libraries/parts", `${mpn.replace(/[^A-Za-z0-9._-]+/g, "_")}.cell`, "views/models/agent");
+    const entryDir = join(WS, "libraries/parts", mpn.replace(/[^A-Za-z0-9._-]+/g, "_"), "views/models/agent");
     expect(existsSync(join(entryDir, "agent.va"))).toBe(true);
     expect(existsSync(join(WS, SIM_MODELS_DIR))).toBe(false);
     expect(readdirSync(entryDir).some((f) => f.endsWith(".osdi"))).toBe(false);
@@ -165,7 +165,7 @@ describe.skipIf(!ngspice.available || !openvaf.available)(`with ${openvaf.versio
     const c = await connect(agent);
     const w = await c.call("sim.model.write", { ...toWrite(diode), part: { mpn: "VA-TYPO", aliases: [] }, text: diode.text.replace("V(ai, k);", "V(ai, kk);") } as never);
     expect(w.validation?.pass).toBe(false);
-    expect(w.validation!.checks[0]!.error).toMatch(/^OpenVAF couldn't compile the model: libraries\/parts\/VA-TYPO\.cell\/views\/models\/agent\/agent\.va line \d+: 'kk' was not found in the current scope \(vd = V\(ai, kk\);\)/);
+    expect(w.validation!.checks[0]!.error).toMatch(/^OpenVAF couldn't compile the model: libraries\/parts\/VA-TYPO\/views\/models\/agent\/agent\.va line \d+: 'kk' was not found in the current scope \(vd = V\(ai, kk\);\)/);
     c.close();
   });
 

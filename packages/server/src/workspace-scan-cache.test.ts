@@ -44,15 +44,6 @@ describe("scanWorkspace's kept reads (batch 41 z1)", () => {
     expect(scanCacheSize(root)).toBe(3);
   });
 
-  it("finds a cell in a folder of one's own, whatever that is called (Qixi Q0577)", () => {
-    const root = kb([]);
-    for (const at of ["projects/robot/board/main.cell", "projects/sim/filter.cell"]) {
-      mkdirSync(join(root, at, "views/schematic"), { recursive: true });
-      writeFileSync(join(root, at, "views/schematic/schematic.jsonl"), `${JSON.stringify({ kind: "schematic", schemaVersion: 31, name: "x", root: "x.kicad_sch" })}\n`);
-    }
-    expect(scanWorkspace(root).map((d) => d.id).sort()).toEqual(["my/filter", "my/main"]);
-  });
-
   it("sees a changed design (its name in the header) at the next scan", () => {
     const root = kb(["amp"]);
     expect(scanWorkspace(root)[0]!.name).toBe("amp");

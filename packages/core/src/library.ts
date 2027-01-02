@@ -230,8 +230,6 @@ export const RowIdentity = z.object({
   lcsc: z.string().optional(),
   /** JLC's class of this row (D0556); the cell's when none. A word we don't know is none, not a library that can't be read. */
   jlc: JlcClass.optional().catch(undefined),
-  /** The library's own tags for this part number, "|" between several ("Basic", "Approved|Long-lived"; Qixi Q0580). For people browsing; nothing else reads them. */
-  tags: z.string().optional(),
 });
 export const CellTableRow = z.object({ values: z.record(z.string(), z.string()), identity: RowIdentity.optional() });
 export type CellTableRow = z.infer<typeof CellTableRow>;
@@ -435,13 +433,6 @@ export type LibraryCellInput = z.input<typeof LibraryCell>;
 export const LibrarySourcePin = z.object({ name: z.string(), version: z.string(), hash: z.string().optional(), url: z.string().optional(), note: z.string().optional() });
 export type LibrarySourcePin = z.infer<typeof LibrarySourcePin>;
 
-/**
- * A field of its part numbers that a library offers as tags (Qixi Q0580): the field's name as a part number has it
- * (a row's identity, else the cell's sourcing), and how its values are shown; a value without a word is shown as it is.
- */
-export const LibraryTagField = z.object({ field: z.string().min(1), show: z.record(z.string(), z.string()).optional() });
-export type LibraryTagField = z.infer<typeof LibraryTagField>;
-
 export const LibraryMeta = z.object({
   format: z.literal("zhinu-library"),
   schemaVersion: z.number().int(),
@@ -452,7 +443,6 @@ export const LibraryMeta = z.object({
   owner: z.string().optional(),
   version: z.string().optional(),
   pin: LibrarySourcePin.optional(),
-  tagFields: z.array(LibraryTagField).optional().catch(undefined),
 });
 
 export interface Library {
@@ -464,13 +454,9 @@ export interface Library {
   owner?: string;
   version?: string;
   pin?: LibrarySourcePin;
-  /** Which fields of its part numbers it offers as tags (Qixi Q0580). */
-  tagFields?: LibraryTagField[];
   /** Shipped with Zhinü (the generic library); not saved to a folder. */
   builtin?: boolean;
   cells: Record<string, LibraryCell>;
-  /** Cells of other libraries listed here by link, never copied (Qixi Q0009 point 3): name → where it is. From the folder's `links.json`; not saved with the cells. */
-  links?: Record<string, { id: string; library: string }>;
   /** Cells in the folder that this Qixi doesn't know the kind of: left out of `cells`, each with why. Their files stay as they are. */
   leftOut?: Record<string, string>;
 }
@@ -500,7 +486,7 @@ export const saveLibraryCell = (library: string, c: LibraryCell): LibraryFiles =
 
 /** The library folder's files (v5): its README and every cell's folder. Stored models and functions are the host's. */
 export function saveLibrary(lib: Library): LibraryFiles {
-  const files: LibraryFiles = { "README.md": libraryReadmeText({ name: lib.name, title: lib.title, description: lib.description, ...(lib.id ? { id: lib.id } : {}), ...(lib.owner ? { owner: lib.owner } : {}), ...(lib.version ? { version: lib.version } : {}), ...(lib.pin ? { pin: lib.pin } : {}), ...(lib.tagFields ? { tagFields: lib.tagFields } : {}), schemaVersion: LIBRARY_SCHEMA_VERSION }) };
+  const files: LibraryFiles = { "README.md": libraryReadmeText({ name: lib.name, title: lib.title, description: lib.description, ...(lib.id ? { id: lib.id } : {}), ...(lib.owner ? { owner: lib.owner } : {}), ...(lib.version ? { version: lib.version } : {}), ...(lib.pin ? { pin: lib.pin } : {}), schemaVersion: LIBRARY_SCHEMA_VERSION }) };
   for (const c of Object.values(lib.cells)) Object.assign(files, saveLibraryCell(lib.name, c));
   return files;
 }
@@ -786,7 +772,7 @@ export function loadLibrary(filesIn: LibraryFiles): Library {
     if (cells[r.data.name]) throw new LibraryFormatError(`${d}/: a second cell named ${r.data.name}`);
     cells[r.data.name] = r.data;
   }
-  return { name: meta.name, title: meta.title, description: meta.description, ...(meta.id ? { id: meta.id } : {}), ...(meta.owner ? { owner: meta.owner } : {}), ...(meta.version ? { version: meta.version } : {}), ...(meta.pin ? { pin: meta.pin } : {}), ...(meta.tagFields ? { tagFields: meta.tagFields } : {}), cells, ...(Object.keys(leftOut).length ? { leftOut } : {}) };
+  return { name: meta.name, title: meta.title, description: meta.description, ...(meta.id ? { id: meta.id } : {}), ...(meta.owner ? { owner: meta.owner } : {}), ...(meta.version ? { version: meta.version } : {}), ...(meta.pin ? { pin: meta.pin } : {}), cells, ...(Object.keys(leftOut).length ? { leftOut } : {}) };
 }
 
 /** A cell's domain in short (D0368): what the library view shows as its inputs. */
@@ -937,8 +923,7 @@ export function findParts(libraries: ReadonlyMap<string, Library> | Record<strin
     const lib = get(e.library);
     if (!lib) return;
     const hits: [number, PartMatch][] = [];
-    const linked = Object.entries(lib.links ?? {}).flatMap(([n, l]) => { const from = get(l.library), cell = from?.cells[n]; return from && cell && !lib.cells[n] ? [{ c: cell, home: from.name }] : []; });
-    for (const { c, home } of [...Object.values(lib.cells).map((c) => ({ c, home: lib.name })), ...linked]) {
+    for (const c of Object.values(lib.cells)) {
       // A proposed cell isn't offered until a person keeps it (v3, D0386); a testbench never is (Q0023, b17).
       if (c.proposal || isTestbench(c)) continue;
       const m = matchesCell(c, q);
@@ -946,7 +931,7 @@ export function findParts(libraries: ReadonlyMap<string, Library> | Record<strin
       const fixedHits = Object.keys(q.parameters ?? {}).filter((k) => c.parameters[k]?.fixed).length;
       const pkg = m.package;
       hits.push([fixedHits, {
-        library: home, cell: c.name, kind: c.kind, description: c.description, rank, policy: e.policy,
+        library: lib.name, cell: c.name, kind: c.kind, description: c.description, rank, policy: e.policy,
         fallback: e.policy === "fallback", generic: !c.sourcing?.mpn, allowed: e.policy !== "never",
         ...(pkg ? { package: pkg, footprint: cellPackages(c)[pkg]?.footprint } : {}),
         pinCount: cellPinCount(c),

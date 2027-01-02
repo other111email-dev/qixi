@@ -61,8 +61,8 @@ test("a newer version is offered, not taken; before and after; taken on a click,
   await page.goto(`/?design=${encodeURIComponent(designId)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Library", exact: true }).click();
-  const lib = page.getByLabel("Library view"), panel = lib.getByLabel("Get libraries", { exact: true });
-  await lib.getByRole("button", { name: "Get libraries…" }).click();
+  const lib = page.getByLabel("Library view"), panel = lib.getByLabel("Get shared parts", { exact: true });
+  await lib.getByRole("button", { name: "Get shared parts" }).click();
   await panel.getByRole("button", { name: "Look for changes" }).click();
   const changed = panel.getByRole("group", { name: "Changed" });
   await expect(changed).toContainText("version 4 → 5", { timeout: 30_000 }); // the library is read and checked first
@@ -71,7 +71,7 @@ test("a newer version is offered, not taken; before and after; taken on a click,
   await page.screenshot({ path: `${SHOTS}/1-list.png` });
   await panel.getByRole("button", { name: "Take 1 part" }).click();
   await expect(panel.getByRole("status")).toContainText(`updated ${GL}`, { ignoreCase: true, timeout: 30_000 });
-  await panel.getByRole("button", { name: "Qixi shared parts", exact: true }).click();
+  await panel.getByRole("button", { name: "Show them" }).click();
   await panel.getByRole("button", { name: "Close" }).click();
   await lib.locator(`[data-cell="${GL}"]`).click();
 

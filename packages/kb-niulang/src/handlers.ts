@@ -110,7 +110,7 @@ import { type BomLine, bomOf, isBodyOp } from "@niulang/core";
 import { journalFor, replyOf, trackHandlers } from "./undo.ts";
 import { reviewHandlers } from "./review.ts";
 import { readRoutes, routeAnswer, routeHandlers } from "./routes.ts";
-import { newItemDir, newNamedDir, projectFolderOfItem, projectOfItemDir } from "./project.ts";
+import { newItemDir, newNamedDir, projectOfItemDir } from "./project.ts";
 
 export type Handlers = { [M in Method]: (params: Methods[M]["params"]) => Promise<Methods[M]["result"]> };
 
@@ -446,6 +446,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
   }
 
   async function assemblyView(s: string): Promise<AssemblyView & { _dir: string }> {
+    await freshBoards([findAssembly((await open()).data, s).item!]);
     const { kb, data: d } = await open();
     const a = findAssembly(d, s);
     const owner = d.items.get(a.item!)!;
@@ -554,6 +555,7 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
    * only derived files. A body that can't be built (no engine, a failing feature) opens without its shape, as before.
    */
   async function rebuildMissing(items: string[]) {
+    await freshBoards(items);
     if (!missingOf((await open()).data, items).length) return;
     // One at a time over a knowledge base: a breadboard asks for all its parts' shapes at once. Side by side
     // five cells took 237 s and 1370 MB, in line about 120 s and 1280 MB (batch 46 item 5).
@@ -561,6 +563,38 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
     const last = mine.catch(() => undefined).then(() => { if (rebuilds.get(root) === last) rebuilds.delete(root); });
     rebuilds.set(root, last);
     return mine;
+  }
+
+  /**
+   * A board laid out in Qixi has its parts' own shapes in an assembly (Qixi Q0593): `derived/board.step`, made again when
+   * the layout, the schematic or a shape changed since it was last looked at. A board that came with a body keeps that; one
+   * that can't be made (no closed edge yet) opens without, as before.
+   */
+  const boardsSeen = new Map<string, string>();
+  async function freshBoards(items: string[]) {
+    const { data: d } = await open();
+    // Down through the assemblies in assemblies.
+    const all = new Set<string>(), into = (id: string) => {
+      if (all.has(id)) return;
+      all.add(id);
+      for (const i of d.assemblies.get(id)?.value.instances ?? []) into(i.item);
+    };
+    items.forEach(into);
+    const found = [...all].flatMap((id) => {
+      const it = d.items.get(id);
+      return it?.value.cellKind === "board" && ![...d.bodies.values()].some((b) => b.item === id && b.value.id !== `${id}-board`) ? [{ id, title: it.value.title, dir: it.dir }] : [];
+    });
+    if (!found.length) return;
+    // Loaded for the first board only: it brings the layout and the part libraries, which a first read needn't wait for.
+    const { boardBodyFile, hasOwnLayout, refreshBoardBody } = await import("@zhinu/server/board-models");
+    const boards = found.filter((b) => hasOwnLayout(root, b.dir));
+    if (!boards.length) return;
+    const { sig } = treeStamp(root, true);
+    for (const b of boards) {
+      if (boardsSeen.get(b.id) === sig && existsSync(join(root, boardBodyFile(b.dir)))) continue;
+      await refreshBoardBody(root, b.dir, b).catch((e: Error) => console.warn(`[niulang] ${b.title}: its board isn't drawn in 3D: ${e.message}`));
+      boardsSeen.set(b.id, sig);
+    }
   }
 
   /** The items' bodies with a feature tree and no built file. */
@@ -779,14 +813,14 @@ export function makeHandlers(rootArg: string, opts: HandlerOptions = {}): Handle
       // `project` (Niulang D0115): the project folder the item is in, and that project's title.
       const titles = new Map(listProjects(root).map((p) => [p.folder, p.title]));
       return [...d.items.values()].filter((i) => isListed(d, i)).map((i) => {
-        const p = projectFolderOfItem(i.dir);
+        const p = projectOfItemDir(i.dir);
         // A board with no board file read (a Zhinü schematic) has no body to show (batch 30 e3, Niulang 0228).
         const noBody = i.value.cellKind === "board" && !d.boards.has(i.value.id);
         return { id: i.value.id, title: i.value.title, cellKind: i.value.cellKind, dir: i.dir, ...(i.value.children.length ? { children: i.value.children.map((c) => c.cell) } : {}), folders: itemFolders(root, i.dir, i.value.board), views: cellViewFolders(root, i.dir), ...(p ? { project: { folder: p, title: titles.get(p) ?? p } } : {}), ...(noBody ? { noBody: true as const } : {}) };
       }).sort((a, b) => a.id.localeCompare(b.id));
     },
     async "projects.list"() {
-      return listProjects(root).map(({ folder, title, main, items, dirs, lone }) => ({ folder, title, ...(main ? { main } : {}), items, dirs, ...(lone ? { lone } : {}) }));
+      return listProjects(root).map(({ folder, title, main, items }) => ({ folder, title, ...(main ? { main } : {}), items }));
     },
     async "item.get"({ item }) {
       await rebuildMissing([item]);

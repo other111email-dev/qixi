@@ -85,7 +85,7 @@ export function useKbWindow(fn: (a: KbWindowAsk) => void): void {
 
 /** Where a project of the one the page is in may go. */
 export const mayGoTo = (m: KbsMine | undefined, here: string | undefined): KbMine[] => (m?.kbs.some((k) => k.id === here && (k.copies ?? k.level !== "viewer")) ? m.kbs.filter((k) => k.id !== here && k.level !== "viewer") : []);
-/** What a project's (or a cell's that stands by itself, Qixi Q0577) right-click menu in Files has more; the words say whether there will be one or two. */
+/** What a project's right-click menu in Files has more; the words say whether there will be one or two. */
 export function projectMenu(m: KbsMine | undefined, here: string | undefined, folder: { group: string; path: string }): { label: string; note: string; run(): void }[] {
   const project = folder.group === "kb" ? /^projects\/([^/]+)$/.exec(folder.path)?.[1] : undefined, kb = m?.kbs.find((k) => k.id === here);
   if (!project || !kb || !(kb.copies ?? kb.level !== "viewer")) return [];

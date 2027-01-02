@@ -27,10 +27,10 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { exactOnly, applyExprs, cellFilePath, applySketchExprs, type AssemblyAnswer, type CellInput, editSketch, hasSketchExprs, type LibraryAddAnswer, type LibraryAddParams, type LibraryPin, type LibraryPlaceAnswer, type LibraryPlaceParams, type LibraryUse, type LibraryUsesAnswer, type Methods, type ParamsAnswer, parseParamTable, type ParamsView, resolveParams, type Sketch } from "@niulang/core";
 import { type Actor, canonicalJson, cellFile, cellFolder, cellPoint, libraryCellId, FEATURE_TREE_GENERATOR, type Library, LibraryCell, type LibraryCellInput, loadLibrary, originOf, reviseCell, saveLibrary, STANDARD_HARDWARE_LIBRARY } from "@zhinu/core";
 import type { NiulangData } from "./kb.ts";
-import { bareCellPath, isTestbench, KB_BACKUPS_DIR, libraryCellNiulangStepFile, libraryCellStepFile, OLD_LIBRARY_MODELS_DIR, RESERVED_LIBRARY_NAMES, testbenchTests, type Writer } from "@zhinu/kb";
+import { isTestbench, KB_BACKUPS_DIR, libraryCellNiulangStepFile, libraryCellStepFile, OLD_LIBRARY_MODELS_DIR, RESERVED_LIBRARY_NAMES, testbenchTests, type Writer } from "@zhinu/kb";
 import { actorOf } from "./actor.ts";
 import { moveToTrash, whoOf } from "@zhinu/server/trash";
-import { isInside, isLibraryFolder, keepMachinePathsLocal, libraryFilePath, readLibraryFolderFiles, relKey, writeLibraryCells, writeLibraryFolderFiles } from "@zhinu/kb-host";
+import { isInside, isLibraryFolder, keepMachinePathsLocal, readLibraryFolderFiles, writeLibraryCells, writeLibraryFolderFiles } from "@zhinu/kb-host";
 
 export const MY_PARTS_LIBRARY = "my-parts";
 export const CELL_FUNCTION_FORMAT = "niulang-cell-function";
@@ -97,13 +97,10 @@ function libFolder(root: string, library: string): string {
 /** A file a cell names (its function, its STEP), inside its library folder or refused (review 9). */
 function inLibrary(root: string, library: string, rel: string): string {
   const dir = libFolder(root, library);
-  const abs = resolve(libraryFilePath(dir, rel));
+  const abs = resolve(dir, rel);
   if (isAbsolute(rel) || !isInside(abs, dir)) throw new Error(`${rel} is outside library ${library}'s folder`);
   return abs;
 }
-
-/** A file of a library as its cells name it (`<cell>/views/…`, `models/…`) → its path in the knowledge base: the cell's folder ends in .cell (Qixi Q0578). */
-const inFolderRel = (root: string, folderRel: string, rel: string): string => relKey(root, libraryFilePath(join(root, folderRel), rel));
 
 // ── library folders on disk (the same files packages/server's PartLibraries reads) ──
 
@@ -581,22 +578,22 @@ export async function libraryAdd(ctx: CellContext, p: LibraryAddParams): Promise
     const prevFnRel = (prev?.views.model3d?.generator?.settings as { function?: string } | undefined)?.function;
     if (fnRel && fnRel !== prevFnRel) {
       const fn: CellFunction = { format: CELL_FUNCTION_FORMAT, schemaVersion: CELL_FUNCTION_SCHEMA_VERSION, library, cell: name, revision: cell.revision, source: { item: p.item, title: snap.title }, files: snap.files };
-      mkdirSync(dirname(libraryFilePath(dir, fnRel)), { recursive: true });
-      writeFileSync(libraryFilePath(dir, fnRel), pretty(fn));
-      files.push(inFolderRel(ctx.root, folderRel, fnRel));
+      mkdirSync(dirname(join(dir, fnRel)), { recursive: true });
+      writeFileSync(join(dir, fnRel), pretty(fn));
+      files.push(`${folderRel}/${fnRel}`);
     }
     const intoCell = stored && electrical && !(modelRel === prev?.views.model3d?.stored?.file && modelHash === prev?.views.model3d?.stored?.hash);
     if (intoCell) {
       modelIntoCell(ctx.root, folderRel, name, modelRel, { copy: firstBody.step }, actor, now);
-      files.push(inFolderRel(ctx.root, folderRel, modelRel));
+      files.push(`${folderRel}/${modelRel}`);
     } else if (modelRel !== prev?.views.model3d?.stored?.file) {
-      mkdirSync(dirname(libraryFilePath(dir, modelRel)), { recursive: true });
-      copyFileSync(join(ctx.root, firstBody.step), libraryFilePath(dir, modelRel));
-      files.push(inFolderRel(ctx.root, folderRel, modelRel));
+      mkdirSync(dirname(join(dir, modelRel)), { recursive: true });
+      copyFileSync(join(ctx.root, firstBody.step), join(dir, modelRel));
+      files.push(`${folderRel}/${modelRel}`);
     }
     writeLibrary(ctx.root, { ...lib, cells: { ...lib.cells, [name]: cell } }, [name]);
     if (intoCell) oldModelToTrash(ctx.root, folderRel, lib, name, prev?.views.model3d?.stored?.file, modelRel, actor, now);
-    files.push(inFolderRel(ctx.root, folderRel, `${cellFolder(name)}/README.md`));
+    files.push(`${folderRel}/${cellFolder(name)}/README.md`);
   }
 
   const uses = await usesOf(ctx, await ctx.open(), library, cell);
@@ -619,7 +616,7 @@ export async function libraryAdd(ctx: CellContext, p: LibraryAddParams): Promise
  */
 function modelIntoCell(root: string, folderRel: string, cellName: string, modelRel: string, src: { move: string } | { copy: string }, by: Actor, at: string): string[] {
   const why = `${cellName}'s 3D model replaced by its 3D saved from Niulang`;
-  const dest = join(root, inFolderRel(root, folderRel, modelRel));
+  const dest = join(root, folderRel, modelRel);
   mkdirSync(dirname(dest), { recursive: true });
   let ready: string;
   if ("move" in src) ready = join(root, src.move);
@@ -634,8 +631,8 @@ function modelIntoCell(root: string, folderRel: string, cellName: string, modelR
   }
   const trashed: string[] = [];
   if (existsSync(dest)) {
-    moveToTrash(root, [inFolderRel(root, folderRel, modelRel)], { who: whoOf(by), at, why });
-    trashed.push(inFolderRel(root, folderRel, modelRel));
+    moveToTrash(root, [`${folderRel}/${modelRel}`], { who: whoOf(by), at, why });
+    trashed.push(`${folderRel}/${modelRel}`);
   }
   renameSync(ready, dest);
   return trashed;
@@ -651,15 +648,15 @@ function oldModelToTrash(root: string, folderRel: string, lib: Library, cellName
   if (!prevFile || prevFile === modelRel) return [];
   const prefix = `${OLD_LIBRARY_MODELS_DIR}/${cellFilesBase(cellName)}-`;
   if (!prevFile.startsWith(prefix) || !/^[^/\\]+$/.test(prevFile.slice(OLD_LIBRARY_MODELS_DIR.length + 1)) || prevFile.split("/").includes("..")) return [];
-  if (Object.values(lib.cells).some((c) => c.name !== cellName && c.views.model3d?.stored?.file === prevFile) || !existsSync(join(root, inFolderRel(root, folderRel, prevFile)))) return [];
-  moveToTrash(root, [inFolderRel(root, folderRel, prevFile)], { who: whoOf(by), at, why: `${cellName}'s 3D model replaced by its 3D saved from Niulang` });
+  if (Object.values(lib.cells).some((c) => c.name !== cellName && c.views.model3d?.stored?.file === prevFile) || !existsSync(join(root, folderRel, prevFile))) return [];
+  moveToTrash(root, [`${folderRel}/${prevFile}`], { who: whoOf(by), at, why: `${cellName}'s 3D model replaced by its 3D saved from Niulang` });
   const modelsDir = join(root, folderRel, OLD_LIBRARY_MODELS_DIR);
   try {
     if (existsSync(modelsDir) && !readdirSync(modelsDir).length) rmdirSync(modelsDir);
   } catch {
     /* another file just arrived: the folder stays */
   }
-  return [inFolderRel(root, folderRel, prevFile)];
+  return [`${folderRel}/${prevFile}`];
 }
 
 /**
@@ -695,7 +692,7 @@ async function libraryCellOwn3d(ctx: CellContext, p: LibraryAddParams, library: 
   // In the cell (batch 36 f1, Niulang 0234's rule): `<cell>/views/3d/imported/<cell>-3d.step`, never the library's
   // shared `models/`. Exported first to a scratch name beside it, then renamed into place.
   const modelRel = libraryCellNiulangStepFile(cellFolder(prev.name));
-  const tmpRel = inFolderRel(ctx.root, folderRel, `${dirname(modelRel)}/.${basename(modelRel, ".step")}-new.step`);
+  const tmpRel = `${folderRel}/${dirname(modelRel)}/.${basename(modelRel, ".step")}-new.step`;
   // The STEP's header carries the time it was written: the hash is of the rest, so the same model is the same file.
   const hashOf = (b: Buffer) => createHash("sha256").update(b.toString("utf8").replace(/FILE_NAME\([^;]*;/, "")).digest("hex").slice(0, 16);
   const prevStored = prev.views.model3d?.stored;
@@ -703,7 +700,7 @@ async function libraryCellOwn3d(ctx: CellContext, p: LibraryAddParams, library: 
   try {
     await ctx.exportStep(p.item, tmpRel, p.by);
     const h = hashOf(readFileSync(join(ctx.root, tmpRel)));
-    if (prevStored?.hash === h && prevStored.file === modelRel && existsSync(join(ctx.root, inFolderRel(ctx.root, folderRel, modelRel)))) {
+    if (prevStored?.hash === h && prevStored.file === modelRel && existsSync(join(ctx.root, folderRel, modelRel))) {
       rmSync(join(ctx.root, tmpRel), { force: true });
       if (makerBad) markMakerRejected(ctx.root, folderRel, brought!, makerBad, actor, now);
       const gone = brought?.niulangMade ? earlierNiulangStepToTrash(ctx.root, folderRel, prev.name, brought, actor, now) : [];
@@ -726,9 +723,9 @@ async function libraryCellOwn3d(ctx: CellContext, p: LibraryAddParams, library: 
   trashed.push(...oldModelToTrash(ctx.root, folderRel, lib, prev.name, prevStored?.file, modelRel, actor, now));
   if (makerBad) markMakerRejected(ctx.root, folderRel, brought!, makerBad, actor, now);
   if (brought?.niulangMade) trashed.push(...earlierNiulangStepToTrash(ctx.root, folderRel, prev.name, brought, actor, now));
-  const files = [inFolderRel(ctx.root, folderRel, modelRel), inFolderRel(ctx.root, folderRel, `${cellFolder(prev.name)}/README.md`)];
+  const files = [`${folderRel}/${modelRel}`, `${folderRel}/${cellFolder(prev.name)}/README.md`];
   const badText = makerBad ? ` The maker's STEP (${brought!.rel}) stays as it came, its record marked rejected: ${makerBad}.` : "";
-  return { library, cell: prev.name, revision: cell.revision, created: false, revised: true, files, uses: [], text: `Saved ${it.value.title}'s 3D (${bodies.length} bod${bodies.length === 1 ? "y" : "ies"}${d.assemblies.has(p.item) ? " and its assembly view: its own bodies and what comes with it" : ""}) as ${prev.name}'s 3D model in ${lib.title} (${inFolderRel(ctx.root, folderRel, modelRel)}); Zhinü's Library view shows it.${trashed.length ? ` The earlier one is in the trash (${trashed.join(", ")}), restorable.` : ""} Its symbol, footprint, models and datasheet are as they were.${badText}` };
+  return { library, cell: prev.name, revision: cell.revision, created: false, revised: true, files, uses: [], text: `Saved ${it.value.title}'s 3D (${bodies.length} bod${bodies.length === 1 ? "y" : "ies"}${d.assemblies.has(p.item) ? " and its assembly view: its own bodies and what comes with it" : ""}) as ${prev.name}'s 3D model in ${lib.title} (${folderRel}/${modelRel}); Zhinü's Library view shows it.${trashed.length ? ` The earlier one is in the trash (${trashed.join(", ")}), restorable.` : ""} Its symbol, footprint, models and datasheet are as they were.${badText}` };
 }
 
 /**
@@ -741,7 +738,7 @@ async function libraryCellOwn3d(ctx: CellContext, p: LibraryAddParams, library: 
 type BroughtIn = { rel: string; srcRel: string; record?: Record<string, unknown>; niulangMade: boolean; bad?: string };
 function broughtInStep(root: string, folderRel: string, cellName: string): BroughtIn | undefined {
   const rel = libraryCellStepFile(cellFolder(cellName));
-  const abs = join(root, inFolderRel(root, folderRel, rel));
+  const abs = join(root, folderRel, rel);
   try {
     if (!lstatSync(abs).isFile()) return undefined;
   } catch {
@@ -750,8 +747,8 @@ function broughtInStep(root: string, folderRel: string, cellName: string): Broug
   const srcRel = `${cellFolder(cellName)}/views/3d/model3d-source.json`;
   let record: Record<string, unknown> | undefined;
   try {
-    const r = JSON.parse(readFileSync(join(root, inFolderRel(root, folderRel, srcRel)), "utf8")) as unknown;
-    if (r && typeof r === "object" && !Array.isArray(r) && bareCellPath(String((r as { file?: unknown }).file)) === `${folderRel}/${rel}`) record = r as Record<string, unknown>;
+    const r = JSON.parse(readFileSync(join(root, folderRel, srcRel), "utf8")) as unknown;
+    if (r && typeof r === "object" && !Array.isArray(r) && (r as { file?: unknown }).file === `${folderRel}/${rel}`) record = r as Record<string, unknown>;
   } catch {
     /* no record, or one that can't be read: the file's source is unknown */
   }
@@ -768,9 +765,9 @@ function broughtInStep(root: string, folderRel: string, cellName: string): Broug
  * once the cell no longer names it. The cell's Niulang 3D view stays as it is.
  */
 function makerStepAsModel(root: string, folderRel: string, library: string, lib: Library, prev: LibraryCell, brought: BroughtIn, p: LibraryAddParams, writer: Writer, actor: Actor, now: string, title: string, bodies: number): LibraryAddAnswer {
-  const h = createHash("sha256").update(readFileSync(join(root, inFolderRel(root, folderRel, brought.rel)))).digest("hex").slice(0, 16);
+  const h = createHash("sha256").update(readFileSync(join(root, folderRel, brought.rel))).digest("hex").slice(0, 16);
   const copyRel = libraryCellNiulangStepFile(cellFolder(prev.name));
-  const hadCopy = existsSync(join(root, inFolderRel(root, folderRel, copyRel)));
+  const hadCopy = existsSync(join(root, folderRel, copyRel));
   const prevStored = prev.views.model3d?.stored;
   const same = prevStored?.file === brought.rel && prevStored.hash === h;
   const own = bodies ? ` Its Niulang 3D view (${bodies} bod${bodies === 1 ? "y" : "ies"}) stays as it is; it isn't saved as a STEP while the maker's is good. If the maker's is wrong (units, orientation, broken solids), save again with makerStepBad saying what.` : "";
@@ -787,12 +784,12 @@ function makerStepAsModel(root: string, folderRel: string, library: string, lib:
   // Only once the cell names the maker's file: Niulang's copy is never the model any more.
   const trashed: string[] = [];
   if (hadCopy) {
-    moveToTrash(root, [inFolderRel(root, folderRel, copyRel)], { who: whoOf(actor), at: now, why: `${prev.name}'s 3D model is the maker's STEP; Niulang's copy isn't needed (batch 37 s4)` });
-    trashed.push(inFolderRel(root, folderRel, copyRel));
+    moveToTrash(root, [`${folderRel}/${copyRel}`], { who: whoOf(actor), at: now, why: `${prev.name}'s 3D model is the maker's STEP; Niulang's copy isn't needed (batch 37 s4)` });
+    trashed.push(`${folderRel}/${copyRel}`);
   }
   trashed.push(...oldModelToTrash(root, folderRel, lib, prev.name, prevStored?.file, brought.rel, actor, now));
-  const files = same ? [] : [inFolderRel(root, folderRel, `${cellFolder(prev.name)}/README.md`)];
-  return { library, cell: prev.name, revision: cell.revision, created: false, revised: !same, files, uses: [], text: `${title}'s 3D model is the maker's STEP (${inFolderRel(root, folderRel, brought.rel)})${same ? ", as it was" : `, r${cell.revision}`}; Niulang wrote none.${trashed.length ? ` Niulang's earlier copy is in the trash (${trashed.join(", ")}), restorable.` : ""}${own}` };
+  const files = same ? [] : [`${folderRel}/${cellFolder(prev.name)}/README.md`];
+  return { library, cell: prev.name, revision: cell.revision, created: false, revised: !same, files, uses: [], text: `${title}'s 3D model is the maker's STEP (${folderRel}/${brought.rel})${same ? ", as it was" : `, r${cell.revision}`}; Niulang wrote none.${trashed.length ? ` Niulang's earlier copy is in the trash (${trashed.join(", ")}), restorable.` : ""}${own}` };
 }
 
 /** The maker's STEP said to be bad: its record marked rejected with the reason, who and when (written whole, then renamed). */
@@ -800,7 +797,7 @@ function markMakerRejected(root: string, folderRel: string, brought: BroughtIn, 
   if (!brought.record) return; // no record to mark: the reason is in the cell's revision
   if (brought.record.status === "rejected" && String(brought.record.note ?? "").startsWith(reason)) return; // said already
   const note = `${reason} (said by ${whoOf(by).by}, ${at.slice(0, 10)}; Niulang's own STEP is the cell's model, batch 37 s4)`;
-  const f = join(root, inFolderRel(root, folderRel, brought.srcRel));
+  const f = join(root, folderRel, brought.srcRel);
   const tmp = `${f}.tmp-${process.pid}`;
   writeFileSync(tmp, canonicalJson({ ...brought.record, status: "rejected", note }) + "\n");
   renameSync(tmp, f);
@@ -812,7 +809,7 @@ function markMakerRejected(root: string, folderRel: string, brought: BroughtIn, 
  * s4; Ben: "if there was maker step then keep that and trash others").
  */
 function earlierNiulangStepToTrash(root: string, folderRel: string, cellName: string, brought: BroughtIn, by: Actor, at: string): string[] {
-  const paths = [inFolderRel(root, folderRel, brought.rel), ...(existsSync(join(root, inFolderRel(root, folderRel, brought.srcRel))) ? [inFolderRel(root, folderRel, brought.srcRel)] : [])];
+  const paths = [`${folderRel}/${brought.rel}`, ...(existsSync(join(root, folderRel, brought.srcRel)) ? [`${folderRel}/${brought.srcRel}`] : [])];
   moveToTrash(root, paths, { who: whoOf(by), at, why: `${cellName}'s 3D model is its STEP saved from Niulang; the earlier Niulang export isn't needed (batch 37 s4)` });
   return paths;
 }

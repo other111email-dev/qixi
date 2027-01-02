@@ -24,7 +24,7 @@ function shared(a: string, b: string): string[] {
   return [...ids(b)].filter((x) => mine.has(x));
 }
 const older = (cell: string) => {
-  const f = join(k.dir, "projects", cell, `${cell}.cell`, "README.md");
+  const f = join(k.dir, "projects", cell, cell, "README.md");
   writeFileSync(f, readFileSync(f, "utf8").replace(/^exampleVersion: .*$/m, "exampleVersion: 0.5"));
 };
 
@@ -36,7 +36,7 @@ it("Knob arm: schematic, program, parts and assembly beside the old ones, and it
   const { designId, made } = await call("examples.add", { id: "knob-arm", another: true });
   expect([designId, made]).toEqual(["knob-arm-2", true]);
   expect(bytes("projects/knob-arm")).toEqual(before);
-  expect(readdirSync(join(k.dir, "projects/knob-arm-2")).filter((x) => x !== "README.md" && !x.startsWith(".")).sort()).toEqual(["knob-arm-2-arm.cell", "knob-arm-2-servo.cell", "knob-arm-2-stand.cell", "knob-arm-2-weight.cell", "knob-arm-2.cell"]);
+  expect(readdirSync(join(k.dir, "projects/knob-arm-2")).filter((x) => !x.includes(".")).sort()).toEqual(["knob-arm-2", "knob-arm-2-arm", "knob-arm-2-servo", "knob-arm-2-stand", "knob-arm-2-weight"]);
   expect([...duplicateCellIds(k.dir, cellIndex(k.dir))]).toEqual([]);
   expect(shared("projects/knob-arm", "projects/knob-arm-2")).toEqual([]);
   // What the new one names is its own.
@@ -58,7 +58,7 @@ it("Box with two pins: its steps are of its own parts, and its bodies need no ne
   expect(bytes("projects/box-with-pins")).toEqual(before);
   expect(shared("projects/box-with-pins", "projects/box-with-pins-2")).toEqual([]);
   expect((await call("niulang.assembly.get", { item: "box-with-pins-2" })).instances.length).toBe(4);
-  const text = readFileSync(join(k.dir, "projects/box-with-pins-2/box-with-pins-2.cell/knowledge/answers.jsonl"), "utf8");
+  const text = readFileSync(join(k.dir, "projects/box-with-pins-2/box-with-pins-2/knowledge/answers.jsonl"), "utf8");
   expect(text).toContain('"assembly":"box-with-pins-2"');
   expect(text).not.toMatch(/box-with-pins(?!-2)/);
   expect(readFileSync(join(k.dir, "projects/box-with-pins-2/README.md"), "utf8")).toMatch(/^title: Box with two pins 2$/m);

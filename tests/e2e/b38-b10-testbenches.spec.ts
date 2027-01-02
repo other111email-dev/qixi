@@ -54,7 +54,7 @@ test("a library part's bench is made in libraries/testbenches/ and listed under 
   await lib.getByLabel("Search the libraries").fill(name);
   const cells = col("Cell");
   await cells.locator(`[data-cell="${name}"]`).click();
-  await lib.getByLabel("Part info").getByRole("button", { name: "Benches" }).click();
+  await col("View").locator('[data-view="benches"]').click();
   const benches = lib.getByLabel("Bench list", { exact: true });
   await expect(benches).toContainText(tb.path);
   await expect(benches).toContainText("names this part");

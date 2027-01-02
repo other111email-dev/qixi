@@ -34,7 +34,7 @@ function useMeshSize(file: File | undefined): { asks: boolean; size?: number[]; 
 }
 
 /** Niulang's Add a cell form (M1 §2's shape with Niulang's ways): under the Workspace tree. */
-/** The open cell's project is being looked at. Not "": picking "(none)" meanwhile has to be a change. */
+/** The open cell's project is being looked at. Not "": picking "(a project of its own)" meanwhile has to be a change. */
 const LOOKING = "__looking__";
 
 export function AddCellBody() {
@@ -209,7 +209,7 @@ export function AddCellBody() {
         <select className="field-input" value={project} onChange={(e) => (place.current.pick(e.target.value), setProject(e.target.value), setThere(undefined), setError(undefined))} aria-label="Project" disabled={busy}>
           {projects.map(([folder, title]) => <option key={folder} value={folder}>{title}</option>)}
           {project === LOOKING && <option value={LOOKING}>Looking…</option>}
-          <option value="">(none)</option>
+          <option value="">(a project of its own)</option>
         </select>
       </FormField>}
       {way === "new" && kind !== "part" && name.trim() && project !== LOOKING && <div className="muted add-cell-hint">Saved as {project ? `${project}/` : ""}{idFor(name)}</div>}

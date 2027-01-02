@@ -57,15 +57,15 @@ test("the Plot window lists only what can be plotted, the open cell's first; a B
     const l = await saved(c);
     const kb = l.workspace!;
     const cell = l.design!.cell!;
-    expect(cell).toMatch(/orientations\.cell$/);
+    expect(cell).toMatch(/orientations$/);
     put(join(kb, cell, "derived/exports/b29p-bom.csv"), "Refs,Value,Footprint,Qty,DNP\nR1,10k,R_0603,1,\nC1,100n,C_0603,1,\n");
     put(join(kb, cell, "derived/fab/orientations-BOM-JLC.csv"), 'Comment,Designator,Footprint,JLCPCB Part #\r\n10k,"R1",0603,C25804\r\n100n,"C1",0603,C14663\r\n');
     put(join(kb, cell, "derived/fab/orientations-CPL-JLC.csv"), "Designator,Mid X,Mid Y,Layer,Rotation\r\nR1,95.05mm,40.1mm,T,90\r\nC1,97mm,40.1mm,T,0\r\n");
     put(join(kb, cell, "production/units/RC-9/captures/2026-12-08T10-00-00-000-scope.csv"), "time (s),CH1 [V]\n0,0\n1e-6,0.5\n2e-6,1\n3e-6,1.2\n");
     // A BOM in the design's own exports (views/schematic/derived/exports, "exports/…" to the agent): not listed either; the agent opens it below.
     put(join(l.design!.dir, "derived/exports/b29p-bom.csv"), "Refs,Value,Footprint,Qty,DNP\nR1,10k,R_0603,1,\nC1,100n,C_0603,1,\n");
-    // Another cell's capture (a cell: its README says so, Q0578): listed too.
-    put(join(kb, `${OTHER}/other/README.md`), "---\nid: b29p-other\nkind: cell\nschemaVersion: 3\ntitle: other\n---\n\n# other\n\nA cell for b29-p-plot-sources.spec.\n");
+    // Another cell's capture (a cell: a folder with views/, Q0008): listed too.
+    put(join(kb, `${OTHER}/other/views/readme.txt`), "a cell for b29-p-plot-sources.spec\n");
     put(join(kb, `${OTHER}/other/production/units/OT-1/captures/2026-12-08T09-00-00-000-scope.csv`), "t,v\n0,1\n1,2\n2,3\n");
 
     await page.goto("/?design=fixture/orientations");

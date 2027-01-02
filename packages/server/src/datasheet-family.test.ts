@@ -186,7 +186,7 @@ describe("a datasheet becomes a part family (D0386, D0387)", () => {
     const r = await b.call("libraries.decide", { library: "real-parts", cell: "ZRC_L", keep: true, note: "looks right" });
     expect(r.cell?.proposal).toBeUndefined();
     // Kept: the reading and its PDF move into the cell's datasheet view (Q0023), the cell's paths follow.
-    const view = "libraries/real-parts/ZRC_L.cell/views/datasheet";
+    const view = "libraries/real-parts/ZRC_L/views/datasheet";
     expect(r.cell?.datasheetFile?.path).toBe(`${view}/source/ZRC_L.pdf`);
     expect(existsSync(join(WS, `${view}/datasheet.jsonl`))).toBe(true);
     expect(existsSync(join(WS, "common/datasheets/ZRC_L"))).toBe(false);
@@ -199,7 +199,7 @@ describe("a datasheet becomes a part family (D0386, D0387)", () => {
     const placed = await b.call("libraries.place", { library: "real-parts", cell: "ZRC_L", package: "0402", parameters: { tolerance: "5", value: "100k", reel: "7" }, at: { x: 50.8, y: 50.8 } });
     const sym = Object.values((await b.call("state.get", {}))!.project.sheets).flatMap((d) => d.symbols).find((x) => x.uuid === placed.uuid)!;
     expect(sym.fields["MPN"]).toBe("RC0402JR-07100KL");
-    expect(sym.fields["Datasheet"]).toBe("libraries/real-parts/ZRC_L.cell/views/datasheet/source/ZRC_L.pdf");
+    expect(sym.fields["Datasheet"]).toBe("libraries/real-parts/ZRC_L/views/datasheet/source/ZRC_L.pdf");
     await expect(b.call("libraries.place", { library: "real-parts", cell: "ZRC_L", package: "0402", parameters: { tolerance: "5", value: "4.75k" }, at: { x: 76.2, y: 50.8 } })).rejects.toThrow(/5 % comes in E24/);
     b.close();
   });
@@ -212,7 +212,7 @@ describe("a datasheet becomes a part family (D0386, D0387)", () => {
     const b = await connect(ben);
     expect((await b.call("libraries.cells", { library: "real-parts" })).cells.find((c) => c.name === "ZRC_L_try")?.proposed).toBe(true);
     expect((await b.call("libraries.decide", { library: "real-parts", cell: "ZRC_L_try", keep: false })).dropped).toBe(true);
-    expect(existsSync(join(WS, "libraries/real-parts/ZRC_L_try.cell"))).toBe(false);
+    expect(existsSync(join(WS, "libraries/real-parts/ZRC_L_try"))).toBe(false);
     expect(existsSync(join(WS, "libraries/real-parts/cells/ZRC_L_try.json"))).toBe(false);
     b.close();
   });

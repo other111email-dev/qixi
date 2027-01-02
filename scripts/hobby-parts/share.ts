@@ -6,7 +6,6 @@
  */
 import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { libraryCellDir } from "../../packages/kb-host/src/index.ts";
 import { AGENT, type PartSpec, session } from "./kit.ts";
 import { PARTS } from "./parts.ts";
 
@@ -53,7 +52,7 @@ function datasheet(p: PartSpec, now: string): string {
 
 const s = await session(port);
 for (const k of args.length ? args : Object.keys(PARTS)) {
-  const p = PARTS[k]!(), from = libraryCellDir(join(kb, "libraries", "shared"), p.name), to = join(library, "parts", p.name);
+  const p = PARTS[k]!(), rel = join("libraries", "shared", p.name), from = join(kb, rel), to = join(library, "parts", p.name);
   const r = await s.call("niulang.library.add", { item: `shared-${p.name.toLowerCase()}` });
   const now = new Date().toISOString();
   if (!existsSync(join(from, "views", "3d", "imported", `${p.name}-3d.step`))) throw new Error(`${p.name}: no STEP (${r.text})`);

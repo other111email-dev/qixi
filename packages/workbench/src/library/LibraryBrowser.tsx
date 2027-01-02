@@ -3,8 +3,8 @@
  * tool shows the views it can use), in the same frame as Zhinü's library view (LibraryFrame.tsx, Zhinü D0382):
  * a search over every library, the breadcrumb, **Library · Category · Cell · View** left to right, then the
  * cell's **inputs → output → card** (CellFunction.tsx, Zhinü D0376) filling the rest of the height, with
- * splitters. The app gives which libraries to list (`filter`), the view picked first (`view`; which there are
- * is the cell's own folders, Qixi Q0598), the one output pane for the picked view (`output`), and the card's actions (`actions`:
+ * splitters. The app gives which libraries to list (`filter`), its views (`views`: Niulang 3D model, Drawing,
+ * Datasheet, Sourcing), the one output pane for the picked view (`output`), and the card's actions (`actions`:
  * Niulang's Place into the assembly). Categories are the cells' own (`category:` keywords, core cellCategory),
  * else "Other". Reads only through the session (libraries.list / cells / cell / output).
  *
@@ -12,22 +12,27 @@
  * frame with more. Shared styles only (packages/ui/src/style.css: .libview-*, .chip).
  */
 import { said } from "@zhinu/core/words";
-import { categoryName, cellCategories, type CellOutput, type CellPoint, type CellSummary, type LibraryCell, type LibraryInfo, type SessionClient, viewWord } from "@zhinu/core";
+import { type CellOutput, type CellPoint, type CellSummary, type LibraryCell, type LibraryInfo, type SessionClient } from "@zhinu/core";
 import { type ReactNode, useEffect, useState } from "react";
 import { CellFacts, CellInputs, MaskFacts, type MasksState, useCellOutput, useMasks, usePoint } from "./CellFunction.tsx";
-import { GetLibraries, useSharedLibrary } from "./GetLibraries.tsx";
+import { GetSharedParts, useSharedLibrary } from "./GetSharedParts.tsx";
 import { LibraryFrame } from "./LibraryFrame.tsx";
-import { shownLibraryView, ViewColumn } from "./ViewColumn.tsx";
 import { ModelNotReported } from "./model-note.tsx";
+
+export interface LibraryViewDef {
+  id: string;
+  label: string;
+  title: string;
+  /** ✓ when the cell has this view, – when it hasn't (it can still be picked, and says so). */
+  has(cell: LibraryCell): boolean;
+}
 
 export interface LibraryBrowserProps {
   client: SessionClient | undefined;
   /** Which libraries this app lists (Niulang: the mechanical ones). */
   filter(l: LibraryInfo): boolean;
-  /** The view picked to start with, by its folder. */
-  view: string;
-  /** Opens the Knowledge window on a cell, by its folder. */
-  onKnowledge?(dir: string): void;
+  /** The View column, in order; the first is picked to start with. */
+  views: LibraryViewDef[];
   /** The output pane for the picked view and these inputs (one pane, filling the output box). */
   output(cell: LibraryCell, out: CellOutput | undefined, point: CellPoint | undefined, view: string): ReactNode;
   /** The card's buttons (Place …, Ask about this). */
@@ -39,8 +44,7 @@ export interface LibraryBrowserProps {
 }
 
 const OTHER = "Other";
-/** What it is called in this app: its tags, else its kind (Qixi Q0580 point 4: a cell can be under several). */
-const catsOf = (c: CellSummary): string[] => (c.categories ?? [c.category ?? "other"]).map(categoryName);
+const catOf = (c: CellSummary) => c.category ?? OTHER;
 const cellTitle = (c: Pick<CellSummary, "name" | "description">) => c.description.split(/[,(]/)[0]!.trim() || c.name;
 
 export function LibraryBrowser(p: LibraryBrowserProps) {
@@ -51,10 +55,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
   const [category, setCategory] = useState("");
   const [cellName, setCellName] = useState(p.start?.cell ?? "");
   const [cell, setCell] = useState<LibraryCell>();
-  const [views, setViews] = useState<string[]>([]);
-  /** Its folder in the knowledge base; none for a built-in cell. */
-  const [dir, setDir] = useState<string>();
-  const [view, setView] = useState(p.view);
+  const [view, setView] = useState(p.views[0]?.id ?? "");
   const [vals, setVals] = useState<Record<string, string>>({});
   const [text, setText] = useState("");
   const [found, setFound] = useState<CellSummary[]>();
@@ -90,7 +91,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
     setVals({});
     if (!client || !library || !cellName) return;
     let live = true;
-    client.call("libraries.cell", { library, cell: cellName }).then((r) => live && (setCell(r.cell), setViews(r.views), setDir(r.dir)), (e: Error) => live && setError(e.message));
+    client.call("libraries.cell", { library, cell: cellName }).then((r) => live && setCell(r.cell), (e: Error) => live && setError(e.message));
     return () => void (live = false);
   }, [client, library, cellName]);
   // Search over every library this app lists (each one's cells matching the words), as Zhinü's.
@@ -112,10 +113,10 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
   const masks = useMasks(client, library, cell, inputs);
   const title = libs.find((l) => l.name === library)?.title ?? library;
   const counts = new Map<string, number>();
-  for (const c of cells) for (const k of catsOf(c)) counts.set(k, (counts.get(k) ?? 0) + 1);
-  const shownCells = found ?? cells.filter((c) => !category || catsOf(c).includes(category));
-  const shown = cell ? shownLibraryView(views, view) : undefined, word = shown && viewWord(shown);
-  const cellCat = cell ? cellCategories(cell).map(categoryName)[0] ?? OTHER : "";
+  for (const c of cells) counts.set(catOf(c), (counts.get(catOf(c)) ?? 0) + 1);
+  const shownCells = found ?? cells.filter((c) => !category || catOf(c) === category);
+  const viewOf = p.views.find((v) => v.id === view) ?? p.views[0];
+  const cellCat = cell ? cells.find((c) => c.name === cell.name)?.category ?? OTHER : "";
   const pickLibrary = (n: string) => (setLibrary(n), setCategory(""), setCellName(""), setFound(undefined), setText(""));
   const pickCell = (lib: string, name: string) => (lib !== library && setLibrary(lib), setCellName(name));
 
@@ -128,7 +129,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
         {library ? <button className="link" onClick={() => pickLibrary(library)}>{title}</button> : <span className="muted">no library</span>}
         {library && (category || cell) && <> › <button className="link" onClick={() => (setCategory(category || cellCat), setCellName(""))}>{said(category || cellCat)}</button></>}
         {library && !category && !cell && <> › All</>}
-        {cell && <> › <b>{cellTitle(cell)}</b> {word && <> › {word}</>}</>}
+        {cell && <> › <b>{cellTitle(cell)}</b> › {viewOf?.label}</>}
       </>}
       {...(error ? { error } : {})}
       columns={[
@@ -140,7 +141,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
             </button>
           ))}
           {!libs.length && <div className="muted libview-note">No libraries with 3D parts here.</div>}
-          {shared && <button className="link libview-row" onClick={() => setGetting(true)} title="Shared parts and JLC parts: see what's there, take and update each">Get libraries…</button>}
+          {shared && <button className="link libview-row" onClick={() => setGetting(true)} title="Parts people share: see what's there and take them into this knowledge base">Get shared parts</button>}
         </> },
         { label: "Category", body: found ? <div className="muted libview-note">Search results from every library</div> : <>
           {library && <button className={`libview-row${!category ? " on" : ""}`} aria-pressed={!category} onClick={() => (setCategory(""), setCellName(""))}><span className="libview-name">All</span><span className="libview-count">{cells.length}</span></button>}
@@ -158,12 +159,21 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
           ))}
           {!shownCells.length && <div className="muted libview-note">{found ? "Nothing matches in any library." : library ? "No cells here yet." : ""}</div>}
         </> },
-        { label: "View", body: cell ? <ViewColumn views={views} shown={shown} onPick={setView} onKnowledge={dir && p.onKnowledge ? () => p.onKnowledge!(dir) : undefined} /> : <div className="muted libview-note">Pick a cell.</div> },
+        { label: "View", body: cell ? <>
+          {p.views.map((v) => {
+            const has = v.has(cell);
+            return (
+              <button key={v.id} className={`libview-row${view === v.id ? " on" : ""}`} aria-pressed={view === v.id} data-view={v.id} onClick={() => setView(v.id)} title={v.title}>
+                <span className="libview-name">{v.label}</span><span className={has ? "libview-has" : "libview-missing"} aria-label={has ? "has it" : "missing"}>{has ? "✓" : "–"}</span>
+              </button>
+            );
+          })}
+        </> : <div className="muted libview-note">Pick a cell.</div> },
       ]}
-      below={getting && <div className="libview-bottom libview-bottom-empty"><GetLibraries client={client} onClose={() => setGetting(false)} onShow={pickLibrary} /></div>}
+      below={getting && <div className="libview-bottom libview-bottom-empty"><GetSharedParts client={client} onClose={() => setGetting(false)} onShow={pickLibrary} /></div>}
       {...(cell && !getting ? { fn: {
         inputs: <CellInputs cell={cell} values={inputs} onChange={(k, v) => setVals((x) => ({ ...x, [k]: v }))} point={point} masks={masks} />,
-        output: { sub: word && <>{word} for these inputs</>, body: p.output(cell, out, point, shown ?? "") },
+        output: { sub: <>{viewOf?.label.toLowerCase()} for these inputs</>, body: p.output(cell, out, point, viewOf?.id ?? "") },
         card: (
           <div className="libview-card" aria-label="Part info">
             <div className="libview-card-head"><h3>{cell.name}</h3><span className={`badge badge-${cell.provenance.verification.level}`}>{cell.provenance.verification.level}</span><ModelNotReported provenance={cell.provenance} /></div>

@@ -96,7 +96,7 @@ describe("niulang.measure on the demo cube", () => {
     expect(kept).toHaveLength(1);
     expect(kept[0]).toMatchObject({ kind: "size", label: "Overall size", writer: "agent", by: "claude-opus-5-5" });
     // A line of the 3D view's knowledge.jsonl (Qixi Q0012), provenance on it as `prov`.
-    const file = knowledgeTextAt(join(dir, "projects/demo-cube.cell/knowledge/knowledge.jsonl")).trim().split("\n").map((l) => JSON.parse(l) as { kind?: string; prov?: { origin: string } }).filter((l) => l.kind === "measurement");
+    const file = knowledgeTextAt(join(dir, "projects/demo-cube/demo-cube/knowledge/knowledge.jsonl")).trim().split("\n").map((l) => JSON.parse(l) as { kind?: string; prov?: { origin: string } }).filter((l) => l.kind === "measurement");
     expect(file[0]!.prov!.origin).toBe("ai");
     // Ben keeps one of his own, then clears the agent's by id, then all.
     await b.call("niulang.measure", { item: "demo-cube", a: { ref: ref(/hole/i) }, show: true });

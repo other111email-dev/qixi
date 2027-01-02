@@ -38,34 +38,34 @@ const connect = (a: Actor) => connectSession(url, a, WebSocket as never);
 describe("what counts as derived, and what is never deleted", () => {
   it("classifies paths", () => {
     // v6 (Qixi Q0008): a design is the cell's schematic view; rebuildable files are in derived/, machine folders in _kb/local/.
-    expect(isDerived("projects/x.cell/views/schematic/derived/exports/bom.csv")).toBe(true);
-    expect(isDerived("projects/x.cell/views/schematic/derived/exports")).toBe(true);
-    expect(isDerived("projects/x.cell/views/schematic/derived/circuit.cir")).toBe(true);
-    expect(isDerived("projects/x.cell/views/layout/derived/exports/layout")).toBe(true);
+    expect(isDerived("projects/x/x/views/schematic/derived/exports/bom.csv")).toBe(true);
+    expect(isDerived("projects/x/x/views/schematic/derived/exports")).toBe(true);
+    expect(isDerived("projects/x/x/views/schematic/derived/circuit.cir")).toBe(true);
+    expect(isDerived("projects/x/x/views/layout/derived/exports/layout")).toBe(true);
     expect(isDerived("_kb/local/index/nodes.json")).toBe(true);
     expect(isDerived("_kb/local/metrics/writes.jsonl")).toBe(true);
-    expect(isDerived("projects/x.cell/views/spice/main/runs/r1")).toBe(false);
+    expect(isDerived("projects/x/x/views/spice/main/runs/r1")).toBe(false);
     // Runs are kept records (Q0016), scratch runs too (their deck.cir is the only copy): batch 31 review.
-    expect(isDerived("projects/x.cell/views/simulation/runs/2026-12-09_04-12-03")).toBe(false);
-    expect(isDerived("projects/x.cell/views/simulation/runs/2026-12-09_04-12-03/points/1/ac/out.raw")).toBe(false);
-    expect(isDerived("projects/x.cell/views/simulation/scratch/2026-12-09_05-27-45")).toBe(false);
-    expect(isDerived("projects/x.cell/views/schematic/knowledge/sim/runs/r1")).toBe(false);
-    expect(isDerived("projects/x.cell/views/schematic/project.json")).toBe(false);
-    expect(isDerived("projects/x.cell/views/spice/main.cir")).toBe(false);
+    expect(isDerived("projects/x/x/views/simulation/runs/2026-12-09_04-12-03")).toBe(false);
+    expect(isDerived("projects/x/x/views/simulation/runs/2026-12-09_04-12-03/points/1/ac/out.raw")).toBe(false);
+    expect(isDerived("projects/x/x/views/simulation/scratch/2026-12-09_05-27-45")).toBe(false);
+    expect(isDerived("projects/x/x/views/schematic/knowledge/sim/runs/r1")).toBe(false);
+    expect(isDerived("projects/x/x/views/schematic/project.json")).toBe(false);
+    expect(isDerived("projects/x/x/views/spice/main.cir")).toBe(false);
     expect(isDerived("notes/a.md")).toBe(false);
     expect(refusal("")).toMatch(/whole workspace/);
     expect(refusal(`${TRASH_DIR}/x`)).toMatch(/trash itself/);
     expect(refusal(TRASH_DIR)).toMatch(/trash itself/);
-    expect(refusal("projects/x.cell/views/schematic/history")).toMatch(/never deleted on its own/);
+    expect(refusal("projects/x/x/views/schematic/history")).toMatch(/never deleted on its own/);
     expect(refusal("_kb/ownership.md")).toMatch(/own setup/);
-    expect(refusal("projects/x.cell/views/schematic")).toBeUndefined();
+    expect(refusal("projects/x/x/views/schematic")).toBeUndefined();
     // Before v6: the same paths in the old places.
-    expect(isDerived("projects/x.cell/hardware/exports/bom.csv")).toBe(true);
+    expect(isDerived("projects/x/x/hardware/exports/bom.csv")).toBe(true);
     expect(isDerived("_kb/index/nodes.json")).toBe(true);
-    expect(isDerived("projects/x.cell/knowledge/sim/runs/r1")).toBe(false);
-    expect(isDerived("projects/x.cell/hardware/project.json")).toBe(false);
+    expect(isDerived("projects/x/x/knowledge/sim/runs/r1")).toBe(false);
+    expect(isDerived("projects/x/x/hardware/project.json")).toBe(false);
     expect(refusal("_kb/trash/x")).toMatch(/trash itself/);
-    expect(refusal("projects/x.cell/hardware/history")).toMatch(/never deleted on its own/);
+    expect(refusal("projects/x/x/hardware/history")).toMatch(/never deleted on its own/);
   });
 });
 
@@ -77,7 +77,7 @@ describe("files.delete (D0327)", () => {
     const { anchors } = await c.call("query.resolve", { target: "R1" });
     await c.call("dispatch", { commands: { type: "symbol.setField", args: { uuid: (anchors[0] as { id: string }).id, name: "Value", value: "4k7" } } });
     await c.call("kb.check", {}); // saves
-    const exportsDir = "projects/rc_filter.cell/views/schematic/derived/exports"; // the design's exports (Qixi Q0008)
+    const exportsDir = "projects/rc_filter/rc_filter/views/schematic/derived/exports"; // the design's exports (Qixi Q0008)
     expect(existsSync(join(WS, exportsDir, "bom.csv"))).toBe(true);
 
     // 1. Exports: derived, straight to the trash, for a person without confirming.
@@ -152,7 +152,7 @@ describe("files.delete (D0327)", () => {
 
     // 5. Refusals: outside the workspace, the history alone, the trash.
     await expect(c.call("files.delete", { paths: ["../etc"] })).rejects.toThrow(/outside the knowledge base/);
-    await expect(c.call("files.delete", { paths: ["projects/rc_filter.cell/views/schematic/history"] })).rejects.toThrow(/history/);
+    await expect(c.call("files.delete", { paths: ["projects/rc_filter/rc_filter/views/schematic/history"] })).rejects.toThrow(/history/);
     expect(events.some((e) => e.startsWith(`deleted ${exportsDir}`))).toBe(true);
     expect(events.some((e) => e.startsWith("restored"))).toBe(true);
     c.close();
@@ -165,26 +165,26 @@ describe("files.delete (D0327)", () => {
     await c.call("kb.check", {});
     // A unit in the old place (production/units/ at the top, still read): it stays when its cell goes, so the report warns.
     mkdirSync(join(WS, "production/units/RC-1"), { recursive: true });
-    writeFileSync(join(WS, "production/units/RC-1/record.md"), "---\nserial: RC-1\ntype: board\nitem: projects/rc_filter.cell/views/schematic\n---\n");
-    const ask = await c.call("files.delete", { paths: ["projects/rc_filter.cell"] });
+    writeFileSync(join(WS, "production/units/RC-1/record.md"), "---\nserial: RC-1\ntype: board\nitem: projects/rc_filter/rc_filter/views/schematic\n---\n");
+    const ask = await c.call("files.delete", { paths: ["projects/rc_filter/rc_filter"] });
     expect(ask.status).toBe("confirm");
     expect(ask.report.units).toEqual(["RC-1"]);
     expect(ask.report.open).toEqual(["rc_filter"]);
     expect(ask.report.text).toMatch(/Units built from it: RC-1/);
     const gone: string[][] = [];
     c.on("deleted", (e) => gone.push(e.designs));
-    const done = await c.call("files.delete", { paths: ["projects/rc_filter.cell"], confirm: true });
+    const done = await c.call("files.delete", { paths: ["projects/rc_filter/rc_filter"], confirm: true });
     expect(done.status).toBe("trashed");
-    expect(existsSync(join(WS, "projects/rc_filter.cell"))).toBe(false);
+    expect(existsSync(join(WS, "projects/rc_filter/rc_filter"))).toBe(false);
     await new Promise((r) => setTimeout(r, 300));
     expect(gone.flat()).toContain("rc_filter");
     // Nothing writes it back (autosave of the closed design).
     await new Promise((r) => setTimeout(r, 1500));
-    expect(existsSync(join(WS, "projects/rc_filter.cell/views/schematic/schematic.jsonl"))).toBe(false);
+    expect(existsSync(join(WS, "projects/rc_filter/rc_filter/views/schematic/schematic.jsonl"))).toBe(false);
     // The unit stays readable.
     expect(existsSync(join(WS, "production/units/RC-1/record.md"))).toBe(true);
     if (done.status === "trashed") await c.call("files.restore", { id: done.trash.id });
-    expect(existsSync(join(WS, "projects/rc_filter.cell/views/schematic/schematic.jsonl"))).toBe(true);
+    expect(existsSync(join(WS, "projects/rc_filter/rc_filter/views/schematic/schematic.jsonl"))).toBe(true);
     c.close();
   });
 });
@@ -195,7 +195,7 @@ describe("layout.remove (D0327)", () => {
     await c.call("cell.open", { id: "fixture/rc_filter" });
     const started = await c.call("layout.start", { from: "blank", size: { w: 30, h: 20 } });
     expect(started.text).toMatch(/Started/);
-    const folder = "projects/rc_filter.cell/views/layout"; // the cell's layout view (Qixi Q0008)
+    const folder = "projects/rc_filter/rc_filter/views/layout"; // the cell's layout view (Qixi Q0008)
     expect(existsSync(join(WS, folder, "layout.jsonl"))).toBe(true); // D0483
 
     // layout.start over it: Undo brings the old board back, a copy is in the trash.

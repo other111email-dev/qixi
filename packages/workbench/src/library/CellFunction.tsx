@@ -16,7 +16,7 @@
  *
  * Shared styles only (`.chip`, `.libview-dl`, the theme variables, packages/ui/src/style.css).
  */
-import { candidateText, cellPoint, type CellOutput, type CellPoint, genericSimWords, type InputOption, inputOptions, type LibraryCell, type MaskEvaluation, type MaskInfo, type MaskMark, type MaskMatch, PACKAGE_PARAM, parameterType, rangeGiven, type SessionClient, settleInputs, siFormat, tableMatrix } from "@zhinu/core";
+import { candidateText, cellPoint, type CellOutput, type CellPoint, type InputOption, inputOptions, type LibraryCell, type MaskEvaluation, type MaskInfo, type MaskMark, type MaskMatch, PACKAGE_PARAM, parameterType, rangeGiven, type SessionClient, settleInputs, siFormat, tableMatrix } from "@zhinu/core";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useLibraryInputsMode } from "./LibraryFrame.tsx";
 
@@ -129,7 +129,7 @@ export const CHIPS_MAX = 6;
  * nearest that does exist, said in a line; core cell-choices.ts, Zhinü D0382). A two-column table can be a
  * matrix (Chips / Matrix, the person's choice); other tables keep their rows below.
  */
-export function CellInputs({ cell, values, onChange, point, extra, masks, top, foot }: { cell: LibraryCell; values: Record<string, string>; onChange(name: string, value: string): void; point: CellPoint | undefined; extra?: ReactNode; foot?: ReactNode; masks?: MasksState; /** Shown where masks are (a generic cell's Style chips, Zhinü D0511). */ top?: ReactNode }) {
+export function CellInputs({ cell, values, onChange, point, extra, masks, top }: { cell: LibraryCell; values: Record<string, string>; onChange(name: string, value: string): void; point: CellPoint | undefined; extra?: ReactNode; masks?: MasksState; /** Shown where masks are (a generic cell's Style chips, Zhinü D0511). */ top?: ReactNode }) {
   const entries = Object.entries(cell.parameters).filter(([k]) => !(k === "pins" && cell.kind === "nport"));
   const tableParams = entries.filter(([, d]) => parameterType(d) === "table").map(([k]) => k);
   const shown = point?.inputs ?? values;
@@ -252,7 +252,6 @@ export function CellInputs({ cell, values, onChange, point, extra, masks, top, f
         </div>
       )}
       {point && point.check.unknown.length > 0 && <div className="muted libview-note">Can't check yet: {point.check.unknown.join("; ")}</div>}
-      {foot}
     </div>
   );
 }
@@ -342,9 +341,6 @@ export function CellFacts({ cell, out, point }: { cell: LibraryCell; out: CellOu
   const noMpn = !mpn ? (point?.mpn ?? out?.mpn)?.why : undefined;
   const data = point?.data ?? out?.data ?? [];
   const what = cell.description.split("\n")[0]?.trim();
-  // As placing has it: the row's own number and JLC class, the cell's only where no row has one.
-  const own = (k: "lcsc" | "jlc") => id?.[k] ?? (cell.table?.rows.some((r) => r.identity?.[k]) ? undefined : cell.sourcing?.[k]), lcsc = own("lcsc"), jlc = own("jlc");
-  const simulates = genericSimWords(cell);
   return (
     <dl className="libview-dl libview-facts" aria-label="Function">
       {what && <div><dt>What</dt><dd>{what}</dd></div>}
@@ -366,9 +362,7 @@ export function CellFacts({ cell, out, point }: { cell: LibraryCell; out: CellOu
         <div><dt>Footprint</dt><dd>{!out ? "…" : out.footprint.source === "generated" ? `generated: ${out.footprint.generator} v${out.footprint.version}` : out.footprint.source === "stored" ? "stored" : out.footprint.source === "error" ? "generator failed" : "none"}</dd></div>
         </>}
         {cell.mpn && <div><dt>MPN template</dt><dd>{cell.mpn.template}</dd></div>}
-        {lcsc && <div><dt>LCSC</dt><dd>{lcsc}{jlc ? ` (JLC ${jlc})` : ""}</dd></div>}
-        {(cell.sourcing?.alternates ?? []).length > 0 && <div><dt>Alternates</dt><dd>{cell.sourcing!.alternates!.map((a) => `${a.manufacturer} ${a.mpn}`).join(", ")}</dd></div>}
-        {simulates && <div data-fact="simulation"><dt>Simulation</dt><dd>{simulates}</dd></div>}
+        {(id?.lcsc || cell.sourcing?.lcsc) && <div><dt>LCSC</dt><dd>{id?.lcsc ?? cell.sourcing?.lcsc}</dd></div>}
         {id?.companyPn && <div><dt>Company PN</dt><dd>{id.companyPn}</dd></div>}
         {cell.description.includes("\n") && <div><dt>Notes</dt><dd className="libview-notes">{cell.description.split("\n").slice(1).join("\n")}</dd></div>}
         {point && <div><dt>Inputs now</dt><dd>{Object.entries(point.inputs).map(([k, v]) => `${k} ${v}`).join(" · ")}</dd></div>}

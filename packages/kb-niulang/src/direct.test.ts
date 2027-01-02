@@ -30,7 +30,7 @@ const ben: Actor = { kind: "human", id: "Ben" };
 const agent: Actor = { kind: "agent", id: "chat-1", model: "qwen3-coder-30b", provider: "ollama (local)", onBehalfOf: "Ben" };
 const join_ = (url: string, a: Actor) => connectSession<Methods & NiulangSessionMethods>(url, a, WebSocket as never);
 const FIXTURE = fileURLToPath(new URL("../../../fixtures/niulang/ecc83-kb", import.meta.url));
-const MECH = "projects/ecc83-pp/ecc83-enclosure.cell/views/3d";
+const MECH = "projects/ecc83-pp/ecc83-enclosure/views/3d";
 const BASE = "body-ecc83-enclosure-base";
 const LID = "body-ecc83-enclosure-lid";
 const STANDOFF = Math.PI * 9 * 6;
@@ -69,7 +69,7 @@ describe("direct edits on the ECC83 enclosure (STEPs with no history)", () => {
     expect(a.refChanges.find((c) => c.ref === "ref-ecc83-enclosure-standoff-1")?.text).toMatch(/^Standoff 1 was removed by Delete face: Standoff 1; kept, marked lost/);
     // The original is kept as source in the 3D view's imported/ (Qixi Q0008); the other refs follow onto the healed solid, Ben's names intact.
     // The STEP brought in is source (e18): it stays in imported/ as it came; the body built from the tree is derived.
-    expect(readFileSync(join(dir, MECH, "imported/base.step"), "utf8")).toBe(readFileSync(join(FIXTURE, MECH.replace(".cell", ""), "imported/base.step"), "utf8"));
+    expect(readFileSync(join(dir, MECH, "imported/base.step"), "utf8")).toBe(readFileSync(join(FIXTURE, MECH, "imported/base.step"), "utf8"));
     expect(existsSync(join(dir, MECH, "derived/base.step"))).toBe(true);
     expect(existsSync(join(dir, MECH, "imported/base.step.json"))).toBe(false);
     const refs = readNodeMap(dir, `${MECH}/3d.jsonl`);

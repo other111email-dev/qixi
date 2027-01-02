@@ -75,7 +75,7 @@ describe("DRC through the session (D0266)", () => {
     const after = (await human.call("layout.drc.get", {}))!;
     expect(after.report.errors).toBe(before - 1);
     expect(after.report.findings.find((f) => f.id === clr.id)?.waived?.reason).toMatch(/kept by Ben/);
-    const file = join(process.env.ZHINU_KB!, "projects", "tiny.cell", "views", "layout", "waivers.json") /* the cell's layout view (Qixi Q0008) */;
+    const file = join(process.env.ZHINU_KB!, "projects", "tiny", "tiny", "views", "layout", "waivers.json") /* the cell's layout view (Qixi Q0008) */;
     expect(existsSync(file)).toBe(true);
     expect(JSON.parse(readFileSync(file, "utf8")).schemaVersion).toBe(1);
     // The agent can't take back a person's waiver; a technician can't waive.

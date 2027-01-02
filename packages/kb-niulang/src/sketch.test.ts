@@ -86,7 +86,7 @@ describe("niulang.sketch.* in the session", () => {
     expect(s.report.status).toBe("fully");
     expect(s.report.dof).toBe(0);
     expect(s.sketch.provenance).toBeUndefined();
-    const stored = readNodeMap(dir, "projects/bracket.cell/views/3d/3d.jsonl")["bracket-profile"]!;
+    const stored = readNodeMap(dir, "projects/bracket/bracket/views/3d/3d.jsonl")["bracket-profile"]!;
     expect(stored).toMatchObject({ schemaVersion: 6, kind: "sketch", support: { kind: "datum", plane: "XY" }, provenance: { by: "Ben" } });
     expect(stored.constraints).toHaveLength(20);
 
@@ -118,11 +118,11 @@ describe("niulang.sketch.* in the session", () => {
 
   it("over-constrained: the conflict is named in words, nothing is padded, the dry run writes nothing", async () => {
     const b = await join_(url, ben);
-    const before = readFileSync(join(dir, "projects/bracket.cell/views/3d/3d.jsonl"), "utf8");
+    const before = readFileSync(join(dir, "projects/bracket/bracket/views/3d/3d.jsonl"), "utf8");
     const dry = await b.call("niulang.sketch.solve", { sketch: (await b.call("niulang.sketch.get", { sketch: "bracket-profile" })).sketch, ops: [{ op: "constrain", constraint: { type: "distance", refs: ["foot"], value: 58 } }] });
     expect(dry.report.status).toBe("over");
     expect(dry.report.text).toMatch(/distance 58 mm \(foot\) conflicts with Width 75 mm/);
-    expect(readFileSync(join(dir, "projects/bracket.cell/views/3d/3d.jsonl"), "utf8")).toBe(before);
+    expect(readFileSync(join(dir, "projects/bracket/bracket/views/3d/3d.jsonl"), "utf8")).toBe(before);
     const r = await b.call("niulang.sketch.edit", { sketch: "bracket-profile", ops: [{ op: "constrain", constraint: { id: "w2", type: "distance", refs: ["foot"], value: 58 } }] });
     expect(r.report.status).toBe("over");
     expect(r.usedBy[0]!.error).toMatch(/doesn't solve/);
@@ -130,7 +130,7 @@ describe("niulang.sketch.* in the session", () => {
   }, 60_000);
 
   it("a v1 sketch on disk reads as v3 (migration, D0094), and the tools answer in words", async () => {
-    const f = "projects/bracket.cell/views/3d/3d.jsonl";
+    const f = "projects/bracket/bracket/views/3d/3d.jsonl";
     const all = readNodeMap(dir, f);
     all["old-plate"] = { id: "old-plate", kind: "sketch", schemaVersion: 1, title: "Old plate", plane: { origin: [0, 0, 0], normal: [0, 0, 1], xDir: [1, 0, 0] }, elements: [{ id: "c", type: "circle", center: [0, 0], radius: 5 }] };
     writeNodeMap(dir, f, all);

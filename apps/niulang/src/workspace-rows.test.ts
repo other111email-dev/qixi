@@ -24,7 +24,7 @@ describe("Niulang's workspace rows (views only, Q0029)", () => {
     expect(rows.some((r) => r.header || /whiteboard/i.test(r.label))).toBe(false);
     const view = (id: string) => rows.find((r) => r.key === id)!.children!.map((c) => `${c.icon} ${c.label}${c.note ? ` (${c.note})` : ""}`);
     expect(view("ecc83-pp")).toEqual(["📄 Schematic (in Zhinü)", "🖼️ Layout (in Zhinü)", "🧊 3D", "📖 Knowledge"]);
-    expect(view("zho-0420")).toEqual(["🔣 Symbol (in Zhinü)", "📈 Models (in Zhinü)", "📑 Datasheet (in Zhinü)", "🧊 3D", "⚙️ Assembly", "📖 Knowledge"]);
+    expect(view("zho-0420")).toEqual(["🔣 Symbol (in Zhinü)", "📑 Datasheet (in Zhinü)", "📈 Models (in Zhinü)", "🧊 3D", "⚙️ Assembly", "📖 Knowledge"]);
     expect(view("ecc83-enclosure")).toEqual(["🧊 3D", "📐 Drawing", "📖 Knowledge"]);
     for (const r of rows) for (const c of r.children ?? []) expect(c.children).toBeUndefined();
     expect(rows[0]!.icon).toBe("⚙️");

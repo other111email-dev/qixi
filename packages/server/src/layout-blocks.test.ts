@@ -110,7 +110,7 @@ it("the checks, the schematic comparison and the fab files have what is inside",
 });
 
 it("a cell whose schematic can't be read stops nothing but itself", { timeout: 60_000 }, async () => {
-  const dir = join(ws, "projects/usb-led/usb-led.cell"), f = join(dir, readdirSync(dir, { recursive: true, encoding: "utf8" }).find((x) => x.endsWith("schematic.jsonl"))!);
+  const dir = join(ws, "projects/usb-led/usb-led"), f = join(dir, readdirSync(dir, { recursive: true, encoding: "utf8" }).find((x) => x.endsWith("schematic.jsonl"))!);
   const text = readFileSync(f, "utf8");
   writeFileSync(f, text.slice(0, Math.floor(text.length * 0.6)));
   expect((await state()).cells![0]).toMatchObject({ part: "A1", state: "unknown", why: expect.stringMatching(/usb-led's schematic can't be read \(.*schematic\.jsonl/) });

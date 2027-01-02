@@ -9,7 +9,6 @@
  * Both are written through the knowledge base engine (`writeNode`: checks, ownership, provenance from the caller,
  * D0108, D0111), so recall (kb_about, kb search) finds the item after the board, ink or chat is deleted.
  */
-import { cellNameOf } from "@zhinu/kb";
 import { existsSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { Actor, KeepSource } from "@zhinu/core";
@@ -28,7 +27,7 @@ export async function keepThis(workspace: string, itemDir: string, req: { captio
   let name = base;
   for (let n = 2; existsSync(join(itemDir, "knowledge", "kept", `${name}.md`)); n++) name = `${base}-${n}`;
   const dir = `${item}/knowledge/kept`;
-  const id = `kept-${slug(cellNameOf(item))}-${name}`;
+  const id = `kept-${slug(item.split("/").pop()!)}-${name}`;
   const writer = writerOf(actor);
   const src = req.source;
   const from = src.kind === "chat" ? `chat ${src.title ? `"${src.title}" ` : ""}(${src.id})` : src.kind === "whiteboard" ? `whiteboard ${src.title ? `"${src.title}" ` : ""}(${src.id})` : `ink on ${src.title ?? src.id}`;
@@ -51,5 +50,5 @@ export async function keepThis(workspace: string, itemDir: string, req: { captio
   }, writer);
   if (!r.written) throw new Error(r.message);
   await openKb(workspace); // the index has it, so recall finds it now
-  return { id, path: `${dir}/${name}.md`, message: `Kept "${caption}" with ${cellNameOf(item)} (${dir}/${name}.md)${r.message ? `: ${r.message}` : ""}` };
+  return { id, path: `${dir}/${name}.md`, message: `Kept "${caption}" with ${item.split("/").pop()} (${dir}/${name}.md)${r.message ? `: ${r.message}` : ""}` };
 }

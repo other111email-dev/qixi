@@ -17,12 +17,15 @@
 
 export type V3 = readonly [number, number, number];
 export type Rgb = readonly [number, number, number];
+export type P2 = readonly [number, number];
 
 export type GenSolid =
   /** A planar polygon (any simple polygon, in a plane perpendicular to `extrude`) swept along `extrude`. */
   | { type: "prism"; name: string; colour: Rgb; points: readonly V3[]; extrude: V3 }
   /** A cylinder standing on z: centre of its bottom face, radius, height (along +z). */
   | { type: "cylinder"; name: string; colour: Rgb; base: V3; radius: number; height: number };
+/** A flat plate (a circuit board, Q0593): its edge, what is cut out of it, and round holes, which touch neither each other nor an edge. */
+export type PlateSolid = { type: "plate"; name: string; colour: Rgb; edge: readonly P2[]; cutouts: readonly (readonly P2[])[]; holes: readonly { at: P2; radius: number }[]; z: number; thickness: number };
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -129,6 +132,50 @@ function cylinder(d: Data, s: Extract<GenSolid, { type: "cylinder" }>): string {
   return d.add(`MANIFOLD_SOLID_BREP(${str(s.name)},${d.add(`CLOSED_SHELL('',(${[fTop, fBottom, fSide].join(",")}))`)})`);
 }
 
+function plate(d: Data, s: PlateSolid): string {
+  const z0 = s.z, z1 = s.z + s.thickness, up: V3 = [0, 0, 1], down: V3 = [0, 0, -1], x: V3 = [1, 0, 0];
+  if (!(s.thickness > 0)) throw new Error(`${s.name}: the thickness must be positive`);
+  const oe = (e: string, sense: boolean) => d.add(`ORIENTED_EDGE('',*,*,${e},${sense ? ".T." : ".F."})`);
+  const loop = (edges: string[], outer: boolean) => d.add(`${outer ? "FACE_OUTER_BOUND" : "FACE_BOUND"}('',${d.add(`EDGE_LOOP('',(${edges.join(",")}))`)},.T.)`);
+  const top: string[] = [], bottom: string[] = [], faces: string[] = [];
+  // Every edge runs with the board on its left, seen from above: the outside counter-clockwise, cut-outs clockwise.
+  const ring = (given: readonly P2[], outer: boolean) => {
+    const points = given.filter((p, i) => Math.hypot(p[0] - given[(i + 1) % given.length]![0], p[1] - given[(i + 1) % given.length]![1]) > 1e-6);
+    const area = points.reduce((a, p, i) => a + p[0] * points[(i + 1) % points.length]![1] - points[(i + 1) % points.length]![0] * p[1], 0);
+    if (points.length < 3 || Math.abs(area) < 1e-9) throw new Error(`${s.name}: an edge encloses no area`);
+    const ps = area > 0 === outer ? points : [...points].reverse(), n = ps.length;
+    const at = (i: number, z: number): V3 => [ps[i % n]![0], ps[i % n]![1], z];
+    const v0 = ps.map((_, i) => d.vertex(at(i, z0))), v1 = ps.map((_, i) => d.vertex(at(i, z1)));
+    const e0 = ps.map((_, i) => d.add(`EDGE_CURVE('',${v0[i]},${v0[(i + 1) % n]},${d.line(at(i, z0), at(i + 1, z0))},.T.)`));
+    const e1 = ps.map((_, i) => d.add(`EDGE_CURVE('',${v1[i]},${v1[(i + 1) % n]},${d.line(at(i, z1), at(i + 1, z1))},.T.)`));
+    const upright = ps.map((_, i) => d.add(`EDGE_CURVE('',${v0[i]},${v1[i]},${d.line(at(i, z0), at(i, z1))},.T.)`));
+    top.push(loop(e1.map((e) => oe(e, true)), outer));
+    bottom.push(loop([...e0].reverse().map((e) => oe(e, false)), outer));
+    ps.forEach((_, i) => {
+      const along = sub(at(i + 1, z0), at(i, z0));
+      faces.push(d.add(`ADVANCED_FACE('',(${loop([oe(e0[i]!, true), oe(upright[(i + 1) % n]!, true), oe(e1[i]!, false), oe(upright[i]!, false)], true)}),${d.add(`PLANE('',${d.placement(at(i, z0), cross(along, up), along)})`)},.T.)`));
+    });
+  };
+  ring(s.edge, true);
+  for (const c of s.cutouts) ring(c, false);
+  for (const { at, radius: r } of s.holes) {
+    if (!(r > 0)) throw new Error(`${s.name}: a hole needs a radius`);
+    const c0: V3 = [at[0], at[1], z0], c1: V3 = [at[0], at[1], z1], p0: V3 = [at[0] + r, at[1], z0], p1: V3 = [at[0] + r, at[1], z1];
+    const v0 = d.vertex(p0), v1 = d.vertex(p1);
+    const e0 = d.add(`EDGE_CURVE('',${v0},${v0},${d.add(`CIRCLE('',${d.placement(c0, up, x)},${real(r)})`)},.T.)`);
+    const e1 = d.add(`EDGE_CURVE('',${v1},${v1},${d.add(`CIRCLE('',${d.placement(c1, up, x)},${real(r)})`)},.T.)`);
+    const seam = d.add(`EDGE_CURVE('',${v0},${v1},${d.line(p0, p1)},.T.)`);
+    top.push(loop([oe(e1, false)], false));
+    bottom.push(loop([oe(e0, true)], false));
+    // The wall faces the hole's middle: against the cylinder's own outward side.
+    faces.push(d.add(`ADVANCED_FACE('',(${loop([oe(e0, false), oe(seam, true), oe(e1, true), oe(seam, false)], true)}),${d.add(`CYLINDRICAL_SURFACE('',${d.placement(c0, up, x)},${real(r)})`)},.F.)`));
+  }
+  const o: V3 = [s.edge[0]![0], s.edge[0]![1], 0];
+  faces.push(d.add(`ADVANCED_FACE('',(${top.join(",")}),${d.add(`PLANE('',${d.placement([o[0], o[1], z1], up, x)})`)},.T.)`));
+  faces.push(d.add(`ADVANCED_FACE('',(${bottom.join(",")}),${d.add(`PLANE('',${d.placement([o[0], o[1], z0], down, x)})`)},.T.)`));
+  return d.add(`MANIFOLD_SOLID_BREP(${str(s.name)},${d.add(`CLOSED_SHELL('',(${faces.join(",")}))`)})`);
+}
+
 /** An axis-aligned box as a prism. */
 export function box(name: string, colour: Rgb, min: V3, max: V3): GenSolid {
   if (!(min[0] < max[0] && min[1] < max[1] && min[2] < max[2])) throw new Error(`${name}: min must be below max on every axis`);
@@ -139,7 +186,7 @@ export function box(name: string, colour: Rgb, min: V3, max: V3): GenSolid {
  * One STEP file: one product (`name`) made of the coloured solids. `description` goes in the header
  * (FILE_DESCRIPTION), e.g. the generator and its version.
  */
-export function writeColouredStep(name: string, solids: readonly GenSolid[], opts: { description?: string; author?: string } = {}): string {
+export function writeColouredStep(name: string, solids: readonly (GenSolid | PlateSolid)[], opts: { description?: string; author?: string } = {}): string {
   const d = new Data();
   const app = d.add(`APPLICATION_CONTEXT('automotive design')`);
   d.add(`APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,${app})`);
@@ -155,7 +202,7 @@ export function writeColouredStep(name: string, solids: readonly GenSolid[], opt
   const unc = d.add(`UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),${mm},'distance_accuracy_value','confusion accuracy')`);
   const ctx = d.add(`(GEOMETRIC_REPRESENTATION_CONTEXT(3) GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((${unc})) GLOBAL_UNIT_ASSIGNED_CONTEXT((${mm},${rad},${sr})) REPRESENTATION_CONTEXT('Context #1','3D Context with UNIT and UNCERTAINTY'))`);
   const origin = d.placement([0, 0, 0], [0, 0, 1], [1, 0, 0]);
-  const items = solids.map((s) => (s.type === "prism" ? prism(d, s) : cylinder(d, s)));
+  const items = solids.map((s) => (s.type === "prism" ? prism(d, s) : s.type === "plate" ? plate(d, s) : cylinder(d, s)));
   const rep = d.add(`ADVANCED_BREP_SHAPE_REPRESENTATION(${str(name)},(${[origin, ...items].join(",")}),${ctx})`);
   d.add(`SHAPE_DEFINITION_REPRESENTATION(${shape},${rep})`);
   // Colours: one style per distinct colour, one STYLED_ITEM per solid.

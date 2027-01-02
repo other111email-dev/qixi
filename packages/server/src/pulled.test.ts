@@ -9,7 +9,6 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type Actor, connectSession, type Engine, type SessionClient } from "@zhinu/core";
-import { bareCellPath, cellNameOf } from "@zhinu/kb";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { editCellHeadless } from "./cell-edit.ts";
 import { serve } from "./index.ts";
@@ -39,7 +38,7 @@ beforeEach(async () => {
   id = `pull-${++n}`;
   a = await connect();
   expect((await a.call("cell.create", { name: id, project: "p" })).designId).toBe(id);
-  cell = `projects/p/${id}.cell`;
+  cell = `projects/p/${id}`;
   root = (await state()).project.rootFile;
   await label(a, "FIRST");
   await until(() => disk().includes("FIRST"));
@@ -61,7 +60,7 @@ const label = async (c: SessionClient, text: string) => c.call("dispatch", { com
 /** What was kept apart of the cell. */
 const apart = (c = cell) => {
   const top = at(`_kb/local/unsaved/${dirname(c)}`);
-  return existsSync(top) ? readdirSync(top).filter((f) => f.startsWith(`${cellNameOf(c)}-20`)).map((f) => readFileSync(join(top, f, TOP), "utf8")) : [];
+  return existsSync(top) ? readdirSync(top).filter((f) => f.startsWith(`${c.split("/").pop()}-20`)).map((f) => readFileSync(join(top, f, TOP), "utf8")) : [];
 };
 /** The cell's files as another computer has them after its own change: by path, not written yet. */
 function elsewhere(word: string, from = cell): Record<string, string> {
@@ -95,7 +94,7 @@ it("a change not saved yet: the two are kept apart, both whole, and it says wher
   await label(a, "MINE");
   put(files);
   await until(() => said.length);
-  expect(said[0]).toMatch(new RegExp(`\\(${cell}\\) were changed outside Qixi.*Your changes are kept in _kb/local/unsaved/${bareCellPath(cell)}-.*Open the cell again`));
+  expect(said[0]).toMatch(new RegExp(`\\(${cell}\\) were changed outside Qixi.*Your changes are kept in _kb/local/unsaved/${cell}-.*Open the cell again`));
   await label(a, "MORE");
   await until(() => apart().some((t) => t.includes("MORE")));
   expect(disk()).toBe(files[`${cell}/${TOP}`]);
@@ -189,7 +188,7 @@ it("only a KiCad copy or a simulation text changed: seen too, never written over
   root = (await state()).project.rootFile;
   await label(a, "KEEP");
   await until(async () => (await state()).designId === "opamp_units");
-  cell = "projects/opamp_units.cell";
+  cell = "projects/opamp_units/opamp_units";
   await until(() => disk().includes("KEEP"));
   await wait(400);
   notes.length = 0;
@@ -212,7 +211,7 @@ it("Qixi's own writes don't count: edits, undo, a cell moved, a KiCad file cut l
   await wait(1200);
   await a.call("cell.move", { cell: id, project: "moved" } as never);
   await label(a, "MOVED");
-  await until(() => disk(`projects/moved/${id}.cell`).includes("MOVED"));
+  await until(() => disk(`projects/moved/${id}`).includes("MOVED"));
   await wait(600);
   expect([notes, said]).toEqual([[], []]);
   await a.call("cell.open", { id: "fixture/rc_filter" });
@@ -220,7 +219,7 @@ it("Qixi's own writes don't count: edits, undo, a cell moved, a KiCad file cut l
   notes.length = 0;
   await wait(600);
   await label(a, "LOOSE");
-  await until(() => disk("projects/rc_filter.cell").includes("LOOSE"));
+  await until(() => disk("projects/rc_filter/rc_filter").includes("LOOSE"));
   await wait(600);
   expect([notes, said]).toEqual([[], []]);
 }, 30_000);
@@ -229,7 +228,7 @@ it("a KiCad file open with nothing changed goes on in the cell a pull brings fro
   const b = await connect("Mei");
   const bring = (file: string, to: string) => {
     mkdirSync(at("projects/came"), { recursive: true });
-    const dir = at(`projects/came/${to}.cell`);
+    const dir = at(`projects/came/${to}`);
     cpSync(at(cell), dir, { recursive: true });
     const readme = join(dir, "README.md");
     writeFileSync(readme, readFileSync(readme, "utf8").replace(`id: ${id}`, `id: ${to}\nimportedFrom: ${JSON.stringify({ id: file })}`));
@@ -246,10 +245,10 @@ it("a KiCad file open with nothing changed goes on in the cell a pull brings fro
   await b.call("cell.open", { id: "fixture/rc_filter" });
   await label(b, "CHANGED");
   bring("fixture/rc_filter", "rc_came");
-  await until(() => disk("projects/rc_filter.cell").includes("CHANGED"));
+  await until(() => disk("projects/rc_filter/rc_filter").includes("CHANGED"));
   await wait(600);
   expect([(await state(b)).designId, await shown("CHANGED", b), await shown("FIRST", b)]).toEqual(["rc_filter", true, false]);
-  expect(disk("projects/came/rc_came.cell")).toBe(disk());
+  expect(disk("projects/came/rc_came")).toBe(disk());
 });
 
 it("a call that began before the cell was read again: its change is kept", async () => {
@@ -333,7 +332,7 @@ it("a version from before what was saved here is put back: that is kept, and it 
   expect(apart()).toEqual([]);
   put(older);
   await until(() => notes.length === 2);
-  expect(notes[1]).toMatch(new RegExp(`What was saved here last isn't in it: it is kept in _kb/local/unsaved/${bareCellPath(cell)}-`));
+  expect(notes[1]).toMatch(new RegExp(`What was saved here last isn't in it: it is kept in _kb/local/unsaved/${cell}-`));
   expect(said.at(-1)).toMatch(/aren't in this cell\. They are in _kb\/local\/unsaved/);
   expect([await shown("OLDER"), await shown("MINE"), disk().includes("MINE")]).toEqual([true, false, false]);
   expect(apart()).toHaveLength(1);

@@ -134,8 +134,7 @@ test("a new person starts with their own things, and A finds the generic parts w
   await ann.locator('[data-files-tab="workspace"]').click();
   await ann.getByRole("button", { name: "Add a cell…" }).first().click();
   await form.getByLabel("Cell name").fill("RC filter");
-  // Mei's blink stands by itself under projects/ (Qixi Q0577): there is no project of hers to put it in.
-  await expect(form.getByLabel("Project").locator("option", { hasText: "(Mei's)" })).toHaveCount(0);
+  await expect(form.getByLabel("Project").locator("option", { hasText: "(Mei's)" })).toHaveCount(1);
   await expect(form.getByLabel("Project")).toHaveValue("");
   await shot(ann, "ann-new-cell");
   await form.getByRole("button", { name: "Create" }).click();

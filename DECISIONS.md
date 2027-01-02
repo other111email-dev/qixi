@@ -106,7 +106,7 @@ A few records about the project's own working setup are left out, so the numberi
 
 ### Qixi (the whole suite)
 
-Cited in code as Q0001. 181 records.
+Cited in code as Q0001. 180 records.
 
 - **Q0001** Qixi decision records: decisions about the whole suite go in docs/decisions/ with Q ids — accepted
 - **Q0002** 3D views orbit without a stop (one shared rotator in @qixi/workbench); a find pill's marker shows in every view at a size you can see — proposed
@@ -285,10 +285,9 @@ Cited in code as Q0001. 181 records.
 - **Q0580** The class JLC gives a part (Basic, Preferred, Extended) is data of each part number and a filter in the Library window; the JLC library is a flat list of cells — accepted
 - **Q0583** The datasheet view aims to hold every fact of the maker's datasheet, and lists each page, table and figure as taken or not taken, with why — accepted
 - **Q0584** People on one cell see each other's pointers in every drawing and 3D window, on the same spot of the thing itself — proposed
-- **Q0585** How .cell folders, free project folders and the two public libraries are built (knowledge base schema 22) — proposed
 - **Q0590** What is deleted in a private knowledge base on a server is erased after 30 days; the privacy page and the rules are short, from 13 on, agreed to once at the first sign-in, and Setup and GitHub say "at your own risk" — proposed
 - **Q0591** Drawings, what was pointed at, and pictures reach one's own agent with the words — proposed
-- **Q0598** The views shown of a cell are the folders it has, and one list says what they are called — proposed
+- **Q0593** A library part's own 3D shape is on every board its part is on — proposed
 
 ### Zhinü (schematic editor)
 

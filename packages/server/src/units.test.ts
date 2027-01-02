@@ -40,21 +40,21 @@ it("records assemblies and boards, swaps a board between assemblies, logs rework
   await s.call("cell.importNetlist", { another: true, name: "mainboard", text: part("J1", "Conn") + part("U1", "MCU") + net("VBAT", "J1-1", "U1-1") });
   await s.call("cell.importNetlist", { another: true, name: "motorboard", text: part("J5", "Conn") + part("U9", "DRV") + net("VIN", "J5-1", "U9-1") });
   await s.call("cell.create", { name: "robot" });
-  await s.call("system.placeBlock", { item: "projects/mainboard.cell/views/schematic" });
-  await s.call("system.placeBlock", { item: "projects/motorboard.cell/views/schematic" });
+  await s.call("system.placeBlock", { item: "projects/mainboard/mainboard/views/schematic" });
+  await s.call("system.placeBlock", { item: "projects/motorboard/motorboard/views/schematic" });
 
   const r1 = await s.call("units.create", { type: "assembly", prefix: "R-" });
   const r2 = await s.call("units.create", { type: "assembly", prefix: "R-" });
   expect([r1.serial, r2.serial]).toEqual(["R-0001", "R-0002"]);
-  const mb = await s.call("units.create", { type: "board", serial: "MB-7", item: "projects/mainboard.cell/views/schematic", revision: "B" });
-  const motor = await s.call("units.create", { type: "board", serial: "MOT-1", item: "projects/motorboard.cell/views/schematic" });
+  const mb = await s.call("units.create", { type: "board", serial: "MB-7", item: "projects/mainboard/mainboard/views/schematic", revision: "B" });
+  const motor = await s.call("units.create", { type: "board", serial: "MOT-1", item: "projects/motorboard/motorboard/views/schematic" });
   await expect(s.call("units.create", { type: "board", serial: "MB-7" })).rejects.toThrow(/already/);
 
   const r = await s.call("units.get", { serial: "R-0001" });
-  expect(r.record.item).toBe("projects/robot.cell/views/schematic");
+  expect(r.record.item).toBe("projects/robot/robot/views/schematic");
   expect(r.slots.map((x) => `${x.slot}=${x.name}`)).toEqual(["A1=mainboard", "A2=motorboard"]);
   // The slot takes the main board's design, not the motor board's.
-  await expect(s.call("units.install", { parent: "R-0001", slot: "A1", child: motor.serial })).rejects.toThrow(/takes projects\/mainboard\.cell/);
+  await expect(s.call("units.install", { parent: "R-0001", slot: "A1", child: motor.serial })).rejects.toThrow(/takes projects\/mainboard\/mainboard/);
   await s.call("units.install", { parent: "R-0001", slot: "A1", child: mb.serial });
   await expect(s.call("units.install", { parent: "R-0002", slot: "A1", child: "MB-7" })).rejects.toThrow(/R-0001 A1/);
   // Moved: removed from R-0001 and installed in R-0002, in one call.
@@ -77,12 +77,12 @@ it("records assemblies and boards, swaps a board between assemblies, logs rework
   const ws = process.env.ZHINU_KB!;
   // A unit lives with its cell (v6): <cell>/production/units/<serial>/; an assembly with its system cell.
   const home = unitHome(ws, "MB-7")!;
-  expect(home).toBe("projects/mainboard.cell/production/units/MB-7");
-  expect(unitHome(ws, "R-0001")).toBe("projects/robot.cell/production/units/R-0001");
+  expect(home).toBe("projects/mainboard/mainboard/production/units/MB-7");
+  expect(unitHome(ws, "R-0001")).toBe("projects/robot/robot/production/units/R-0001");
   expect(readFileSync(join(ws, home, "record.md"), "utf8")).toMatch(/kind: unit[\s\S]*serial: MB-7/);
   const log = readFileSync(join(ws, home, "log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as { provenance: { origin: string } });
   expect(log[0]!.provenance.origin).toBe("ai");
-  expect(existsSync(join(ws, "projects/mainboard.cell/production/units/README.md"))).toBe(true);
+  expect(existsSync(join(ws, "projects/mainboard/mainboard/production/units/README.md"))).toBe(true);
   const about = await s.call("kb.about", { ref: "unit:MB-7" });
   expect(about.groups.map((g) => g.kind)).toEqual(["install", "remove", "rework", "status"]);
   s.close();
@@ -93,11 +93,11 @@ it("as-built: marks placed on the design, nets with the bodge, the same rework o
   const s = await connectSession(url, ben, WebSocket as never);
   const bot = await connectSession(url, agent, WebSocket as never);
   await s.call("cell.importNetlist", { another: true, name: "sensorboard", text: part("U3", "MCU") + part("R12", "10k") + part("R5", "10k") + net("SENSE", "U3-7", "R5-2") + net("PULL", "R12-1", "R5-1") + net("GND", "R12-2", "U3-1") });
-  const item = "projects/sensorboard.cell/views/schematic";
+  const item = "projects/sensorboard/sensorboard/views/schematic";
   await s.call("units.create", { type: "board", serial: "SB-0001", item });
   await s.call("units.create", { type: "board", serial: "SB-0002", item });
   await s.call("units.create", { type: "board", serial: "SB-0003", item });
-  await s.call("units.create", { type: "board", serial: "OTHER-1", item: "projects/mainboard.cell/views/schematic" });
+  await s.call("units.create", { type: "board", serial: "OTHER-1", item: "projects/mainboard/mainboard/views/schematic" });
   await s.call("units.log", { serial: "SB-0001", event: { kind: "rework", action: "wire", from: "U3.7", to: "R12.1", text: "pull-up path" } });
   await s.call("units.log", { serial: "SB-0001", event: { kind: "rework", action: "value", ref: "R5", value: "4k7", text: "erratum 3" } });
 
@@ -117,7 +117,7 @@ it("as-built: marks placed on the design, nets with the bodge, the same rework o
 
   // Only a person applies the same rework elsewhere; the design must match.
   await expect(bot.call("units.applyRework", { from: "SB-0001", id, to: ["SB-0002"] })).rejects.toThrow(/Only a person/);
-  await expect(s.call("units.applyRework", { from: "SB-0001", id, to: ["OTHER-1"] })).rejects.toThrow(/not projects\/sensorboard\.cell/);
+  await expect(s.call("units.applyRework", { from: "SB-0001", id, to: ["OTHER-1"] })).rejects.toThrow(/not projects\/sensorboard\/sensorboard/);
   const done = await s.call("units.applyRework", { from: "SB-0001", id, to: ["SB-0002", "SB-0003"] });
   expect(done.applied.map((x) => x.serial)).toEqual(["SB-0002", "SB-0003"]);
   expect((await s.call("units.withRework", { target: "U3.7" })).units.map((u) => u.serial)).toEqual(["SB-0001", "SB-0002", "SB-0003"]);
@@ -160,7 +160,7 @@ it("as-built: marks placed on the design, nets with the bodge, the same rework o
   expect((await s.call("units.asBuilt", { serial: "SB-0003", nets: true })).nets?.changes.map((c) => c.text)).toContain("cut: R5.2 taken off SENSE");
   // The open design isn't the unit's: said so. Marks still list the rework.
   const other = await s.call("units.asBuilt", { serial: "OTHER-1" });
-  expect(other.designMismatch ?? "").toMatch(/built from projects\/mainboard\.cell\/views\/schematic/);
+  expect(other.designMismatch ?? "").toMatch(/built from projects\/mainboard\/mainboard\/views\/schematic/);
   await s.call("units.log", { serial: "OTHER-1", event: { kind: "rework", action: "value", ref: "R1", value: "1k", text: "x" } });
   expect((await s.call("units.asBuilt", { serial: "OTHER-1" })).marks.map((m) => m.action)).toEqual(["value"]);
 });
@@ -168,7 +168,7 @@ it("as-built: marks placed on the design, nets with the bodge, the same rework o
 it("units asked for at the same moment from one window each get a serial of their own", async () => {
   const s = await connectSession(url, ben, WebSocket as never);
   await s.call("cell.importNetlist", { another: true, name: "samemoment", text: part("J1", "Conn") + net("V", "J1-1") });
-  const item = "projects/samemoment.cell/views/schematic";
+  const item = "projects/samemoment/samemoment/views/schematic";
   const made = await Promise.all(Array.from({ length: 6 }, (_, i) => s.call("units.create", { type: "board", prefix: "SM-", item, title: `board ${i}` })));
   expect(made.map((m) => m.serial)).toEqual(["SM-0001", "SM-0002", "SM-0003", "SM-0004", "SM-0005", "SM-0006"]);
   const units = (await s.call("units.list", {})).filter((u) => u.serial.startsWith("SM-"));

@@ -98,55 +98,6 @@ it("a cell or part that a design still uses stays, and goes when it isn't used a
   expect([amp, opamp].map((e) => there(e.id))).toEqual([false, false]);
 });
 
-it("names with and without .cell are the same: what was deleted before the folders got the ending, and old paths to what has it (Qixi Q0578)", async () => {
-  cell("projects/board.cell", "board-1"), cell("projects/p/amp.cell", "amp-1");
-  put("projects/p/amp.cell/views/3d/a.step", "a"), put("libraries/parts/r.cell/views/3d/r.step", "r"), cell("libraries/parts/r.cell", "r-1");
-  cell("libraries/parts/opamp.cell", "opamp-1"), cell("libraries/parts/old", "old-1"), cell("libraries/parts/free.cell", "free-1");
-  const uses = (o: object[]) => put("projects/board.cell/views/schematic/schematic.jsonl", o.map((x) => `${JSON.stringify(x)}\n`).join(""));
-  uses([{ kind: "part", ref: "U1", cell: "parts/opamp" }, { kind: "part", ref: "U2", cell: "parts/old" }, { kind: "x", file: "projects/p/amp/views/3d/a.step" }, { kind: "x", file: "libraries/parts/r/views/3d/r.step" }]);
-  const used = ["libraries/parts/opamp.cell", "libraries/parts/old", "projects/p/amp.cell/views/3d/a.step", "libraries/parts/r.cell/views/3d/r.step"].map((p) => del([p])), free = del(["libraries/parts/free.cell"]);
-  expect((await eraseOld(kb, day(31))).erased).toBe(1);
-  expect([...used, free].map((e) => there(e.id))).toEqual([true, true, true, true, false]);
-  uses([]);
-  expect((await eraseOld(kb, day(38))).erased).toBe(4);
-});
-
-it("a part used through the public library it moved from, or through another library's list, stays (Qixi Q0577, Q0009)", async () => {
-  cell("libraries/jlc-parts/X.cell", "shared-x"), cell("libraries/parts/Y.cell", "y-1"), cell("libraries/parts/Z.cell", "z-1"), cell("projects/b.cell", "b-1");
-  put("libraries/bench/links.json", JSON.stringify({ schemaVersion: 1, cells: [{ name: "Y", id: "y-1", library: "parts" }] }));
-  put("projects/b.cell/views/schematic/schematic.jsonl", ["shared/X", "bench/Y"].map((c, i) => `${JSON.stringify({ kind: "part", ref: `U${i}`, cell: c })}\n`).join(""));
-  const x = del(["libraries/jlc-parts/X.cell"]), y = del(["libraries/parts/Y.cell"]), z = del(["libraries/parts/Z.cell"]);
-  expect((await eraseOld(kb, day(31))).erased).toBe(1);
-  expect([x, y, z].map((e) => there(e.id))).toEqual([true, true, false]);
-  // It is there under the old library too: nobody misses the other.
-  cell("libraries/shared/X.cell", "shared-x");
-  expect((await eraseOld(kb, day(38))).erased).toBe(1);
-  expect([x, y].map((e) => there(e.id))).toEqual([false, true]);
-});
-
-it("what can't be read keeps what it may mean: a conflict in a file that names it, or in the deleted cell's own page, in a folder that ends in .cell", async () => {
-  cell("projects/b.cell", "b-1"), cell("projects/one.cell", "one-1"), cell("projects/two.cell", "two-1"), cell("projects/three.cell", "three-1");
-  put("projects/b.cell/views/assembly/a.json", '<<<<<<< ours\n{"item":"one-1"}\n=======\n{}\n>>>>>>> theirs\n');
-  put("projects/b.cell/views/schematic/schematic.jsonl", `${JSON.stringify({ kind: "part", ref: "A1", cell: "real-2" })}\n`);
-  put("projects/two.cell/README.md", "---\n<<<<<<< ours\nid: real-2\n=======\nid: two-9\n>>>>>>> theirs\nkind: cell\n---\n");
-  const [one, two, three] = ["one", "two", "three"].map((n) => del([`projects/${n}.cell`]));
-  expect((await eraseOld(kb, day(31))).erased).toBe(1);
-  expect([one, two, three].map((e) => there(e!.id))).toEqual([true, true, false]);
-});
-
-it("a design in a folder called scratch, runs, history or derived uses its parts like any; a design's own past doesn't", async () => {
-  const at = ["projects/scratch/a.cell", "projects/p/runs/b.cell", "projects/p/history/e.cell", "projects/history/c.cell", "projects/derived/d.cell"];
-  const gone = at.map((dir, i) => {
-    cell(dir, `user-${i}`), cell(`libraries/parts/U${i}.cell`, `part-${i}`);
-    put(`${dir}/views/schematic/schematic.jsonl`, `${JSON.stringify({ kind: "part", ref: "U1", cell: `parts/U${i}` })}\n`);
-    return del([`libraries/parts/U${i}.cell`]);
-  });
-  cell("libraries/parts/was.cell", "was-1"), put(`${at[0]}/history/2026-12.jsonl`, `${JSON.stringify({ cell: "parts/was" })}\n`);
-  const was = del(["libraries/parts/was.cell"]);
-  expect((await eraseOld(kb, day(31))).erased).toBe(1);
-  expect([...gone, was].map((e) => there(e.id))).toEqual([...at.map(() => true), false]);
-});
-
 it("a folder made again under the old name doesn't hide that what was in the old one is used", async () => {
   cell("projects/boards/psu", "psu-1"), cell("libraries/parts/opamp", "opamp-1"), cell("projects/top/top", "top-1"), put("projects/plain/a.txt", "a");
   const uses = (o: object[]) => put("projects/top/top/views/schematic/schematic.jsonl", o.map((x) => `${JSON.stringify(x)}\n`).join(""));
@@ -182,36 +133,6 @@ it("a cell stays while anything names it, in whatever field: Design, a servo's a
   const gone = names.map((n) => del([`projects/p/${n}`]));
   expect((await eraseOld(kb, day(31))).erased).toBe(2);
   expect(names.filter((_, i) => there(gone[i]!.id))).toEqual(["design", "titled", "arm", "mate", "subject"]);
-});
-
-it("a whole project, a whole library and a project's first cell go when nothing uses them, though every folder has a README and the project names its main cell", async () => {
-  put("AGENTS.md", "Read `projects/README.md` and each README.md; a cell has views (schematic, layout, 3d), the drawing in `views/schematic/schematic.jsonl`.\n"), put("projects/README.md", "# Projects\nEach has a README.md.\n");
-  const project = (p: string) => (put(`projects/${p}/README.md`, `---\nid: project-${p}\nkind: project\ntitle: ${p}\nmain: ${p}\n---\n# ${p}\n`), cell(`projects/${p}/${p}`, `${p}-1`), put(`projects/${p}/${p}/views/schematic/schematic.jsonl`, "{}\n"));
-  for (const p of ["radio", "clock", "lamp"]) project(p);
-  put("libraries/mine/README.md", "---\nformat: zhinu-library\nname: mine\n---\n"), cell("libraries/mine/Q1", "q-1");
-  const gone = ["projects/radio", "projects/clock/clock", "projects/lamp/lamp/views/schematic", "libraries/mine"].map((p) => del([p]));
-  expect((await eraseOld(kb, day(31))).erased).toBe(4);
-  expect(gone.map((e) => there(e.id))).toEqual([false, false, false, false]);
-});
-
-it("one delete of a cell and another cell's view: the view stays while its own cell names it; a project's page names a cell in a field or a path", async () => {
-  cell("projects/p/a", "a-1"), cell("projects/p/b", "b-1"), cell("projects/p/c", "c-1"), cell("projects/p/d", "d-1"), cell("projects/p/e", "e-1");
-  put("projects/p/b/views/spice/circuit.cir", "x\n"), put("projects/p/b/views/simulation/op/op.cir", "T\n.include ../../views/spice/circuit.cir\n");
-  put("projects/p/README.md", "---\nid: project-p\nkind: project\ntitle: P\nmain: e\nrelated: [c]\n---\n# P\nThe drawing is in `projects/p/d`.\n");
-  const gone = [["projects/p/a", "projects/p/b/views/spice"], ["projects/p/c"], ["projects/p/d"], ["projects/p/e"]].map((p) => del(p));
-  expect((await eraseOld(kb, day(31))).erased).toBe(1);
-  expect(gone.map((e) => there(e.id))).toEqual([true, true, true, false]);
-});
-
-it("names are found however a file has them: with a comma at its end, after a line break in a value, as \\u, in a long line, a record by its id", async () => {
-  const titles = ["Amp, 5 V", "broken", "\u7535\u673a", "far"];
-  titles.forEach((t, i) => put(`projects/p/c${i}/README.md`, `---\nid: cell-${i}\nkind: cell\ntitle: ${JSON.stringify(t)}\n---\n`));
-  put("projects/b/a.json", '{"of":"Amp, 5 V"}'), put("projects/b/b.json", '{"text":"uses:\\nbroken"}'), put("projects/b/c.json", '{"of":"\\u7535\\u673a"}');
-  put("projects/b/d.json", `{"n":[${"1,".repeat(3_000_000)}1],"of":"far"}`);
-  put("lab/instruments/scope-1.json", '{"id":"scope-one"}'), put("lab/instruments/scope-2.json", '{"id":"scope-two"}'), put("lab/r.jsonl", '{"instrument":"scope-1"}\n');
-  const gone = [...titles.map((_, i) => `projects/p/c${i}`), "lab/instruments/scope-1.json", "lab/instruments/scope-2.json"].map((p) => del([p]));
-  expect((await eraseOld(kb, day(31))).erased).toBe(1);
-  expect(gone.map((e) => there(e.id))).toEqual([true, true, true, true, true, false]);
 });
 
 it("another cell in a folder of that name isn't the one that is used", async () => {

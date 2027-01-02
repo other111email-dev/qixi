@@ -6,11 +6,8 @@
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
-import { bareCellPath } from "@zhinu/kb";
 
 const PIECE = 4 * 1024 * 1024;
-/** What two pieces of one long line have in common: longer than any name. */
-const OVERLAP = 4096;
 /** Between two names. */
 const MARKS = /["'`/\\()<>[\]{}\n\r\t,:=#|]/;
 const WORD = /[^"'`/\\()<>[\]{}\n\r\t,:=#|]+/g;
@@ -21,7 +18,7 @@ const NO_NAMES = new Set(["kind", "type", "layer", "layers", "side", "status", "
 const NO_TEXT = /\.(step|stp|stl|3mf|gds|raw|pdf|png|jpe?g|webp|gif|mp4|webm|zip)$/i;
 
 export interface Wanted {
-  /** What cells are called: ids, folders without `.cell`, titles. In lower case. */
+  /** What cells are called: ids, folders, titles. In lower case. */
   names: ReadonlySet<string>;
   /** File names, with no folder. In lower case. */
   files: ReadonlySet<string>;
@@ -40,11 +37,6 @@ export async function namedIn(root: string, paths: readonly string[], wanted: Wa
     const found = new Set<string>();
     let key = "";
     const look = (text: string, mode: Mode) => {
-      seek(text, mode);
-      // A line break in a value is written \n there, and a script may have written other letters as \u….
-      if (/\\[nrtbfu]/.test(text)) seek(text.replace(/\\u([0-9a-f]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)).toLowerCase()).replace(/\\[nrtbf]/g, "\n"), mode);
-    };
-    const seek = (text: string, mode: Mode) => {
       for (const w of odd) if (!found.has(w) && (text.includes(w) || text.includes(JSON.stringify(w).slice(1, -1)))) found.add(w);
       for (const m of text.matchAll(WORD)) {
         const before = text[m.index - 1] ?? "", end = m.index + m[0].length;
@@ -53,8 +45,8 @@ export async function namedIn(root: string, paths: readonly string[], wanted: Wa
         if (isKey) key = t;
         if (wanted.files.has(t)) found.add(t);
         else if (/\s/.test(t)) for (const p of t.split(/\s+/)) if (wanted.files.has(p)) found.add(p);
-        const name = [said, t, bareCellPath(t)].find((x) => wanted.names.has(x));
-        if (name !== undefined && (mode === "data" ? isKey || !NO_NAMES.has(key) : (mode === "page" ? ":/([" : ":/\"'`").includes(before || "\n"))) found.add(name);
+        const name = [said, t].find((x) => wanted.names.has(x));
+        if (name !== undefined && (mode === "data" ? isKey || !NO_NAMES.has(key) : (mode === "page" ? ":/(" : ":/\"'`").includes(before || "\n"))) found.add(name);
       }
     };
     const page = /\.(md|markdown)$/i.test(path);
@@ -62,21 +54,20 @@ export async function namedIn(root: string, paths: readonly string[], wanted: Wa
     const f = await open(join(root, path), "r");
     try {
       const buf = Buffer.alloc(PIECE), utf8 = new StringDecoder("utf8");
-      let rest = "", first = true, head = false;
+      let rest = "", first = true;
       for (;;) {
         const { bytesRead } = await f.read(buf, 0, PIECE);
         if (first && mode === "other" && buf.subarray(0, Math.min(bytesRead, 8192)).includes(0)) break; // not text
         let text = rest + (bytesRead ? utf8.write(buf.subarray(0, bytesRead)) : utf8.end()).toLowerCase();
-        // Nothing is cut in the middle of a name: the last line waits for the next piece; a very long one is looked at in parts that overlap.
-        const cut = bytesRead ? text.lastIndexOf("\n") + 1 : text.length;
-        if (text.length - cut < PIECE) (rest = text.slice(cut)), (text = text.slice(0, cut));
-        else rest = text.slice(-OVERLAP);
-        if (bytesRead && !text) continue;
+        // Nothing is cut in the middle of a name: what follows the last line, or the last value, waits for the next piece.
+        const cut = bytesRead ? Math.max(text.lastIndexOf("\n"), text.lastIndexOf(",")) + 1 : text.length;
+        rest = text.slice(cut);
+        text = text.slice(0, cut);
         // A page's first part is data; where it doesn't end, all of it.
-        if (page && first && /^\ufeff?---\s*(\n|$)/.test(text)) head = true;
-        const end = head ? text.indexOf("\n---", first ? 3 : 0) : -1;
-        if (end >= 0) look(text.slice(0, end + 1), "data"), look(text.slice(end), "page"), (head = false);
-        else look(text, head ? "data" : mode);
+        const head = page && first && /^\ufeff?---\s*\n/.test(text) ? text.indexOf("\n---", 3) : undefined;
+        if (head === undefined) look(text, mode);
+        else if (head < 0) look(text, "data");
+        else look(text.slice(0, head + 1), "data"), look(text.slice(head), "page");
         first = false;
         if (!bytesRead) break;
       }
