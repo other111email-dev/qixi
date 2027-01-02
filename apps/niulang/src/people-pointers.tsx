@@ -13,7 +13,8 @@ export function PointersIn3d({ on, host, built }: { on: string; host: RefObject<
   useEffect(() => {
     const el = host.current, v = s.viewer.current;
     if (!many || !el || !v) return;
-    const canvas = el.querySelector("canvas");
+    // The view's own canvas: the faded notes' comes first in the page and hears no pointer.
+    const canvas = el.querySelector<HTMLCanvasElement>("canvas.viewer");
     if (!canvas) return;
     const at = (e: PointerEvent) => send((): PointerAt | undefined => {
       const p = v.placeAt(e.clientX, e.clientY);

@@ -92,7 +92,7 @@ for (const app of ["zhinu", "niulang"] as const) for (const size of SIZES) {
     // One list, and the one seen is marked: nothing to close, and nothing "at the side" (Q0280).
     expect(await windows.getByRole("heading").allTextContents()).toEqual(["Which chat", "Windows", "Qixi"]);
     await expect(windows.getByRole("button", { name: /^Close|^New / })).toHaveCount(0);
-    expect(await windows.locator('[aria-pressed="true"]').allTextContents()).toEqual([app === "zhinu" ? "Schematic" : "3D", "Auto"]);
+    expect(await windows.locator('[aria-pressed="true"]').allTextContents()).toEqual([app === "zhinu" ? "Schematic" : "3D", "Auto", "Auto"]); // the theme's, and the language's (Q0560)
     await fits(p);
     await shot("windows");
     const rows = await menu(p, "Tools");
@@ -670,7 +670,7 @@ test("one window at a time: the one before is found again as it was left, also w
   await expect(p.locator(".dock .viewer, .dock input").filter({ visible: true })).toHaveCount(0);
   await expect(tools(p).getByRole("button", { name: /^Tools:/ })).toHaveCount(0);
   const marked = (await menu(p, "Windows")).locator('[aria-pressed="true"]');
-  expect(await marked.allTextContents()).toEqual(["Chat", "Auto"]);
+  expect(await marked.allTextContents()).toEqual(["Chat", "Auto", "Auto"]);
   await p.goBack();
   await name("Simul");
   await p.goBack();
@@ -810,7 +810,7 @@ test("the Chat stays when a pull brings the cell of the KiCad file that is open"
   test.setTimeout(120_000);
   const c = await connectSession(`ws://127.0.0.1:${process.env.QIXI_E2E_PORT ?? 5208}/rpc`, { id: "Mei", kind: "human" }, WebSocket as never);
   await c.call("cell.create", { name: "pull-source", project: "pulls" });
-  const kb = (await c.call("files.list", {})).workspace!, from = resolve(kb, "projects/pulls/pull-source.cell");
+  const kb = (await c.call("files.list", {})).workspace!, from = resolve(kb, "projects/pulls/pull-source");
   await expect.poll(() => existsSync(resolve(from, "README.md"))).toBe(true);
   const p = await (await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true })).newPage();
   await p.goto("/?design=fixture%2Fno_connect_names"); // no other spec here opens it
@@ -818,7 +818,7 @@ test("the Chat stays when a pull brings the cell of the KiCad file that is open"
   await goTo(p, "Chat");
   await box(p).fill("half a message");
   // As the server's own test does it (pulled.test.ts): a cell's folder that says it was made from this file.
-  const to = resolve(kb, "projects/pulls/pulled-in.cell"), made = resolve(kb, "projects/pulled-in.part");
+  const to = resolve(kb, "projects/pulls/pulled-in"), made = resolve(kb, "projects/pulled-in.part");
   cpSync(from, made, { recursive: true });
   const readme = resolve(made, "README.md");
   writeFileSync(readme, readFileSync(readme, "utf8").replace("id: pull-source", `id: pulled-in\nimportedFrom: ${JSON.stringify({ id: "fixture/no_connect_names" })}`));

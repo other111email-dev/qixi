@@ -12,7 +12,7 @@ import { peopleIn, startFront } from "./front.ts";
 import { type KbEntry, KbList } from "./kbs.ts";
 import { type KbProcess, startProcess } from "./spawn.ts";
 
-const s = severalSettings(process.env), server = serverMode()!;
+const s = severalSettings(process.env), server = { ...serverMode()!, rulesLater: true as const }; // nobody is asked to agree first
 const who = (kb: KbEntry) => (JSON.parse(readFileSync(process.env["MADE_UP"]!, "utf8")) as Record<string, { id: string; level: "owner" | "editor" | "viewer" }[]>)[kb.id] ?? [];
 const gate = new Gate({ server, store: new AccessStore(s.config) });
 const front = await startFront({

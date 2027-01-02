@@ -14,14 +14,14 @@ export const KB_AGENTS_PART = `# Agents: how to work in this knowledge base
 Read in this order (Qixi Q0005):
 
 1. \`AGENTS.md\` (this file): shared, the rules for everyone working in this knowledge base.
-2. the \`AGENTS.md\` of each folder on the way from \`projects/\` to the cell, when there is one: that folder's rules.
+2. \`projects/<project>/AGENTS.md\`, when there is one: that one project's rules.
 3. \`AGENTS.local.md\`, when there is one: this person's own preferences (git-ignored).
 
 Where a later file contradicts an earlier shared one, the shared one wins; say so when you notice.
 
 - Read \`_kb/README.md\` (the map) and the README of each folder on your way down; where each kind of information
   lives is in \`_kb/ownership.md\`.
-- A cell is a folder whose name ends in \`.cell\` (Q0578); it never holds another cell. In it (Q0008): \`README.md\` (identity in the front matter), \`views/<view>/\` (schematic, layout, 3d,
+- A cell's folder (Q0008): \`README.md\` (identity in the front matter), \`views/<view>/\` (schematic, layout, 3d,
   assembly, …), \`knowledge/\` at the lowest level that holds everything it is about, \`production/units/<serial>/\`.
   Anything in a \`derived/\` folder is rebuilt by a tool: never edit it.
 - \`chat/\` and \`_kb/local/\` are personal / this machine's: never shared, never cited as the source of a fact.
@@ -83,19 +83,6 @@ dashes); the title is in the project's \`README.md\`. Each project holds:
 - optional \`production/\`: what its cells share (a line fixture, a build plan);
 - one folder per cell, flat (Q0008): \`README.md\`, \`views/<view>/\`, \`knowledge/\`, \`production/units/<serial>/\`.
   Which cell holds which comes from the cells' inside views, never from nesting folders.
-`;
-
-/** Since kbSchemaVersion 22: folders are free, a cell's ends in `.cell` (Qixi Q0577, Q0578). */
-export const PROJECTS_README_V22 = `# Projects
-
-Your cells, sorted as you like (Qixi Q0577): a cell straight in here, or in folders of your own, to any depth.
-
-- A folder whose name ends in \`.cell\` is a cell (Q0578): \`README.md\`, \`views/<view>/\`, \`knowledge/\`,
-  \`production/units/<serial>/\`. A cell never holds another cell: which cell holds which comes from the cells' inside
-  views, so moving one to another folder breaks no link.
-- Any other folder is yours. It may have a \`README.md\` (front matter: \`id\`, \`kind: project\`, \`title\`,
-  \`main\`: the cell it is about) and an \`AGENTS.md\` (rules for agents, read after the knowledge base's and before your
-  own); neither is needed. \`production/\` holds what its cells share (a line fixture, a build plan).
 `;
 
 /** `_kb/ownership.md`'s homes for the v6 layout (front matter text; comments kept). Niulang's homes get their library

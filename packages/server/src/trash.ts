@@ -1,7 +1,8 @@
 /**
  * Deleting files, folders and boards safely for the knowledge base (batch 14 item 10, D0327).
  *
- * The workspace isn't a git repository, so nothing is removed for good from Zhinü: a delete moves the files
+ * The workspace isn't a git repository, so nothing is removed for good from Zhinü at once (in a private knowledge base on a
+ * server after 30 days: trash-days.ts, Qixi Q0590): a delete moves the files
  * into `_kb/local/trash/<id>/files/<where they were>` with `_kb/local/trash/<id>/entry.json` saying where they came from,
  * who deleted them, when, why, whether an AI did it (D0016), and what linked to them at the time. A restore
  * moves them back. An agent's delete of record files (designs, knowledge, units, libraries) is a proposal
@@ -116,7 +117,7 @@ export function listTrash(ws: string, all = false): TrashEntry[] {
   const dir = join(ws, TRASH_DIR);
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
-    .filter((n) => n !== PROPOSED)
+    .filter((n) => n !== PROPOSED && !n.startsWith(".")) // one that is just being erased (trash-days.ts)
     .map((n) => readJson<TrashEntry>(join(dir, n, "entry.json")))
     .filter((e): e is TrashEntry => !!e && e.format === TRASH_FORMAT && (all || !e.restored))
     .sort((a, b) => b.at.localeCompare(a.at));

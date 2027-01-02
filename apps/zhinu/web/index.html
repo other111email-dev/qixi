@@ -30,7 +30,7 @@
           try { store = window[name]; } catch (e) { return; } // blocked by the browser: the page copes, as ever
           // The way back after signing in is for the sign-in page, which is the server's.
           // What waits in a chat names its knowledge base itself, and signing out in one takes it away in all (chat-kept.ts).
-          var key = function (k) { return /^qixi(-after-sign-in$|\.signedOut$|\.chats$|\.chat:)/.test(k) ? k : kb + ":" + k; };
+          var key = function (k) { return /^qixi(-after-sign-in$|\.signedOut$|\.language$|\.chats$|\.chat:)/.test(k) ? k : kb + ":" + k; };
           Object.defineProperty(window, name, { configurable: true, value: {
             getItem: function (k) { return store.getItem(key(k)); },
             setItem: function (k, v) { store.setItem(key(k), v); },

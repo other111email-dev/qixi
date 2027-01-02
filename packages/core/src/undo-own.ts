@@ -19,7 +19,7 @@
  */
 import { applyPatches, type Draft } from "immer";
 import type { Transaction } from "./engine.ts";
-import type { Point, Project, SheetDoc } from "./model.ts";
+import type { Point, Project, SheetDoc, SymbolInstance } from "./model.ts";
 import { pinPoints } from "./junctions.ts";
 import { defaultLibraries } from "./library-stack.ts";
 
@@ -232,11 +232,40 @@ function shared(units: Unit[], current: Project): Unit[] {
 }
 
 /**
+ * A power symbol's net name steps aside by itself when somebody's wire covers it (D0584): nobody's work, so it never
+ * stands in the way of an undo. With the symbol back where it stood, its texts go back as they were with it; when
+ * somebody else has moved it, they stay by it.
+ */
+function steppedAside(units: Unit[], at: (k: number) => Project, seq: number, current: Project): Unit[] {
+  const pose = (s: SymbolInstance) => `${s.at.x},${s.at.y},${s.rotation},${s.mirror}`;
+  const symbol = (p: Project, u: Unit): SymbolInstance | undefined => {
+    const [, sheet, , el] = u.path, doc = p.sheets[sheet as string], s = doc?.symbols.find((x) => keyOf(x) === segText(el!));
+    return s && doc?.libSymbols[s.libId]?.power !== "none" && s.fieldsAutoplaced ? s : undefined;
+  };
+  const done = new Set<string>();
+  return units.flatMap((u) => {
+    if (u.path[0] !== "sheets" || u.path[2] !== "symbols" || typeof u.path[3] !== "object" || u.after === undefined) return [u];
+    const whole = u.path.length === 4;
+    if (!whole && u.path[4] !== "fieldStyles") return [u];
+    const now = symbol(current, u), then = symbol(at(seq), u);
+    if (!now || !then || equal(now.fieldStyles, then.fieldStyles)) return [u];
+    if (whole) return equal({ ...now, fieldStyles: then.fieldStyles }, then) ? [{ ...u, after: now }] : [u];
+    const was = symbol(at(seq - 1), u), key = u.path[3].key;
+    if (!was) return [u];
+    const moves = pose(was) !== pose(then);
+    if (moves && pose(now) !== pose(then)) return [u]; // moved by both: the move itself is in the way
+    if (done.has(key)) return [];
+    done.add(key);
+    return !moves && pose(now) !== pose(was) ? [] : [{ path: u.path.slice(0, 5), before: was.fieldStyles, after: now.fieldStyles }];
+  });
+}
+
+/**
  * What reverting transaction `seq` needs: its units, and the later transactions it collides with
  * (their changes sit on places it changed, or their wires end on pins it moves).
  */
 export function plan(log: readonly Transaction[], at: (k: number) => Project, seq: number, current: Project): { units: Unit[]; blame: number[] } {
-  const units = shared(diff(at(seq - 1), at(seq)), current);
+  const units = steppedAside(shared(diff(at(seq - 1), at(seq)), current), at, seq, current);
   const blame = new Set<number>();
   const later = (k: number) => diff(at(k - 1), at(k));
   const laterUnits = new Map<number, Unit[]>();

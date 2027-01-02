@@ -3,7 +3,7 @@
  * ("Symbol in Zhinü") and a click opens them there, on the same Qixi server (Zhinü at /). The cell has one
  * id in both apps (Qixi Q0084); its folder says whether the other app has it in its list (`folders`); a library cell opens Zhinü's Library view on it (`?library=<name>&cell=<folder>`). Reads only.
  */
-import { cellNameOf, kbAddress, kbOfPath, kbWindow } from "@zhinu/core";
+import { kbAddress, kbOfPath, kbWindow } from "@zhinu/core";
 type Call = (method: string, params: unknown) => Promise<unknown>;
 
 const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -18,7 +18,7 @@ export function zhinuIdOf(folders: readonly string[], designs: readonly { id: st
 /** The Zhinü address of a cell: a library cell's Library view, or a design. */
 export function zhinuUrl(cell: { dir: string }, design: string | undefined): string | undefined {
   const lib = /^libraries\/([^/]+)\/([^/]+)/.exec(cell.dir);
-  if (lib) return `${location.origin}${kbAddress("/")}?library=${encodeURIComponent(lib[1]!)}&cell=${encodeURIComponent(cellNameOf(lib[2]!))}`;
+  if (lib) return `${location.origin}${kbAddress("/")}?library=${encodeURIComponent(lib[1]!)}&cell=${encodeURIComponent(lib[2]!)}`;
   return design ? `${location.origin}${kbAddress("/")}?design=${encodeURIComponent(design)}` : undefined;
 }
 

@@ -18,7 +18,6 @@ import type { SolidRecipe } from "./fasteners.ts";
 import type { CellTableRow } from "./library.ts";
 import type { Footprint } from "./footprints.ts";
 import type { PointDatum } from "./cell-family.ts";
-import type { LibraryTagField } from "./library.ts";
 
 export interface LibraryInfo {
   name: string;
@@ -33,8 +32,6 @@ export interface LibraryInfo {
   policy?: LibraryPolicy;
   /** A folder that couldn't be read (the message). */
   error?: string;
-  /** The fields of its part numbers it offers as tags (Qixi Q0580; additive). */
-  tagFields?: LibraryTagField[];
   /** Cells left out because this Qixi doesn't know their kind: name → why (additive). */
   leftOut?: Record<string, string>;
   /**
@@ -62,10 +59,6 @@ export interface CellSummary {
   offBoard?: boolean;
   /** Its symbol, when asked for (`libraries.cells` with `symbols: true`): the library view's cell icons (D0216). */
   symbol?: LibraryCell["symbol"];
-  /** The categories it is under: its kind and its tags (Qixi Q0580 point 4). `kind` stays what part lookup compares. */
-  categories?: string[];
-  /** Its library's tags, each with how many of its part numbers have it (Qixi Q0580). */
-  tags?: Record<string, number>;
   /** Its category when the library has its own (KiCad's library: the KiCad library name, D0335). */
   category?: string;
   /** Library format v2 (D0368; additive in zhinu/v3): a family or a spec, its revision, its domain. */
@@ -83,8 +76,6 @@ export interface SharedPartChange {
    * asked for by name; `gone`: no longer in the shared library, stays here; `refused`: failed the checks, never taken.
    */
   change: "new" | "changed" | "same" | "yours" | "deleted" | "gone" | "refused";
-  /** `gone`: it is in this library now. */
-  movedTo?: string;
   adopt?: boolean;
   description?: string;
   /** `changed`: what in it differs, in words. */
@@ -130,20 +121,7 @@ export interface SharedLibraryOffer {
   /** How many parts taking it adds, replaces or adopts. */
   takes: number;
 }
-/** One library that can be got and updated as a whole (Qixi Q0577). */
-export interface PublicLibraryState {
-  library: string;
-  title: string;
-  about: string;
-  folder: string;
-  installed?: { commit: string; at: string; by: string; parts: number };
-  offer?: SharedLibraryOffer;
-  /** Looked for, and not in the download: it isn't published yet. */
-  missing?: boolean;
-}
-/** `folder`, `installed` and `offer` are the shared parts'; `libraries` has every one, the shared parts too. One download holds them all. */
 export interface SharedLibraryState {
-  libraries: PublicLibraryState[];
   /** Where it goes, relative to the knowledge base. */
   folder: string;
   /** Its page, and the one address a download asks. */
@@ -163,10 +141,9 @@ export interface LibraryMethods {
    * Get or update the shared parts (Qixi Q0057, batch 43 l2; additive in zhinu/v5). A person's call without `take`
    * downloads and checks the library and gives the list (`look`, or `current` when there is nothing to take); with `take`
    * (the listed commit) it writes the listed parts, and those of `bringBack` they had deleted. Parts edited here are
-   * never replaced. `library`: which one to take (default the shared parts); a part that moved there from another of them
-   * leaves that one, its version kept (Qixi Q0577). An agent's call waits until its person has done both in the Library view, or said no.
+   * never replaced. An agent's call waits until its person has done both in the Library view, or said no.
    */
-  "libraries.getShared": { params: { library?: string; take?: string; bringBack?: string[]; why?: string }; result: { status: "look" | "current" | "taken"; text: string; state: SharedLibraryState } };
+  "libraries.getShared": { params: { take?: string; bringBack?: string[]; why?: string }; result: { status: "look" | "current" | "taken"; text: string; state: SharedLibraryState } };
   /** Say no: to an agent's request (`ask`), or to the waiting list (dropped from memory). People only. */
   "libraries.declineShared": { params: { ask?: string }; result: SharedLibraryState };
   /**
@@ -190,9 +167,7 @@ export interface LibraryMethods {
    */
   "libraries.inferSources": { params: { check?: boolean; why?: string }; result: { found: { uuid: string; reference: string; library: string; cell: string }[]; seq?: number } };
   /** One cell in full: symbol, parameters, model, packages, datasheet, sourcing, provenance. */
-  "libraries.cell": { params: { library: string; cell: string }; result: { cell: LibraryCell; /** Where it is, when that is another library: listed by link, or moved (Qixi Q0577). */ library?: string } };
-  /** List another library's cell in this one by link, never as a copy (Qixi Q0009 point 3); `remove`: no longer. */
-  "libraries.link": { params: { library: string; from: string; cell: string; remove?: boolean }; result: { text: string } };
+  "libraries.cell": { params: { library: string; cell: string }; result: { cell: LibraryCell } };
   /**
    * A cell's output for a set of inputs (the library view's inputs → output → card, Zhinü D0376; additive in
    * zhinu/v3): the inputs as they'd be placed (given over defaults), whether they are a point of the domain

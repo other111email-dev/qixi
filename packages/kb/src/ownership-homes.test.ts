@@ -150,11 +150,4 @@ describe("withLibraryHomes (Q0027)", () => {
     expect(homesWithLibraries(["projects/**/released/**", "libraries/**/views/datasheet/**"])).toEqual(["projects/**/released/**", "projects/**/views/datasheet/**", "libraries/**/views/datasheet/**"]);
     expect(homesWithLibraries(["lab/instruments/*"])).toEqual(["lab/instruments/*"]);
   });
-
-  it("a cell's home at any depth also fits one whose folder has no ending yet (Q0578)", () => {
-    const rule = (home: string) => ({ home: [home] }) as never;
-    const home = "projects/**/*.cell/README.md";
-    for (const p of ["projects/p/amp.cell/README.md", "projects/amp.cell/README.md", "projects/p/a/b/amp.cell/README.md", "projects/p/amp/README.md"]) expect(matchesHome(p, rule(home)), p).toBe(true);
-    for (const p of ["projects/p/README.md", "projects/p/amp.cell/notes/README.md", "libraries/p/amp/README.md"]) expect(matchesHome(p, rule(home)), p).toBe(false);
-  });
 });

@@ -16,6 +16,7 @@
  * `--hot-*`; X / Y / Z (red / green / blue, z up as Niulang's frame) from the block's front-left-bottom corner. Axes
  * and labels never catch the pointer. Our own drawing: no assets or look taken from any one tool.
  */
+import { t } from "@zhinu/core/words";
 import * as THREE from "three";
 import type { Vec3 } from "@niulang/core";
 
@@ -23,7 +24,7 @@ import type { Vec3 } from "@niulang/core";
 export interface CubeTarget { key: string; kind: "face" | "edge" | "corner"; dir: Vec3; name: string }
 
 /** The face labels, through one table so a later translation covers them (Ben: "we can make versions of qixi suite in different languages later"). */
-export const CUBE_WORDS = { Top: "Top", Bottom: "Bottom", Front: "Front", Back: "Back", Right: "Right", Left: "Left", face: "face", edge: "edge", corner: "corner" } as const;
+export const CUBE_WORDS = { Top: t("Top"), Bottom: t("Bottom"), Front: t("Front"), Back: t("Back"), Right: t("Right"), Left: t("Left"), face: t("face"), edge: t("edge"), corner: t("corner") } as const;
 
 /** Inset of each face (the chamfer), as the mockup: 0.3 of the half-edge. */
 const C = 0.3;

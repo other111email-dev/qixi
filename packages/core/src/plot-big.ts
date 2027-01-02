@@ -46,7 +46,7 @@ export interface PlotBigMethods {
    * (read them whole, as before); big ones start building their summaries in a
    * worker thread and answer at once (progress comes as `plotBig` events).
    */
-  "plot.big.open": { params: { fileId: string; title?: string }; result: { small: true } | { info: BigPlotInfo } };
+  "plot.big.open": { params: { fileId: string; title?: string; /** Also under the size where a file is big: a run `plot.run.open` called big. */ always?: boolean }; result: { small: true } | { info: BigPlotInfo } };
   /** Where the summaries are. */
   "plot.big.info": { params: { id: string }; result: BigPlotInfo };
   /** The traces between x0 and x1 at `columns` pixel columns (≤ 4000). */

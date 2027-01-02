@@ -263,8 +263,8 @@ export function libraryCellFromFiles(files: LibraryFileMap, dir: string): Obj | 
 }
 
 /** A library's README (v5). */
-export function libraryReadmeText(meta: { name: string; title?: string; description?: string; id?: string; owner?: string; version?: string; pin?: unknown; tagFields?: unknown; schemaVersion?: number }): string {
-  const fm: Obj = { format: "zhinu-library", schemaVersion: meta.schemaVersion ?? LIBRARY_V5, id: meta.id ?? `library-${meta.name}`.toLowerCase(), kind: "library", name: meta.name, title: meta.title ?? "", ...(meta.owner ? { owner: meta.owner } : {}), ...(meta.version ? { version: meta.version } : {}), ...(meta.pin ? { pin: meta.pin } : {}), ...(meta.tagFields ? { tagFields: meta.tagFields } : {}) };
+export function libraryReadmeText(meta: { name: string; title?: string; description?: string; id?: string; owner?: string; version?: string; pin?: unknown; schemaVersion?: number }): string {
+  const fm: Obj = { format: "zhinu-library", schemaVersion: meta.schemaVersion ?? LIBRARY_V5, id: meta.id ?? `library-${meta.name}`.toLowerCase(), kind: "library", name: meta.name, title: meta.title ?? "", ...(meta.owner ? { owner: meta.owner } : {}), ...(meta.version ? { version: meta.version } : {}), ...(meta.pin ? { pin: meta.pin } : {}) };
   return frontMatterText(fm, readmeBody(meta.title || meta.name, meta.description ?? ""));
 }
 

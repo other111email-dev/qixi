@@ -109,6 +109,12 @@ export function describe(t: Transaction, state: Project, log: readonly Transacti
         const at = a.at as { x: number; y: number };
         return `moved ${refOf(state, id)} to (${fmt(at.x)}, ${fmt(at.y)})`;
       }
+      case "symbol.moveField": {
+        const at = a.at as { x: number; y: number };
+        return `moved ${refOf(state, id)}'s ${a.name === "Reference" ? "reference" : a.name === "Value" ? "value" : String(a.name)} to (${fmt(at.x)}, ${fmt(at.y)})`;
+      }
+      case "symbol.autoplaceFields":
+        return `placed ${refOf(state, id)}'s texts beside it`;
       case "symbol.rotate":
         return `rotated ${refOf(state, id)} to ${String(a.rotation)}°`;
       case "symbol.setExpanded":

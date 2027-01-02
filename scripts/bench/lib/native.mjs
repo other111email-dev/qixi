@@ -68,8 +68,8 @@ function freecadCmd() {
 
 /** The STEPs the FreeCAD cases open, in the knowledge base copy (the same files Niulang opens). */
 export const FREECAD_FILES = {
-  enclosure: ["projects/ecc83-pp/ecc83-enclosure.cell/views/3d/imported/base.step", "projects/ecc83-pp/ecc83-enclosure.cell/views/3d/imported/lid.step"],
-  tps: ["projects/model-library-pilot/tps-24-360w-3d.cell/views/3d/derived/tps-24-360w-3d-body.step"],
+  enclosure: ["projects/ecc83-pp/ecc83-enclosure/views/3d/imported/base.step", "projects/ecc83-pp/ecc83-enclosure/views/3d/imported/lid.step"],
+  tps: ["projects/model-library-pilot/tps-24-360w-3d/views/3d/derived/tps-24-360w-3d-body.step"],
 };
 
 /**

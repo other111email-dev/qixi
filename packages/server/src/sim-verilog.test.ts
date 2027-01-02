@@ -425,7 +425,7 @@ describe.skipIf(!tool.available)("hostile Verilog", () => {
 describe.skipIf(!tool.available)("on a server where people sign in", () => {
   it("only the owner sets, allows or runs Verilog", async () => {
     const store = new AccessStore();
-    const http = await serve(0, { fixtures: join(REPO, "fixtures/kicad") }, { server: { origin: "https://q.example", host: "q.example", limits: DEFAULT_LIMITS } });
+    const http = await serve(0, { fixtures: join(REPO, "fixtures/kicad") }, { server: { origin: "https://q.example", host: "q.example", limits: DEFAULT_LIMITS, rulesLater: true } });
     const open: SessionClient[] = [];
     const page = async (person: string, level: AccessLevel) => {
       const { token } = store.redeem(store.invite({ person, level, by: "test" }).code, "")!;

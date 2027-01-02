@@ -188,7 +188,7 @@ describe("batch 43 rn2: awkward uses of the new shapes", () => {
     const b = await open();
     await block(b, "old");
     await b.call("niulang.feature.add", { item: "old", feature: { feature: "pocket", title: "Cut", sketch: rect(5, 5, 15, 15, 10), length: 4 } });
-    const file = readdirSync(dir, { recursive: true, encoding: "utf8" }).map((f) => join(dir, f)).find((f) => /\/old\.cell\/.*3d\.jsonl$/.test(f))!;
+    const file = readdirSync(dir, { recursive: true, encoding: "utf8" }).map((f) => join(dir, f)).find((f) => /\/old\/.*3d\.jsonl$/.test(f))!;
     let v = 13;
     const now = readFileSync(file, "utf8"), before = now.replace(new RegExp(`("schemaVersion":\\s*)${FEATURE_SCHEMA_VERSION}\\b`, "g"), (_x, k: string) => `${k}${(v = 28 - v)}`); // 15, 13
     expect(before).not.toBe(now);

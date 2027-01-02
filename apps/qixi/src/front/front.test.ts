@@ -24,7 +24,7 @@ import { type KbEntry, KbList } from "./kbs.ts";
 import { type KbProcess, startProcess } from "./spawn.ts";
 
 const NAME = "qixi.example.com", ORIGIN = `https://${NAME}`;
-const server: ServerMode = { origin: ORIGIN, host: NAME, limits: DEFAULT_LIMITS };
+const server: ServerMode = { origin: ORIGIN, host: NAME, limits: DEFAULT_LIMITS, rulesLater: true };
 const PROXY = { host: NAME, "x-forwarded-for": "203.0.113.9", "x-forwarded-proto": "https" };
 const top = mkdtempSync(join(tmpdir(), "qixi-several-"));
 const o = { config: join(top, "config"), shared: join(top, "kb"), dir: join(top, "kbs") };
@@ -397,7 +397,7 @@ describe("a project goes to another one (Q0118)", () => {
     r.end(JSON.stringify(a));
   });
   const projects = (kb: KbEntry | string) => readdirSync(join(typeof kb === "string" ? kb : kb.folder, "projects")).filter((n) => !n.includes(".") && n !== "secret-lamp").sort(); // that one is of a test before
-  const readme = (kb: string) => join(kb, "projects/cards/card-a.cell/production/units/CA-0001/record.md");
+  const readme = (kb: string) => join(kb, "projects/cards/card-a/production/units/CA-0001/record.md");
 
   it("copied by who edits both; a move is for who keeps the first, and leaves it in the trash there", async () => {
     const copy = (person: string, more: Partial<Extract<KbsAsk, { do: "carry" }>> = {}) => kbsAsk(person, { do: "carry", id: "shared", project: "cards", to: mei.id, move: false, ...more });
@@ -419,7 +419,7 @@ describe("a project goes to another one (Q0118)", () => {
       expect(r).toMatchObject({ carried: { id: mei.id, name: "Mei's", folder: "cards", gone: false } });
       expect(r.carried!.notes.join()).not.toMatch(/AI keys|computer/);
       expect([projects(o.shared).includes("cards"), projects(mei), readFileSync(readme(o.shared), "utf8")]).toEqual([true, ["cards"], before]);
-      expect(heard).toContain("projects/cards/card-a.cell");
+      expect(heard).toContain("projects/cards/card-a");
       expect(JSON.stringify(await open.call("cells.list", {}))).toMatch(/card-a/);
       // Again: nothing to do; and with other work on it there, nothing is written.
       expect((await copy("Mei")).error).toMatch(/just the same/);
@@ -482,7 +482,7 @@ describe("everybody may look at the shared one (Q0142)", () => {
       expect(r).toMatchObject({ carried: { id: ann.id, folder: "cards", gone: false } });
       expect(readFileSync(join(at, "README.md"), "utf8")).toMatch(/# cards\n\n<!-- qixi: a copy -->\n> A copy of cards, from Global, made by Ann on 20\d\d-\d\d-\d\d\. .+\n<!-- qixi: a copy, end -->/);
       expect(readFileSync(join(o.shared, "projects/cards/README.md"), "utf8")).not.toMatch(/A copy of/);
-      const history = readdirSync(join(at, "card-a.cell/history")).filter((n) => n.endsWith(".jsonl")).map((n) => readFileSync(join(at, "card-a.cell/history", n), "utf8")).join("");
+      const history = readdirSync(join(at, "card-a/history")).filter((n) => n.endsWith(".jsonl")).map((n) => readFileSync(join(at, "card-a/history", n), "utf8")).join("");
       expect(history).toMatch(/"why":"A copy of cards, from Global"/);
       // The note doesn't make it another project: again there is nothing to do. And moving out of Shared stays its owners'.
       expect((await ask({ do: "carry", id: "shared", project: "cards", to: ann.id, move: false })).error).toMatch(/just the same/);

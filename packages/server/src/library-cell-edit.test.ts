@@ -109,9 +109,9 @@ describe("a library cell changed in place (libraries.editCell, edit_library_cell
     expect((await runTool("edit_library_cell", { library: "parts", cell: "MU-SOL-12", board: "off", plugs_into: "JST PH 2-pin housing", mate: "parts:MU-HDR-2" }, toolCtx(a))).text).toMatch(/nothing changed/);
     expect((await a.call("libraries.cell", { library: "parts", cell: "MU-SOL-12" })).cell.revision).toBe(2);
     // The README on disk says it (Q0023's front matter).
-    const readme = readFileSync(join(WS, "libraries/parts/MU-SOL-12.cell/README.md"), "utf8");
+    const readme = readFileSync(join(WS, "libraries/parts/MU-SOL-12/README.md"), "utf8");
     expect(readme).toMatch(/board: "?off"?/);
-    expect(existsSync(join(WS, "libraries/parts/MU-SOL-12.cell/views/layout/footprint.json"))).toBe(false);
+    expect(existsSync(join(WS, "libraries/parts/MU-SOL-12/views/layout/footprint.json"))).toBe(false);
     // The same footprint as its mate MU-HDR-2's: the part's copy is in the Qixi trash, not deleted (D0515).
     expect(t.text).toMatch(/same as the mate parts:MU-HDR-2's: the part's copy went to the Qixi trash/);
     expect(existsSync(join(WS, "_kb/local/trash"))).toBe(true);
@@ -155,12 +155,12 @@ describe("library benches in libraries/testbenches/ (make_testbench, Qixi Q0045)
     expect(t.isError, t.text).toBeFalsy();
     expect(t.text).toMatch(/libraries\/testbenches\/solenoid-pull-in/);
     expect(t.text).toMatch(/place_library_part \(library parts, cell MU-SOL-12\)/);
-    const dir = join(WS, "libraries/testbenches/solenoid-pull-in.cell");
+    const dir = join(WS, "libraries/testbenches/solenoid-pull-in");
     const meta = readCellReadme(readFileSync(join(dir, "README.md"), "utf8"))!.meta as Record<string, unknown>;
     expect(meta["tests"]).toEqual([id]);
     expect(meta["testbench_for"]).toBeUndefined();
     expect(readFileSync(join(WS, "libraries/testbenches/README.md"), "utf8")).toMatch(/Nothing here is placeable/);
-    expect(existsSync(join(WS, "libraries/parts/MU-SOL-12-tb-pull-in.cell"))).toBe(false);
+    expect(existsSync(join(WS, "libraries/parts/MU-SOL-12-tb-pull-in"))).toBe(false);
     expect(existsSync(join(dir, "views/simulation/setup.json")) || existsSync(join(dir, "views/simulation"))).toBe(true);
     // The part itself wasn't touched (its revision, its folder).
     expect((await a.call("libraries.cell", { library: "parts", cell: "MU-SOL-12" })).cell.revision).toBe(2);
@@ -168,9 +168,9 @@ describe("library benches in libraries/testbenches/ (make_testbench, Qixi Q0045)
     expect((await a.call("libraries.cells", { library: "parts" })).cells.map((c) => c.name)).not.toContain("solenoid-pull-in");
     expect((await a.call("libraries.list", {})).libraries.map((l) => l.name)).not.toContain("testbenches");
     const v = await a.call("libraries.view", { library: "parts", cell: "MU-SOL-12" });
-    expect(v.benches).toEqual([{ id: meta["id"], path: "libraries/testbenches/solenoid-pull-in.cell", test: "solenoid-pull-in", how: "tests", runs: 0 }]);
-    expect(v.views.find((r) => r.id === "benches")!.shows).toBe("solenoid-pull-in (libraries/testbenches/solenoid-pull-in.cell; names it in tests:; no runs with this part yet)");
-    expect((await a.call("sim.testbench.list", { cell: id })).testbenches.map((b) => b.path)).toEqual(["libraries/testbenches/solenoid-pull-in.cell"]);
+    expect(v.benches).toEqual([{ id: meta["id"], path: "libraries/testbenches/solenoid-pull-in", test: "solenoid-pull-in", how: "tests", runs: 0 }]);
+    expect(v.views.find((r) => r.id === "benches")!.shows).toBe("solenoid-pull-in (libraries/testbenches/solenoid-pull-in; names it in tests:; no runs with this part yet)");
+    expect((await a.call("sim.testbench.list", { cell: id })).testbenches.map((b) => b.path)).toEqual(["libraries/testbenches/solenoid-pull-in"]);
     // The same test again: refused, nothing renamed behind the agent's back.
     expect((await runTool("make_testbench", { dut: id, test: "pull-in" }, toolCtx(a))).text).toMatch(/already exists/);
     // A library bench names only library parts in tests: (a library never points into projects).
@@ -191,7 +191,7 @@ describe("library benches in libraries/testbenches/ (make_testbench, Qixi Q0045)
     expect(placed.offBoard?.plugsInto).toBe("JST PH 2-pin housing");
     // Saved where it lives: the bench's schematic view, in the library.
     await new Promise((res) => setTimeout(res, 50));
-    expect(existsSync(join(WS, "libraries/testbenches/solenoid-pull-in.cell/views/schematic"))).toBe(true);
+    expect(existsSync(join(WS, "libraries/testbenches/solenoid-pull-in/views/schematic"))).toBe(true);
     expect(existsSync(join(WS, "projects/solenoid-pull-in"))).toBe(false);
     b.close();
   });
@@ -201,7 +201,7 @@ describe("library benches in libraries/testbenches/ (make_testbench, Qixi Q0045)
     const t = await runTool("create_cell", { name: "Coil driver", library: "parts" }, toolCtx(a));
     expect(t.isError, t.text).toBeFalsy();
     expect(t.text).toMatch(/in library parts/);
-    expect(existsSync(join(WS, "libraries/parts/coil-driver.cell/views/schematic"))).toBe(true);
+    expect(existsSync(join(WS, "libraries/parts/coil-driver/views/schematic"))).toBe(true);
     expect((await a.call("state.get", {}))?.designId).toBe("coil-driver");
     expect((await a.call("cell.open", { id: "my/coil-driver" })).designId).toBe("coil-driver"); // its old name
     for (const library of ["nope", "../projects", "..", "_kb"]) {
@@ -227,18 +227,18 @@ describe("library benches in libraries/testbenches/ (make_testbench, Qixi Q0045)
     expect((await runTool("move_cell", { cell: "hdr-bench" }, ctx)).text).toMatch(/project or library/);
     expect((await runTool("move_cell", { cell: "hdr-bench", library: "parts", folder: "MU-HDR-2-tb-mate-fit", testbench_for: hdr }, ctx)).text).toMatch(/not beside its part/);
     expect((await runTool("move_cell", { cell: "hdr-bench", library: "testbenches" }, ctx)).text).toMatch(/isn't a testbench/);
-    expect(existsSync(join(WS, "projects/pilot/hdr-bench.cell"))).toBe(true);
+    expect(existsSync(join(WS, "projects/pilot/hdr-bench"))).toBe(true);
     const t = await runTool("move_cell", { cell: "hdr-bench", library: "testbenches", folder: "header-mate-fit", testbench_for: hdr }, ctx);
     expect(t.isError, t.text).toBeFalsy();
-    expect(t.text).toMatch(/projects\/pilot\/hdr-bench\.cell → libraries\/testbenches\/header-mate-fit\.cell/);
-    const meta = readCellReadme(readFileSync(join(WS, "libraries/testbenches/header-mate-fit.cell/README.md"), "utf8"))!.meta as Record<string, unknown>;
+    expect(t.text).toMatch(/projects\/pilot\/hdr-bench → libraries\/testbenches\/header-mate-fit/);
+    const meta = readCellReadme(readFileSync(join(WS, "libraries/testbenches/header-mate-fit/README.md"), "utf8"))!.meta as Record<string, unknown>;
     expect(meta["tests"]).toEqual([hdr]);
-    expect(meta["formerPaths"]).toEqual(["projects/pilot/hdr-bench.cell"]);
-    expect(existsSync(join(WS, "projects/pilot/hdr-bench.cell"))).toBe(false);
+    expect(meta["formerPaths"]).toEqual(["projects/pilot/hdr-bench"]);
+    expect(existsSync(join(WS, "projects/pilot/hdr-bench"))).toBe(false);
     expect((await a.call("libraries.view", { library: "parts", cell: "MU-HDR-2" })).benches.map((b) => b.test)).toEqual(["header-mate-fit"]);
     // Its id stays (Q0084); its new folder's name and the names it had before still open it.
     for (const id of ["hdr-bench", "my/header-mate-fit", "my/hdr-bench"]) expect((await a.call("cell.open", { id })).designId).toBe("hdr-bench");
-    expect((await a.call("sim.testbench.list", { cell: "projects/pilot/hdr-bench.cell" })).bench?.tests).toEqual([hdr]);
+    expect((await a.call("sim.testbench.list", { cell: "projects/pilot/hdr-bench" })).bench?.tests).toEqual([hdr]);
     // The open cell isn't renamed under its window.
     await a.call("cell.create", { name: "open one", project: "pilot" });
     expect((await runTool("move_cell", { cell: "open-one", library: "parts", folder: "renamed" }, ctx)).text).toMatch(/is open/);

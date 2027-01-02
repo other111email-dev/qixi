@@ -33,6 +33,10 @@ const parsed = (line: string): ChatExchange | undefined => {
   }
 };
 const lines = (file: string) => readFileSync(file, "utf8").split("\n").filter(Boolean).map((text) => ({ text, x: parsed(text) }));
+/** Whether a file of a chat folder holds a chat, or a copy of one. */
+export const hasLines = (name: string) => name.includes(".jsonl");
+/** The attachments that a chat's file shows. */
+export const attachmentsIn = (file: string): string[] => lines(file).flatMap((l) => (l.x ? attached(l.x) : []));
 /** From before each chat was one person's: several people's lines are in it. */
 const several = (c: ChatMeta) => c.id === LEGACY_CHAT_ID || !!c.legacy;
 
@@ -41,7 +45,7 @@ function chatsIn(dir: string, who: LeftForGood, also: ReadonlySet<string>, copy:
   const listed = existsSync(join(dir, "index.json")) || !copy, idx = listed ? readIndex(dir) : undefined, chats = idx?.chats ?? [];
   const byFile = new Map(chats.map((c) => [c.file, c])), files = ["", "chats", "trash"].flatMap((sub) => {
     try {
-      return readdirSync(join(dir, sub)).filter((n) => n.includes(".jsonl")).map((n) => (sub ? `${sub}/${n}` : n));
+      return readdirSync(join(dir, sub)).filter(hasLines).map((n) => (sub ? `${sub}/${n}` : n));
     } catch {
       return [];
     }

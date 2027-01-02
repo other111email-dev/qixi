@@ -260,10 +260,10 @@ describe("the person's own images (D0144)", () => {
   it.skipIf(process.platform === "win32")("files a photo from the chat in a unit's record, with who and when (units add-on)", async () => {
     const c = await connectSession(url, ben, WebSocket as never);
     await c.call("cell.importNetlist", { name: "mainboard", text: "[\nJ1\nFP\nConn\n\n\n\n]\n[\nU1\nFP\nMCU\n\n\n\n]\n(\nVBAT\nJ1-1\nU1-1\n)\n" });
-    await c.call("units.create", { type: "board", serial: "MB-7", item: "projects/mainboard.cell/views/schematic" });
+    await c.call("units.create", { type: "board", serial: "MB-7", item: "projects/mainboard/mainboard/views/schematic" });
     const r = await c.call("units.photo", { serial: "MB-7", id: "img-c1", caption: "R12 rework" });
     // A unit lives with its cell (v6): <cell>/production/units/<serial>/.
-    expect(r.path).toMatch(/^projects\/mainboard\.cell\/production\/units\/MB-7\/photos\/.+\.png$/);
+    expect(r.path).toMatch(/^projects\/mainboard\/mainboard\/production\/units\/MB-7\/photos\/.+\.png$/);
     expect(existsSync(join(process.env.ZHINU_KB!, r.path))).toBe(true);
     const u = await c.call("units.get", { serial: "MB-7" });
     expect(JSON.stringify(u)).toContain("R12 rework");

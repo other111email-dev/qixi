@@ -8,6 +8,7 @@
  * the person set up the same thing. The circuit's notes (stand-ins, parts left out) and the model library sit under the
  * Data View; knowledge isn't shown here (f7: agents read and write it, people read it with the file viewer's Preview).
  */
+import { said } from "@zhinu/core/words";
 import { useCellVisit } from "../cell-renames.ts";
 import { chatHasAi } from "@qixi/workbench";
 import { simulationsOff, type SimModelInfo, type SimNetlistInfo, type SimStatus } from "@zhinu/core";
@@ -93,7 +94,7 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
       <div className="panel-empty win-empty">Type in the cell search to open a testbench (or any cell) here.</div>
     </div>
   );
-  if (!project) return <div className="simw"><div className="simw-bar win-row">{lead}</div><div className="panel-empty">{z.src.status || "Opening…"}</div></div>;
+  if (!project) return <div className="simw"><div className="simw-bar win-row">{lead}</div><div className="panel-empty">{said(z.src.status || "Opening…")}</div></div>;
   if (!client) return <div className="panel-empty">Simulation runs ngspice on the Qixi server (this computer). Open the cell from a running Zhinü to simulate; the offline viewer can't.</div>;
 
   const canEdit = can(client, "edit_design");

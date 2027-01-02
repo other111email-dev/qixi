@@ -3,6 +3,7 @@
  * sign in: what needs a look, the people and which server AI each may use, the server's AIs with their keys and limits,
  * what runs now, and the machine. Every change is one session command a page makes; agents only read (server_status).
  */
+import { said } from "@zhinu/core/words";
 import { clockTime } from "./clock.ts";
 import { type AccessLevel, type AccessLink, type AccessList, type AccessMe, AI_SPAN_NAMES, AI_SPANS, aiAmount, type AiKeyInfo, type AiLimits, type AiModelInfo, type AiOffered, type AiPersonInfo, type AiState, type AiWhere, kbPrefix, parseAiAmount, type ServerLook, type ServerState } from "@zhinu/core";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
@@ -275,7 +276,7 @@ function PersonRow({ person, owner, own, ai, access, client, act, allow, asked }
             return (
               <div key={m.id} className="server-limits">
                 <button type="button" className={`chip${on ? " on" : ""}`} aria-pressed={on} onClick={() => void act(allow(person, m.id, !on))}>{m.name}</button>
-                {on && AI_SPANS.map((s) => <LimitBox key={s} name={AI_SPAN_NAMES[s]} label={`${person}, ${m.name}, ${AI_SPAN_NAMES[s]}`} unit={m.unit} value={limits[s]} hint={limitText(m.limits[s], m.unit) || "none"} set={(n) => void act(asked((sure) => client.call("ai.person", { person, model: m.id, limits: put(limits, s, n), ...sure })))} />)}
+                {on && AI_SPANS.map((s) => <LimitBox key={s} name={said(AI_SPAN_NAMES[s])} label={`${person}, ${m.name}, ${said(AI_SPAN_NAMES[s])}`} unit={m.unit} value={limits[s]} hint={limitText(m.limits[s], m.unit) || "none"} set={(n) => void act(asked((sure) => client.call("ai.person", { person, model: m.id, limits: put(limits, s, n), ...sure })))} />)}
                 {on && use && <span className="muted">Used today: {use.unit === "$" ? "about " : ""}{aiAmount(use.amount.day, use.unit)}{use.unit === "$" ? "" : " tokens"}</span>}
               </div>
             );

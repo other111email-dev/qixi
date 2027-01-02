@@ -2,9 +2,9 @@
  * Is the cell that is to be made there already (Qixi Q0101)? One look for both apps, by hand and through an agent.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { type CellThere, cellFolderName, cellNameKey, takenWords } from "@zhinu/core";
-import { cellNameOf, folderSlug, PROJECTS_DIR, readCellReadme } from "@zhinu/kb";
+import { folderSlug, PROJECTS_DIR, readCellReadme } from "@zhinu/kb";
 import { hasDesignFile } from "./design-dir.ts";
 import { cellIdOfEntry } from "./cell-ids.ts";
 import { type CellEntry, cellIndex } from "./cell-index.ts";
@@ -30,7 +30,7 @@ const making = new Map<string, Set<Making>>();
 export function beginCell(kb: string, c: { id: string; dir: string; title: string; as?: "part" | "assembly" | undefined; hash?: string | undefined }): () => void {
   const [top = "", home = ""] = c.dir.split("/");
   let end!: () => void;
-  const done = new Promise<void>((ok) => (end = ok)), m: Making = { ...c, folder: cellNameOf(c.dir), top, home, done }, all = making.get(kb) ?? new Set();
+  const done = new Promise<void>((ok) => (end = ok)), m: Making = { ...c, folder: basename(c.dir), top, home, done }, all = making.get(kb) ?? new Set();
   making.set(kb, all.add(m));
   return () => (all.delete(m), end());
 }
@@ -54,8 +54,7 @@ const schematicOf = (kb: string, c: CellEntry) => ["views/schematic", "hardware"
 const said = (kb: string, c: CellEntry, index: CellEntry[], why: CellThere["why"]): CellThere => ({
   cell: cellIdOfEntry(c, index), title: c.name ?? c.title, dir: c.dir, why,
   schematic: schematicOf(kb, c),
-  // A cell straight under projects/ is in no project (Qixi Q0577).
-  ...(c.top === "libraries" ? { home: c.home } : c.dir === `${PROJECTS_DIR}/${c.home}` ? {} : { home: readProjectMeta(join(kb, c.top, c.home))?.title ?? c.home }),
+  home: c.top === "libraries" ? c.home : (readProjectMeta(join(kb, c.top, c.home))?.title ?? c.home),
   ...((o) => (o ? { only: o } : {}))(only(kb, c)),
   ...(c.top === "libraries" ? { library: true as const } : {}),
 });
@@ -69,11 +68,10 @@ export const IMPORTED_HASH = "importedHash";
  */
 export interface NewHome { project?: string | undefined; library?: string | undefined; as?: "part" | "assembly" | undefined }
 
-/** Is a cell in the place a new one of this name goes? The cells straight under projects/, and the folders of one cell of its own name, count as one place. */
+/** Is a cell in the place a new one of this name goes? All projects of one cell of its own count as one place. */
 const inPlace = (kb: string, e: CellEntry, name: string, to: NewHome): boolean => {
-  // The folder straight under projects/ is the place: a cell in another folder of the same project is still beside it.
-  const asked = to.project?.trim().split("/")[0], home = asked && asked !== "." && (existsSync(join(kb, PROJECTS_DIR, asked)) ? asked : folderSlug(asked));
-  return to.library ? e.top === "libraries" && e.home === to.library : e.top !== "libraries" && (home ? e.home === home : cellNameOf(e.home) === e.folder || e.home === folderSlug(name));
+  const asked = to.project?.trim(), home = asked && (existsSync(join(kb, PROJECTS_DIR, asked)) ? asked : folderSlug(asked));
+  return to.library ? e.top === "libraries" && e.home === to.library : e.top !== "libraries" && (home ? e.home === home : e.home === e.folder || e.home === folderSlug(name));
 };
 
 /** The cell with this id or folder, wherever it is: an id is one cell's in the whole knowledge base. */
@@ -82,12 +80,12 @@ export function cellOfId(kb: string, id: string): CellThere | undefined {
   if (c) return said(kb, c, index, "name");
   // A folder no cell can be read from yet: one with a README that can't be read.
   const dir = [...itemDirMap(kb)].find(([folder]) => folder.toLowerCase() === low)?.[1];
-  return dir ? { cell: cellNameOf(dir), title: cellNameOf(dir), dir: dir.slice(kb.length).replace(/\\/g, "/").replace(/^\/+/, ""), why: "name", schematic: false } : undefined;
+  return dir ? { cell: basename(dir), title: basename(dir), dir: dir.slice(kb.length).replace(/\\/g, "/").replace(/^\/+/, ""), why: "name", schematic: false } : undefined;
 }
 /** The same, when it is where a new cell of that id is to go: the id means that cell. One elsewhere only makes the new one's id another. */
 export function cellOfIdThere(kb: string, id: string, to: NewHome = {}): CellThere | undefined {
-  const c = cellOfId(kb, id), [top = "", home = ""] = c?.dir.split("/") ?? [];
-  return c && inPlace(kb, { id: c.cell, dir: c.dir, title: c.title, top, home, folder: cellNameOf(c.dir) }, id, to) ? c : undefined;
+  const c = cellOfId(kb, id), [top = "", home = "", folder = ""] = c?.dir.split("/") ?? [];
+  return c && inPlace(kb, { id: c.cell, dir: c.dir, title: c.title, top, home, folder }, id, to) ? c : undefined;
 }
 
 /**

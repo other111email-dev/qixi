@@ -9,6 +9,7 @@
  * out as setup operations (`sim.setup.edit`, the same the agent's tools call) or a test file write; the window keeps no
  * setup of its own. No knowledge is shown here (f7).
  */
+import { said } from "@zhinu/core/words";
 import { formatSi, partModelLines, type PartModelUse, type ResultLine, type ResultsTable, type SetupCorner, type SetupOp, type SetupOutput, type SimRunSummary, type SimSetup } from "@zhinu/core";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { type PatchList, type RowChange, cellPoints, cellValue, columnName, parameterFromText, parameterText, pointWords, valueFromText, RUN_MODES, type RunMode, specFromText, specText, type TestRow } from "./sim-window-model.ts";
@@ -312,7 +313,7 @@ function DataView({ setup, tests, pointsWords, actions: a, footer }: SimulationV
         {setup.netlist.map((n) => (
           <div key={n.path} className="simw-r" title="Which view each placed cell is netlisted from (only the schematic for now; extracted from layout comes later)">
             <span className="mono">{n.path === "/" ? "this cell" : n.path}</span>
-            <span className="simw-right">{n.view}{n.layoutRev ? ` (layout ${n.layoutRev})` : ""}</span>
+            <span className="simw-right">{said(n.view)}{n.layoutRev ? ` (layout ${n.layoutRev})` : ""}</span>
           </div>
         ))}
       </Section>

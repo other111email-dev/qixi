@@ -58,7 +58,7 @@ async function cellsUsing(kb: string, project: string): Promise<string[]> {
   for (const c of index) {
     if (c.top === "projects" && c.home === project) continue;
     const links = noLinks();
-    await collectLinks(kb, (await walk(kb, c.dir)).files, links);
+    await collectLinks(kb, (await walk(kb, c.dir)).files, links, new Set([c.dir]));
     if ([...links.ids, ...links.paths].some((ref) => { const to = findCellByRef(kb, ref, index); return to?.top === "projects" && to.home === project; })) out.push(c.title);
   }
   return out;

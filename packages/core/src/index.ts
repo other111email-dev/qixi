@@ -43,6 +43,7 @@ export * from "./bounds.ts";
 export * from "./proposals.ts";
 export * from "./erc.ts";
 export * from "./readability.ts";
+export * from "./check-marks.ts";
 export * from "./power-nets.ts";
 export * from "./symbol-style.ts";
 export * from "./power-place.ts";
@@ -53,6 +54,7 @@ export * from "./power-flags.ts";
 export * from "./style-switch.ts";
 export * from "./bom.ts";
 export * from "./autoplace.ts";
+export { fieldBox } from "./text-clear.ts";
 export * from "./reimport.ts";
 export * from "./review.ts";
 export * from "./verify-model.ts";
@@ -93,6 +95,8 @@ export * from "./plot-signals.ts";
 export * from "./plot-files.ts";
 export * from "./signal-names.ts";
 export * from "./plot-raw.ts";
+export * from "./raw-columns.ts";
+export * from "./run-view.ts";
 export * from "./plot-ticks.ts";
 export * from "./plot-big.ts";
 export * from "./spice.ts";
@@ -240,7 +244,6 @@ export { type GeneratorView, type GeneratorInfo, type BuiltinGenerator, type Ext
 export * from "./generic-library.ts";
 export * from "./generic-sim.ts";
 export * from "./nport.ts";
-export * from "./public-libraries.ts";
 export * from "./library-protocol.ts";
 export * from "./masks.ts";
 export * from "./masks-protocol.ts";
@@ -265,7 +268,7 @@ export * from "./bom-view.ts";
 /** Unit records' folder (`production/units`, D0459), for hosts that don't import @zhinu/kb themselves. */
 export { UNITS_DIR } from "@zhinu/kb";
 /** The cell layout (Qixi Q0008, kbSchemaVersion 6) and one generalised cell (Q0006), for packages that reach @zhinu/kb only through core. */
-export { CELL_EXT, bareCellPath, cellDirOfPath, cellFolderOf, cellKeyOf, cellNameOf, hasCellExt, cellPaths, viewOfPath, legacyCellTarget, designFilePlace, designKeyOfCellPath, designPathOfCellPath, cellOfDesignDir, cellFacts, legacyViews, readCellReadme, cellReadmeText, frontMatterText, CELL_README, CELL_README_SCHEMA_VERSION, VIEWS_DIR, DERIVED_DIR, IMPORTED_DIR, KNOWLEDGE_DIR, type CellFacts, type CellMeta, type CellPaths, type ViewPaths } from "@zhinu/kb";
+export { cellPaths, viewOfPath, legacyCellTarget, designFilePlace, designKeyOfCellPath, designPathOfCellPath, cellOfDesignDir, cellFacts, legacyViews, readCellReadme, cellReadmeText, frontMatterText, CELL_README, CELL_README_SCHEMA_VERSION, VIEWS_DIR, DERIVED_DIR, IMPORTED_DIR, KNOWLEDGE_DIR, type CellFacts, type CellMeta, type CellPaths, type ViewPaths } from "@zhinu/kb";
 /** The 3D and assembly views' files (e18, Niulang 0226), for Niulang's packages that reach @zhinu/kb through core. */
 export { THREE_D_FILE, ASSEMBLY_VIEW_FILE, THREE_D_SOURCES, ASSEMBLY_SOURCES, BUILDS_FILE, encodeView3d, decodeView3d, isView3dFile, view3dFileFor, upgradeAssemblyText, ASSEMBLY_VIEW_SCHEMA_VERSION, type DecodedView, type ViewNode } from "@zhinu/kb";
 export * from "./page-list.ts";

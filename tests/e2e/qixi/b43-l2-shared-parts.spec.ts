@@ -1,5 +1,5 @@
 /**
- * Get libraries (Q0577; batch 43 l2, Q0057) in both apps' Library views: what it says before it downloads, a download that
+ * Get shared parts (batch 43 l2, Q0057) in both apps' Library views: what it says before it downloads, a download that
  * fails, the list, taking it, an edited part left alone, and an agent's request. The library is a local archive
  * (server.ts sets QIXI_SHARED_LIBRARY to a file in the run's temp folder); nothing reaches the network.
  * Run: cd tests/e2e && QIXI_E2E_PORT=6012 npx playwright test -c qixi/playwright.config.ts b43-l2-shared-parts.spec.ts
@@ -56,20 +56,18 @@ test("Zhinü: say what and from where, fail plainly, show the list, take it, lea
   await page.goto(`/?design=${encodeURIComponent(designId)}`);
   await expect(page.locator(".conn-live")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Library", exact: true }).click();
-  const lib = page.getByLabel("Library view"), panel = lib.getByLabel("Get libraries", { exact: true });
-  await lib.getByRole("button", { name: "Get libraries…" }).click();
+  const lib = page.getByLabel("Library view"), panel = lib.getByLabel("Get shared parts", { exact: true });
+  await lib.getByRole("button", { name: "Get shared parts" }).click();
   await expect(panel).toContainText(archive);
-  await expect(panel.locator("tr", { hasText: "JLC parts" })).toContainText("not here");
+  await expect(panel).toContainText("libraries/shared/");
   await both(page, "1-before");
 
-  await panel.getByRole("button", { name: "Look for changes" }).click();
+  await panel.getByRole("button", { name: "Download" }).click();
   await expect(panel.getByRole("alert")).toContainText("Nothing was taken");
 
   publish();
-  await panel.getByRole("button", { name: "Look for changes" }).click();
-  await expect(panel.locator("tr", { hasText: "JLC parts" })).toContainText("not published yet", { timeout: 60_000 }); // downloaded, unpacked and checked
+  await panel.getByRole("button", { name: "Download" }).click();
   await expect(panel.getByRole("group", { name: "New" })).toContainText(GL);
-  await expect(panel).toContainText("libraries/shared/");
   await expect(panel).toContainText("4 checks fail");
   await expect(lib.locator('[data-library="shared"]')).toHaveCount(0);
   await both(page, "2-list");
@@ -77,10 +75,10 @@ test("Zhinü: say what and from where, fail plainly, show the list, take it, lea
   await panel.getByRole("button", { name: "Take 1 part" }).click();
   await expect(panel.getByRole("status")).toContainText(`Added ${GL}`);
   await expect(lib.locator('button[data-library="shared"]')).toBeVisible();
-  await panel.getByRole("button", { name: "Qixi shared parts", exact: true }).click();
+  await panel.getByRole("button", { name: "Show them" }).click();
   await expect(lib.locator(`[data-cell="${GL}"]`)).toBeVisible();
 
-  appendFileSync(join(kb, "libraries/shared", `${GL}.cell`, "README.md"), "\nMy note.\n");
+  appendFileSync(join(kb, "libraries/shared", GL, "README.md"), "\nMy note.\n");
   appendFileSync(join(repo, "parts", GL, "README.md"), "\nTheirs.\n");
   publish();
   await panel.getByRole("button", { name: "Look for changes" }).click();
@@ -96,8 +94,8 @@ test("Niulang: an agent's request opens the panel, counts on Settings, and can b
   const settings = page.getByRole("button", { name: /^Settings/ }).first();
   await expect(settings).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Library", exact: true }).first().click();
-  const panel = page.getByLabel("Get libraries", { exact: true });
-  await expect(page.getByRole("button", { name: "Get libraries…" })).toBeVisible({ timeout: 30_000 });
+  const panel = page.getByLabel("Get shared parts", { exact: true });
+  await expect(page.getByRole("button", { name: "Get shared parts" })).toBeVisible();
   await expect(panel).toHaveCount(0);
   const a = await connectSession(RPC, bot, WebSocket as never);
   try {

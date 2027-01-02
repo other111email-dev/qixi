@@ -5,7 +5,7 @@ import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type AccessLevel, type Actor, askedOf, type AiAsk, connectSession, REPORT_LIMITS, RULES_VERSION, type SessionClient } from "@zhinu/core";
+import { type AccessLevel, type Actor, askedOf, type AiAsk, connectSession, REPORT_LIMITS, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket as WS } from "ws";
 
@@ -23,7 +23,7 @@ let http: Server, port = 0, stub: Awaited<ReturnType<typeof stubAi>>, theirs: Aw
 const store = new AccessStore(), open: SessionClient[] = [];
 const err = (p: Promise<unknown>) => p.then(() => undefined, (e: Error) => e);
 const why = (p: Promise<unknown>) => p.then(() => "", (e: Error) => e.message);
-const asked = async (p: Promise<unknown>): Promise<AiAsk | undefined> => { const a = askedOf(await err(p)); return a && "ai" in a ? a.ai : undefined; };
+const asked = async (p: Promise<unknown>): Promise<AiAsk | undefined> => { return askedOf(await err(p))?.ai; };
 async function enter(person: string, level: AccessLevel) {
   const { token } = store.redeem(store.invite({ person, level, by: "test" }).code, "")!, headers = { cookie: `qixi_device_${port}=${token}`, origin: `http://127.0.0.1:${port}` };
   const c = await connectSession(`ws://127.0.0.1:${port}/rpc`, { kind: "human", id: person } as Actor, class extends WS { constructor(url: string) { super(url, { headers }); } } as never, 5000);
@@ -194,7 +194,7 @@ describe("who says it", () => {
     const { key } = await mei.call("ai.program.add", { name: "Robot" });
     const c = await connectSession(`ws://127.0.0.1:${port}/rpc`, { kind: "agent", id: "robot", model: "m", provider: "p", onBehalfOf: "Mei" } as Actor, class extends WS { constructor(url: string) { super(url, { headers: { authorization: `Bearer ${key}` } }); } } as never, 5000);
     open.push(c);
-    for (const [m, p] of [["safety.ai.ok", ANTHROPIC], ["safety.rules", { version: RULES_VERSION }], ["safety.block", { person: "Ben" }], ["report.send", { about: { person: "Ben" }, reason: "spam" }]] as const) expect(await why(c.call(m, p as never)), m).not.toBe("");
+    for (const [m, p] of [["safety.ai.ok", ANTHROPIC], ["safety.block", { person: "Ben" }], ["report.send", { about: { person: "Ben" }, reason: "spam" }]] as const) expect(await why(c.call(m, p as never)), m).not.toBe("");
     expect((await mei.call("safety.mine", {})).ais).toEqual([]);
     await mei.call("safety.ai.ok", ANTHROPIC);
     expect(statSync(join(cfg, "safety.json")).mode & 0o777).toBe(0o600);

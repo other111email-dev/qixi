@@ -63,7 +63,7 @@ it("lists, finds, places and binds library parts through the stack", async () =>
     const put = await bot.call("libraries.putCell", { library: "jlc", cell: { ...noProvenance, provenance: { ...g.provenance, verification: { level: "verified", stale: false, history: [] } } } });
     expect(put.cell.provenance.verification.level).toBe("unverified"); // an agent can't save a verified part
     // Library format v5 (Qixi Q0009): a folder per cell, the library's README.
-    expect(existsSync(join(WS, "libraries/jlc/0603WAF3300T5E.cell/README.md"))).toBe(true);
+    expect(existsSync(join(WS, "libraries/jlc/0603WAF3300T5E/README.md"))).toBe(true);
     expect(readLibraryReadme(readFileSync(join(WS, "libraries/jlc/README.md"), "utf8"))).toMatchObject({ format: "zhinu-library", schemaVersion: LIBRARY_SCHEMA_VERSION, name: "jlc" });
 
     // An agent may not place from a library the stack doesn't have.

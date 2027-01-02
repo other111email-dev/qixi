@@ -6,7 +6,6 @@
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { libraryCellDir } from "../../packages/kb-host/src/index.ts";
 import { make, session, wrongOn } from "./kit.ts";
 import { PARTS } from "./parts.ts";
 
@@ -18,9 +17,9 @@ const only = args.length ? args : Object.keys(PARTS);
 const s = await session(port);
 await s.call("libraries.create", { name: "shared", title: "Shared parts" }).catch((e: Error) => { if (!/exist|already|taken/i.test(e.message)) throw e; });
 for (const k of only) {
-  const spec = PARTS[k]!(), at = () => libraryCellDir(join(kb, "libraries", "shared"), spec.name);
-  if (existsSync(at())) rmSync(at(), { recursive: true });
-  const m = await make(s.call, spec), dir = at();
+  const spec = PARTS[k]!(), dir = join(kb, "libraries", "shared", spec.name);
+  if (existsSync(dir)) rmSync(dir, { recursive: true });
+  const m = await make(s.call, spec);
   mkdirSync(join(dir, "views", "3d"), { recursive: true });
   writeFileSync(join(dir, "views", "3d", "connect.json"), `${JSON.stringify(m.connect, null, 1).replace(/\[\s+([^\][]*?)\s+\]/g, (_, x: string) => `[${x.replace(/\s+/g, " ")}]`)}\n`);
   const wrong = wrongOn(join(dir, "views", "3d", "derived"), m.connect);

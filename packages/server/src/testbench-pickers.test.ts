@@ -45,20 +45,20 @@ const sym = (name: string) => JSON.stringify({ symbol: { ...genericLibrary().cel
 // libraries/parts: a part, a testbench beside it written as a library cell (the worst case: it has a partKind and a
 // symbol, so only its testbench_for keeps it out), an off-board solenoid and its board-side mate.
 put("libraries/parts/README.md", `---\nformat: zhinu-library\nschemaVersion: ${LIBRARY_SCHEMA_VERSION}\nid: library-parts\nkind: library\nname: parts\ntitle: Parts\n---\n# Parts\n`);
-put("libraries/parts/GL55-GL56.cell/README.md", cell("parts-gl55-gl56", "GL55-GL56", "resistor"));
-put("libraries/parts/GL55-GL56.cell/views/symbol/symbol.json", sym("GL55-GL56"));
-put("libraries/parts/GL55-GL56-tb-r-vs-lux.cell/README.md", cell("parts-gl55-gl56-tb-r-vs-lux", "GL55-GL56-tb-r-vs-lux", "resistor", "testbench_for: parts-gl55-gl56\n"));
-put("libraries/parts/GL55-GL56-tb-r-vs-lux.cell/views/symbol/symbol.json", sym("GL55-GL56-tb-r-vs-lux"));
-put("libraries/parts/ZHO-0420S.cell/README.md", cell("parts-zho-0420s", "ZHO-0420S", "other", "board: \"off\"\nplugsInto:\n  connector: JST PH 2-pin header\n  mate:\n    library: parts\n    cell: B2B-PH-K-S\n"));
-put("libraries/parts/ZHO-0420S.cell/views/symbol/symbol.json", sym("ZHO-0420S"));
-put("libraries/parts/B2B-PH-K-S.cell/README.md", cell("parts-b2b-ph-k-s", "B2B-PH-K-S", "connector"));
-put("libraries/parts/B2B-PH-K-S.cell/views/symbol/symbol.json", sym("B2B-PH-K-S"));
+put("libraries/parts/GL55-GL56/README.md", cell("parts-gl55-gl56", "GL55-GL56", "resistor"));
+put("libraries/parts/GL55-GL56/views/symbol/symbol.json", sym("GL55-GL56"));
+put("libraries/parts/GL55-GL56-tb-r-vs-lux/README.md", cell("parts-gl55-gl56-tb-r-vs-lux", "GL55-GL56-tb-r-vs-lux", "resistor", "testbench_for: parts-gl55-gl56\n"));
+put("libraries/parts/GL55-GL56-tb-r-vs-lux/views/symbol/symbol.json", sym("GL55-GL56-tb-r-vs-lux"));
+put("libraries/parts/ZHO-0420S/README.md", cell("parts-zho-0420s", "ZHO-0420S", "other", "board: \"off\"\nplugsInto:\n  connector: JST PH 2-pin header\n  mate:\n    library: parts\n    cell: B2B-PH-K-S\n"));
+put("libraries/parts/ZHO-0420S/views/symbol/symbol.json", sym("ZHO-0420S"));
+put("libraries/parts/B2B-PH-K-S/README.md", cell("parts-b2b-ph-k-s", "B2B-PH-K-S", "connector"));
+put("libraries/parts/B2B-PH-K-S/views/symbol/symbol.json", sym("B2B-PH-K-S"));
 // libraries/testbenches/ (Q0045): the reserved folder; a cell there written as a library cell with a partKind and a
 // symbol and no testbench metadata (the worst case: the folder alone keeps it out), and a library README that isn't one.
 // fixT review: its README even claims to be a library (`format: zhinu-library`): the reserved name alone keeps it out.
 put("libraries/testbenches/README.md", `---\nformat: zhinu-library\nschemaVersion: ${LIBRARY_SCHEMA_VERSION}\nid: library-testbenches\nkind: library\nname: testbenches\ntitle: Testbenches\n---\n# Testbenches\n`);
-put("libraries/testbenches/ldr-dark.cell/README.md", cell("ldr-dark", "ldr-dark", "resistor"));
-put("libraries/testbenches/ldr-dark.cell/views/symbol/symbol.json", sym("ldr-dark"));
+put("libraries/testbenches/ldr-dark/README.md", cell("ldr-dark", "ldr-dark", "resistor"));
+put("libraries/testbenches/ldr-dark/views/symbol/symbol.json", sym("ldr-dark"));
 
 const FIX = join(import.meta.dirname, "../../../fixtures/kicad");
 const ben: Actor = { kind: "human", id: "Ben" };
@@ -87,7 +87,7 @@ describe("a testbench cell is never a placeable part (Q0023, b17)", () => {
     b.close();
   });
 
-  it("libraries/testbenches/ is no library.cell: not listed, its cells never found or placed (Q0045)", async () => {
+  it("libraries/testbenches/ is no library: not listed, its cells never found or placed (Q0045)", async () => {
     const b = await connect(ben);
     expect(readFileSync(join(WS, "libraries/testbenches/README.md"), "utf8")).toMatch(/format: zhinu-library/); // still the crafted one
     expect((await b.call("libraries.list", {})).libraries.map((l) => l.name)).not.toContain("testbenches");

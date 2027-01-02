@@ -3,8 +3,9 @@
  * panels can be tiled or popped out into other windows and still
  * show the same live design.
  */
+import { said } from "@zhinu/core/words";
 import { onCellRenamed } from "./cell-renames.ts";
-import { cellKeyOf, cellNameOf, effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, checksLine, configChecks, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, prefsNow, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
+import { effectiveRoots, type ExplorerRoot, type ExplorerRoots, type ExplorerRootsState, rootKey, RELEASE_BLOCKED, bomCsvOf, checksLine, configChecks, type ErcViolation, runErc, type FolderListing, type ListedFile, type Keymap, migratePrefs, type Prefs, prefsNow, pushRecent, resolveKeymap, type Actor, computeNetlist, plainNetlistText, NETLIST_FILE, NetlistCache, type FileMap, type NetlistResult, type Project, saveProject, sheetPaths, sheetInstances, tooManyPagesToWalk, childSheets, whiteboardPaths, type FeaturesState, UNITS_DIR, designPathOfCellPath, cellOfDesignDir } from "@zhinu/core";
 import { mergeDockLayouts } from "./dock-memory.ts";
 import { cellRows } from "./cell-rows.ts";
 import { darkTheme, lightTheme, type Theme } from "@zhinu/render";
@@ -433,7 +434,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
     signalOutcome(errors === 0, "erc");
     toast(v.length ? `Electrical check: ${errors} error${errors === 1 ? "" : "s"}, ${v.length - errors} warning${v.length - errors === 1 ? "" : "s"}, marked on the schematic. Same rules as KiCad's ERC.` : "Electrical check: no problems found (same rules as KiCad's ERC).");
   };
-  const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
+  const toast = (text: string) => window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: said(text) }));
   const exportKicad = useCallback((force = false) => {
     if (!src.client) return toast("Exporting needs the session server.");
     toast("Exporting to KiCad…");
@@ -563,7 +564,7 @@ export function ZhinuProvider({ children, openFile }: { children: ReactNode; ope
         // The cell folder's name: `<cell>/views/schematic` (Qixi Q0008) or `<cell>/hardware` (before).
         // `item` is `<project>/<cell>` (M review fix 1), or the folder name in a file written before.
         const cellPath = designInWorkspace ? cellOfDesignDir(designInWorkspace) : undefined;
-        const ofCell = (item: string) => !!cellPath && (item === cellKeyOf(cellPath) || item === cellNameOf(cellPath));
+        const ofCell = (item: string) => !!cellPath && (`projects/${item}` === cellPath || item === cellPath.split("/").pop());
         const board = f.whiteboard && ofCell(f.whiteboard.item) && project?.sketches[f.whiteboard.id] ? f.whiteboard.id : undefined;
         const mapped = pre && f.path.startsWith(pre) ? withSheet(e, f.path.slice(pre.length)) : board ? { ...e, whiteboard: board } : e;
         out.push(mapped);

@@ -52,7 +52,7 @@ beforeAll(async () => {
   expect((await call("examples.list", { app: "zhinu" })).examples.filter((x: { kind?: string }) => x.kind === "assembly").length).toBeGreaterThan(0);
   expect((await call("examples.list", {})).examples.filter((x: { kind?: string }) => x.kind)).toEqual([]);
   await call("cell.open", { id: home = designId });
-  code = join(k.dir, "projects/knob-arm/knob-arm.cell/views/code");
+  code = join(k.dir, "projects/knob-arm/knob-arm/views/code");
   // The Servo library can't be shipped: the example's program is replaced by the one that needs none, built.
   const dir = join(code, "knob-arm"), ino = readFileSync(join(FIRMWARE, "servo-tone.ino"), "utf8"), j = JSON.parse(readFileSync(join(dir, "code.json"), "utf8")) as CodeJson;
   mkdirSync(join(dir, "build"));
@@ -219,7 +219,7 @@ describe("a servo that turns an assembly's joint", () => {
     const { designId } = await call("examples.add", { id: "knob-motor" });
     await call("cell.open", { id: designId });
     try {
-      const tool = toolOf(call), g = join(k.dir, "projects/knob-motor.cell/views/code/servo-arms.json");
+      const tool = toolOf(call), g = join(k.dir, "projects/knob-motor/knob-motor/views/code/servo-arms.json");
       expect(await tool({ ref: "M1", assembly: "knob-arm", joint, way: -1 })).toMatch(/M1 turns .*forward is against the joint's plus way.*way -1/);
       expect(await tool({})).not.toMatch(/zero|at the servo's/);
       expect(read(g)).toMatchObject({ schemaVersion: 2, arms: [{ ref: "M1", motor: true, joint, zero: 0, way: -1 }] });

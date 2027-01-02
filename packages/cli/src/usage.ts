@@ -152,7 +152,7 @@ zhinu eval recorded      the recorded replies in fixtures/agent-evals/recorded (
 
 export const chatUsage = `zhinu chat list <folder>
 zhinu chat untangle <kb> <cell-folder> --cell <cell-id> [--apply]
-  <folder>: a design's folder (projects/<project>/<cell>.cell/views/schematic; .../hardware before kbSchemaVersion 6), a cell's (projects/<project>/<cell>.cell), the knowledge base, or a chat/ folder.
+  <folder>: a design's folder (projects/<project>/<cell>/views/schematic; .../hardware before kbSchemaVersion 6), a cell's (projects/<project>/<cell>), the knowledge base, or a chat/ folder.
   untangle: Niulang exchanges saved in a Zhinü design's chat before D0316 (asked in Niulang, or only niulang_* tools)
   are listed; with --apply they move into a new chat of the item (in the knowledge base's chat/, or before
   kbSchemaVersion 5 in <item folder>/mechanical/chat/), each changed file kept first as <file>.before-untangle-<time>.`;

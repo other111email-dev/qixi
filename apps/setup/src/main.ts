@@ -23,6 +23,7 @@ import { designsChoice, pickedDesigns } from "./core/designs.ts";
 import { extrasState, type ExtraId, runExtra } from "./core/extras.ts";
 import { realRunner } from "./core/files.ts";
 import { clearUnpackedPayloads, detect, type Hooks, install, keepSetupFolder, windowsSetupEntry, type SetupFolder, type InstallPlan, type Payload, planInstall, planUninstall, readPayload, uninstall, type UninstallOptions, unpackPayloadFile } from "./core/install.ts";
+import { noticeSeen, noticeToShow } from "./core/notice.ts";
 import { newerQixi, recommendFile, readRecommend, type SetupContext, status } from "./core/state.ts";
 import { CARRIED_PAYLOAD_DIRS, processContext, SETUP_VERSION } from "./context.ts";
 import { hostEnv, installPaths } from "./core/platform.ts";
@@ -205,6 +206,16 @@ const METHODS: Record<string, (a: Record<string, unknown>) => unknown> = {
     if ("dir" in got) pickedDesignsDir = got.dir;
     return got;
   },
+  // "Use at your own risk", before the first plan (Q0590). `install` doesn't ask for it: it is a notice, no condition.
+  notice: () => noticeToShow(ctx.e) ?? null,
+  noticeSeen: () => {
+    try {
+      noticeSeen(ctx.e);
+    } catch {
+      /* shown again next time */
+    }
+    return { ok: true };
+  },
   planInstall: (a) => {
     const payload = picked ?? carried();
     if (!payload) return { error: "There's no Qixi to install: this Setup carries none. Pick a payload file." };
@@ -358,6 +369,11 @@ async function smokeFlow(w: BrowserWindow, only: "all" | "install" | "uninstall"
     if (!(await click("#newer-ask")) || !(await waitText("#newer-answer", "There is a newer Qixi: 9.0.0")) || !(await waitText("#newer-answer", "Open the release page"))) return "failed:newer";
     steps.push("newer");
   }
+  if (only === "all" && !(await waitText("#install-plan", "Use at your own risk"))) return `failed:notice ${steps.join(",")}`;
+  await js(`new Promise((ok) => { const until = Date.now() + 10000, look = () => (document.querySelector("#notice-go, #install-go") || Date.now() > until ? ok(0) : setTimeout(look, 50)); look(); })`);
+  // Once for these words: an upgrade over an install goes straight to its plan.
+  if (await click("#notice-go")) steps.push("notice");
+  if (!(await waitText("#install-plan #install-go", "Qixi"))) return `failed:plan ${steps.join(",")}`;
   if (!(await click("#install-go")) || !(await waitText("#install-result", "is in", COPYING))) return `failed:install ${steps.join(",")}`;
   // A refusal also lands in #install-result (and may contain "is in": "payload is incomplete"): say it (batch 40 q5).
   const refused = String(await js(`document.querySelector("#install-result .setup-warn")?.textContent ?? ""`));

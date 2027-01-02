@@ -57,7 +57,7 @@ test("Assembly opens in the 3D window, probes both ways with the schematic and f
   test.setTimeout(300_000);
   const ws = `${URL_.replace("http", "ws")}/rpc`, join_ = (cell?: string) => connectSession(ws, { kind: "human", id: "Ben" }, WebSocket as never, 10_000, undefined, cell ? { cell } : undefined);
   const main = await join_(), { designId } = await main.call("examples.add", { id: "knob-arm" });
-  const code = join(dir, "kb/projects/knob-arm/knob-arm.cell/views/code/knob-arm"), FW = join(ROOT, "fixtures/firmware");
+  const code = join(dir, "kb/projects/knob-arm/knob-arm/views/code/knob-arm"), FW = join(ROOT, "fixtures/firmware");
   copyFileSync(join(FW, "servo-tone.ino"), join(code, "knob-arm.ino"));
   mkdirSync(join(code, "build"));
   for (const e of ["hex", "elf"]) copyFileSync(join(FW, `servo-tone.${e}`), join(code, "build", `knob-arm.${e}`));
@@ -276,7 +276,7 @@ test("Assembly opens in the 3D window, probes both ways with the schematic and f
   await expect(page.locator(".board-panel")).toHaveCount(1);
 
   // ---------- An assembly made or taken away meanwhile, by whoever ----------
-  const made = join(dir, "kb/projects/knob-arm/knob-arm.cell/views/assembly"), away = join(dir, "assembly-away");
+  const made = join(dir, "kb/projects/knob-arm/knob-arm/views/assembly"), away = join(dir, "assembly-away");
   renameSync(made, away);
   await expect(view.getByTestId("breadboard-pane")).toBeVisible({ timeout: 30_000 });
   await expect(says).not.toContainText("mechanical");

@@ -47,6 +47,8 @@ describe("ordinary requests find their tool", () => {
   // What a person asks, or the step a model makes of it; the tool must be always there or among the five found.
   it.each([
     ["add a 10k resistor", "place_part"],
+    ["change the language to Chinese", "set_preference"],
+    ["把界面换成 简体中文", "set_preference"],
     ["place a new component on the schematic", "place_part"],
     ["wire two pins together", "connect"],
     ["draw a wire between two points", "draw_wire"],

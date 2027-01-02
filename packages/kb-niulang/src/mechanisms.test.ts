@@ -37,7 +37,7 @@ const wrap = (d: number) => ((d + 540) % 360) - 180;
 
 describe("a mechanism through the session", () => {
   let dir: string, http: Server, b: Awaited<ReturnType<typeof connectSession<S>>>;
-  const asmFile = (id: string) => `projects/${id}/${id}.cell/views/assembly/assembly.jsonl`;
+  const asmFile = (id: string) => `projects/${id}/${id}/views/assembly/assembly.jsonl`;
   const pad = (item: string, itemTitle: string | undefined, title: string, sketch: SketchDraft, length: number) =>
     b.call("niulang.feature.add", { item, ...(itemTitle ? { itemTitle } : {}), feature: { feature: "pad", title, sketch, length } });
   const end = (instance: string, ref: string) => ({ instance, ref });

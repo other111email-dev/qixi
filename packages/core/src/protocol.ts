@@ -79,6 +79,7 @@ import type { RoomsMethods } from "./rooms-protocol.ts";
 import type { AiAsk, SafetyMethods } from "./safety-protocol.ts";
 import type { TasksEvents, TasksMethods } from "./tasks-protocol.ts";
 import type { BigPlotInfo, PlotBigMethods } from "./plot-big.ts";
+import type { PlotRunMethods } from "./raw-columns.ts";
 import type { DiagnosisMethods } from "./diagnosis-protocol.ts";
 import type { KbInkMethods, KbKeepMethods, KbWhiteboardMethods } from "./kb-ink-protocol.ts";
 import type { LabConsoleLine, LabSupplyChannel } from "./lab-protocol.ts";
@@ -202,10 +203,6 @@ export interface ProjectInfo {
   /** The item it is about (its board or top assembly), by folder name. */
   main?: string;
   items: string[];
-  /** Its cells' folders from the knowledge base's top, in the order of `items`: a cell may be in folders of one's own (Qixi Q0577; optional and additive). */
-  dirs?: string[];
-  /** A cell that stands by itself under projects/: `folder` is the cell's own (Q0577; optional and additive). */
-  lone?: true;
   /** Its cells' ids, in the order of `items` (Qixi Q0084; optional and additive). */
   cells?: string[];
   /** Where people sign in (Q0074; optional and additive): who made it, if known. */
@@ -712,7 +709,7 @@ export interface KbAbout {
   pointsHere: { rel: string; via: string; text?: string; from: KbItem }[];
 }
 
-export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, TouchupMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, OwnCallsMethods, SafetyMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
+export interface Methods extends SimMethods, CodeMethods, ArduinoMethods, TextEditMethods, PythonMethods, DatasheetMethods, Models3dMethods, LayoutEditMethods, TrashMethods, ProjectCopyMethods, RouteMethods, PourMethods, TouchupMethods, LayoutMeasureMethods, ParasiticsMethods, LibraryMethods, MasksMethods, BindMethods, SystemMethods, UnitsMethods, LabMethods, LabSharedMethods, RoomsMethods, OwnCallsMethods, SafetyMethods, TasksMethods, FaultsMethods, AnswersMethods, DiagnosisMethods, KbInkMethods, KbWhiteboardMethods, KbKeepMethods, PlotBigMethods, PlotRunMethods, OpenDialogMethods, WikiMethods, AccessMethods, BackupMethods, AiMethods, AiProgramMethods, ServerMethods, PeopleMethods {
   /** `role`: the role this connection acts in (D0069), from the server's local config; ask for a lower one with `actor.role`. */
   /** `client`: what kind of client this is (D0078), for the session map; otherwise the server guesses from the connection. */
   /**

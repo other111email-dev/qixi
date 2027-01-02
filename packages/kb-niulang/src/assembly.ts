@@ -44,7 +44,7 @@ import { readStep } from "./step.ts";
 import { boardView } from "./board.ts";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cellsOfName, recordWrite } from "@zhinu/kb-host";
-import { idForName, newNamedDir, projectFor, projectOfItemDir } from "./project.ts";
+import { idForName, newNamedDir, projectFor } from "./project.ts";
 import { limitDriven, type Nested, placesKept, standing } from "./nested.ts";
 import { readDriveLimits, storeDriveLimits } from "./drive-limits.ts";
 import { removeNodes } from "./view-store.ts";
@@ -391,7 +391,7 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
             for (let k = 2; d.items.has(item); k++) item = `${base}-${k}`;
           }
           {
-            const project = projectOfItemDir(it.dir);
+            const project = /^projects\/([^/]+)\//.exec(it.dir)?.[1];
             for (const b of old ? bodies.filter((x) => old.lacks.includes(x.value.id)) : bodies) {
               const made = await ctx.featureAdd({ item, itemTitle: `${it.value.title}, opposite hand`, named: true, ...(project ? { project } : {}), newBody: true, feature: { feature: "boolean", title: `Copy of ${b.value.title}`, operation: "join", bodies: [b.value.id] }, by });
               const done = await ctx.featureAdd({ item, body: made.body.id, feature: { feature: "direct", op: "mirror-body", faces: [], params: { plane: { origin: [0, 0, 0], normal: m } } }, by });
@@ -426,7 +426,7 @@ export function assemblyHandlers(ctx: AssemblyContext): AssemblyHandlers {
       if (grams !== undefined && !(grams > 0)) throw new Error("a loose shape's mass is above 0 g");
       const { data: before } = await ctx.open(), named = assembly.trim().toLowerCase();
       if (create && !before.assemblies.has(assembly) && ![...before.assemblies.keys()].some((k) => before.items.get(k)?.value.title.toLowerCase() === named)) await handlers["assembly.create"]({ title: assembly, parts: [], ...(project ? { project } : {}), by });
-      const { v, item: cell } = await loaded(assembly), folder = projectOfItemDir(cell.dir);
+      const { v, item: cell } = await loaded(assembly), folder = /^projects\/([^/]+)\//.exec(cell.dir)?.[1];
       const { data: d } = await ctx.open();
       // A part of its own beside the assembly; its name may be another's (three boxes).
       const base = `${slug(v.item.id)}-${slug(name)}`;

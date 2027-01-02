@@ -7,8 +7,6 @@
  * git puts the commit in the archive's global pax header (`comment`), so one download gives the parts and their commit.
  */
 import { gunzipSync } from "node:zlib";
-import { PUBLIC_LIBRARIES, SHARED_PARTS } from "@zhinu/core";
-import { cellNameOf } from "@zhinu/kb";
 import type { LibraryEntry } from "./rules.mjs";
 
 /**
@@ -88,11 +86,8 @@ function readTar(tar: Uint8Array): { entries: TarEntry[]; commit?: string } {
   return { entries, ...(commit !== undefined ? { commit } : {}) };
 }
 
-/**
- * The libraries' folders of the repository's archive (`parts/`, `jlc-parts/`: PUBLIC_LIBRARIES), with the commit it is
- * from. `entries`: the shared parts'. The rest of the repository is left alone.
- */
-export function unpackLibrary(gz: Uint8Array): { commit: string; entries: LibraryEntry[]; libraries: Record<string, LibraryEntry[]> } {
+/** The `parts/` folder of the repository's archive, with the commit it is from. The rest of the repository is left alone. */
+export function unpackLibrary(gz: Uint8Array): { commit: string; entries: LibraryEntry[] } {
   if (gz.length > MAX_DOWNLOAD) return bad(`it is over ${MAX_DOWNLOAD / 1024 / 1024} MB`);
   let tar: Uint8Array;
   try {
@@ -100,26 +95,23 @@ export function unpackLibrary(gz: Uint8Array): { commit: string; entries: Librar
   } catch (e) {
     return bad((e as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE" ? `it is over ${MAX_UNPACKED / 1024 / 1024} MB unpacked` : "it isn't a .tar.gz file");
   }
-  const { entries: items, commit } = readTar(tar);
+  const { entries, commit } = readTar(tar);
   if (!commit || !/^([0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)) return bad("it doesn't say which commit it is");
-  const libraries: Record<string, LibraryEntry[]> = {}, seen = new Set<string>(), top = items[0]?.path.split("/")[0];
-  for (const e of items) {
+  const out: LibraryEntry[] = [], seen = new Set<string>(), top = entries[0]?.path.split("/")[0];
+  for (const e of entries) {
     const [first, folder, ...rest] = e.path.replace(/\/$/, "").split("/");
     if (first !== top) return bad("it has more than one top folder");
-    const library = PUBLIC_LIBRARIES.find((l) => l.from === folder)?.name;
-    if (library === undefined) continue;
+    if (folder !== "parts") continue;
     if (!rest.length) {
-      if (e.type !== "dir") return bad(`${folder} isn't a folder`);
+      if (e.type !== "dir") return bad("parts isn't a folder");
       continue;
     }
     // Left as it is written (a "..", an empty name): the rules refuse those by name.
-    // A cell's folder ends in .cell (Qixi Q0578); libraries from before don't have it, and the names here are without.
-    const path = [cellNameOf(rest[0]!), ...rest.slice(1)].join("/");
-    if (seen.has(`${folder}/${path}`)) return bad("it has a file twice");
-    seen.add(`${folder}/${path}`);
-    (libraries[library] ??= []).push({ path, type: e.type, size: e.data.length, executable: e.type === "file" && (e.mode & 0o111) !== 0, read: () => e.data });
+    const path = rest.join("/");
+    if (seen.has(path)) return bad("it has a file twice");
+    seen.add(path);
+    out.push({ path, type: e.type, size: e.data.length, executable: e.type === "file" && (e.mode & 0o111) !== 0, read: () => e.data });
   }
-  const entries = libraries[SHARED_PARTS];
-  if (!entries) return bad("it has no parts folder");
-  return { commit, entries, libraries };
+  if (!out.length) return bad("it has no parts folder");
+  return { commit, entries: out };
 }

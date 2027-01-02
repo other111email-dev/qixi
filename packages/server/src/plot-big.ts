@@ -105,7 +105,7 @@ async function textToBinary(path: string, header: RawHeader, to: string, go: (pa
         const words = (rest + buf.toString("latin1", 0, bytesRead)).split(/\s+/);
         // The last word may go on in the next chunk.
         rest = bytesRead ? words.pop()! : "";
-        if (rest.length > 1000) throw new Error("This isn't the text ngspice writes: a number is too long");
+        if (rest.length > 1000) throw new Error("This isn't a simulation's waveform file: a number is too long");
         const rows = new Float64Array(Math.ceil((words.length + at) / width) * header.nvars);
         let n = 0;
         for (const w of words) {
@@ -165,18 +165,18 @@ export class BigPlots {
   }
 
   /** Open a file: small ones are read the old way; big binary raw files start building their summaries and answer at once. */
-  async open(path: string, owner: string, title?: string): Promise<{ small: true } | { info: BigPlotInfo }> {
+  async open(path: string, owner: string, title?: string, always = false): Promise<{ small: true } | { info: BigPlotInfo }> {
     const size = (await stat(path)).size;
-    if (size < BIG_PLOT_BYTES) return { small: true };
+    if (size < BIG_PLOT_BYTES && !always) return { small: true };
     const header = await readRawHeader(path);
-    if (!header) throw new Error(`${basename(path)} is ${Math.round(size / MB)} MB and not a file ngspice wrote: only ngspice's raw files can be plotted when they are that big`);
+    if (!header) throw new Error(`${basename(path)} is ${Math.round(size / MB)} MB and not a simulation run: other files can be plotted up to ${Math.round(BIG_PLOT_BYTES / MB)} MB`);
     if (header.complex && header.text) throw new Error(`${basename(path)} is a frequency response of ${Math.round(size / MB)} MB: too big to plot. Run it with fewer points`);
     if (header.complex) return { small: true };
     const stride = header.nvars * 8;
     const points = Math.min(header.points, Math.floor((size - header.offset) / (header.text ? header.nvars * 2 : stride)));
     const traces = header.nvars - 1;
     const bytes = pyramidBytes(points, traces);
-    if (bytes > BUDGET) throw new Error(`Too big for one plot window: its summaries need ${Math.ceil(bytes / MB)} MB and the budget per plot window is ${Math.round(BUDGET / MB)} MB. Split the run, or raise ZHINU_PLOT_BUDGET_MB.`);
+    if (bytes > BUDGET) throw new Error(`Too big for one plot window: its summaries need ${Math.ceil(bytes / MB)} MB and the budget per plot window is ${Math.round(BUDGET / MB)} MB. Simulate a shorter time, or save fewer signals.`);
     if (this.used() + bytes > TOTAL) throw new Error(`The plot memory budget is full: open big plots use ${Math.ceil(this.used() / MB)} MB of ${Math.round(TOTAL / MB)} MB and this one needs ${Math.ceil(bytes / MB)} MB. Close a big plot first.`);
     const x = header.vars[0]!;
     const id = randomUUID().slice(0, 12);

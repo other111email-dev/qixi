@@ -122,6 +122,7 @@ export * from "./settings/Settings.tsx";
 export * from "./settings/sections.tsx";
 export * from "./settings/ModelSettings.tsx";
 export * from "./settings/commands.ts";
+export { applyLanguage } from "./shell/language.tsx";
 export { applyViewCube, setViewCubeShown, useViewCubeShown, viewCubeShown } from "./shell/view-cube-shown.ts";
 export { noteError, watchErrors } from "./settings/problem.ts";
 export * from "./media/talk-ink.ts";
@@ -131,9 +132,8 @@ export * from "./media/talk-send.ts";
 // The library view's inputs → output → card, shared by Zhinü and Niulang (Zhinü D0376, Niulang D0130).
 export * from "./library/CellFunction.tsx";
 export * from "./library/LibraryBrowser.tsx";
-export { CellTags, PartNumbers, TagFilter } from "./library/PartNumbers.tsx";
-// Get libraries, in both Library views (Qixi Q0577).
-export * from "./library/GetLibraries.tsx";
+// Get shared parts, in both Library views (Qixi Q0057).
+export * from "./library/GetSharedParts.tsx";
 export { useJoinAsks } from "./settings/join-asks.ts";
 export { useOpenReports } from "./safety/open-reports.ts";
 export { type SafetyClient, safetyOf } from "./safety/safety-host.ts";

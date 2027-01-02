@@ -80,15 +80,12 @@ export const LIBRARIES_README = `# Libraries
 
 One folder per library (Qixi Q0009): what is owned, updated or pinned as a whole (the knowledge base's own approved
 parts in \`parts/\`, a vendor's download, a PDK's devices at a version and hash). Each library has a README.md (front
-matter: id, kind: library, title, owner, version, pin) and a folder per cell, its name ending in \`.cell\` (Q0578); a library cell is an ordinary cell
+matter: id, kind: library, title, owner, version, pin) and a folder per cell; a library cell is an ordinary cell
 (README.md, \`views/symbol/\`, \`views/layout/\` for its footprint, \`views/3d/\`, \`views/models/\`, \`knowledge/\`,
 \`views/datasheet/\`: the datasheet as records, \`datasheet.jsonl\` with \`data/*.csv\` (a family's table, its ordering codes)
 and the makers' PDFs in \`source/\`, Qixi Q0036). Categories are search tags, not folders. Zhinü's built-in generic library and
 libraries installed on the machine (KiCad's, a PDK's files) aren't here: the Library view shows them read-only.
 ${LIBRARIES_README_TESTBENCHES_PART}`;
-
-/** `libraries/README.md` as it was before kbSchemaVersion 22, with what a cell's folder is called; a text without that sentence stays. */
-export const withCellWords = (text: string): string => text.replace(/and a folder per cell; a library cell/, "and a folder per cell, its name ending in `.cell` (Q0578); a library cell");
 
 export const CHAT_README = `# Chat: raw conversation
 

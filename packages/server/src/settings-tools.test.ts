@@ -133,6 +133,10 @@ describe("set_preference, the one entry point for settings (D0498)", () => {
     await expect(bot.call("view.setLocal", { viewCube: { tablet: true } } as never)).rejects.toThrow(/viewCube is/);
     // An agent acting for nobody reaches nobody's windows (not everyone's): refused, as its prefs are.
     const nobodys = await connect({ kind: "agent", id: "loose-agent", model: "test-model", provider: "vitest (not an AI)" } as Actor);
+    // The language of the interface (Qixi Q0560) goes the same way.
+    expect(await run(bot, { language: "zh-CN" })).toMatch(/language = zh-CN \(sent to 2 windows/);
+    expect(got.w1!.at(-1)).toMatchObject({ language: "zh-CN" });
+    await expect(bot.call("view.setLocal", { language: "de" } as never)).rejects.toThrow(/language is/);
     await expect(nobodys.call("view.setLocal", { theme: "dark" })).rejects.toThrow(/no preferences/);
     nobodys.close();
     // Checked like any request from an untrusted client.

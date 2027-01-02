@@ -7,7 +7,6 @@
  */
 import { createServer, type Server } from "node:http";
 import { expect, type Page, test } from "@playwright/test";
-import { openFolders, showCellFiles } from "../cell-row.ts";
 import { type Actor, connectSession } from "@zhinu/core";
 import { openFilesWindow, showWorkspace } from "./workspace.ts";
 import { HAS_ECC83_BOARD, NO_ECC83_BOARD } from "../standalone.ts";
@@ -118,17 +117,15 @@ test("Niulang explorer: the bad enclosure's 3d.jsonl as Preview and as text, its
   await page.goto("/");
   await openFilesWindow(page); // not open at first (batch 25 L9)
   await page.getByRole("tab", { name: "Files" }).click(); // "Files", as in Zhinü (batch 10, Niulang D0020)
-  await showCellFiles(page.locator(".nl-explorer"), "ecc83-enclosure-bad"); // a cell starts closed (Qixi Q0578)
-  await openFolders(page.locator(".nl-explorer"), "views", "3d");
-  await page.locator('.nl-explorer button[title="projects/ecc83-pp/ecc83-enclosure-bad.cell/views/3d/3d.jsonl"]').click();
-  const file = page.locator('[data-testid="file"][data-path="projects/ecc83-pp/ecc83-enclosure-bad.cell/views/3d/3d.jsonl"]');
+  await page.locator('.nl-explorer button[title="projects/ecc83-pp/ecc83-enclosure-bad/views/3d/3d.jsonl"]').click();
+  const file = page.locator('[data-testid="file"][data-path="projects/ecc83-pp/ecc83-enclosure-bad/views/3d/3d.jsonl"]');
   await expect(file).toContainText("read-only");
   // A .jsonl opens as its readable Preview (batch 31 f9, Q0017); Source shows its lines (Niulang keeps the choice per tab).
   await expect(file.locator(".nl-md")).toBeVisible();
   await file.getByRole("button", { name: "Source", exact: true }).click();
   await expect(file.locator(".nl-pre")).toContainText('"Standoff 2"');
   await shot(page, "explorer-refs-json-light");
-  await page.locator('.nl-explorer button[title="projects/ecc83-pp/ecc83-enclosure-bad.cell/views/3d/imported/base.step"]').click();
+  await page.locator('.nl-explorer button[title="projects/ecc83-pp/ecc83-enclosure-bad/views/3d/imported/base.step"]').click();
   await expect(page.getByTestId("cell-pill")).toContainText("ECC83 enclosure (bad)"); // the 3D window's cell pill (batch 26 d14)
   await loaded(page);
   // "Named by you" is in the 3D window's feature pane (batch 25 L9).

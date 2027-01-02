@@ -8,14 +8,18 @@
  * FITTED: KiCad measures text with its stroke font; Zhinü estimates text
  * boxes (the same estimate the renderer uses), and a pin's box is its line
  * without the pin name/number text.
+ *
+ * Zhinü's own generic parts aren't KiCad's, so they don't follow its spacing: their texts are stacked and snapped on
+ * half the grid (25 mil), which brings them close to the part and to each other (D0584).
  */
 import { applyTransform, symbolTransform, type Transform } from "./geometry.ts";
+import { GENERIC_KICAD_LIB } from "./library.ts";
 import type { LibSymbol, Point, SymbolInstance, TextStyle } from "./model.ts";
 
 const MIL = 0.0254;
 const HPADDING = 25 * MIL;
 const VPADDING = 15 * MIL;
-const GRID = 50 * MIL;
+const KICAD_GRID = 50 * MIL;
 
 /** Zhinü's text-size estimate (same as render's textWidth). FITTED. */
 const textW = (text: string, size: number) => text.length * size * 0.72;
@@ -29,11 +33,13 @@ function roundN(value: number, n: number, up: boolean): number {
   return n * (Math.trunc(q) + (up ? 1 : 0));
 }
 
-type Side = { x: number; y: number };
-const RIGHT: Side = { x: 1, y: 0 }, TOP: Side = { x: 0, y: -1 }, LEFT: Side = { x: -1, y: 0 }, BOTTOM: Side = { x: 0, y: 1 };
-const same = (a: Side, b: Side) => a.x === b.x && a.y === b.y;
+export type FieldSide = { x: number; y: number };
+const RIGHT: FieldSide = { x: 1, y: 0 }, TOP: FieldSide = { x: 0, y: -1 }, LEFT: FieldSide = { x: -1, y: 0 }, BOTTOM: FieldSide = { x: 0, y: 1 };
+/** The sides a text can be put on, in the order they are tried when the usual one is taken (D0584). */
+export const FIELD_SIDES: readonly FieldSide[] = [RIGHT, LEFT, TOP, BOTTOM];
+const same = (a: FieldSide, b: FieldSide) => a.x === b.x && a.y === b.y;
 interface SideAndPins {
-  side: Side;
+  side: FieldSide;
   pins: number;
 }
 interface Box {
@@ -49,7 +55,7 @@ const dirOf = (t: Transform, v: Point): Point => {
 };
 
 /** The side of the symbol a pin is on (AUTOPLACER::getPinSide + SCH_PIN::PinDrawOrient). */
-function pinSide(t: Transform, angle: number): Side {
+function pinSide(t: Transform, angle: number): FieldSide {
   const a = (angle * Math.PI) / 180;
   // The pin runs from its connection point towards the body.
   const d = dirOf(t, { x: Math.round(Math.cos(a)), y: Math.round(Math.sin(a)) });
@@ -77,9 +83,12 @@ function storedH(want: TextStyle["h"], angle: number, t: Transform, w: number): 
 
 /**
  * New positions and styles for a placed symbol's visible fields. Hidden and
- * empty fields are left alone.
+ * empty fields are left alone. With `only`, that side and no other: undefined when a pin is there.
  */
-export function autoplaceFields(lib: LibSymbol, s: SymbolInstance): SymbolInstance["fieldStyles"] {
+export function autoplaceFields(lib: LibSymbol, s: SymbolInstance): SymbolInstance["fieldStyles"];
+export function autoplaceFields(lib: LibSymbol, s: SymbolInstance, only: FieldSide | undefined): SymbolInstance["fieldStyles"] | undefined;
+export function autoplaceFields(lib: LibSymbol, s: SymbolInstance, only?: FieldSide): SymbolInstance["fieldStyles"] | undefined {
+  const GRID = lib.libId.startsWith(`${GENERIC_KICAD_LIB}:`) ? KICAD_GRID / 2 : KICAD_GRID;
   const t = symbolTransform(s.rotation, s.mirror);
   const order = ["Reference", "Value", ...Object.keys(s.fieldStyles).filter((n) => n !== "Reference" && n !== "Value")];
   const fields = order.filter((n) => s.fieldStyles[n] && !s.fieldStyles[n]!.style.hidden && s.fields[n]);
@@ -107,8 +116,8 @@ export function autoplaceFields(lib: LibSymbol, s: SymbolInstance): SymbolInstan
 
   const powerSymbol = lib.power !== "none";
   const pins = lib.pins.filter((p) => inUnit(p.unit) && (p.bodyStyle === 0 || p.bodyStyle === s.bodyStyle) && (!p.hidden || powerSymbol));
-  const pinsOn = (side: Side) => pins.filter((p) => same(pinSide(t, p.angle), side)).length;
-  const pinsBox = (side: Side) => {
+  const pinsOn = (side: FieldSide) => pins.filter((p) => same(pinSide(t, p.angle), side)).length;
+  const pinsBox = (side: FieldSide) => {
     let b: Box | undefined;
     for (const p of pins) {
       if (!same(pinSide(t, p.angle), side)) continue;
@@ -143,6 +152,10 @@ export function autoplaceFields(lib: LibSymbol, s: SymbolInstance): SymbolInstan
   if (!chosen) {
     chosen = { side: RIGHT, pins: Infinity };
     for (const x of sides) if (x.pins <= chosen.pins) chosen = { ...x };
+  }
+  if (only) {
+    if (pinsOn(only)) return undefined;
+    chosen = { side: only, pins: 0 };
   }
   const side = chosen.side;
 

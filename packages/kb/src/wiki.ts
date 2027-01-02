@@ -995,7 +995,7 @@ function memberTable(ix: WikiIndex, g: KnowledgeNode): WikiBlock[] {
     if (!link || typeof link === "string") return [];
     const recs = (ix.aboutPage.get(link.to) ?? []).map((id) => ix.byId.get(id)!).filter(Boolean);
     const role = recs.find((r) => r.kind === "role") ?? recs.find((r) => r.kind === "behaviour");
-    const ref = str(s.alias) ?? "", pins = ix.partOfRef.get(ref)?.pins ?? [];
+    const part = link.to.startsWith("part:") ? ix.partOfUuid.get(link.to.slice(5)) : undefined, ref = part?.ref ?? str(s.alias) ?? "", pins = part?.pins ?? [];
     return [{ link, text: role?.text, net: pins.length === 1 ? pins[0]!.net : undefined, ref }];
   }).sort((x, y) => refOrder(x.ref, y.ref));
   if (!rows.some((r) => r.text || r.net)) return [];

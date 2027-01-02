@@ -160,7 +160,7 @@ export const CODE_TOOLS: ToolDef[] = [
     "text_file",
     "Read or change a text file of the open cell that someone writes by hand: its README and other notes (.md, .txt) and its Verilog (.v, .sv, .vh, .svh, .hex, .mem). Without `text` it reads, and gives the file's hash; with `text` and that hash as `base_hash` it writes the whole file, refused when someone changed it meanwhile (read again and work their change in). It is in the cell's history with your name and `why`. Verilog a person allowed asks them again after any change; you can't allow it. A program's sources: program_write. Everything else is Qixi's own and has its own tools.",
     {
-      path: z.string().describe('In the cell\'s folder in the knowledge base, e.g. "projects/amp.cell/README.md"'),
+      path: z.string().describe('In the cell\'s folder in the knowledge base, e.g. "projects/amp/amp/README.md"'),
       text: z.string().optional(),
       base_hash: z.string().optional(),
       why: z.string().optional(),

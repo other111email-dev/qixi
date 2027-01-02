@@ -30,7 +30,7 @@ export function guessPartKind(p: { libId?: string; reference?: string; text?: st
 }
 
 /** A cell name from an MPN or a name: letters, digits, `.`, `_`, `-` (cell files and KiCad names keep it). */
-export const cellNameFrom = (s: string) => s.trim().replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
+export const cellNameOf = (s: string) => s.trim().replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
 
 /** Sourcing from a distributor result: manufacturer, MPN, LCSC / JLC numbers, each distributor's part number. */
 export function sourcingOfPart(r: Pick<PartResult, "mpn" | "manufacturer" | "offers">): CellSourcing {
@@ -81,10 +81,10 @@ export function cellFromSources(s: CellSources): LibraryCellInput {
     ? { alternates: [], distributors: {}, ...(s.part ? sourcingOfPart(s.part) : {}), ...(s.sourcing ?? {}) } as CellSourcing
     : undefined;
   const symName = s.symbol.libId.split(":").pop() ?? "Part";
-  const name = cellNameFrom(s.name ?? sourcing?.mpn ?? symName);
+  const name = cellNameOf(s.name ?? sourcing?.mpn ?? symName);
   if (!name) throw new Error("Give the cell a name (letters, digits, . _ -)");
   const value = s.value ?? sourcing?.mpn ?? s.symbol.fields["Value"] ?? name;
-  const pkgName = s.footprint ? cellNameFrom(s.package ?? s.part?.package ?? "default") || "default" : undefined;
+  const pkgName = s.footprint ? cellNameOf(s.package ?? s.part?.package ?? "default") || "default" : undefined;
   const kind = s.kind ?? guessPartKind({ libId: s.symbol.libId, reference: s.symbol.fields["Reference"] ?? "", text: `${s.description ?? ""} ${s.part?.description ?? ""}` });
   const description = s.description ?? s.part?.description ?? s.symbol.fields["Description"] ?? `${value}`;
   const datasheet = s.datasheet ?? s.part?.datasheet ?? (s.symbol.fields["Datasheet"] && s.symbol.fields["Datasheet"] !== "~" ? s.symbol.fields["Datasheet"] : undefined);

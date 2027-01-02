@@ -12,10 +12,9 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { type Actor, actorLabel, type Methods, PUBLIC_LIBRARIES, type PublicLibraryState, publicLibrary, type SharedLibraryState, type SharedPartChange } from "@zhinu/core";
-import { libraryCellDir } from "@zhinu/kb-host";
+import { type Actor, actorLabel, type Methods, type SharedLibraryState, type SharedPartChange } from "@zhinu/core";
 import type { Incoming } from "./digest.ts";
-import { folderOf, type Plan, planShared, readRecord, retireMoved, SHARED_LIBRARY, stepsTaken, takeShared } from "./plan.ts";
+import { type Plan, planShared, readRecord, SHARED_FOLDER, SHARED_LIBRARY, stepsTaken, takeShared } from "./plan.ts";
 import { MAX_DOWNLOAD, SharedLibraryError } from "./unpack.ts";
 import type { SharedWorkerReply, SharedWorkerRequest } from "./worker.ts";
 
@@ -95,7 +94,7 @@ const list = (names: string[]) => (names.length > 12 ? `${names.slice(0, 12).joi
 
 export class SharedLibrary {
   private readonly host: SharedLibraryHost;
-  private offer: { gz: Uint8Array; commit: string; incoming: Record<string, Incoming>; source: string; at: string; timer: ReturnType<typeof setTimeout> } | undefined;
+  private offer: { gz: Uint8Array; inc: Incoming; source: string; at: string; timer: ReturnType<typeof setTimeout> } | undefined;
   private busy = false;
   private readonly asks = new Map<string, Ask>();
   private readonly stop = new AbortController();
@@ -112,46 +111,32 @@ export class SharedLibrary {
   }
 
   state(): SharedLibraryState {
-    const libraries = PUBLIC_LIBRARIES.map((l) => this.one(l.name)), shared = libraries.find((l) => l.library === SHARED_LIBRARY)!;
+    const kb = this.host.kb();
+    const record = kb ? readRecord(kb) : undefined;
+    const o = this.offer;
+    const plan = kb && o ? planShared(kb, o.inc, record) : undefined;
     return {
-      libraries,
-      folder: shared.folder,
+      folder: SHARED_FOLDER,
       source: sourceOf(),
-      ...(shared.installed ? { installed: shared.installed } : {}),
-      ...(shared.offer ? { offer: shared.offer } : {}),
+      ...(record ? { installed: { commit: record.commit, at: record.at, by: record.by, parts: Object.keys(record.parts).filter((n) => existsSync(join(kb!, SHARED_FOLDER, n))).length } } : {}),
+      ...(o && plan ? { offer: { commit: o.inc.commit, bytes: o.gz.length, at: o.at, parts: plan.steps.map((s) => s.change), takes: stepsTaken(plan).length } } : {}),
       asks: [...this.asks.values()].map(({ done: _done, ...a }) => a),
       busy: this.busy,
-    };
-  }
-
-  private one(library: string): PublicLibraryState {
-    const { title, about } = publicLibrary(library)!, folder = folderOf(library);
-    const kb = this.host.kb();
-    const record = kb ? readRecord(kb, library) : undefined;
-    const o = this.offer, inc = o?.incoming[library];
-    const plan = kb && inc ? planShared(kb, inc, record, library) : undefined;
-    return {
-      library, title, about, folder,
-      ...(o && !inc ? { missing: true } : {}),
-      ...(record ? { installed: { commit: record.commit, at: record.at, by: record.by, parts: Object.keys(record.parts).filter((n) => existsSync(libraryCellDir(join(kb!, folder), n))).length } } : {}),
-      ...(o && plan ? { offer: { commit: o.commit, bytes: o.gz.length, at: o.at, parts: plan.steps.map((s) => s.change), takes: stepsTaken(plan).length } } : {}),
     };
   }
 
   async get(p: Methods["libraries.getShared"]["params"], actor: Actor): Promise<Result> {
     if (!this.host.kb()) throw new Error("No knowledge base is open: libraries are kept in it");
     if (actor.kind === "agent") {
-      if (p.take !== undefined || p.bringBack || p.library !== undefined) throw new Error("Only a person takes shared parts, after seeing what they change: ask without `take`");
+      if (p.take !== undefined || p.bringBack) throw new Error("Only a person takes shared parts, after seeing what they change: ask without `take`");
       return this.ask(actor, p.why);
     }
-    const library = p.library ?? SHARED_LIBRARY;
-    if (!publicLibrary(library)) throw new Error(`${library} isn't a library that can be got: ${PUBLIC_LIBRARIES.map((l) => l.name).join(", ")}`);
     if (this.busy) throw new Error("Already on it: the shared parts are being downloaded or checked");
     this.busy = true;
     this.tell();
     let r: Omit<Result, "state">;
     try {
-      r = p.take === undefined ? await this.look() : await this.take(library, p.take, p.bringBack ?? [], actor);
+      r = p.take === undefined ? await this.look() : await this.take(p.take, p.bringBack ?? [], actor);
     } catch (e) {
       this.busy = false;
       if (p.take === undefined) this.answer(e as Error);
@@ -224,51 +209,43 @@ export class SharedLibrary {
     const { incoming: inc } = await worker({ gz }, this.stop.signal);
     if (!inc) throw new SharedLibraryError("The download couldn't be checked. Nothing was taken.");
     const kb = this.host.kb()!;
-    // Before it is kept: a folder it can't go to is said now.
-    const plans = PUBLIC_LIBRARIES.filter((l) => inc[l.name]).map((l) => ({ title: l.title, plan: planShared(kb, inc[l.name]!, readRecord(kb, l.name), l.name) }));
-    const commit = inc[SHARED_LIBRARY]!.commit;
+    const plan = planShared(kb, inc, readRecord(kb)); // before it is kept: a folder it can't go to is said now
     const timer = setTimeout(() => (this.drop(), this.tell()), this.offerMs);
     timer.unref?.();
-    this.offer = { gz, commit, incoming: inc, source: url, at: this.host.now(), timer };
-    const takes = plans.some((p) => stepsTaken(p.plan).length);
-    return { status: takes ? "look" : "current", text: plans.map((p) => planText(p.plan, p.title, commit)).join("\n") };
+    this.offer = { gz, inc, source: url, at: this.host.now(), timer };
+    const takes = stepsTaken(plan).length;
+    return { status: takes ? "look" : "current", text: planText(plan, inc.commit) };
   }
 
-  private async take(library: string, commit: string, bringBack: string[], actor: Actor): Promise<Omit<Result, "state">> {
+  private async take(commit: string, bringBack: string[], actor: Actor): Promise<Omit<Result, "state">> {
     const o = this.offer, kb = this.host.kb()!;
-    if (!o || o.commit !== commit) throw new Error("That list is gone: get the libraries again to see what they change now");
-    const inc = o.incoming[library];
-    if (!inc) throw new Error(`${publicLibrary(library)!.title} isn't in the public library yet`);
-    const before = stepsTaken(planShared(kb, inc, readRecord(kb, library), library), bringBack);
-    const { files = {} } = await worker({ gz: o.gz, library, files: ["README.md", ...before.flatMap((s) => s.write.map((p) => `${s.change.name}/${p}`))] }, this.stop.signal);
+    if (!o || o.inc.commit !== commit) throw new Error("That list is gone: get the shared parts again to see what they change now");
+    const before = stepsTaken(planShared(kb, o.inc, readRecord(kb)), bringBack);
+    const { files = {} } = await worker({ gz: o.gz, files: ["README.md", ...before.flatMap((s) => s.write.map((p) => `${s.change.name}/${p}`))] }, this.stop.signal);
     // Planned again, then written with nothing in between: a part edited while the files were read stays as edited.
-    const record = readRecord(kb, library), plan = planShared(kb, inc, record, library);
+    const record = readRecord(kb), plan = planShared(kb, o.inc, record);
     const shown = new Map(before.map((s) => [s.change.name, s]));
     const steps = stepsTaken(plan, bringBack).filter((s) => s.write.every((p) => shown.get(s.change.name)?.write.includes(p)));
-    if (!steps.length) return { status: "current", text: "Nothing to take: the knowledge base has every part of it that it can." };
-    takeShared(kb, inc, plan, steps, record, files, { source: o.source, by: actorLabel(actor), at: this.host.now(), askedBy: [...this.asks.values()].map((a) => actorLabel(a.by)) }, library);
-    const others = PUBLIC_LIBRARIES.map((l) => l.name).filter((l) => l !== library);
-    // Taken from either side: a part leaves its old library once it is here in its new one.
-    const moved = [...retireMoved(kb, library, others), ...others.filter((l) => o.incoming[l]).flatMap((l) => retireMoved(kb, l, [library]))];
-    // The download stays while another library still has something to take.
-    if (!others.some((l) => o.incoming[l] && stepsTaken(planShared(kb, o.incoming[l]!, readRecord(kb, l), l)).length)) this.drop();
-    for (const l of moved.length ? [library, ...others] : [library]) this.host.changed(l);
+    if (!steps.length) return { status: "current", text: "Nothing to take: the knowledge base has every shared part it can." };
+    takeShared(kb, o.inc, plan, steps, record, files, { source: o.source, by: actorLabel(actor), at: this.host.now(), askedBy: [...this.asks.values()].map((a) => actorLabel(a.by)) });
+    this.drop();
+    this.host.changed(SHARED_LIBRARY);
     const by = (...c: SharedPartChange["change"][]) => steps.filter((s) => c.includes(s.change.change)).map((s) => s.change.name);
     const added = by("new", "deleted"), changed = by("changed"), same = by("same");
-    const said = [added.length && `added ${list(added)}`, changed.length && `updated ${list(changed)} (cells that use them keep their version until you take the new one there)`, same.length && `noted ${list(same)} as the library's`, moved.length && `${list(moved)} moved here from another library, and cells that use them still find them`].filter(Boolean).join("; ");
-    return { status: "taken", text: `${said[0]!.toUpperCase()}${said.slice(1)}, in ${folderOf(library)}/ (commit ${commit.slice(0, 7)}).` };
+    const said = [added.length && `added ${list(added)}`, changed.length && `updated ${list(changed)} (cells that use them keep their version until you take the new one there)`, same.length && `noted ${list(same)} as the library's`].filter(Boolean).join("; ");
+    return { status: "taken", text: `${said[0]!.toUpperCase()}${said.slice(1)}, in ${SHARED_FOLDER}/ (commit ${commit.slice(0, 7)}).` };
   }
 }
 
 /** A list in words, for an agent or a terminal. */
-function planText(plan: Plan, title: string, commit: string): string {
+function planText(plan: Plan, commit: string): string {
   const of = (c: SharedPartChange["change"]) => plan.steps.filter((s) => s.change.change === c).map((s) => s.change);
   const lines = [
     ["new", of("new").map((p) => p.name)], ["would change", of("changed").map((p) => `${p.name} (${p.from !== undefined && p.version !== undefined ? `version ${p.from} to ${p.version}; ` : ""}${p.what?.join(", ")})`)],
     ["kept as you edited them", of("yours").map((p) => p.name)], ["deleted here", of("deleted").map((p) => p.name)],
     ["no longer shared, kept", of("gone").map((p) => p.name)], ["refused", of("refused").map((p) => `${p.name} (${p.why})`)], ["the same", of("same").map((p) => p.name)],
   ] as const;
-  return `${title}, commit ${commit.slice(0, 7)}: ${lines.filter(([, l]) => l.length).map(([w, l]) => `${w}: ${list([...l])}`).join("; ")}.`;
+  return `Shared parts, commit ${commit.slice(0, 7)}: ${lines.filter(([, l]) => l.length).map(([w, l]) => `${w}: ${list([...l])}`).join("; ")}.`;
 }
 
 export type SharedMethod = "libraries.shared" | "libraries.getShared" | "libraries.declineShared";

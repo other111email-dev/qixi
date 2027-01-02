@@ -9,7 +9,6 @@ import { tmpdir } from "node:os";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { type Actor, applyRow, bomRows, connectSession, type Methods } from "@zhinu/core";
-import { cellNameOf } from "@zhinu/kb";
 import { cellIndex, findCellByRef } from "@zhinu/kb-host";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { serve } from "./index.ts";
@@ -42,7 +41,7 @@ it("cards, board-1, workstation, server-line: rows, links by id, units, moving a
   // The cell's schematic (v25, D0482: one schematic.jsonl; a v24 fixture's sheets/<cell>.json before it's saved).
   const sheetText = (cell: string) => {
     const v25 = join(kb, schematicOf(cell), "schematic.jsonl");
-    return existsSync(v25) ? readFileSync(v25, "utf8") : readFileSync(join(kb, schematicOf(cell), "sheets", `${cellNameOf(cell)}.json`), "utf8");
+    return existsSync(v25) ? readFileSync(v25, "utf8") : readFileSync(join(kb, schematicOf(cell), "sheets", `${cell.split("/").pop()}.json`), "utf8");
   };
   expect(sheetText(CARDS_CELLS.workstation)).toMatch(/"Zhinu_Item": ?"card-a"/);
   expect(sheetText(CARDS_CELLS.server)).toMatch(/"Zhinu_Item": ?"card-a"/);
@@ -81,9 +80,9 @@ it("cards, board-1, workstation, server-line: rows, links by id, units, moving a
 
   // Move card-a to another project: links by id keep working, its unit goes with it.
   const moved = await s.call("cell.move", { cell: "card-a", project: "spares" });
-  expect(moved.to).toBe("projects/spares/card-a.cell");
-  expect(findCellByRef(kb, "card-a")?.dir).toBe("projects/spares/card-a.cell");
-  expect(existsSync(join(kb, "projects/spares/card-a.cell/production/units/CA-0001/record.md"))).toBe(true);
+  expect(moved.to).toBe("projects/spares/card-a");
+  expect(findCellByRef(kb, "card-a")?.dir).toBe("projects/spares/card-a");
+  expect(existsSync(join(kb, "projects/spares/card-a/production/units/CA-0001/record.md"))).toBe(true);
   expect(names(await s.call("system.netlist", { row: "WS-A" }))).toEqual(["board-1", "card-a", "workstation"]);
   expect((await s.call("units.get", { serial: "WS-0001" })).slots.find((x) => x.slot === "A2")).toMatchObject({ name: "card-a", occupant: "CA-0001" });
 

@@ -2,11 +2,10 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { TECHNOLOGIES_DIR } from "@zhinu/kb";
+import { isPastInKb } from "./files.ts";
 
 /** The fields that hold another cell's id: a part's own cell, an assembly's instance, a config's swap, a bench's parts. */
 const ID_FIELDS = new Set(["Zhinu_Item", "Qixi_Item", "cell", "item", "replace", "with", "of", "children", "slot"]);
-/** Not looked into: records of the past, and results. */
-const PAST = /(^|\/)(history|releases|runs|scratch)\//;
 const MAX_LOOKED = 32 * 1024 * 1024;
 
 export interface Links {
@@ -32,7 +31,7 @@ function look(v: unknown, field: string, out: Links, depth: number): void {
     const slash = field === "cell" ? v.indexOf("/") : -1;
     if (slash > 0 && slash < v.length - 1) out.bound.set(v, { library: v.slice(0, slash), cell: v.slice(slash + 1) });
     if (field === "technology" || field === "technologies") out.technologies.add(v);
-    if (/^(libraries|projects)\/[^/]+(\/[^/]|\.cell$)/.test(v)) out.paths.add(v);
+    if (/^(libraries|projects)\/[^/]+\/[^/]+/.test(v)) out.paths.add(v);
     else if (v.startsWith(`${TECHNOLOGIES_DIR}/`)) out.technologies.add(v.split("/")[1]!);
     else if (/^(models|functions)\/[^/]/.test(v)) out.stored.add(v);
     return;
@@ -49,10 +48,10 @@ function look(v: unknown, field: string, out: Links, depth: number): void {
   for (const [k, x] of Object.entries(o)) if (!(field === "bind" && k === "from")) look(x, k, out, depth + 1);
 }
 
-/** Read the .json and .jsonl among `files` (relative to `root`) and add what they name to `out`. A line that can't be read is left. */
-export async function collectLinks(root: string, files: readonly { path: string; size: number }[], out: Links): Promise<void> {
+/** Read the .json and .jsonl among `files` (relative to `root`; not records of the past, nor results) and add what they name to `out`. A line that can't be read is left. `cells`: as in `isPastInKb`. */
+export async function collectLinks(root: string, files: readonly { path: string; size: number }[], out: Links, cells?: ReadonlySet<string>): Promise<void> {
   for (const f of files) {
-    if (!/\.jsonl?$/i.test(f.path) || PAST.test(f.path) || f.size > MAX_LOOKED) continue;
+    if (!/\.jsonl?$/i.test(f.path) || isPastInKb(f.path, cells) || f.size > MAX_LOOKED) continue;
     const text = await readFile(join(root, f.path), "utf8");
     for (const part of f.path.toLowerCase().endsWith("l") ? text.split("\n") : [text]) {
       if (!part.trim()) continue;

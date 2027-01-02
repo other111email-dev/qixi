@@ -108,7 +108,7 @@ test("Add a part → Make symbol: a box with the terminals as printed (B, BR, C,
   await page.keyboard.press("a");
   await page.getByRole("button", { name: "Make symbol…" }).click();
   await page.getByLabel("Symbol name").fill("Main Switch");
-  await page.getByLabel("Pins", { exact: true }).fill("B, BR, C, R1");
+  await page.getByLabel("Pins").fill("B, BR, C, R1");
   await page.getByRole("button", { name: "Propose symbol" }).click();
   await expect(page.getByText("Zhinu_Datasheet:Main_Switch")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("✓ No pin number used twice")).toBeVisible();

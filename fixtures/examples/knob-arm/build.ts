@@ -117,14 +117,14 @@ if (v.blocked.length || v.joints.length !== 1) throw new Error("the example can'
 writeFileSync(join(here, "arm.json"), `${JSON.stringify({ servo: "M1", joint: v.joints[0].id, zero: 0, way: 1 }, null, 2)}\n`);
 // M1 of the schematic is this servo, and the breadboard stands to the left of the foot, 15 mm clear of it.
 writeFileSync(join(here, "place.json"), `${JSON.stringify({ schemaVersion: 1, at: [-230, -30, 0], turn: 0, parts: { M1: { instance: d } } }, null, 1)}\n`);
-const project = join(tmp[0]!, "projects", ID), shape = join(project, "knob-arm-servo.cell", "views", "3d");
+const project = join(tmp[0]!, "projects", ID), shape = join(project, "knob-arm-servo", "views", "3d");
 writeFileSync(join(shape, "connect.json"), `${JSON.stringify(servo.connect, null, 1).replace(/\[\s+([^\][]*?)\s+\]/g, (_, x: string) => `[${x.replace(/\s+/g, " ")}]`)}\n`);
 const wrong = wrongOn(join(shape, "derived"), servo.connect);
 if (wrong.length) throw new Error(`a wire can't go where the servo says: ${wrong.join("; ")}`);
 for (const d of ["views", "parts"]) rmSync(join(here, d), { recursive: true, force: true });
-cpSync(join(project, `${ID}.cell`, "views", "assembly"), join(here, "views", "assembly"), { recursive: true });
+cpSync(join(project, ID, "views", "assembly"), join(here, "views", "assembly"), { recursive: true });
 for (const p of parts) {
-  cpSync(join(project, `${p}.cell`), join(here, "parts", p), { recursive: true });
+  cpSync(join(project, p), join(here, "parts", p), { recursive: true });
   const readme = join(here, "parts", p, "README.md");
   writeFileSync(readme, cellReadmeText(readCellReadme(readFileSync(readme, "utf8"))!.meta, `# ${PARTS[p].title}\n\n${PARTS[p].about}\n`));
 }

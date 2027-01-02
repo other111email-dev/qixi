@@ -54,7 +54,7 @@ it("marks only plottable files, with their time, and names the open cell's folde
   await c.call("dispatch", { commands: { type: "knowledge.add", args: { target: { type: "symbol", id: (anchors[0] as { id: string }).id }, kind: "role", text: "A resistor" } } });
   let l = await saved(c);
   const cell = l.design!.cell!;
-  expect(cell).toBe("projects/rc_filter.cell");
+  expect(cell).toBe("projects/rc_filter/rc_filter");
   const at = (rel: string, text: string) => {
     mkdirSync(join(WS, rel, ".."), { recursive: true });
     writeFileSync(join(WS, rel), text);

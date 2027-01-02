@@ -219,7 +219,7 @@ describe("knowledge base layout (D0108)", () => {
     expect(designDir(root, "my/amp")).toBe(join(root, "projects/amp/amp/hardware"));
     expect(designDir(root, "demo/copy")).toBe(join(root, "projects/copy/copy/hardware"));
     // A design not made yet goes where v6 puts one: the cell's schematic view (Qixi Q0008).
-    expect(designDir(root, "my/new one")).toBe(join(root, "projects/new one.cell/views/schematic"));
+    expect(designDir(root, "my/new one")).toBe(join(root, "projects/new one/new one/views/schematic"));
     expect(readProjectDir(designDir(root, "my/amp"))?.["knowledge/facts.json"]).toBe('{"f":1}');
 
     // The v6 step (run at the next start) moves both into their cells' views; they are found there, by content.
@@ -237,11 +237,11 @@ describe("knowledge base layout (D0108)", () => {
     const root = ws();
     migrateToKb(root);
     const dir = makeSourceFolder(root, "demo/x", "x", "/src/x.kicad_sch");
-    expect(dir).toBe(join(root, "projects/x.cell/views/schematic"));
+    expect(dir).toBe(join(root, "projects/x/x/views/schematic"));
     expect(nameTaken(root, "x")).toBe(true);
     // No source.json (Qixi Q0005): the cell's README says what it came from, this machine's path is in _kb/local/cells.json.
     expect(existsSync(join(dir, "source.json"))).toBe(false);
-    expect(readFileSync(join(root, "projects/x.cell/README.md"), "utf8")).toMatch(/importedFrom/);
+    expect(readFileSync(join(root, "projects/x/x/README.md"), "utf8")).toMatch(/importedFrom/);
     expect(JSON.parse(readFileSync(join(root, "_kb/local/cells.json"), "utf8")).x).toMatchObject({ importedFrom: "/src/x.kicad_sch" });
     expect(readSourceInfo(dir, root)).toEqual({ id: "demo/x", from: "/src/x.kicad_sch" });
     expect(designDir(root, "demo/x")).toBe(dir);

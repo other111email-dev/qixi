@@ -57,7 +57,7 @@ test("the Plot window lists only what can be plotted, the open cell's first; a B
     const l = await saved(c);
     const kb = l.workspace!;
     const cell = l.design!.cell!;
-    expect(cell).toMatch(/orientations\.cell$/);
+    expect(cell).toMatch(/orientations$/);
     put(join(kb, cell, "derived/exports/b29p-bom.csv"), "Refs,Value,Footprint,Qty,DNP\nR1,10k,R_0603,1,\nC1,100n,C_0603,1,\n");
     put(join(kb, cell, "derived/fab/orientations-BOM-JLC.csv"), 'Comment,Designator,Footprint,JLCPCB Part #\r\n10k,"R1",0603,C25804\r\n100n,"C1",0603,C14663\r\n');
     put(join(kb, cell, "derived/fab/orientations-CPL-JLC.csv"), "Designator,Mid X,Mid Y,Layer,Rotation\r\nR1,95.05mm,40.1mm,T,90\r\nC1,97mm,40.1mm,T,0\r\n");

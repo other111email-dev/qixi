@@ -10,6 +10,7 @@
  * drag with the same portable solver (D0036) before sending it. Shared look: @qixi/ui's .chip, .mini,
  * primary, theme variables.
  */
+import { t } from "@zhinu/core/words";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { constraintLabel, DIMENSIONAL, ellipsePoint, splineControl, splinePoint, type ExternalSource, type Sketch, type SketchAnswer, type SketchConstraint, type SketchOp, type SketchSupport, solveSketch, type SolveReport, sketchPoints, sourceWords, type Vec2 } from "@niulang/core";
 import { fitView, freedomOf, okView, type SketchView, sketchLines3d } from "./sketch-view.ts";
@@ -582,7 +583,7 @@ export function SketchPanel({ sketch: id, item, support, title, onTitle, onClose
               setAsk(undefined); setSel([]); void edit(ops); box.current?.focus();
             }}>
               <label>{ask.words} <input className="field-input" autoFocus size={7} value={ask.value} onChange={(e) => setAsk({ ...ask, value: e.target.value })} aria-label={ask.words}
-                onKeyDown={(e) => { if (e.key === "Escape") { setAsk(undefined); box.current?.focus(); } }} /> {ask.unit ?? (ask.words.startsWith("Angle") ? "°" : "mm")}</label>
+                onKeyDown={(e) => { if (e.key === "Escape") { setAsk(undefined); box.current?.focus(); } }} /> {ask.unit ?? (ask.words.startsWith(t("Angle")) ? "°" : "mm")}</label>
               <button type="submit" className="primary">Set</button>
             </form>
           )}

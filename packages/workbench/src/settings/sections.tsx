@@ -3,6 +3,7 @@
  * built from the session (one command per change, Zhinü D0004) and what the tool passes in; each setting says
  * who it applies to (D0296). Zhinü's Features page (D0127) is the Add-ons and Agents ask sections now.
  */
+import { said } from "@zhinu/core/words";
 import { type ClockChoice, CLOCKS, clockWords, setClockChoice, useClockChoice } from "./clock.ts";
 import { ACCOUNT_TITLE } from "../account/account-open.ts";
 import { kbIdHere, kbPage } from "../kbs/kbs.ts";
@@ -11,7 +12,7 @@ import { actorLabel, type Actor, type AlwaysRule, CLAUDE_CODE_MODE_DEFAULT, CLAU
 import { type ReactNode, useEffect, useState } from "react";
 import { COMPANION_DEFAULTS, type CompanionSettings } from "../companion/settings.ts";
 import { setKeyStripHidden, useKeyStripHidden } from "../commands/registry.ts";
-import { GetLibraries, useSharedLibrary } from "../library/GetLibraries.tsx";
+import { GetSharedParts, useSharedLibrary } from "../library/GetSharedParts.tsx";
 import { AGENT_MODES } from "../chat/agent-modes.ts";
 import { GetApp } from "../get-app.tsx";
 import { ModelSettingsForm } from "./ModelSettings.tsx";
@@ -19,6 +20,7 @@ import { NewerQixi } from "./NewerQixi.tsx";
 import { ReportProblem } from "./ReportProblem.tsx";
 import { Setting, type SettingsSection } from "./Settings.tsx";
 import type { ShellTheme } from "../shell/ShellBar.tsx";
+import { LanguageSetting } from "../shell/language.tsx";
 import { ThisDevice } from "../shell/ThisDevice.tsx";
 
 // Not on the first screen: loaded when the section is first shown.
@@ -104,7 +106,7 @@ export function AddonsSection({ o }: { o: SharedSectionsOptions }) {
   const { features, client, admin, toast } = o;
   const [busy, setBusy] = useState<string>();
   if (!features) return <p className="muted">Loading…</p>;
-  const name = (id: string) => features.modules.find((m) => m.id === id)?.name ?? id;
+  const name = (id: string) => said(features.modules.find((m) => m.id === id)?.name ?? id);
   const set = (id: string, on: boolean) => {
     setBusy(id);
     client.call("features.set", { id, on }).then((r) => toast(r.message), (e: Error) => toast(e.message)).finally(() => setBusy(undefined));
@@ -118,21 +120,21 @@ export function AddonsSection({ o }: { o: SharedSectionsOptions }) {
         <button
           className={`chip${m.on ? " on" : ""}`}
           aria-pressed={m.on}
-          aria-label={`${m.name}: ${m.on ? "on" : "off"}`}
+          aria-label={`${said(m.name)}: ${m.on ? "on" : "off"}`}
           disabled={!admin || busy === m.id || (m.on && m.neededBy.length > 0)}
           title={m.on && m.neededBy.length ? `Needed by ${m.neededBy.map(name).join(", ")}` : m.on ? "Turn off (its data is kept)" : "Turn on"}
           onClick={() => set(m.id, !m.on)}
         >
           {m.on ? "On" : "Off"}
         </button>
-        <span className="rv-kind">{m.name}</span>
+        <span className="rv-kind">{said(m.name)}</span>
         {m.files > 0 && <span className="badge" title={m.on ? "Files of this add-on in the knowledge base" : "Its files are kept while it is off"}>{m.files} file{m.files > 1 ? "s" : ""}{m.on ? "" : ", kept"}</span>}
       </div>
-      <div className="rv-title">{m.description}</div>
+      <div className="rv-title">{said(m.description)}</div>
       <div className="muted feature-why">
         {m.on && m.neededBy.length > 0 && <>Stays on while {m.neededBy.map(name).join(", ")} {m.neededBy.length > 1 ? "are" : "is"} on. </>}
         {m.depends.length > 0 && <>Needs {m.depends.map(name).join(", ")}. </>}
-        {m.why} <span title="Decision records (DECISIONS.md lists them by id)">{m.decisions.map((d) => (/^\d/.test(d) ? `D${d}` : d)).join(" ")}</span>
+        {said(m.why)} <span title="Decision records (DECISIONS.md lists them by id)">{m.decisions.map((d) => (/^\d/.test(d) ? `D${d}` : d)).join(" ")}</span>
       </div>
     </div>
   );
@@ -160,8 +162,8 @@ export function AddonsSection({ o }: { o: SharedSectionsOptions }) {
         <h4>Core (always on)</h4>
         {core.map((m) => (
           <div key={m.name} className="rv feature">
-            <div className="rv-head"><span className="rv-kind">{m.name}</span></div>
-            <div className="rv-title">{m.description}</div>
+            <div className="rv-head"><span className="rv-kind">{said(m.name)}</span></div>
+            <div className="rv-title">{said(m.description)}</div>
           </div>
         ))}
         <p className="muted">Also from the command line: <code>zhinu features list|on|off &lt;id&gt;</code> (<code>on all</code> covers Niulang's too).</p>
@@ -176,7 +178,7 @@ export function AgentsAskSection({ o }: { o: SharedSectionsOptions }) {
   const name = (id: string) => f?.modules.find((m) => m.id === id)?.name ?? id;
   const decide = (id: string, allow: boolean) => void o.client.call("features.decide", { id, allow }).catch((e: Error) => o.toast(e.message));
   const [shared] = useSharedLibrary(o.client as SessionClient);
-  const parts = shared?.asks.length ? <GetLibraries client={o.client as SessionClient} toast={o.toast} /> : null;
+  const parts = shared?.asks.length ? <GetSharedParts client={o.client as SessionClient} toast={o.toast} /> : null;
   if (!f?.pending.length) return parts ?? <p className="muted">No agent is asking for anything. When one asks to turn an add-on on or off, or to get shared parts, it waits here for you.</p>;
   return (
     <section aria-label="Agents ask">
@@ -233,7 +235,7 @@ export function AgentsSection({ o }: { o: SharedSectionsOptions }) {
     <>
       <Setting id="agent-changes" label="Design changes" scope="person" hint="Both tools; every agent. Auto: what the agent makes is kept as it goes, still marked as its own and unverified until you check it; undo takes it back. Propose: the agent proposes, you accept: each change waits, dashed, for ✓ or ✕ on its row in the Workspace. Lab supplies, console sends and anything leaving the computer ask either way (Zhinü D0380).">
         <select value={o.prefs.agentEdits ?? "direct"} onChange={(e) => o.setPrefs({ agentEdits: e.target.value as "propose" | "direct" })} aria-label="Design changes">
-          {AGENT_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}: {m.line}</option>)}
+          {AGENT_MODES.map((m) => <option key={m.value} value={m.value}>{said(m.label)}: {said(m.line)}</option>)}
         </select>
       </Setting>
       <Setting id="agent-libraries" label="Arduino libraries" scope="person" hint="When a program an agent works on needs a library that isn't on this computer. Ask me first: the chat shows what it is, who made it, its licence and size and why it is needed, and waits for your answer. Go ahead: the agent downloads it. Either way it comes from Arduino's own list, is checked against it and goes into your Arduino folder. No agent tool can change this (Zhinü D0540).">
@@ -244,7 +246,7 @@ export function AgentsSection({ o }: { o: SharedSectionsOptions }) {
       </Setting>
       <Setting id="claude-code-mode" label="Claude Code" scope="person" hint="When the chat model is Claude Code: its own mode for new chats (each chat can change its own: click the name of the model under the message box). Whatever the mode, design files change only through Zhinü's commands, and anything leaving the computer asks (Qixi Q0015).">
         <select value={mode} onChange={(e) => o.setPrefs({ claudeCodeMode: e.target.value as ClaudeCodeMode })} aria-label="Claude Code mode for new chats">
-          {CLAUDE_CODE_MODES.map((m) => <option key={m.value} value={m.value}>{m.label}: {m.line}</option>)}
+          {CLAUDE_CODE_MODES.map((m) => <option key={m.value} value={m.value}>{said(m.label)}: {said(m.line)}</option>)}
         </select>
       </Setting>
       <Setting id="claude-code-always" label="Always for this folder" scope="person" hint="Claude Code's file requests you answered with “Always for this folder” in a chat: they no longer ask you in that folder, in any of your chats in this knowledge base. Yours only, kept on this computer (claude-code-always.json in the settings folder), never in the knowledge base. Commands, the web and design files always ask.">
@@ -304,6 +306,7 @@ export function DisplaySection({ o }: { o: SharedSectionsOptions }) {
           <option value="dark">Dark</option>
         </select>
       </Setting>
+      <LanguageSetting />
       <Clock />
       <ThisDevice />
       <Setting id="agent-ink" label="Agents' drawings" scope="person" hint="What agents draw stays saved either way (Zhinü D0128).">
@@ -341,9 +344,9 @@ export function PlotSection({ o }: { o: SharedSectionsOptions }) {
         <tbody>
           {(Object.keys(PLOT_GESTURES) as PlotGesture[]).map((g) => (
             <tr key={g}>
-              <th scope="row">{PLOT_GESTURES[g]}</th>
+              <th scope="row">{said(PLOT_GESTURES[g])}</th>
               <td>
-                <select aria-label={`${PLOT_GESTURES[g]} does`} value={m[g]} onChange={(e) => set(g, e.target.value as PlotGestureAction)}>
+                <select aria-label={`${said(PLOT_GESTURES[g])} does`} value={m[g]} onChange={(e) => set(g, e.target.value as PlotGestureAction)}>
                   {PLOT_GESTURE_ACTIONS.filter((a) => !(g.endsWith("Wheel") || g === "wheel") || !a.startsWith("box")).map((a) => <option key={a} value={a}>{PLOT_ACTION_NAMES[a]}</option>)}
                 </select>
               </td>

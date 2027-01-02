@@ -4,13 +4,12 @@
  * the knowledge base (Q0007), links and units already use it, and it stays when the cell moves.
  *
  *  - `cellIdAt` says a cell's id. Two cells that carry the same id (a folder copied by hand) are each called by their
- *    folder, `projects/<project>/<cell>.cell`: a name that means two cells never opens one of them by chance.
+ *    folder, `projects/<project>/<cell>`: a name that means two cells never opens one of them by chance.
  *  - `resolveCell` finds a cell by what is written down about it and never guesses: calls, saves and stored lists go
  *    through it. `cellOfOldLink` also tries the folder's name, for opening an old link, and nothing else.
  */
 import { basename } from "node:path";
-import { cellNameOf } from "@zhinu/kb";
-import { cellAtPath, cellIndex, cellIndexOnce, type CellEntry } from "./cell-index.ts";
+import { cellIndex, cellIndexOnce, type CellEntry } from "./cell-index.ts";
 
 /** Every cell's id by its folder, worked out once per index (`cellIndex` gives the same one while nothing changed). */
 const idsOf = new WeakMap<readonly CellEntry[], Map<string, string>>();
@@ -59,7 +58,7 @@ export function resolveCell(kb: string, ref: string, index = cellIndex(kb)): Cel
   if (r.startsWith("lib:")) {
     const [library, ...rest] = r.slice(4).split("/");
     const name = rest.join("/"), inLib = index.filter((c) => c.top === "libraries" && c.home === library);
-    return only(inLib.filter((c) => c.folder === cellNameOf(name))) ?? only(inLib.filter((c) => c.name === name));
+    return only(inLib.filter((c) => c.folder === name)) ?? only(inLib.filter((c) => c.name === name));
   }
   if (OLD_NAME.test(r)) {
     const made = index.filter((c) => c.source === r);
@@ -67,7 +66,7 @@ export function resolveCell(kb: string, ref: string, index = cellIndex(kb)): Cel
   }
   const byId = index.filter((c) => c.id === r);
   if (byId.length) return only(byId);
-  return cellAtPath(r, index);
+  return index.find((c) => r === c.dir || r.startsWith(`${c.dir}/`)) ?? only(index.filter((c) => (c.formerPaths ?? []).some((f) => r === f || r.startsWith(`${f}/`))));
 }
 
 /**
@@ -81,7 +80,7 @@ export function cellOfOldLink(kb: string, ref: string, index = cellIndex(kb)): (
   if (known) return known;
   if (!ref.startsWith("my/")) return undefined;
   const folder = ref.slice(3).replace(/\/+$/, "");
-  const c = only(index.filter((e) => e.folder === folder)) ?? (index.some((e) => e.folder === folder) ? undefined : only(index.filter((e) => (e.formerPaths ?? []).some((f) => cellNameOf(f) === folder))));
+  const c = only(index.filter((e) => e.folder === folder)) ?? (index.some((e) => e.folder === folder) ? undefined : only(index.filter((e) => (e.formerPaths ?? []).some((f) => basename(f) === folder))));
   return c && { ...c, guess: true };
 }
 
@@ -92,7 +91,7 @@ export function cellOfOldLink(kb: string, ref: string, index = cellIndex(kb)): (
 export function cellToWrite(kb: string, ref: string, index = cellIndex(kb)): CellEntry {
   const c = resolveCell(kb, ref, index);
   if (c) return c;
-  const folder = cellNameOf(ref);
+  const folder = ref.replace(/\/+$/, "").split("/").pop();
   const like = index.filter((e) => e.folder === folder).map((e) => `"${cellIdOfEntry(e, index)}" (${e.dir})`);
   throw new Error(`No cell "${ref}" in this knowledge base${like.length ? `. By its folder's name it could be ${like.join(" or ")}: name it by its id` : ""}`);
 }

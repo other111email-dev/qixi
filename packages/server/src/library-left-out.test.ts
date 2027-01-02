@@ -32,7 +32,7 @@ it("one cell of an unknown kind is left out, not its library", { timeout: 60_000
     await s.call("libraries.create", { name: "fam", title: "Made-up (test data)" });
     for (const n of ["TR", "TX"]) await s.call("libraries.putCell", { library: "fam", cell: part(n) });
     // TX gets a kind from a newer Qixi: the library stays, TX is named with why, and its files aren't overwritten.
-    const readme = join(WS, "libraries/fam/TX.cell/README.md"), odd = readFileSync(readme, "utf8").replace(/^partKind: .*$/m, "partKind: tvs-diode");
+    const readme = join(WS, "libraries/fam/TX/README.md"), odd = readFileSync(readme, "utf8").replace(/^partKind: .*$/m, "partKind: tvs-diode");
     writeFileSync(readme, odd);
     const fam = async () => (await s.call("libraries.list", {})).libraries.find((l) => l.name === "fam")!;
     expect((await fam()).cells).toBe(1); // the first list waits for KiCad's index: seconds

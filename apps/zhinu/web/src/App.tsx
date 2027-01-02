@@ -4,6 +4,7 @@
  * tabs, or popped out into separate windows
  * (other monitors). dockview (MIT) handles the layout.
  */
+import { said } from "@zhinu/core/words";
 import { endedWords, lostRun } from "./code/lost-run.ts";
 import { useLibraryFromUrl } from "./library-cells.ts";
 import { clockWords, setClockChoice, beginNotices, TaskHere, agentInkView, inkPlayback, onOpenHotkeyIndex, pressKey, registerCommands, registerOtherAppCommand, setKeyStripHidden, settingsCommands, settingsSection } from "@qixi/workbench";
@@ -13,7 +14,7 @@ import { AgentMade } from "./AgentMade.tsx";
 import { exampleRows } from "./example-rows.ts";
 import { useExamples } from "./examples.ts";
 import { onProjectCopy, openCopyProject, type ProjectCopyAsk } from "./project-copy-open.ts";
-import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, hasCellExt, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo, kbAddress } from "@zhinu/core";
+import { actionEdits, actorLabel, APP_ACTIONS, CIRCUIT_FILE, type EditAction, defaultExplorerRoots, EXPLORER_ROOTS_VERSION, type ExplorerRoot, type ExplorerRoots, moduleOfPanel, moveRoot, rootKey, showCombo, kbAddress } from "@zhinu/core";
 import {
   type DockviewApi,
   DockviewReact,
@@ -35,7 +36,7 @@ import { type PlacePick, placePick } from "./place-pick.ts";
 import { isThreeD, openThreeD } from "./three-d-open.ts";
 import { ADDON_PANELS } from "./addon-panels.tsx";
 import { type LibraryRequest, openLibrary } from "./library-open.ts";
-import { askBeforeClose, closePanel, applyViewCube, looksOnly, useConnectionLost } from "@qixi/workbench";
+import { askBeforeClose, closePanel, applyLanguage, applyViewCube, looksOnly, useConnectionLost } from "@qixi/workbench";
 import { CODE_EVENT, type CodeRequest } from "./code/open.ts";
 import { allDrafts, bringBack, filePlace, keptText, mayLose, useDraft, useKeptWords } from "./code/drafts.ts";
 import { openIn3D } from "./other-app.ts";
@@ -127,9 +128,6 @@ const KnowledgePanel = lazyPanel(() => import("./KnowledgePanel.tsx"), "Knowledg
 
 /** `lines`: 0-based first and last line to highlight (D0142: an agent pointing at lines). */
 type FileParams = { fileId: string; line?: number; key?: number; lines?: [number, number] };
-
-/** A click on a cell in Files. Its code comes with the first one: it is not on the first screen. */
-const openCellAt = (z: ReturnType<typeof useZhinu>, dir: string) => import("./open-there.ts").then((m) => m.openCellAt(z, dir));
 
 /** The file explorer as a dock panel; marks the file whose tab is active. */
 function ExplorerPanel({ containerApi }: Pick<IDockviewPanelProps, "containerApi">) {
@@ -259,9 +257,8 @@ function ExplorerPanel({ containerApi }: Pick<IDockviewPanelProps, "containerApi
         const all = withDesign();
         save(moveRoot({ schemaVersion: EXPLORER_ROOTS_VERSION, roots: all }, key, all.findIndex((x) => rootKey(x) === before)).roots);
       } } : {})}
-      {...(z.product && !designOwn && keys.includes("product") ? (hasCellExt(z.product.dir) ? {} /* the root is the open cell: its folders start closed */ : { reveal: { group: "product", path: z.product.designPath } }) : z.designInWorkspace && !designOwn ? { reveal: { group: "kb", path: z.designInWorkspace } } : {})}
+      {...(z.product && !designOwn && keys.includes("product") ? { reveal: { group: "product", path: z.product.designPath } } : z.designInWorkspace && !designOwn ? { reveal: { group: "kb", path: z.designInWorkspace } } : {})}
       onOpen={open}
-      {...(client ? { onOpenCell: (dir: string) => void openCellAt(z, dir) } : {})}
       {...(client ? { browse: (dir?: string) => client.call("folder.browse", dir ? { dir } : {}), openFolder: z.openFolder, canPlot: (f: FileEntry) => readText(client, f.id).then((t) => !plotOpenWhy(t), () => false) } : {})}
       {...(simDecor ? { decorate: simDecor } : {})}
       {...(client && can(client, "edit_design") ? { onDelete: del.onDelete, canDelete: del.canDelete } : {})}
@@ -591,7 +588,7 @@ function splitFileId(id: string): { prefix: string; path: string } {
 
 /** Short message at the bottom of the window. */
 function toast(text: string) {
-  window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: text }));
+  window.dispatchEvent(new CustomEvent("zhinu-toast", { detail: said(text) }));
 }
 
 /** The cell a `?bom=<cell>` link names, until it is opened. Read as the page loads: opening a design writes the address anew without it. */
@@ -1280,7 +1277,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       if ((kind as string) === "layout") return void (api.current && showBoard(api.current, "board", srcNow.current.designId));
       const m = offPanel(kind);
       if (holdAsk(e, m)) return;
-      if (m) return toast(`${m.name} is an add-on that is off: turn it on in Settings → Add-ons.`);
+      if (m) return toast(`${said(m.name)} is an add-on that is off: turn it on in Settings → Add-ons.`);
       if (phoneSide.took(kind, "show")) return;
       if (api.current && !api.current.getPanel(kind)) addSidePanel(api.current, kind);
       else api.current?.getPanel(kind)?.api.setActive();
@@ -1342,7 +1339,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
       }
       const m = req.tab === "table" && req.table ? offPanel(req.table) : undefined;
       if (holdAsk(e, m)) return;
-      if (m) return toast(`${m.name} is an add-on that is off: turn it on in Settings → Add-ons.`);
+      if (m) return toast(`${said(m.name)} is an add-on that is off: turn it on in Settings → Add-ons.`);
       if (api.current) showTab(api.current, req);
     };
     window.addEventListener("zhinu-tab", tab);
@@ -1422,12 +1419,12 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
   useEffect(() => {
     const c = src.client;
     if (!c) return;
-    return c.on("local", ({ by, theme, keyStrip, clock, viewCube }) => {
+    return c.on("local", ({ by, theme, keyStrip, clock, viewCube, language }) => {
       if (theme) setThemeChoice.current(theme);
       if (keyStrip !== undefined) setKeyStripHidden(!keyStrip);
       if (clock) setClockChoice(clock);
       const who = by.kind === "agent" ? by.model : by.id;
-      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", clock ? `the clock to ${clockWords(clock)}` : "", applyViewCube(viewCube)].filter(Boolean).join(" and ");
+      const what = [theme ? `the theme to ${theme === "system" ? "follow the system" : theme}` : "", keyStrip !== undefined ? `the key strip to ${keyStrip ? "shown" : "hidden"}` : "", clock ? `the clock to ${clockWords(clock)}` : "", applyViewCube(viewCube), applyLanguage(language)].filter(Boolean).join(" and ");
       toast(`${who} set ${what}.`);
     });
   }, [src.client]);
@@ -1663,7 +1660,7 @@ function Shell({ api }: { api: React.RefObject<DockviewApi | null> }) {
           ...(z.has("lab") && src.client ? [{ label: "Lab", title: "Lab bench: instruments, readings and captures on a unit, into the waveform browser (D0116)", on: open.lab, press: () => togglePanel("lab"), is: (id: string) => id === "lab" }] : []),
           // Plot between Lab and Library (batch 26 d13; Ben: "add "Graph" or "Plot" button to overall zhinu top bar, between Lab and
           // Library buttons"). Plot belongs to Simulate (core) and Lab, so it is always there.
-          { label: "Plot", aria: "Plot", title: "Plot: the waveform window; brings it forward, or opens an empty one with Open… (CSV, ngspice raw) and the recent runs and captures (D0464)", press: () => api.current && showPlotWindow(api.current), is: (id) => id.startsWith("plot:") },
+          { label: "Plot", aria: "Plot", title: "Plot: the waveform window; brings it forward, or opens an empty one with Open… and the recent runs and captures (D0464)", press: () => api.current && showPlotWindow(api.current), is: (id) => id.startsWith("plot:") },
           // Board, BOM, Interconnect and Faults are one design's data: they open from Items, find a command and their keys (batch 23 item 4, D0440).
           { label: "Library", aria: "Library", title: "Part libraries: Library › Category › Cell › View, with the symbol, footprint and info card; Place, Bind, and part search at distributors from there (D0216)", press: () => openLibrary(), is: (id) => id === "library" },
           ...(inDesktopApp() ? [{ label: "Browser", aria: "Browser", title: "Browser for Digi-Key, Mouser, LCSC, datasheets and forums: tabs, and Draw works on its pages", press: () => openTab({ tab: "browser" }), is: (id: string) => id.startsWith("browser") }] : []),

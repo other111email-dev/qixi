@@ -532,13 +532,13 @@ export { migrateCellFiles, upgradeCellFile, rewriteOwnershipForCells, CELL_FILES
 export { migrateChatLayout, CHAT_LAYOUT_PENDING, type ChatLayoutMigration, type ChatLayoutMove } from "./chat-layout.ts";
 export { migrateChatIndexV4, chatLinesWhere, type ChatIndexV4Migration } from "./chat-index-v4.ts";
 export { beginCell, comingIn, cellOfFiles, cellOfId, cellOfIdThere, cellsOfName, CellTaken, freeCellName, IMPORTED_HASH, type NewHome } from "./cell-there.ts";
-export { listProjects, readProjectMeta, writeProjectMeta, findItemDir, itemDirMap, itemNames, projectOfDir, cellHomeOf, projectFolderFor, newItemPath, newLibraryItemPath, libraryDesignDir, libraryFolderTaken, isSafeFolderName, migrateToProjects, type ProjectOnDisk, type ProjectsMigration } from "./projects.ts";
+export { listProjects, readProjectMeta, writeProjectMeta, findItemDir, itemDirMap, itemNames, projectOfDir, newItemPath, newLibraryItemPath, libraryDesignDir, libraryFolderTaken, isSafeFolderName, migrateToProjects, type ProjectOnDisk, type ProjectsMigration } from "./projects.ts";
 export { migrateKbV6, V6_STEPS, runKbStep, kbStepPending, cellFolders, pickMain, rewritePaths, type V6Step, type StepContext, type KbV6Migration, type V6Move, type V6Edit } from "./cell-layout.ts";
 export { unitFolders, unitHomes, unitHome, newUnitHome, resolveUnitPath } from "./units-home.ts";
 export { agentRuleFiles, agentRulesText } from "./agent-rules.ts";
 export { callOf, isAgentRules, mayWriteRules, RULES_ARE_OWNERS } from "./rule-files.ts";
-export { cellIndex, cellIndexOnce, indexReads, cellIdentity, cellIdFindings, testbenchNameFindings, testbenchFindings, writeTestbenchesReadmes, testbenchesReadmeTexts, isLibraryPartId, cellFrontMatter, modelNotReportedFindings, duplicateCellIds, findCellByRef, invalidateCellIndex, cellAtPath, uniqueCellId, assertCellIdFree, readCellTableText, writeCellTableText, moveCell, type CellEntry, type CellMove } from "./cell-index.ts";
-export { isLibraryFolder, libraryCellDir, libraryFilePath, libraryCellRel, readLibraryFolderFiles, libraryFolderStamp, writeLibraryFolderFiles, removeLibraryCellFiles, writeLibraryCells, keepMachinePathsLocal, localLibraryPaths } from "./library-folder.ts";
+export { cellIndex, cellIndexOnce, indexReads, cellIdentity, cellIdFindings, testbenchNameFindings, testbenchFindings, writeTestbenchesReadmes, testbenchesReadmeTexts, isLibraryPartId, cellFrontMatter, modelNotReportedFindings, duplicateCellIds, findCellByRef, invalidateCellIndex, uniqueCellId, assertCellIdFree, readCellTableText, writeCellTableText, moveCell, type CellEntry, type CellMove } from "./cell-index.ts";
+export { isLibraryFolder, readLibraryFolderFiles, libraryFolderStamp, writeLibraryFolderFiles, removeLibraryCellFiles, writeLibraryCells, keepMachinePathsLocal, localLibraryPaths } from "./library-folder.ts";
 export { librariesStep, technologiesStep, technologyReadmeFor, LIBRARIES_README_V6, TECHNOLOGIES_README_V6, OLD_LIBRARIES_READMES, OLD_TECHNOLOGIES_READMES } from "./libraries-technologies-v6.ts";
 // Batch 27 night B (Qixi Q0011): the .jsonl files on disk, the qixi merge driver, git-setup, conflicts; the v7 step list.
 export { readJsonlFile, writeJsonlFile, appendHistoryFile, listConflicts, resolveConflictInFile, jsonlFindings, runMergeDriver, gitSetup, ensureGitattributes, GITATTRIBUTES_LINES, type KbConflict, type MergeDriverResult, type GitSetupResult } from "./jsonl-files.ts";
@@ -565,8 +565,6 @@ export { threeDAssemblyStep, findViewDirs } from "./kb-v7-3d.ts";
 export { knowledgeStep, mapNodeToLine, type KnowledgeCounts } from "./knowledge-v7.ts";
 export { netlistFileStep, removeEnrichedNetlists, backupEnrichedNetlist, findEnrichedNetlists, ENRICHED_NETLIST_BACKUPS } from "./netlist-cleanup.ts";
 export { migrateKbV18, datasheetRecordsStep, V18_BACKUP, type V18Step, type V18Converted, type KbV18Migration } from "./kb-v18.ts";
-export { migrateKbV22, V22_STEPS, V22_BACKUP, type KbV22Migration } from "./kb-v22.ts";
-export { projectCellDirs, libraryCellDirsOf, isCellInside } from "./cell-walk.ts";
 export { migrateKbV21, testbenchesStep, testbenchesReadmeStep, slotOfBench, V21_BACKUP, type KbV21Migration, type BenchMove } from "./kb-v21.ts";
 export { expandHome, isInside, toKey, relKey, leavesBase, type PathModule } from "./os-path.ts";
 export { orphanMeshes, orphanMeshFindings, removeOrphanMeshes, type OrphanMeshFinding } from "./mesh-files.ts";

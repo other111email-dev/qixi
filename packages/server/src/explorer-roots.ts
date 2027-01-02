@@ -6,11 +6,11 @@
  * `_kb/local/explorer.json` instead (Qixi Q0005: no machine paths in shared files),
  * and shown after the shared ones.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { EXPLORER_ROOTS_FILE, type ExplorerRoots, type ExplorerRootsState, type FolderListing, readExplorerRoots, SERIAL } from "@zhinu/core";
-import { bareCellPath, LOCAL_EXPLORER_ROOTS_FILE, parseFrontMatter, splitMachineRoots, UNITS_DIR } from "@zhinu/kb";
+import { LOCAL_EXPLORER_ROOTS_FILE, parseFrontMatter, splitMachineRoots, UNITS_DIR } from "@zhinu/kb";
 import { itemDir } from "./workspace.ts";
 import { listProjects, projectOfDir } from "@zhinu/kb-host";
 import { unitHomes } from "@zhinu/kb-host";
@@ -28,8 +28,7 @@ export function productOf(workspace: string, designFolder: string): FolderListin
   if (!itemRel || itemRel.startsWith("..")) return undefined;
   const project = projectOfDir(workspace, item);
   const rel = project ? `projects/${project}` : itemRel;
-  const listed = project ? listProjects(workspace).find((p) => p.folder === project) : undefined;
-  const items = (project ? listed?.dirs ?? [] : [itemRel]).map(bareCellPath);
+  const items = project ? subfolders(join(workspace, rel)).map((i) => `${rel}/${i}`) : [itemRel];
   const units: NonNullable<FolderListing["product"]>["units"] = [];
   // Every unit, wherever its folder is (with its cell, Qixi Q0008; the old shared place before).
   for (const [serial, home] of [...unitHomes(workspace)].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -44,13 +43,21 @@ export function productOf(workspace: string, designFolder: string): FolderListin
     }
     const about = (Array.isArray(fm.about) ? fm.about : fm.about ? [fm.about] : []) as { design?: unknown }[];
     const it = typeof fm.item === "string" ? fm.item.replace(/\/$/, "") : "";
-    const at = bareCellPath(it), ofItem = (r: string) => about.some((a) => typeof a?.design === "string" && bareCellPath(a.design) === r) || at === r || at.startsWith(`${r}/`);
+    const ofItem = (r: string) => about.some((a) => a && a.design === r) || it === r || it.startsWith(`${r}/`);
     if (!items.some(ofItem)) continue;
     units.push({ serial, ...(typeof fm.title === "string" ? { title: fm.title } : {}) });
   }
-  const title = project ? listed?.title ?? project : basename(item);
+  const title = project ? listProjects(workspace).find((p) => p.folder === project)?.title ?? project : basename(item);
   return { dir: rel, name: title, units };
 }
+
+const subfolders = (d: string) => {
+  try {
+    return readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith(".") && !e.name.startsWith("_")).map((e) => e.name).sort();
+  } catch {
+    return [];
+  }
+};
 
 export class ExplorerRootsStore {
   private file: string;

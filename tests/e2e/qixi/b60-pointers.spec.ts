@@ -80,7 +80,7 @@ test("two people see each other's pointer on the layout in 3D, a part in 3D, a s
   await expect(ben.locator(".people-here").getByRole("button")).toHaveText("2 here", { timeout: 60_000 });
 
   // The layout: Mei in 3D, Ben still in 2D, then both in 3D.
-  const to3d = (p: Page) => p.locator("button", { hasText: /^3D$/ }).filter({ visible: true }).first().click();
+  const to3d = (p: Page) => p.locator(".board-panel").getByRole("button", { name: "3D", exact: true }).click();
   const seen = async (p: Page, canvas: string): Promise<Pt | undefined> => { const q = JSON.parse((await p.locator(canvas).first().getAttribute("data-pointers")) ?? "{}")["Mei"] as [number, number] | undefined; return q && { x: q[0], y: q[1] }; };
   const D3 = ".board-3d canvas.board-overlay";
   await to3d(mei);
@@ -113,13 +113,23 @@ test("two people see each other's pointer on the layout in 3D, a part in 3D, a s
     await n.goto(`${BASE}/niulang/?item=${ITEM}`);
     await expect(n.locator(V).first()).not.toHaveAttribute("data-loaded", "0", { timeout: 90_000 });
   }
-  await expect(nb.locator(".people-here").getByRole("button")).toHaveText("2 here", { timeout: 60_000 });
+  for (const n of [nb, nm]) await expect(n.locator(".people-here").getByRole("button")).toHaveText("2 here", { timeout: 60_000 });
   const on = async (where: string, at: Pt, name: string) => {
-    await nm.mouse.move(at.x - 9, at.y - 7);
-    await nm.mouse.move(at.x, at.y, { steps: 3 });
     const mark = nb.locator(`${where} [data-person-pointer="Mei"]`);
-    await expect(mark).toBeVisible();
+    // A hand goes on moving: her window may hear a moment later that somebody else is here.
+    await expect(async () => {
+      await nm.mouse.move(at.x - 9, at.y - 7);
+      await nm.mouse.move(at.x, at.y, { steps: 3 });
+      await expect(mark).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 20_000 });
     await expect.poll(async () => { const q = (await mark.boundingBox())!; return apart(q, at); }).toBeLessThan(5);
+    // On top of the drawing, not only in the page (the 3D's canvas once lay over it).
+    expect(await mark.locator("path").first().evaluate((el) => {
+      (el as SVGElement).style.pointerEvents = "all";
+      const b = el.getBoundingClientRect(), top = document.elementFromPoint(b.x + b.width * 0.3, b.y + b.height * 0.5);
+      (el as SVGElement).style.pointerEvents = "";
+      return top === el;
+    }), name).toBe(true);
     await both(nb, name);
     return mark;
   };
@@ -149,12 +159,11 @@ test("two people see each other's pointer on the layout in 3D, a part in 3D, a s
   };
   rpc = await connectSession(`ws://localhost:${PORT}/rpc`, { kind: "human", id: "x" } as Actor, Socket as never, 20_000);
   const call = rpc.call.bind(rpc) as unknown as (m: string, p: unknown) => Promise<unknown>;
-  const item = "pointer-plate", sketch = "pointer-plate/outline";
+  const item = "pointer-plate", sketch = "pointer-plate-outline";
   await call("niulang.sketch.edit", { sketch, item, itemTitle: "Pointer plate", title: "Plate", ops: [{ op: "add", element: { id: "l1", type: "line", from: [0, 0], to: [40, 0] } }, { op: "add", element: { id: "l2", type: "line", from: [40, 0], to: [40, 25] } }] });
-  await call("niulang.feature.add", { item, feature: { feature: "sketch", title: "Plate", sketch } }).catch(() => undefined);
   for (const n of [nb, nm]) {
     await n.goto(`${BASE}/niulang/?item=${item}`);
-    await n.locator('[data-testid="sketch-home"], [data-testid="sketch-nested"]').filter({ hasText: "Plate" }).first().dblclick({ timeout: 60_000 });
+    await n.locator('[data-testid="sketch-home"], [data-testid="sketch-nested"]').filter({ hasText: "Plate" }).first().click({ timeout: 60_000 });
     await expect(n.locator(".nl-sketch-canvas svg").first()).toBeVisible({ timeout: 60_000 });
   }
   await on(".nl-sketch-canvas", await middle(nm, ".nl-sketch-canvas"), "4-sketch");

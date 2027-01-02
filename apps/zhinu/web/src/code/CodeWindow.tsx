@@ -4,6 +4,7 @@
  * live run this page sees (core live-run.ts). The source can be typed in and saved (D0534): the run goes on with what was
  * built, and the window says when the text is newer.
  */
+import { said } from "@zhinu/core/words";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { openLivePlot } from "../live/open.ts";
 import { type CodeProblem, type CodeProgram, lineHunks, textLines, type LiveState, movedLine, type SessionClient, turned } from "@zhinu/core";
@@ -180,7 +181,7 @@ export function CodeWindow({ req, panelId, onTitle }: { req: CodeRequest; panelI
       .finally(() => setBusy(undefined));
   };
 
-  if (!loaded) return <div className="code-win"><p className="code-empty muted">{openingStatus(z.src.status)}</p></div>;
+  if (!loaded) return <div className="code-win"><p className="code-empty muted">{said(openingStatus(z.src.status))}</p></div>;
   if (!client) return <div className="code-win"><p className="code-empty muted">The Code window needs the Qixi server.</p></div>;
   if (!p) return (
     <div className="code-win">

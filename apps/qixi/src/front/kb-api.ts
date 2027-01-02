@@ -12,7 +12,7 @@
  *    the same person brought who hasn't come yet (store.ts, `bring`).
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AccessRefusal, type AccountLeaves, type AccessLevel, type KbCarried, type KbMine, type KbPeople, type KbOnServer, type KbsAnswer, type KbsAsk, type KbsMine, type KbsServer, type SignInService } from "@zhinu/core";
+import { AccessRefusal, type AccountLeaves, type AccessLevel, KBS_PATH, type KbCarried, type KbMine, type KbPeople, type KbOnServer, type KbsAnswer, type KbsAsk, type KbsMine, type KbsServer, type SignInService } from "@zhinu/core";
 import type { AccessStore } from "@zhinu/server/access";
 import type { KbMember } from "@zhinu/server/behind-front";
 import { heirOf, type WhoBelongs } from "./belongs.ts";
@@ -20,9 +20,10 @@ import { goesWith, othersIn } from "./leaving.ts";
 import { KbAway } from "./processes.ts";
 import { type KbEntry, type KbList, kbName, type KbPersonHere, KbRefusal, SHARED } from "./kbs.ts";
 
-export const KBS_PATH = "/api/kbs";
+export { KBS_PATH };
 export const NOT_HERE = "There is no knowledge base here, or you aren't in it";
 const BODY_MAX = 4096, BODY_MS = 10_000;
+const AGREE_FIRST = { refused: true, agree: true, error: "Agree to the rules of this Qixi first: load the page again" };
 
 export interface KbApiOptions {
   kbs: KbList;
@@ -32,6 +33,8 @@ export interface KbApiOptions {
   blocked?(who: string, by: string): boolean;
   /** The server's one address: "https://qixi.example.com". */
   origin: string;
+  /** This browser's person hasn't agreed to the rules yet (Q0590): they may only look at what goes with their account, and delete it. */
+  mustAgree?(device: string): boolean;
   /** Where people can sign in with an account now. */
   services?(): SignInService[];
   /** Who is in one, or whether it is there, changed: open pages of who is out close now. Not waited for: how long it takes says what others have open. */
@@ -324,6 +327,7 @@ export class KbApi {
     try {
       if (req.method === "GET") {
         const me = person();
+        if (this.o.mustAgree?.(device)) return say(403, AGREE_FIRST);
         return me ? say(200, { ...this.mine(me), ...this.news(device) }) : say(403, { error: "Sign in first" });
       }
       if (req.method !== "POST") return say(405, { error: "Ask with GET or POST" });
@@ -345,6 +349,13 @@ export class KbApi {
       }
       if (!a || typeof a !== "object") return say(400, { error: "Qixi doesn't know that question" });
       const me = person(); // as of now, not of when the question began
+      if (me && this.o.mustAgree?.(device)) {
+        const ask = a as KbsAsk;
+        if (ask.do !== "leaves" && ask.do !== "deleteAccount") return say(403, AGREE_FIRST);
+        // No more than that page shows: nothing of the knowledge bases they are in.
+        const { leaves, until } = await this.ask(me, ask, device);
+        return say(200, { person: me.name, ...(leaves ? { leaves } : {}), ...(until ? { until } : {}) });
+      }
       return me ? say(200, { ...(await this.ask(me, a as KbsAsk, device)), ...this.news(device) }) : say(403, { error: "Sign in first" });
     } catch (e) {
       if (e instanceof KbAway) return say(503, { error: e.message });

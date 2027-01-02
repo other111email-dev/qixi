@@ -64,7 +64,7 @@ describe("sketch tools and text in the session (D0159–D0162)", () => {
     const corner = 16 - 4 * Math.PI;
     expect(a.tree.result?.volume).toBeCloseTo((1200 - corner) * 3, 4);
     // The rounded corner's face is named after the arc (D0030), so a fillet or mate on it holds.
-    const refs = readNodeMap(dir, "projects/tag.cell/views/3d/3d.jsonl") as Record<string, unknown>;
+    const refs = readNodeMap(dir, "projects/tag/tag/views/3d/3d.jsonl") as Record<string, unknown>;
     expect(Object.keys(refs)).toContain(`ref-${padId}-side-a1`);
     const k = plate.sketch.constraints.find((c) => c.type === "radius")!;
     const bigger = await b.call("niulang.sketch.edit", { sketch: "plate", ops: [{ op: "set", constraint: k.id, value: 6 }] });
@@ -81,7 +81,7 @@ describe("sketch tools and text in the session (D0159–D0162)", () => {
     ] });
     expect(t.report.status).toBe("fully");
     expect(t.did?.[0]).toMatch(/wrote text t1: "Niulang", 8 mm Liberation Sans/);
-    const stored = readNodeMap(dir, "projects/tag.cell/views/3d/3d.jsonl").label as unknown as Sketch;
+    const stored = readNodeMap(dir, "projects/tag/tag/views/3d/3d.jsonl").label as unknown as Sketch;
     expect(stored.schemaVersion).toBe(6);
     expect(stored.texts).toEqual([expect.objectContaining({ id: "t1", text: "Niulang", size: 8, font: "Liberation Sans" })]);
     const area = profileOf(stored).area;

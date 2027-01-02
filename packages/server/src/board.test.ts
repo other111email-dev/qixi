@@ -53,7 +53,7 @@ describe("a design's board (D0071)", () => {
     expect(await changed).toEqual({ designId: "tiny" }); // the first change made it a cell: its own id (Q0084)
     expect(attached).toMatchObject({ from: "attached", files: ["rev-b.kicad_pcb"] });
     expect(await human.call("layout.file", {})).toMatchObject({ from: "attached" });
-    expect(existsSync(join(process.env.ZHINU_KB!, "projects", "tiny.cell", "views", "layout", "board", "rev-b.kicad_pcb") /* the cell's layout view (Qixi Q0008) */)).toBe(true);
+    expect(existsSync(join(process.env.ZHINU_KB!, "projects", "tiny", "tiny", "views", "layout", "board", "rev-b.kicad_pcb") /* the cell's layout view (Qixi Q0008) */)).toBe(true);
 
     await expect(human.call("layout.attach", { files: [{ name: "notes.txt", base64: Buffer.from("hello").toString("base64") }] })).rejects.toThrow(/None of these files is a board/);
     expect(await human.call("layout.file", {})).toMatchObject({ files: ["rev-b.kicad_pcb"] }); // a bad attach leaves the board alone

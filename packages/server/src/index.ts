@@ -13,8 +13,8 @@ import type { DesignRoots } from "./designs.ts";
 import { Session } from "./session.ts";
 import { listDesigns } from "./designs.ts";
 import { defaultKb, designDir, migrateLegacy, migrateToKb } from "./workspace.ts";
-import { cellNameOf, cellOfDesignDir } from "@zhinu/kb";
-import { migrateCellFiles, migrateChatIndexV4, migrateChatLayout, migrateKbV6, migrateKbV7, migrateKbV8, migrateKbV9, migrateKbV10, migrateKbV11, migrateKbV12, migrateKbV13, migrateKbV14, migrateKbV15, migrateKbV16, migrateKbV17, migrateKbV18, migrateKbV19, migrateKbV20, migrateKbV21, migrateKbV22, migrateRootLayout, migrateToProjects } from "@zhinu/kb-host";
+import { cellOfDesignDir } from "@zhinu/kb";
+import { migrateCellFiles, migrateChatIndexV4, migrateChatLayout, migrateKbV6, migrateKbV7, migrateKbV8, migrateKbV9, migrateKbV10, migrateKbV11, migrateKbV12, migrateKbV13, migrateKbV14, migrateKbV15, migrateKbV16, migrateKbV17, migrateKbV18, migrateKbV19, migrateKbV20, migrateKbV21, migrateRootLayout, migrateToProjects } from "@zhinu/kb-host";
 import { NewerKbError, refuseNewerKb, UnreadableKbError } from "@zhinu/kb-host/newer";
 import { installLayoutFootprintSource } from "./layout-store.ts";
 import { migrateLibraryFolders, migrationLine } from "./library-migrate.ts";
@@ -164,7 +164,7 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
     const folderOf = (id: string) => {
       const dir = designDir(workspace, id);
       const cell = dir ? cellOfDesignDir(relative(workspace, dir).split(sep).join("/")) : undefined;
-      return cell ? cellNameOf(cell) || undefined : undefined;
+      return cell ? cell.split("/").pop() || undefined : undefined;
     };
     const m = migrateChatIndexV4(workspace, { folderOf });
     if (!m.already) console.log(`Zhinü: chat index v4: ${m.note ?? `${m.entries} chat(s) now list the cells they touched (index kept in ${m.backup})`}`);
@@ -317,15 +317,6 @@ export function attachSession(http: Server, roots: DesignRoots, opts: HostOption
     if (m.left.length) console.warn(`Zhinü: knowledge base v21: left where they are: ${m.left.join(", ")}`);
   } catch (e) {
     console.error(`Zhinü: couldn't bring the knowledge base to v21: ${(e as Error).message}`);
-  }
-  // Qixi Q0577, Q0578, once (kbSchemaVersion 22): a cell's folder name ends in .cell. After v21.
-  try {
-    const m = migrateKbV22(workspace);
-    if (!m.already) console.log(`Zhinü: knowledge base v22: ${m.moved.length} cell folder(s) renamed to end in .cell, ${new Set(m.rewritten).size} file(s) written${m.record ? ` (${m.record})` : ""}`);
-    for (const n of m.notes) console.log(`Zhinü: knowledge base v22: ${n}`);
-    if (m.left.length) console.warn(`Zhinü: knowledge base v22: left where they are: ${m.left.join(", ")}`);
-  } catch (e) {
-    console.error(`Zhinü: couldn't bring the knowledge base to v22: ${(e as Error).message}`);
   }
   // Library folders to library format v2 (D0368), once per folder; designs migrate when opened.
   for (const m of migrateLibraryFolders(workspace)) if (m.written || m.error) console.log(`Zhinü: libraries: ${migrationLine(m)}`);

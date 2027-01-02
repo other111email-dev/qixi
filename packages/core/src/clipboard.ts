@@ -25,6 +25,8 @@ export interface Clip {
     footprint?: PartFootprint;
     /** Order numbers it has from another value, still to be checked. */
     orderFor?: Record<string, NumberFor>;
+    /** Its texts, when somebody put them where they are (D0584): offsets from the part. Without, the copy's are placed automatically. */
+    texts?: Record<string, { by: Point; h: "left" | "center" | "right"; v: "top" | "center" | "bottom"; angle: number }>;
   }[];
   wires: { a: Point; b: Point }[];
   buses: { a: Point; b: Point }[];
@@ -48,9 +50,10 @@ export function copyObjects(doc: SheetDoc, uuids: readonly string[], anchor: Poi
     const kicad = doc.kicad?.libSymbols[s.libId];
     if (!lib) continue;
     const orderFor = libraries?.orderFor?.[s.uuid], bound = libraries?.bindings[s.uuid], footprint = footprintOf(libraries, s.fields["Footprint"], bound), { by: _by, at: _at, ...binding } = bound ?? ({} as PartBinding);
+    const texts = s.fieldsAutoplaced ? undefined : Object.fromEntries(Object.entries(s.fieldStyles).filter(([, f]) => !f.style.hidden).map(([n, f]) => [n, { by: { x: f.at.x - s.at.x, y: f.at.y - s.at.y }, h: f.style.h, v: f.style.v, angle: f.style.angle }]));
     clip.symbols.push({
       lib, ...(kicad ? { kicad } : {}), at: s.at, rotation: s.rotation, mirror: s.mirror, unit: s.unit, fields: s.fields,
-      ...(bound ? { binding } : {}), ...(footprint ? { footprint } : {}), ...(orderFor ? { orderFor } : {}),
+      ...(bound ? { binding } : {}), ...(footprint ? { footprint } : {}), ...(orderFor ? { orderFor } : {}), ...(texts ? { texts } : {}),
     });
   }
   for (const w of doc.wires) if (w.uuid && ids.has(w.uuid)) clip.wires.push({ a: w.a, b: w.b });
@@ -75,7 +78,7 @@ export function pasteCommands(clip: Clip, sheet: string, at: Point): { type: str
   return [
     ...clip.symbols.map((s) => {
       const { Reference: _r, ...fields } = s.fields;
-      const own = { ...(s.binding ? { binding: s.binding } : {}), ...(s.footprint ? { footprint: s.footprint } : {}), ...(s.orderFor ? { orderFor: s.orderFor } : {}) };
+      const own = { ...(s.binding ? { binding: s.binding } : {}), ...(s.footprint ? { footprint: s.footprint } : {}), ...(s.orderFor ? { orderFor: s.orderFor } : {}), ...(s.texts ? { texts: s.texts } : {}) };
       return { type: s.binding ? "libraries.place" : "symbol.place", args: { ...own, sheet, libSymbol: s.lib, ...(s.kicad ? { kicad: s.kicad } : {}), at: mv(s.at), rotation: s.rotation, mirror: s.mirror, unit: s.unit, fields } };
     }),
     ...clip.wires.map((w) => ({ type: "wire.add", args: { sheet, a: mv(w.a), b: mv(w.b) } })),

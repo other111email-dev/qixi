@@ -11,15 +11,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { findMixed, listChats, moveMixed, type CellFilter } from "@zhinu/server/chat-folder";
-import { findItemDir, relKey } from "@zhinu/kb-host";
-import { cellDirOfPath, cellFolderOf, cellNameOf, CHAT_DIR, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, readCellReadme } from "@zhinu/kb";
+import { findItemDir } from "@zhinu/kb-host";
+import { CHAT_DIR, CHAT_LAYOUT_KB_VERSION, KB_CONFIG_PATH, readCellReadme } from "@zhinu/kb";
 import { chatUsage } from "./usage.ts";
 
 export { chatUsage };
 
-/** The knowledge base a folder is in (it or one above it), when it keeps every chat in chat/ (D0468). */
+/** The knowledge base a folder is in (it or one of the four folders above it), when it keeps every chat in chat/ (D0468). */
 function chatLayoutKb(d: string): string | undefined {
-  for (let k = d, i = 0; i < 40; k = dirname(k), i++) {
+  for (let k = d, i = 0; i < 5; k = dirname(k), i++) {
     try {
       const v = Number((JSON.parse(readFileSync(join(k, KB_CONFIG_PATH), "utf8")) as { kbSchemaVersion?: number }).kbSchemaVersion ?? 1);
       return v >= CHAT_LAYOUT_KB_VERSION ? k : undefined;
@@ -30,11 +30,9 @@ function chatLayoutKb(d: string): string | undefined {
   return undefined;
 }
 
-/** The name of the project's cell a folder is, or is in. */
-const cellOf = (kb: string, d: string): string | undefined => {
-  const cell = cellDirOfPath(relKey(kb, d));
-  return cell?.startsWith("projects/") ? cellNameOf(cell) : undefined;
-};
+/** The cell a folder is (projects/<p>/<cell>, or a folder in it: views/<view>/, or hardware/ or mechanical/ before v6), by its folder name. */
+const cellOf = (d: string): string | undefined =>
+  basename(dirname(d)) === "views" ? cellOf(dirname(dirname(d))) : ["hardware", "mechanical", "chat", "views"].includes(basename(d)) ? cellOf(dirname(d)) : basename(dirname(dirname(d))) === "projects" ? basename(d) : undefined;
 /** A cell folder: its README says `kind: cell` (Qixi Q0008), or a cell.json / item.json from before. */
 const isCellDir = (d: string) => existsSync(join(d, "cell.json")) || existsSync(join(d, "item.json")) || (existsSync(join(d, "README.md")) && !!readCellReadme(readFileSync(join(d, "README.md"), "utf8")));
 
@@ -42,7 +40,7 @@ const isCellDir = (d: string) => existsSync(join(d, "cell.json")) || existsSync(
 function chatPlace(p: string): { dir: string; cell?: CellFilter } {
   const d = resolve(p);
   const kb = chatLayoutKb(d);
-  if (kb) return { dir: join(kb, CHAT_DIR), cell: resolve(kb) === d || d === join(kb, CHAT_DIR) ? null : cellOf(kb, d) ?? null };
+  if (kb) return { dir: join(kb, CHAT_DIR), cell: resolve(kb) === d || d === join(kb, CHAT_DIR) ? null : cellOf(d) ?? null };
   return { dir: chatDir(d) };
 }
 
@@ -73,11 +71,11 @@ export async function runChat(args: string[], values: { item?: string; apply?: b
     const kb = resolve(a);
     const src = chatPlace(existsSync(join(kb, b)) ? join(kb, b) : b);
     const from = src.dir;
-    const item = findItemDir(kb, values.item) ?? join(kb, "projects", cellFolderOf(values.item));
+    const item = findItemDir(kb, values.item) ?? join(kb, "projects", values.item, values.item);
     if (!isCellDir(item)) throw new Error(`No cell ${values.item} in ${kb} (no cell README in a project's ${values.item}/ folder)`);
     const inChat = chatLayoutKb(kb) !== undefined;
     const to = inChat ? join(kb, CHAT_DIR) : join(item, "mechanical", "chat");
-    const cells = inChat ? { from: src.cell, to: cellNameOf(item) } : {};
+    const cells = inChat ? { from: src.cell, to: basename(item) } : {};
     const found = findMixed(from, undefined, cells.from);
     if (!found.length) {
       console.log(`No Niulang exchanges in ${from}.`);

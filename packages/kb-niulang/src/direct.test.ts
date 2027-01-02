@@ -30,7 +30,7 @@ const ben: Actor = { kind: "human", id: "Ben" };
 const agent: Actor = { kind: "agent", id: "chat-1", model: "qwen3-coder-30b", provider: "ollama (local)", onBehalfOf: "Ben" };
 const join_ = (url: string, a: Actor) => connectSession<Methods & NiulangSessionMethods>(url, a, WebSocket as never);
 const FIXTURE = fileURLToPath(new URL("../../../fixtures/niulang/ecc83-kb", import.meta.url));
-const MECH = "projects/ecc83-pp/ecc83-enclosure.cell/views/3d";
+const MECH = "projects/ecc83-pp/ecc83-enclosure/views/3d";
 const BASE = "body-ecc83-enclosure-base";
 const LID = "body-ecc83-enclosure-lid";
 const STANDOFF = Math.PI * 9 * 6;

@@ -45,13 +45,13 @@ it("only looked at, it is in nobody's knowledge base; with a breadboard Niulang 
   expect(await row("pico_button")).toBeUndefined();
   await write();
   // The cause: the schematic isn't in the knowledge base yet.
-  expect(readdirSync(join(dir, "projects/pico_button.cell/views/schematic"))).toEqual([]);
-  expect(existsSync(join(dir, "projects/pico_button.cell/README.md"))).toBe(true);
+  expect(readdirSync(join(dir, "projects/pico_button/pico_button/views/schematic"))).toEqual([]);
+  expect(existsSync(join(dir, "projects/pico_button/pico_button/README.md"))).toBe(true);
   expect(await row("pico_button")).toMatchObject({ cellKind: "board", noBody: true, views: ["breadboard", "schematic"] });
   await bothWays("fixture/pico_button", "pico_button");
   // Changed here, it has a schematic of its own: nothing else changes.
   await c.call("dispatch", { commands: [{ type: "sketch.create", args: { name: "note" } }], why: "test" });
-  await vi.waitFor(() => expect(readdirSync(join(dir, "projects/pico_button.cell/views/schematic")).length).toBeGreaterThan(0), 20_000);
+  await vi.waitFor(() => expect(readdirSync(join(dir, "projects/pico_button/pico_button/views/schematic")).length).toBeGreaterThan(0), 20_000);
   expect((await row("pico_button"))!.views).toEqual(expect.arrayContaining(["breadboard", "schematic"]));
   await bothWays("fixture/pico_button", "pico_button");
 });
@@ -64,7 +64,7 @@ it("after a git clone, which carries no empty folder: no views/schematic/, and w
   await expect(c.call("wiring.write", { wiring: { ...v.wiring, wires: v.wiring.wires.slice(1) } })).rejects.toThrow(/isn't the schematic's circuit/);
   expect(existsSync(join(dir, "projects/blink"))).toBe(false);
   await write();
-  const cell = join(dir, "projects/blink.cell");
+  const cell = join(dir, "projects/blink/blink");
   expect(readdirSync(join(cell, "views/schematic"))).toEqual([]);
   rmSync(join(cell, "views/schematic"), { recursive: true });
   await vi.waitFor(async () => expect(await row("blink")).toMatchObject({ cellKind: "board", noBody: true, views: ["breadboard", "schematic"] }), 10_000);

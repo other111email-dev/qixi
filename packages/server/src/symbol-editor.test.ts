@@ -276,7 +276,7 @@ it("review H fix 4: a part whose Design field names another cell with the same n
     const { designId: id } = await s.call("cell.create", { name: "twin" });
     const { designId: other } = await s.call("cell.create", { name: "twin two" });
     // Two cells of one name are made by hand or by a pull now (Q0101).
-    const readme = join(process.env.ZHINU_KB!, "projects", `${other}.cell`, "README.md"), was = readFileSync(readme, "utf8");
+    const readme = join(process.env.ZHINU_KB!, "projects", other, other, "README.md"), was = readFileSync(readme, "utf8");
     writeFileSync(readme, was.replace(/^title: .*$/m, "title: twin"));
     expect(readFileSync(readme, "utf8")).not.toBe(was);
     expect(other).not.toBe(id);

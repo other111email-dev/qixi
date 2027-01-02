@@ -140,7 +140,7 @@ export function formerPathsOf(cell: Meta): string[] {
   const c = metaOf(cell);
   const v = c?.[FORMER_PATHS] ?? (c?.meta && typeof c.meta === "object" ? (c.meta as Record<string, unknown>)[FORMER_PATHS] : undefined);
   if (!Array.isArray(v)) return [];
-  const ok = (s: string) => (/^(projects|libraries)\/[^/\\\0]+\/[^/\\\0]+$/.test(s) || /^projects\/[^\\\0]*[^/\\\0]\.cell$/.test(s)) && !s.split("/").some((x) => x === "." || x === ".." || !x.trim());
+  const ok = (s: string) => /^(projects|libraries)\/[^/\\\0]+\/[^/\\\0]+$/.test(s) && !s.split("/").some((x) => x === "." || x === ".." || !x.trim());
   return [...new Set(v.filter((x): x is string => typeof x === "string").map((x) => x.trim().replace(/\/+$/, "")).filter(ok))];
 }
 

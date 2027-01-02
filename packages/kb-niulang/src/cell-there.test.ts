@@ -16,7 +16,7 @@ afterAll(async () => { mei?.close(); await k?.close(); }, 60_000);
 
 const refused = async (p: Promise<unknown>): Promise<{ message: string; there: CellThere }> => p.then(() => { throw new Error("it was made"); }, (e) => e as never);
 /** Every file of the bracket, with what is in it. */
-const tree = () => readdirSync(join(k.dir, "projects/one/bracket.cell"), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort().map((f) => [f, readFileSync(f, "base64")]);
+const tree = () => readdirSync(join(k.dir, "projects/one/bracket"), { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).sort().map((f) => [f, readFileSync(f, "base64")]);
 const cells = async () => (await k.b.call("kb.cells", {})).cells.map((c) => c.dir).sort();
 const pad = (item: string, title: string, more: object = {}) => ({ item, itemTitle: title, sketch: outline("base", box(20, 10)), length: 4, ...more }) as never;
 
@@ -24,7 +24,7 @@ it("a new part under a taken name is refused, and the part that is there isn't p
   await k.b.call("niulang.pad", pad("bracket", "Bracket", { newPart: true, project: "one" }));
   const before = await cells(), was = tree();
   const no = await refused(mei.call("niulang.pad", pad("bracket-2", "Bracket", { newPart: true, project: "one" })));
-  expect(no.there).toMatchObject({ cell: "bracket", title: "Bracket", dir: "projects/one/bracket.cell", why: "name", schematic: false });
+  expect(no.there).toMatchObject({ cell: "bracket", title: "Bracket", dir: "projects/one/bracket", why: "name", schematic: false });
   expect(no.message).toMatch(/already a cell "Bracket" in project "one": bracket\. Everybody works on the same one/);
   await refused(mei.call("niulang.feature.add", { item: "bracket", itemTitle: "Bracket", newPart: true, project: "one", feature: { feature: "pad", sketch: outline("b", box(5, 5)), length: 3 } } as never));
   expect(tree()).toEqual(was);
@@ -61,7 +61,7 @@ it("the same name in another project: made, with an id of its own, and it says w
   await k.b.call("niulang.pad", pad("lid", "Lid", { newPart: true, project: "box" }));
   expect(await mei.call("niulang.pad", pad("lid-2", "Lid", { newPart: true, project: "case" }))).toMatchObject({ also: { cell: "lid", home: "box" } });
   expect(await mei.call("niulang.assembly.create", { title: "Lid", project: "third", parts: [] } as never)).toMatchObject({ item: { id: "lid-3" }, also: { title: "Lid" } });
-  expect((await cells()).filter((d) => /lid/.test(d))).toEqual(["projects/box/lid.cell", "projects/case/lid-2.cell", "projects/third/lid-3.cell"]);
+  expect((await cells()).filter((d) => /lid/.test(d))).toEqual(["projects/box/lid", "projects/case/lid-2", "projects/third/lid-3"]);
 });
 
 const stl = (x: number) => Buffer.from(stlBinary(plateWithHole(x, 6, 4, 24))).toString("base64");
@@ -98,7 +98,7 @@ it("an id that a cell in another project has: the new part gets the next one", {
   await k.b.call("cell.create", { name: "Supply", project: "radio" }); // only a schematic: Niulang's form doesn't know it
   const made = await mei.call("niulang.pad", pad("supply", "Supply", { newPart: true, project: "boxy" }));
   expect(made).toMatchObject({ tree: { item: "supply-2" }, also: { cell: "supply", home: "radio" } });
-  expect(await cells()).toContain("projects/boxy/supply-2.cell");
+  expect(await cells()).toContain("projects/boxy/supply-2");
   const flat = await mei.call("niulang.feature.add", { item: "supply", itemTitle: "Supply", newPart: true, project: "third", feature: { feature: "pad", sketch: outline("b", box(5, 5)), length: 3 } } as never);
   expect(flat.item).toBe("supply-3");
 });

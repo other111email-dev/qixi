@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import {
   type Actor, cellInkText, chatInkFileName, type CopyChoice, type CopyDone, parseCellInk, SIM_META_FILE, simFileRisks,
 } from "@zhinu/core";
-import { cellFolderOf, cellKeyOf, cellNameOf, CELL_README, CHAT_DIR, CHAT_INK_DIR, cellReadmeText, readCellReadme } from "@zhinu/kb";
+import { CELL_README, CHAT_DIR, CHAT_INK_DIR, cellReadmeText, readCellReadme } from "@zhinu/kb";
 import { appendHistoryFile, cellIdAt, cellIdentity, cellIndex, invalidateCellIndex } from "@zhinu/kb-host";
 import { markCameIn } from "../came-in.ts";
 import { type ChatMeta, readExchanges, readIndex, shownIn, writeIndex } from "../chat-folder.ts";
@@ -98,7 +98,7 @@ export async function takeProject(host: TakeHost, un: Unpacked, p: Planned, aske
         const folder = free(`${s.cell.folder}-2`, taken), ids = new Set([...cellIndex(kb), ...cellIndex(un.kb)].map((c) => c.id));
         const id = free(`${s.cell.id}-2`, (n) => ids.has(n));
         cellId = id;
-        to = `${dirname(from)}/${cellFolderOf(folder)}`;
+        to = `projects/${p.folder}/${folder}`;
         await renameStaged(un.kb, from, to);
         from = to;
         const r = readCellReadme(readText(join(abs(), CELL_README)) ?? "");
@@ -110,8 +110,8 @@ export async function takeProject(host: TakeHost, un: Unpacked, p: Planned, aske
         await renameStaged(un.kb, from, to);
         from = to;
       }
-      used.add(sameName(cellNameOf(to)));
-      finalKey.set(s.item.key, { key: cellKeyOf(to) });
+      used.add(sameName(to.split("/").pop()!));
+      finalKey.set(s.item.key, { key: to.split("/").slice(1).join("/") });
       const held = hold(abs(), choice === "theirs" ? join(kb, s.here!) : undefined);
       if (held.length) notes.push(`${s.item.title}: ${held.join(", ")} runs only after you approve it (it has lines that reach outside the simulation)`);
     } else hold(abs(), choice === "theirs" ? join(kb, s.here!) : undefined);
@@ -153,7 +153,7 @@ export async function takeProject(host: TakeHost, un: Unpacked, p: Planned, aske
   const changed = jobs.find((j) => j.choice === "theirs" && lookOf(join(kb, j.s.here!)) !== j.s.look)?.s.item.title ?? (looseOld.some((f) => lookOf(join(kb, f)) !== project!.looks!.get(f)) ? project!.item.title : undefined);
   if (changed !== undefined) throw new Error(`Not taken in: ${changed} was changed here while Qixi was working on it. Nothing was changed. Look at the file again`);
   const now = cellIndex(kb), cells = jobs.filter((j) => j.s.item.kind === "cell" && j.choice !== "theirs");
-  const double = cells.find((j) => nameTaken(kb, cellNameOf(j.to)) || now.some((c) => c.id === j.id));
+  const double = cells.find((j) => nameTaken(kb, j.to.split("/").pop()!) || now.some((c) => c.id === j.id));
   if (double) throw new Error(`Not taken in: ${double.s.item.title} appeared here while Qixi was working. Nothing was changed. Look at the file again`);
 
   const reopen = host.putAway(replaced);
@@ -188,7 +188,7 @@ export async function takeProject(host: TakeHost, un: Unpacked, p: Planned, aske
 
 /** Only what the plan named, by the very places it showed the person; anything else and nothing is written. */
 function onlyWhatWasSaid(p: Planned, puts: readonly { to: string }[]): void {
-  const said = new Set(p.staged.flatMap((s) => [...(s.files ?? []), ...(s.cell || s.item.kind === "technology" ? [s.item.path] : []), ...(s.item.otherName ? [`${dirname(s.from)}/${cellFolderOf(s.item.otherName)}`] : [])]));
+  const said = new Set(p.staged.flatMap((s) => [...(s.files ?? []), ...(s.cell || s.item.kind === "technology" ? [s.item.path] : []), ...(s.item.otherName ? [`projects/${p.folder}/${s.item.otherName}`] : [])]));
   const other = puts.find((x) => !said.has(x.to));
   if (other) throw new Error(`Not taken in: it would write ${other.to}, which wasn't shown to you. Nothing was changed. Look at the file again`);
 }
@@ -238,8 +238,8 @@ function takeChats(kb: string, from: string, p: Planned, finalKey: Map<string, {
   }) : []);
   for (const n of readdirSync(inkDir).filter((x) => x.endsWith(".json"))) {
     const f = parseCellInk(readFileSync(join(inkDir, n), "utf8"));
-    const s = f && p.staged.find((x) => x.item.kind === "cell" && x.cell && f.item === cellKeyOf(x.from));
-    const cell = s && (finalKey.get(s.item.key)?.key ?? (s.here ? cellKeyOf(s.here) : undefined));
+    const s = f && p.staged.find((x) => x.item.kind === "cell" && x.cell && f.item === x.from.split("/").slice(1).join("/"));
+    const cell = s && (finalKey.get(s.item.key)?.key ?? (s.here ? s.here.split("/").slice(1).join("/") : undefined));
     if (!f || !cell) continue;
     if (mine.has(`${cell}|${f.space}`)) {
       kept++;

@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync,
 import { basename, dirname, join, posix } from "node:path";
 import { oneMesh, type AssemblyView, type CableSpec, checkTree, driveStep, endWorld, type Engine, fastOverlap, IDENTITY, infoKey, type LengthNeed, type LengthProposalRecord, makeDriver, type Mate, MeshBvh, parseLength, parseStockLengths, proposeCableLength, Route, ROUTE_LIMITS, type RouteDraft, type RouteDriveStep, type RouteGeometry, routeDriveReport, routeGeometry, routeLineId, routeText, runsOf, type Methods, type Mesh, type Transform, tubeMesh, DEFAULT_LEAD_FACTOR } from "@niulang/core";
 import { type Actor, ASSEMBLY_VIEW_FILE, ASSEMBLY_VIEW_SCHEMA_VERSION, blockFields, CABLE_FIELDS, computeNetlist, isCableDesign, loadProject, systemBlocks } from "@zhinu/core";
-import { cellNameOf, type Writer } from "@zhinu/kb";
+import type { Writer } from "@zhinu/kb";
 import { type CellEntry, cellIndex, cellIndexOnce, findCellByRef, readCellDesignFiles, uniqueCellId } from "@zhinu/kb-host";
 import { findDesigns, loadDesignAt } from "@zhinu/kb-zhinu";
 // The subpath, not the package: the read worker loads routes.ts, and the package index is the whole server, its chat
@@ -85,7 +85,7 @@ export function cablePartsOf(root: string, cableDir: string): CablePart[] {
       const item = b.item.replace(/\/+$/, "").replace(/\/views\/schematic$/, "");
       if (item !== want) continue;
       const cell = d.replace(/\/views\/schematic$/, "");
-      out.push({ system: cell, systemTitle: project.name || cellNameOf(cell) || cell, designDir: d, ref: b.ref, uuid: b.uuid, fields: fields.get(b.uuid) ?? {} });
+      out.push({ system: cell, systemTitle: project.name || cell.split("/").pop() || cell, designDir: d, ref: b.ref, uuid: b.uuid, fields: fields.get(b.uuid) ?? {} });
     }
   }
   return out;

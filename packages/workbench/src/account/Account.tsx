@@ -2,6 +2,7 @@
  * "Your account" (Qixi Q0300, docs/mockups/account-page-batch-58.html), a window in both apps: what is a person's own, in one place.
  * It decides nothing: each part asks the server what the older places asked, and shows only what this Qixi has.
  */
+import { t } from "@zhinu/core/words";
 import { type AccessMe, type AiChoice, type AiMine, type AiProgram, type KbMine, kbPrefix, ownAccess, type OwnDevice, type Prefs, type ProjectInfo, DELETE_ACCOUNT_PATH, LEAVE_DAYS, SERVICE_NAME, TALK_WINDOWS } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { followAi } from "../chat/follow-ai.ts";
@@ -236,7 +237,7 @@ function YourAis({ client, openSettings }: { client: SettingsClient; openSetting
           ) : <b>{own.model}</b>}
         </label>
         <p className="muted">
-          For your chats only. The key is {own.kept ? `kept ${where} until you remove it` : `forgotten when ${where === "on this computer" ? "Qixi ends" : "you sign out"}`}.
+          For your chats only. The key is {own.kept ? `kept ${where} until you remove it` : `forgotten when ${where === t("on this computer") ? "Qixi ends" : "you sign out"}`}.
           {can.kind === "gemini" && <> Removing it here doesn't end it at Google: <Out to={KEYS_PAGE}>Google's page for keys</Out></>}
         </p>
         <div className="chat-actions">

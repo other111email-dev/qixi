@@ -12,6 +12,7 @@
 import { type CSSProperties, type PointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { GENERAL_ROOM, TASKS_ROOM } from "@zhinu/core";
+import { said as inWords, t } from "@zhinu/core/words";
 import { ACCOUNT_TITLE, ACCOUNT_WINDOW, openAccount } from "../account/account-open.ts";
 import { CHAT_PANEL, chatBar } from "../chat/chat-bar.ts";
 import { NEW_THREAD } from "../chat/rooms/use-rooms.ts";
@@ -26,6 +27,7 @@ import { openAddAi } from "../add-ai/open.ts";
 import { rowsShown, useRowsVersion } from "./PhoneRows.tsx";
 import { useTalkNews } from "./talk-news.ts";
 import { LostLine } from "./LostLine.tsx";
+import { LANGUAGE_CHOICES, useLanguageChoice } from "./language.tsx";
 import { PanelInkTarget } from "../ink/PanelInkTarget.tsx";
 import { useClearOver } from "./clear-talk.ts";
 import { talkKept, useTalkLine, useTalkScrolls } from "./talk-height.ts";
@@ -187,7 +189,7 @@ export function PhoneFoot(p: ShellBarProps) {
     el.addEventListener("click", run);
     return () => el.removeEventListener("click", run);
   }, []);
-  const toolWords = picked ?? tool ?? "Tools";
+  const toolWords = inWords(picked ?? tool ?? "Tools");
   return (
     <>
       <div className={`phone-files${side.files ? "" : " shut"}`} hidden={!side.files} role="region" aria-label="Workspace and files">
@@ -203,7 +205,7 @@ export function PhoneFoot(p: ShellBarProps) {
       {two && !side.menu && !p.draw.on && <Divider room={side.room} cut={side.cut} />}
       <div ref={foot} className="phone-foot" data-typing={typing || undefined} data-tucked={side.tucked || undefined} data-menu={side.menu} data-tasks={tasks || undefined}
         // Drawing, or with a tool in hand, a touch beside the bubbles is for the drawing.
-        data-busy={p.draw.on || !!picked || (!!tool && tool !== "Select") || rows.some((r) => r.p.held) || undefined} style={side.talk === undefined ? undefined : { "--talk": `calc((100dvh - var(--phone-keys, 0px)) * ${side.talk / 100})` } as CSSProperties}
+        data-busy={p.draw.on || !!picked || (!!tool && tool !== t("Select")) || rows.some((r) => r.p.held) || undefined} style={side.talk === undefined ? undefined : { "--talk": `calc((100dvh - var(--phone-keys, 0px)) * ${side.talk / 100})` } as CSSProperties}
         onFocus={(e) => touchOnly() && e.target.matches(".chat-input textarea") && setTyping(true)}
         // A moment later: the button that took the focus is still where it was when the finger comes up.
         onBlur={() => setTimeout(() => setTyping(!!foot.current?.contains(document.activeElement) && !!document.activeElement?.matches(".chat-input textarea") && touchOnly()), 200)}>
@@ -221,7 +223,7 @@ export function PhoneFoot(p: ShellBarProps) {
               <span aria-hidden>☰</span>
               {asks > 0 && <sup className="badge">{asks}</sup>}
             </button>
-            {rows.length > 0 && <button type="button" className={`chip phone-tool${side.menu === "tools" || picked || (tool && tool !== "Select") ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "tools"} aria-label={`Tools: ${toolWords}`} onClick={menu("tools")}><span className="phone-name">{toolWords}</span><span className="caret" aria-hidden>▾</span></button>}
+            {rows.length > 0 && <button type="button" className={`chip phone-tool${side.menu === "tools" || picked || (tool && tool !== t("Select")) ? " on" : ""}`} aria-haspopup="true" aria-expanded={side.menu === "tools"} aria-label={`Tools: ${toolWords}`} onClick={menu("tools")}><span className="phone-name">{toolWords}</span><span className="caret" aria-hidden>▾</span></button>}
             {undo && <button type="button" className="chip phone-undo" onClick={undo}>Undo</button>}
           </>}
           <div className="phone-ink" ref={inkPlace} hidden={!p.draw.on} />
@@ -364,7 +366,7 @@ function WhichChat({ news }: { news: boolean }) {
 }
 
 function WindowsMenu({ bar: p, close, news }: { bar: ShellBarProps; close(): void; news: boolean }) {
-  const dock = usePhoneDock(), { seen, used } = usePhoneSide(), full = useFullScreen(), [said, setSaid] = useState<string>();
+  const dock = usePhoneDock(), { seen, used } = usePhoneSide(), full = useFullScreen(), [lang, setLang] = useLanguageChoice(), [said, setSaid] = useState<string>();
   /** Of two seen, the one in use too. */
   const mark = (is: (id: string) => boolean) => ({ on: seen.some(is), used: seen.length > 1 && !!used && is(used) }), one = (id: string) => mark((x) => x === id);
   const then = (f: () => void) => () => (close(), f());
@@ -395,6 +397,11 @@ function WindowsMenu({ bar: p, close, news }: { bar: ShellBarProps; close(): voi
         </div>
         {(fullScreen.can() || full) && chip(full ? "Leave full screen" : "Full screen", ask(fullScreen.toggle))}
       </div>
+      <div className="phone-row">
+        <div className="chip-group" role="group" aria-label="Language">
+          {LANGUAGE_CHOICES.map(([v, l]) => chip(l, () => setLang(v), { on: lang === v, aria: `Language: ${l}`, key: v }))}
+        </div>
+      </div>
       {p.settings && <div className="phone-row">
         {chip("Settings", then(() => (s ? dock.show(s.id) : (phoneSide.room() < 2 && phoneSide.set({ chat: false, files: false }), p.settings!.toggle()))), { ...one("settings"), ...(p.settings!.pending ? { badge: <sup className="badge" aria-label={`${p.settings!.pending} requests waiting`}>{p.settings!.pending}</sup> } : {}) })}
         {chip(ACCOUNT_TITLE, then(() => (phoneSide.room() < 2 && phoneSide.set({ chat: false, files: false }), openAccount())), one(ACCOUNT_WINDOW))}
@@ -402,7 +409,7 @@ function WindowsMenu({ bar: p, close, news }: { bar: ShellBarProps; close(): voi
       {said && <p role="status">{said}</p>}
       {p.conn.mode !== "live" && <p role="status">{p.conn.label}. {p.conn.title}</p>}
       {p.afterConn}
-      {(p.status || p.phoneNote) && <p className="muted">{[p.phoneNote, p.status].filter(Boolean).join(" · ")}</p>}
+      {(p.status || p.phoneNote) && <p className="muted">{[p.phoneNote, p.status && inWords(p.status)].filter(Boolean).join(" · ")}</p>}
       {p.toolsMore}
     </>
   );

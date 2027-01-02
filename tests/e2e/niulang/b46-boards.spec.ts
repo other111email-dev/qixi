@@ -44,7 +44,7 @@ async function open(page: Page, fixture: string, fill?: (c: Awaited<ReturnType<t
   const id = (await main.call("cells.list", {})).find((d) => d.id.endsWith(fixture))!.id, c = await join_("Ben", id);
   await fill?.(c);
   // Niulang lists cells by their README, which a new cell has none of yet.
-  if (fill) writeFileSync(join(dir, "kb/projects", `${fixture}.cell`, "README.md"), `---\nid: ${fixture}\nkind: cell\nschemaVersion: 3\ntitle: ${fixture}\n---\n\n# ${fixture}\n`);
+  if (fill) writeFileSync(join(dir, "kb/projects", fixture, fixture, "README.md"), `---\nid: ${fixture}\nkind: cell\nschemaVersion: 3\ntitle: ${fixture}\n---\n\n# ${fixture}\n`);
   // An edit gives the test design a folder in the knowledge base.
   await c.call("dispatch", { commands: [{ type: "sketch.create", args: { name: "test" } }], why: "test" });
   const row = async () => ((await (main as unknown as { call(m: string, p: unknown): Promise<unknown> }).call("niulang.items.list", {})) as { id: string; views?: string[] }[]).find((i) => i.id.replace(/_/g, "-").includes(fixture.replace(/_/g, "-")));

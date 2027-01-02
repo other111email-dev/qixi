@@ -4,9 +4,8 @@ import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
   BUYING_FILE, parseCellInk, PROJECT_COPY_EXT, PROJECT_COPY_FORMAT, PROJECT_COPY_LIMITS, PROJECT_COPY_MANIFEST, PROJECT_COPY_SCHEMA_VERSION, type ProjectCopyManifest, SCHEMA_VERSION,
-  publicLibrary,
 } from "@zhinu/core";
-import { bareCellPath, cellKeyOf, CELL_PRODUCTION_DIR, CHAT_DIR, type ChatCellRef, CHAT_INK_DIR, KB_CONFIG_PATH, libraryCellFolder, readKbConfig, TECHNOLOGIES_DIR } from "@zhinu/kb";
+import { CELL_PRODUCTION_DIR, CHAT_DIR, type ChatCellRef, CHAT_INK_DIR, KB_CONFIG_PATH, libraryCellFolder, readKbConfig, TECHNOLOGIES_DIR } from "@zhinu/kb";
 import { type CellEntry, cellIndex, findCellByRef, listProjects } from "@zhinu/kb-host";
 import { readExchanges, readIndex, shownIn } from "../chat-folder.ts";
 import { isOf, type Named } from "../access/store.ts";
@@ -14,6 +13,7 @@ import { ArchiveWriter, doubled, nameProblem, sameName, sha256 } from "./archive
 import { tooMuchText, type Walked, walk } from "./files.ts";
 import { withoutOwn, withoutPlaces } from "./places.ts";
 import { collectLinks, noLinks } from "./links.ts";
+import { SHARED_LIBRARY } from "../shared-library/plan.ts";
 import { keptFolder, keptVersions } from "../shared-library/versions.ts";
 
 /** What is never in a file, whatever is in the project's folder. */
@@ -64,13 +64,14 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
   const roots = [top];
   const seen: Walked[] = [await walk(kb, top)];
   const links = noLinks();
-  await collectLinks(kb, seen[0]!.files, links);
 
   // Library parts, and the parts those use, until nothing new is named.
   const parts = new Map<string, CellEntry>(), others = new Map<string, CellEntry>(), technologies = new Set<string>();
   /** Files that go along under another path than they have here. */
   const from = new Map<string, string>();
-  const libraryCells = new Map(index.filter((c) => c.top === "libraries").map((c) => [sameName(bareCellPath(c.dir)), c]));
+  const dirs = new Set(index.map((c) => c.dir));
+  await collectLinks(kb, seen[0]!.files, links, dirs);
+  const libraryCells = new Map(index.filter((c) => c.top === "libraries").map((c) => [sameName(c.dir), c]));
   for (let again = true; again; ) {
     again = false;
     const named = [...[...links.ids, ...links.paths].map((ref) => findCellByRef(kb, ref, index)), ...[...links.bound.values()].map((b) => libraryCells.get(sameName(`libraries/${b.library}/${libraryCellFolder(b.cell)}`)))];
@@ -82,7 +83,7 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
       }
       parts.set(c.dir, c);
       // A shared part goes along in the version this project was made with (Q0573), in the part's usual place.
-      const used = links.versions.get(`${c.home}/${c.folder}`), version = publicLibrary(c.home) && used ? Math.max(...used) : undefined;
+      const used = links.versions.get(`${c.home}/${c.folder}`), version = c.home === SHARED_LIBRARY && used ? Math.max(...used) : undefined;
       const kept = version !== undefined && keptVersions(kb, c.folder).includes(version) ? `${keptFolder(c.folder, version)}/${c.folder}` : undefined;
       if (used && used.size > 1) leftOut.push(`${c.title} in version ${[...used].filter((v) => v !== version).sort((a, b) => a - b).join(", ")}: a file holds one version of a part, here ${version}`);
       const w = await walk(kb, kept ?? c.dir);
@@ -118,7 +119,7 @@ export async function packProject(ask: PackAsk): Promise<Packed> {
   const ink = (await walk(kb, CHAT_INK_DIR)).files.filter((f) => {
     if (!f.path.endsWith(".json")) return false;
     const item = parseCellInk(readFileSync(join(kb, f.path), "utf8"))?.item;
-    return typeof item === "string" && mine.some((c) => item === cellKeyOf(c.dir));
+    return typeof item === "string" && mine.some((c) => item === `${project.folder}/${c.folder}`);
   });
   let chatIndex: string | undefined;
   if (ask.chats) {

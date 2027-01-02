@@ -19,15 +19,15 @@
  *   pick the member, move the mouse to turn the entry (the size's signs
  *   follow the cursor), click to put the label there and go on drawing the wire.
  */
-import { actionEdits, labelsForNewWires, dragPreview, clipPoints, dropStub, movingPoints, placingPoints, copyObjects, clipSize, pasteCommands, type Clip, busAt, busMembersOf, isBusName, nearestOnSegment, BUS_ENTRY_SIZE, inside as boxInside, libSymbolBox, paperBox, actionFor, comboOf, type EditAction, type Keymap, type LibSymbol, type NetlistResult, type Point, type Project, pinPoints, reorient, type OrientOp, type Rotation, type SessionClient, type SheetDoc } from "@zhinu/core";
+import { actionEdits, labelTrack, type LabelTrack, onItsTrack, onTrack, labelsForNewWires, dragPreview, clipPoints, dropStub, movingPoints, placingPoints, copyObjects, clipSize, pasteCommands, type Clip, busAt, busMembersOf, isBusName, nearestOnSegment, BUS_ENTRY_SIZE, inside as boxInside, libSymbolBox, paperBox, actionFor, comboOf, type EditAction, type Keymap, type LibSymbol, type NetlistResult, type Point, type Project, pinPoints, reorient, type OrientOp, type Rotation, type SessionClient, type SheetDoc } from "@zhinu/core";
 import { libSymbolPrims, type Prim, type Scene, type Theme } from "@zhinu/render";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { drawScene, type View } from "./draw.ts";
+import { drawScene, fieldKey, textBoxes, type View } from "./draw.ts";
 import type { LiveLayer, ViewerTool } from "./Viewer.tsx";
 import { can } from "./role.ts";
 import { undoRedo } from "./undo-note.ts";
 import { parsePinKey } from "./pin-marks.ts";
-import { GRID, magnet, snap } from "./magnet.ts";
+import { GRID, magnet, snap, snapText, TEXT_GRID } from "./magnet.ts";
 
 export { GRID, magnet, snap };
 
@@ -45,7 +45,7 @@ const round4 = (v: number) => Math.round(v * 1e4) / 1e4; // KiCad files use 1e-4
 const same = (a: Point, b: Point) => Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6;
 const add = (a: Point, b: Point) => ({ x: round4(a.x + b.x), y: round4(a.y + b.y) });
 /** A drop shown before the server's answer (e15, D0487), for the page object it was made on. */
-type Pending = { ids: string[]; delta: Point; keepWires: boolean; stubs: [Point, Point][]; doc: SheetDoc | undefined };
+type Pending = { field?: { name: string; at: Point }; ids: string[]; delta: Point; keepWires: boolean; stubs: [Point, Point][]; doc: SheetDoc | undefined };
 /** Under a browser test driver (Playwright): the live layer writes what it drew on the canvas. */
 const TESTING = typeof navigator !== "undefined" && navigator.webdriver === true;
 
@@ -58,7 +58,9 @@ export type NameRequest = { kind: "sheet"; at: Point; size: Point } | { kind: "s
 export type Mode =
   | { kind: "select" }
   /** Dragging (mouse held) or moving with M (follows the cursor until a click): everything selected. */
-  | { kind: "move"; ids: string[]; grab: Point; delta: Point; held: boolean; keepWires: boolean; toggle?: { id: string; kind: string }; /** Where the parts and labels were when picked up (D0524). */ from: Record<string, Point> }
+  | { kind: "move"; ids: string[]; grab: Point; delta: Point; held: boolean; keepWires: boolean; toggle?: { id: string; kind: string }; /** A label alone: the wires it slides along (D0584); no lines: it stays. */ track?: LabelTrack; stuck?: boolean; /** Where the parts and labels were when picked up (D0524). */ from: Record<string, Point> }
+  /** One text of a part, dragged on its own (D0584): `grab` is where it was pressed, `delta` how far its anchor goes. */
+  | { kind: "field"; id: string; name: string; grab: Point; delta: Point }
   /** Placing copied things (paste / duplicate): they follow the cursor until a click. */
   | { kind: "paste"; clip: Clip; cursor?: Point }
   /** Q: click pins to toggle no-connect flags. */
@@ -113,6 +115,9 @@ function isTerminal(doc: SheetDoc, p: Point, bus = false): boolean {
     doc.labels.some((l) => same(l.at, p))
   );
 }
+
+/** The point of a box nearest to `p`. */
+const within = (p: Point, b: { min: Point; max: Point }): Point => ({ x: Math.min(Math.max(p.x, b.min.x), b.max.x), y: Math.min(Math.max(p.y, b.min.y), b.max.y) });
 
 /**
  * An unconnected pin end or wire end at p, where pressing starts a wire
@@ -206,6 +211,8 @@ interface Options {
   redraw?(): void;
   /** Explode or collapse the sub-sheet box at `at` (sheet mm) or the selected one (D0187). */
   explodeSheet?(at?: Point): void;
+  /** Light the net under the pointer, or start clicking nets (D0586). */
+  highlightNet?(): void;
   /** The window is view only (batch 28 e3, D0488). */
   viewOnly?: boolean;
   /** Other people are on this cell (D0524): a drop says where its parts were picked up. */
@@ -284,18 +291,46 @@ export function useEditor(o: Options) {
     return { back, mixed: backs.some((b) => !same(b, back)) };
   };
 
+  /** Where a part's text is now, as the page has it. */
+  const textAt = (id: string, name: string): Point | undefined => doc?.symbols.find((s) => s.uuid === id)?.fieldStyles[name]?.at;
+  const finishField = async (m: Extract<Mode, { kind: "field" }>) => {
+    setMode({ kind: "select" });
+    const was = textAt(m.id, m.name);
+    if (!was || same(m.delta, { x: 0, y: 0 })) return;
+    const at = add(was, m.delta);
+    if (offPage(pointBox(at))) return;
+    const mine: Pending = { ids: [m.id], delta: { x: 0, y: 0 }, keepWires: false, stubs: [], doc, field: { name: m.name, at } };
+    pendingRef.current = mine;
+    setPending(mine);
+    if (await dispatch([{ type: "symbol.moveField", args: { uuid: m.id, name: m.name, at, partAt: doc!.symbols.find((s) => s.uuid === m.id)!.at } }])) return;
+    if (pendingRef.current === mine) pendingRef.current = undefined;
+    setPending((p) => (p === mine ? undefined : p));
+  };
+  /** A drag with the wires following; a label by itself slides along its wire instead, so it never leaves its net (D0584). */
+  const dragOf = (ids: string[]): { keepWires: boolean; track?: LabelTrack } => {
+    const track = doc && ids.length === 1 ? labelTrack(doc, ids[0]!) : undefined;
+    return track ? { keepWires: false, track } : { keepWires: true };
+  };
+
   const finishMove = async (m: Extract<Mode, { kind: "move" }>) => {
     setMode({ kind: "select" });
     if (same(m.delta, { x: 0, y: 0 })) {
       // A Ctrl+click on a part (pressed, not moved): toggles it in the selection, as before D0457.
       if (m.toggle) o.toggle?.(m.toggle);
+      if (m.stuck) o.notify("This label names its net right here, where it sits on a pin or joins two wires. Ctrl+drag takes it off.");
       return;
     }
     // A connection point landing straight on a bare pin end: the drop goes one stub further, with a wire (D0359).
     const { back, mixed } = movedMeanwhile(m);
     let delta = add(m.delta, back);
+    // A label on its wire: the page may have changed while it was held, so the spot is checked on the wires as they are now.
+    const from = m.track && m.from[m.ids[0]!];
+    if (from && doc) {
+      const now = labelTrack(doc, m.ids[0]!), to = add(from, m.delta);
+      if (!now || !onItsTrack(now, to)) return o.notify("The wire this label was on has changed meanwhile, so the label stays where it is.");
+    }
     const stubs: { type: string; args: Record<string, unknown> }[] = [];
-    if (doc && o.scene && !mixed) {
+    if (doc && o.scene && !mixed && !m.track) {
       const ids = new Set(m.ids);
       const s = dropStub(doc, movingPoints(doc, ids, delta, m.keepWires), { except: ids });
       if (s) {
@@ -406,8 +441,18 @@ export function useEditor(o: Options) {
                 const b = o.boxOf(id);
                 return !!b && p.x >= b.min.x - near && p.x <= b.max.x + near && p.y >= b.min.y - near && p.y <= b.max.y + near;
               });
+              // A text of the part that was tapped: the text alone.
+              if (hit?.field && held.length === 1 && held[0] === hit.id) return setMode({ kind: "field", id: hit.id, name: hit.field, grab: p, delta: { x: 0, y: 0 } }), true;
               if (!on) return false;
-              setMode({ kind: "move", from: pickedUp(held), ids: held, grab: p, delta: { x: 0, y: 0 }, held: true, keepWires: true });
+              setMode({ kind: "move", from: pickedUp(held), ids: held, grab: p, delta: { x: 0, y: 0 }, held: true, ...dragOf(held) });
+              return true;
+            }
+            // On a part's text: the text alone (D0584), unless the part is part of a bigger selection, which moves whole.
+            const end = doc && hit?.field ? magnet(doc, p, o.pxPerMm) : undefined;
+            const onEnd = !!end && Math.hypot(end.x - p.x, end.y - p.y) < 0.6 && danglingEnd(doc!, end);
+            if (hit?.field && !onEnd && !(o.selection.length > 1 && o.selection.some((x) => x.id === hit.id))) {
+              if (!o.selection.some((x) => x.id === hit.id)) o.select({ id: hit.id, kind: hit.kind });
+              setMode({ kind: "field", id: hit.id, name: hit.field, grab: p, delta: { x: 0, y: 0 } });
               return true;
             }
             // On an unconnected pin or wire end: start a wire there (KiCad's auto-start); drag and release to draw it in one go.
@@ -418,12 +463,30 @@ export function useEditor(o: Options) {
             }
             if (!hit || !movable(hit.kind)) return false;
             const inSel = o.selection.some((x) => x.id === hit.id);
-            if (!inSel) o.select(hit);
+            if (!inSel) o.select({ id: hit.id, kind: hit.kind });
             const ids = inSel ? o.selection.filter((x) => movable(x.kind)).map((x) => x.id) : [hit.id];
             // KiCad's default (eeschema_settings.cpp input.drag_is_move = false): a mouse drag keeps wires attached.
-            setMode({ kind: "move", from: pickedUp(ids), ids, grab: p, delta: { x: 0, y: 0 }, held: true, keepWires: true });
+            setMode({ kind: "move", from: pickedUp(ids), ids, grab: p, delta: { x: 0, y: 0 }, held: true, ...dragOf(ids) });
             return true;
           },
+        };
+      case "field":
+        return {
+          cursor: "move",
+          move: (p) => {
+            const m = modeRef.current;
+            if (m.kind !== "field") return;
+            const was = textAt(m.id, m.name), by = { x: p.x - m.grab.x, y: p.y - m.grab.y };
+            if (!was) return;
+            // Nothing moves until the pointer clearly has, or a click would pull a text onto the grid.
+            const still = same(m.delta, { x: 0, y: 0 }) && Math.hypot(by.x, by.y) < Math.max(TEXT_GRID / 2, 4 / o.pxPerMm);
+            const to = snapText(add(was, by)), delta = still ? m.delta : { x: round4(to.x - was.x), y: round4(to.y - was.y) };
+            if (same(delta, m.delta)) return;
+            modeRef.current = { ...m, delta };
+            if (o.redraw) o.redraw();
+            else setModeState(modeRef.current);
+          },
+          up: () => void finishField(mode),
         };
       case "move":
         return {
@@ -432,9 +495,13 @@ export function useEditor(o: Options) {
           move: (p) => {
             const m = modeRef.current;
             if (m.kind !== "move") return;
-            const delta = snap({ x: p.x - m.grab.x, y: p.y - m.grab.y });
-            if (same(delta, m.delta)) return;
-            modeRef.current = { ...m, delta };
+            const from = m.track && m.from[m.ids[0]!];
+            const by = { x: p.x - m.grab.x, y: p.y - m.grab.y };
+            const to = from && onTrack(m.track!, from, add(from, by), GRID);
+            const delta = to ? { x: round4(to.x - from.x), y: round4(to.y - from.y) } : snap(by);
+            const stuck = !!m.track && !m.track.lines.length && !same(snap(by), { x: 0, y: 0 });
+            if (same(delta, m.delta) && stuck === !!m.stuck) return;
+            modeRef.current = { ...m, delta, stuck };
             if (o.redraw) o.redraw();
             else setModeState(modeRef.current);
           },
@@ -597,7 +664,7 @@ export function useEditor(o: Options) {
   /** A held move or wire ended by a second finger or by the browser: back as it was, nothing sent. */
   const letGo = () => {
     const m = modeRef.current;
-    if ((m.kind === "move" || m.kind === "wire") && m.held) setMode({ kind: "select" });
+    if (m.kind === "field" || ((m.kind === "move" || m.kind === "wire") && m.held)) setMode({ kind: "select" });
   };
   const latestBuild = useRef(buildTool);
   latestBuild.current = buildTool;
@@ -638,6 +705,40 @@ export function useEditor(o: Options) {
     // The render that brings the server's answer still has `pending` (the effect clears it after): not drawn then,
     // or the moved page would be shifted again.
     const shown = pending && pending.doc === doc ? pending : undefined;
+    const text = mode.kind === "field" ? { id: mode.id, name: mode.name } : shown?.field && mode.kind !== "move" ? { id: shown.ids[0]!, name: shown.field.name } : undefined;
+    if (text && o.scene && doc) {
+      // One text of a part: where the pointer has it, with a thin line to its part so one sees whose it is.
+      const scene = o.scene, was = textAt(text.id, text.name), dragged = mode.kind === "field";
+      const prim = scene.prims.find((p) => p.ref?.id === text.id && p.ref.field === text.name && !p.inner);
+      if (!was || prim?.t !== "text") return undefined;
+      const body = o.boxOf(text.id);
+      return {
+        hidden: new Set([fieldKey(text.id, text.name)]),
+        settled: !dragged,
+        draw(ctx, v) {
+          const m = modeRef.current;
+          const d = dragged ? (m.kind === "field" ? m.delta : { x: 0, y: 0 }) : { x: shown!.field!.at.x - was.x, y: shown!.field!.at.y - was.y };
+          const at = { x: prim.at.x + d.x, y: prim.at.y + d.y };
+          const words = textBoxes({ ...scene, prims: [{ ...prim, at }] })[0]?.box;
+          if (dragged && body && words) {
+            // From the edge of the words to the nearest edge of the part, so the line doesn't strike them through.
+            const mid = { x: (words.min.x + words.max.x) / 2, y: (words.min.y + words.max.y) / 2 };
+            const to = within(mid, body), from = within(to, words);
+            ctx.save();
+            ctx.strokeStyle = o.ghostColor;
+            ctx.lineWidth = 1;
+            ctx.globalAlpha = 0.7;
+            ctx.beginPath();
+            ctx.moveTo(from.x * v.scale + v.ox, from.y * v.scale + v.oy);
+            ctx.lineTo(to.x * v.scale + v.ox, to.y * v.scale + v.oy);
+            ctx.stroke();
+            ctx.restore();
+          }
+          drawScene(ctx, { ...scene, prims: [{ ...prim, at, ref: { kind: "symbol", id: "drag" } }] }, v, o.theme, dragged ? { ids: new Set(["drag"]), color: o.ghostColor } : undefined);
+          if (TESTING) ctx.canvas.dataset.dragText = JSON.stringify({ name: text.name, at: add(was, d) });
+        },
+      };
+    }
     const what = mode.kind === "move" ? mode : shown;
     if (!what || !o.scene || !doc) return undefined;
     const scene = o.scene;
@@ -881,7 +982,7 @@ export function useEditor(o: Options) {
       const items = targets();
       const ids = items.filter((x) => movable(x.kind)).map((x) => x.id);
       const c = selectionCenter(items);
-      if (ids.length && c) setMode({ kind: "move", from: pickedUp(ids), ids, grab: c, delta: { x: 0, y: 0 }, held: false, keepWires: true });
+      if (ids.length && c) setMode({ kind: "move", from: pickedUp(ids), ids, grab: c, delta: { x: 0, y: 0 }, held: false, ...dragOf(ids) });
     },
     noConnect: () => setMode({ kind: "noconnect" }),
     /** Right-click › No connect on a pin (batch 35 n4, D0518): toggle the flag at its end, as the Q tool's click does. */
@@ -941,6 +1042,8 @@ export function useEditor(o: Options) {
       else if (mode.kind !== "select") setMode({ kind: "select" });
       else o.select(undefined);
     },
+    /** Back to Select, whatever is in hand (D0586). */
+    release: () => setMode({ kind: "select" }),
     startLabel: (text: string, labelKind: LabelKind) => setMode({ kind: "label", text, labelKind }),
     startPlace: (lib: LibSymbol, kicad?: string, cell?: PlaceCell) => setMode({ kind: "place", lib, ...(kicad ? { kicad } : {}), ...(cell ? { cell } : {}), rotation: 0, mirror: null }),
   };
@@ -959,6 +1062,7 @@ export function useEditor(o: Options) {
     if (action === "erc") return o.erc(), true;
     if (action === "ink") return o.ink?.(), true;
     if (action === "find") return o.find?.(), true;
+    if (action === "highlightNet") return o.highlightNet?.(), true;
     if (action === "explodeSheet") return o.explodeSheet?.(lastCursor.current), true;
     if (action === "bom") return o.bom(), true;
     if (action === "reimportKicad") return o.reimportKicad(), true;

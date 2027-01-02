@@ -3,6 +3,7 @@
  * its own sheet, camera and selection. The view in front (views.ts) plays
  * walkthroughs and answers agents.
  */
+import { said, t } from "@zhinu/core/words";
 import { useCellVisit } from "./cell-renames.ts";
 import { drawUnfitted, useCellRows } from "./cell-rows.ts";
 import { isAutoNetName, shownNotes, unfittedRefs } from "@zhinu/core";
@@ -53,6 +54,7 @@ import { AskMenu, type ChatRef, type MenuItem } from "./ask-about.tsx";
 import { type ExplodeState, explodeSpecFor, isExploded, levelsOn, setExploded } from "./explode-state.ts";
 import { askTargetsAt, refOfItem } from "./ask-targets.ts";
 import { centreOf, colorFor, type DrawOverlay, drawOverlays, hasNote, innerNetAt, locate, noteAnchor, tintKeys } from "./overlays.ts";
+import { useNetHighlight } from "./useNetHighlight.tsx";
 import { useSettings } from "./settings.ts";
 import { useFrontView, views } from "./views.ts";
 import { KeyStrip, usePointerOut } from "@qixi/workbench";
@@ -592,6 +594,13 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   const hiddenNow = useMemo(() => (compare === "before" ? new Set([...pending.added, ...pending.changed.keys()]) : undefined), [compare, pending]);
   const diffColors = z.dark ? { added: "#68d391", changed: "#f6e05e", removed: "#fc8181" } : { added: "#2f855a", changed: "#b7791f", removed: "#e53e3e" };
 
+  /** Highlight net (D0586): on, a click lights a whole net and joins its pieces; the editor says when its own tool is in hand. */
+  const [idle, setIdle] = useState(true);
+  const netLight = useNetHighlight({
+    project, scene, netlist, cell, view, color: oc.info, keymap: z.keymap, selection, idle,
+    release: () => editorNow.current.actions.release(), deselect: () => select(undefined), sheetName: z.sheetName, goTo: setPath,
+  });
+
   /** Highlighted parts, pins and nets are recoloured in place (no boxes): walkthrough step first, then overlays, then others' focus. */
   const tint = useMemo<Tint>(() => {
     const t: Tint = new Map();
@@ -599,6 +608,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     const add = (a: Parameters<typeof tintKeys>[0], color: string) => {
       for (const k of tintKeys(a, scene, netlist.itemNets, project)) if (!t.has(k)) t.set(k, color);
     };
+    if (netLight.net) add({ type: "net", name: netLight.net }, thickTint(oc.info));
     // A group or signal chain shown on the schematic comes from the Knowledge wiki's Show (Qixi Q0047: no longer from the card).
     // "Show on schematic" highlights (a group's members, a simulated part; D0086).
     for (const m of kHighlight) add(m, oc.info);
@@ -643,7 +653,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
       for (const f of pr.focus ?? []) add(f, pr.actor.kind === "agent" ? oc.agent : oc.human);
     }
     return t;
-  }, [project?.overlays, project?.provenance, project?.groups, scene, netlist, z.dark, step, walkthrough, src.presence, src.people, hot, boardPicked, kHighlight, selection, innerNet, focus, sv.blocks, sv.stale, pillAnchors]);
+  }, [project?.overlays, project?.provenance, project?.groups, scene, netlist, z.dark, step, walkthrough, src.presence, src.people, hot, boardPicked, kHighlight, selection, innerNet, focus, sv.blocks, sv.stale, pillAnchors, netLight.net]);
 
   /** The editor's preview (set below, once the editor exists); ghostKey redraws when it changes. */
   const ghost = useRef<((ctx: CanvasRenderingContext2D, v: View) => void) | undefined>(undefined);
@@ -687,6 +697,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
         const at = locate(step.anchor, scene, boxes, netlist.itemNets, project);
         if (at) items.push({ overlay: { kind: "step", label: String(z.playing!.step + 1), color: "auto" }, at, color });
       }
+      netLight.draw(ctx, v, z.theme, tint);
       drawOverlays(ctx, v, items, oc, { valuesStale, scene });
       if (placedAb.length) drawAsBuilt(ctx, v, placedAb, oc, ab.focus);
       ghost.current?.(ctx, v);
@@ -702,7 +713,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
         ctx.restore();
       }
     },
-    [overlayItems, project, scene, netlist, boxes, z.dark, step, walkthrough, ghostKey, ink, blocksOn, valuesStale, placedAb, ab.focus, playFrame, markedPins, endStates, selection, hoverPart, z.prefs.pinMarks, z.theme, unfitted, showing],
+    [overlayItems, project, scene, netlist, boxes, z.dark, step, walkthrough, ghostKey, ink, blocksOn, valuesStale, placedAb, ab.focus, playFrame, markedPins, endStates, selection, hoverPart, z.prefs.pinMarks, z.theme, unfitted, showing, netLight.drawn, tint],
   );
 
   // The grid behind the drawing, when the person turned it on (Settings › Display, batch 26 d15, D0471; off by default).
@@ -1083,7 +1094,9 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     ink: () => drawMode.toggle(),
     find: openFind,
     explodeSheet: explodeHere,
+    highlightNet: netLight.key,
   });
+  useEffect(() => setIdle(editor.mode.kind === "select"), [editor.mode.kind]);
   // A symbol kept from a datasheet (D0135), or a library cell from the library view (D0216), follows the cursor here until a click places it.
   useEffect(() => {
     const on = (e: Event) => {
@@ -1106,8 +1119,8 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
     return placePick.subscribe(take);
   }, [placeReady, panelId, editor.actions]);
   // Keys go to the schematic view the person last clicked in, from any window (app-keys.ts).
-  const keysNow = useRef({ editor, chooser, askLabel, explodeForm });
-  keysNow.current = { editor, chooser, askLabel, explodeForm };
+  const keysNow = useRef({ editor, chooser, askLabel, explodeForm, netLight });
+  keysNow.current = { editor, chooser, askLabel, explodeForm, netLight };
   useEffect(() => {
     const el = root.current;
     const win = el?.ownerDocument.defaultView;
@@ -1135,6 +1148,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
         setCompare(held);
         return true;
       }
+      if (actionFor(z.keymap, comboOf(e)) === "cancel" && keysNow.current.netLight.cancel()) return true;
       return editor.onKey(e);
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -1198,13 +1212,14 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
   // viewer sees the press (capture), only on the drawing, only with the select tool, never in View only.
   const noteToScreen: ToScreen = (p) => ({ x: p.x * (view?.scale ?? 1) + (view?.ox ?? 0), y: p.y * (view?.scale ?? 1) + (view?.oy ?? 0) });
   const noteUnder = (e: { target: EventTarget; clientX: number; clientY: number }) => {
-    if (!notesOn || !project || !scene || !view || viewOnly || !mayAnnotate || editor.mode.kind !== "select") return undefined;
+    if (!notesOn || !project || !scene || !view || viewOnly || !mayAnnotate || editor.mode.kind !== "select" || netLight.on) return undefined;
     const canvas = (e.target as Element).closest?.("canvas.viewer");
     if (!canvas) return undefined;
     const r = canvas.getBoundingClientRect();
     return noteAt(project, scene.file, { x: (e.clientX - r.left - view.ox) / view.scale, y: (e.clientY - r.top - view.oy) / view.scale });
   };
   const notePointerDown = (e: ReactPointerEvent) => {
+    netLight.pressed(e.pointerType);
     if (e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || !view) return;
     const n = e.pointerType === "touch" ? undefined : noteUnder(e); // a finger pans, also from a note (D0050)
     if (!n) return;
@@ -1463,19 +1478,20 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
       title={viewOnly ? "View only: the editing tools are off in this window. Click to edit again" : "Take the editing tools off in this window (a guard against slips; other windows and the agent can still edit)"}>View only</button>
   );
   const notesChip = cell && project && <NotesLayerChip on={notesOn} set={setNotesOn} count={shownNotes(project).length} />;
-  const bar = <WindowBar {...barProps}>{viewOnlyChip}{notesChip}</WindowBar>;
+  const netChip = cell && project && netLight.chip;
+  const bar = <WindowBar {...barProps}>{viewOnlyChip}{netChip}{notesChip}</WindowBar>;
   const addToWorkspace = (id: string) => {
     const now = z.prefs.workspace?.cells ?? [];
     if (!now.includes(id)) z.setPrefs({ workspace: { cells: [...now, id] } });
   };
 
   if (win?.cell === "") return <div className="schematic">{bar}<div className="panel-empty win-empty">Type in the cell search to open a cell or one of its pages here: its name, initials and a number (pb1), or “page 2”.</div></div>;
-  if (!project) return <div className="schematic">{bar}{src.mode === "offline" && !src.designId.startsWith(LOCAL_PREFIX) ? <NotConnected /> : <div className="panel-empty" data-ink-taps>{src.status || (src.mode === "live" && !src.designId ? <NoCell /> : "Loading…")}</div>}</div>;
+  if (!project) return <div className="schematic">{bar}{src.mode === "offline" && !src.designId.startsWith(LOCAL_PREFIX) ? <NotConnected /> : <div className="panel-empty" data-ink-taps>{src.status ? said(src.status) : (src.mode === "live" && !src.designId ? <NoCell /> : "Loading…")}</div>}</div>;
 
   // On a phone the card of what's selected covers the lower third of the sheet: away while a tool is in hand (D0050).
   const hand = editor.mode.kind;
-  const picking = hand === "select" || hand === "move";
-  const cardAway = narrowWindow() && editor.mode.kind !== "select" && editor.mode.kind !== "move";
+  const picking = hand === "select" || hand === "move" || hand === "field";
+  const cardAway = narrowWindow() && !picking;
   // On a phone, in the menu behind the bar's second button (D0555).
   const shownCell = src.designs.find((d) => d.id === cell), cellNamed = shownCell ? cellName(shownCell).name : cell || undefined;
   const toolWord = hand === "wire" ? "Wire" : hand === "label" ? "Label" : hand === "place" ? "Add part" : "Select";
@@ -1507,6 +1523,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
           cell={<CellPill {...barProps} />}
           viewOnly={viewOnlyChip}
           notes={notesChip}
+          highlight={netChip}
           find={<FindField {...barProps} />}
           fit={() => viewer.current?.fit()}
         />
@@ -1516,7 +1533,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
       <main className="main" onPointerDownCapture={notePointerDown} onDoubleClickCapture={noteDoubleClick}>
         {!phone && editor.canEdit && (z.prefs.toolbar ?? touchScreen) && (
           <div className="edit-tools floating" role="toolbar" aria-label="Edit">
-            <button className={editor.mode.kind === "select" || editor.mode.kind === "move" ? "on" : ""} onClick={editor.actions.cancel} title="Select (Esc)">Select</button>
+            <button className={picking ? "on" : ""} onClick={editor.actions.cancel} title="Select (Esc)">Select</button>
             <button className={editor.mode.kind === "wire" ? "on" : ""} onClick={editor.actions.wire} title="Draw wire (W)">Wire</button>
             <button className={editor.mode.kind === "label" ? "on" : ""} onClick={() => setAskLabel({ req: { kind: "label", labelKind: "local" }, text: "" })} title="Label (L; global: Ctrl+L)">Label</button>
             <button className={editor.mode.kind === "place" ? "on" : ""} onClick={() => setChooser(true)} title="Add part (A)">Add part</button>
@@ -1585,13 +1602,13 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             selected={selectedIds}
             selectShape={z.prefs.selectShape ?? "box"}
             page={z.prefs.page ?? "infinite"}
-            onSelectArea={selectArea}
+            {...(netLight.on ? {} : { onSelectArea: selectArea })}
             highlightColor={z.dark ? "#ffd166" : "#e07a00"}
             {...(src.people.length ? { onPointer: (at: { x: number; y: number } | undefined) => pointerOut(at && { view: "schematic", path: scene.path, x: at.x, y: at.y }) } : {})}
             tint={tint}
             drawUnder={drawUnder}
             {...(hiddenNow ? { hidden: hiddenNow } : {})}
-            {...(editor.tool ? { tool: editor.tool } : {})}
+            {...(netLight.tool(editor.tool) ? { tool: netLight.tool(editor.tool)! } : {})}
             onPick={(id0, kind0, mods, at) => {
               // Sheet notes (Q0028): a click on a note is taken by the note (double-click edits it, a drag moves it).
               // Only where a note can take the press (as noteUnder): in View only, or with another tool, a click goes through
@@ -1694,7 +1711,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
                     // Only into this menu (fix C): `items` is this right-click's own list, so a late answer never lands in a
                     // menu opened since at the same spot on another part.
                     if (!m || m.items !== items || m.items.some((x) => x.label === entry.label)) return m;
-                    const del = m.items.findIndex((x) => x.label.startsWith("Delete"));
+                    const del = m.items.findIndex((x) => x.label.startsWith(t("Delete")));
                     const next = [...m.items];
                     next.splice(del < 0 ? next.length : del, 0, entry);
                     return { ...m, items: next };
@@ -1724,6 +1741,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             {...(editor.live ? { live: editor.live } : {})}
             onViewChange={setView}
             onHover={(id, kind, at, name) => {
+              netLight.hover(at.x || at.y ? at : undefined); // (0, 0): it has left
               setHoverPart(kind === "symbol" ? id : undefined);
               // A bundle line (D0508): its contacts, its interconnect rows, Show contacts.
               onBundleLine.current = id && (kind === "wire" || kind === "bus") && bundleByWire.has(id) ? id : undefined;
@@ -1770,7 +1788,8 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
             onClose={() => setShowing(undefined)}
           />
         )}
-        {example && !elsewhere && <CellExampleNews />}
+        {example && !elsewhere && !netLight.on && <CellExampleNews />}
+        {!elsewhere && netLight.line}
         {elsewhere && <ElsewhereLine label={elsewhere.label} where={`sheet ${z.sheetName(elsewhere.path)}`} onGo={() => (elsewhere.go(), setElsewhere(undefined))} onClose={() => setElsewhere(undefined)} />}
         {units && ab.serial && <AsBuiltLegend placed={new Set(placedAb.map((x) => x.mark.id))} />}
         {/* Sheet notes (Q0028): the note edited in place, the note being dragged. */}
@@ -1813,7 +1832,7 @@ export function SchematicPanel({ panelId, initialPath, pathAsked, onTitle, viewO
         {scene?.exploded && editor.mode.kind === "select" && selectedSheets.some((p) => scene.exploded!.some((e) => e.path === p)) && <div className="hint">Exploded sub-sheets are view-only here: double-click inside one to open it and edit; right-click a box to change how deep it is exploded.</div>}
         {editor.mode.kind === "wire" && <div className="hint">Wire: click to start and to bend; it ends on a pin, wire or label, or double-click. {keysOf("cancel")} drops it.</div>}
         {editor.mode.kind === "place" && <div className="hint">Placing {editor.mode.lib.libId}: click to place · {keysOf("rotate")} / {keysOf("mirrorH")} / {keysOf("mirrorV")} to turn · {keysOf("cancel")} to cancel</div>}
-        {editor.mode.kind === "move" && !editor.mode.held && <div className="hint">{editor.mode.keepWires ? "Dragging (wires follow)" : "Moving (wires stay)"}: click to drop · {keysOf("cancel")} to cancel</div>}
+        {editor.mode.kind === "move" && !editor.mode.held && <div className="hint">{editor.mode.track ? "Moving the label along its wire" : editor.mode.keepWires ? "Dragging (wires follow)" : "Moving (wires stay)"}: click to drop · {keysOf("cancel")} to cancel</div>}
         {editor.mode.kind === "paste" && <div className="hint">Pasting: click to place · {keysOf("cancel")} to cancel</div>}
         {editor.mode.kind === "noconnect" && <div className="hint">No-connect: click a pin to put a flag on (or take it off) · {keysOf("cancel")} when done</div>}
         {editor.mode.kind === "sheet" && <div className="hint">Sub-sheet: click one corner, then the opposite one · {keysOf("cancel")} to cancel</div>}

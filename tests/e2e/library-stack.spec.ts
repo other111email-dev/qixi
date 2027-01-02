@@ -77,7 +77,7 @@ test("library stack in the Library view: new library, policies, reorder, remove,
     await row(LIB).click();
     await tools(LIB).getByRole("button", { name: `Remove ${LIB}` }).click();
     await expect.poll(() => stackOf(c)).toEqual(["generic:fallback", ...kicad]);
-    await expect(row(LIB)).toHaveAttribute("title", /not in this cell's stack/);
+    await expect(row(LIB)).toContainText("not in stack");
     await col.getByRole("button", { name: `Add ${LIB} to the stack` }).click();
     await expect.poll(() => stackOf(c)).toEqual([`${LIB}:prefer`, "generic:fallback", ...kicad]);
     // Undo takes only that last add away.
