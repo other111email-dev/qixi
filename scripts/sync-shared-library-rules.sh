@@ -5,8 +5,9 @@
 #
 # The rules live in that repo (tools/rules.mjs), where every pull request is checked with them. Qixi checks a shared part
 # with the same file before it takes one, so change them there, commit there, then run this. It copies that commit's
-# rules, planted bad samples and one part (the tests' good sample), and writes SOURCE.json with the commit and
-# checksums; shared-library-rules.test.ts fails if a copy was edited here. Reads the other repo only; no network.
+# rules, planted bad samples and the made-up part they change (tools/sample, the tests' good sample; never a part of the
+# library, which may not be released yet), and writes SOURCE.json with the commit and checksums;
+# shared-library-rules.test.ts fails if a copy was edited here. Reads the other repo only; no network.
 # --check writes nothing and fails if that repo's rules have moved on since the copy: run it before a release.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,7 +28,8 @@ mkdir -p "$src" "$here/fixtures/shared-library"
 git -C "$lib" show "$commit:tools/rules.mjs" > "$src/rules.mjs"
 git -C "$lib" show "$commit:tools/bad-samples.mjs" > "$here/fixtures/shared-library/bad-samples.mjs"
 rm -rf -- "$good"
-git -C "$lib" archive "$commit" parts/README.md parts/GL55-GL56 | tar -x -C "$here/fixtures/shared-library"
+mkdir -p "$good"
+git -C "$lib" archive "$commit:tools/sample" | tar -x -C "$good"
 sum() { sha256sum "$1" | cut -d' ' -f1; }
 cat > "$src/SOURCE.json" <<JSON
 {

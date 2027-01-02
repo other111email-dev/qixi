@@ -61,6 +61,7 @@ export function proposalText(p: SymbolProposal): string {
 
 const Op = z.record(z.string(), z.unknown()).describe('One edit, e.g. {"op":"setPin","id":"p3","set":{"type":"I"}}, {"op":"addPin","row":{"name":"EN","numbers":{"SOT-23-5":"3"},"type":"I"}}, {"op":"setChar","id":"c5","set":{"typ":"75","unit":"mV"}}, {"op":"addChar","row":{"parameter":"Dropout voltage","symbol":"VDO","conditions":"IOUT = 100 mA","typ":"75","max":"120","unit":"mV"}}, {"op":"setClass","partClass":"ldo"}, {"op":"figure","figure":{"title":"Dropout vs IOUT","quantity":"dropout-iout","page":3,"x":{"name":"IOUT","unit":"mA"},"y":{"name":"VDO","unit":"mV"},"points":[{"x":100,"y":75}]}}, {"op":"removePin","id":"p6"}, {"op":"addDrawing","package":"SOT-23-5","page":4}, {"op":"setDim","drawing":"d1","symbol":"E1","set":{"min":"1.50","nom":"1.60","max":"1.70"},"ref":{"page":4,"x":50,"y":200,"w":120,"h":10}}, {"op":"setLand","drawing":"d1","symbol":"C","value":"2.60"}, {"op":"setDrawing","drawing":"d1","set":{"layout":{"family":"gullwing","rows":3,"cols":0,"omit":[5]}}}, {"op":"dispute","target":"dims/d1.E1.max","claim":"E1 max is 1.70 per errata","evidence":{"kind":"errata","text":"errata sheet ER-12, item 3"},"correction":"1.70"}');
 
+const AXIS = z.object({ quantity: z.string(), unit: z.string().optional(), log: z.boolean().optional(), printed: z.object({ symbol: z.string().optional(), name: z.string().optional(), unit: z.string().optional() }).optional().describe("The axis as it stands on the page") });
 export const DATASHEET_TOOLS: ToolDef[] = [
   tool(
     "datasheet_read",
@@ -245,7 +246,7 @@ export const DATASHEET_TOOLS: ToolDef[] = [
   ),
   tool(
     "datasheet_claim",
-    "Add a claim to a datasheet view, or edit one (give id and set). A claim: quantity (a shared word: light_resistance, dark_resistance, forward_voltage, illuminance, temperature, pin, …; a new word is allowed and flagged), value or min/typ/max as printed (or column \"data/family.csv#r10\" for a family table's column), unit, at (conditions: {\"illuminance\":\"10 lx\"}), variants (names or a group id), from {source, page, box?, table?, figure?}. A pin is a claim with quantity \"pin\" and pin {name, numbers {package: number}, type, description}. Only a person may mark a value estimated; you never estimate: leave it blank and raise a missing issue.",
+    "Add a claim to a datasheet view, or edit one (give id and set). A claim: printed {symbol, name, unit} letter for letter as the page has them (\"RθJA\", \"Junction-to-ambient thermal resistance\", \"°C/W\"; leave out what you can't see there, never write our word as if it were printed); quantity, Qixi's shared word for it (thermal_resistance_junction_ambient, forward_voltage, pin, …; a new word is allowed and flagged); value or min/typ/max as printed (or column \"data/family.csv#r10\" for a family table's column); unit in Qixi's spelling with the printed prefix (uA, Ohm, Cel, K/W; left out, it is taken from printed.unit); conditions, the page's own sentence; at, the same in shared words as far as it says them plainly ({\"ambient_temperature\":\"25 Cel\",\"rating\":\"absolute maximum\"}; TA, TJ and TC are ambient_, junction_ and case_temperature); label, a short name in your words where it helps. You are recorded as who matched the printed words with the quantity. A limit that depends on another value is a formula, one way: 0.7*VCC, VCC - 0.2, (VCC-) + 1.5, with its unit; only a typ may be a range. about: the ids of the rows a footnote qualifies. Also variants (names or a group id), from {source, page, box?, table?, figure?}. A pin is a claim with quantity \"pin\" and pin {name, numbers {package: number}, type, description}. Only a person may mark a value estimated; you never estimate: leave it blank and raise a missing issue.",
     {
       mpn: z.string().optional(), path: z.string().optional(), id: z.string().optional().describe("To edit: the claim's id"),
       claim: z.record(z.string(), z.unknown()).describe("The claim (to add) or the fields to change (to edit; \"\" clears one)"),
@@ -259,17 +260,48 @@ export const DATASHEET_TOOLS: ToolDef[] = [
   ),
   tool(
     "datasheet_figure",
-    "Add a figure (a curve) to a datasheet view from traced points: x and y {quantity, unit, log}, the points as CSV text (x, y) or pairs, at (conditions), variants, from {page}. Kept as data/<id>.csv (traced points are sources). A reading error per axis only when code computed it (error {x?, y?, method}); reading by eye, give none.",
+    "Add a figure (a curve) to a datasheet view from traced points: x and y {quantity, unit, log}, the points as CSV text (x, y) or pairs, at (conditions), variants, from {page}. One record per curve; every curve of a figure is worth having, with the conditions printed in it. Kept as data/<id>.csv (traced points are sources). A reading error per axis only when code computed it (error {x?, y?, method}); reading by eye, give none.",
     {
       mpn: z.string().optional(), path: z.string().optional(), id: z.string().optional(), title: z.string(),
-      x: z.object({ quantity: z.string(), unit: z.string().optional(), log: z.boolean().optional() }), y: z.object({ quantity: z.string(), unit: z.string().optional(), log: z.boolean().optional() }),
+      x: AXIS, y: AXIS,
       csv: z.string().optional(), points: z.array(z.tuple([z.number(), z.number()])).optional(),
       at: z.record(z.string(), z.string()).optional(), variants: z.array(z.string()).optional(), page: z.number().int().min(1).optional(),
-      error: z.object({ x: z.number().optional(), y: z.number().optional(), method: z.string() }).optional(), how: z.string().optional(),
+      read: z.enum(["vectors", "pixels", "eye"]).optional().describe("How the points were read: by code from the PDF's drawn lines, by code from pixels, or by eye"),
+      error: z.object({ x: z.number().optional(), y: z.number().optional(), method: z.string() }).optional(), note: z.string().optional().describe("What a reader has to know: how rough it is when read by eye, what the page leaves unsaid"), how: z.string().optional(),
     },
     async (a, ctx) => {
-      const r = await ctx.call("datasheet.figure.add", { ...(a.mpn ? { mpn: a.mpn } : {}), ...(a.path ? { path: a.path } : {}), figure: { ...(a.id ? { id: a.id } : {}), title: a.title, x: a.x, y: a.y, ...(a.csv ? { csv: a.csv } : {}), ...(a.points ? { points: a.points } : {}), ...(a.at ? { at: a.at } : {}), ...(a.variants ? { variants: a.variants } : {}), ...(a.page ? { from: { page: a.page } } : {}), ...(a.error ? { error: a.error } : {}), ...(a.how ? { how: a.how } : {}) } });
+      const r = await ctx.call("datasheet.figure.add", { ...(a.mpn ? { mpn: a.mpn } : {}), ...(a.path ? { path: a.path } : {}), figure: { ...(a.id ? { id: a.id } : {}), title: a.title, x: a.x, y: a.y, ...(a.csv ? { csv: a.csv } : {}), ...(a.points ? { points: a.points } : {}), ...(a.at ? { at: a.at } : {}), ...(a.variants ? { variants: a.variants } : {}), ...(a.page ? { from: { page: a.page } } : {}), ...(a.read ? { read: a.read } : {}), ...(a.error ? { error: a.error } : {}), ...(a.note ? { note: a.note } : {}), ...(a.how ? { how: a.how } : {}) } });
       return `Added figure ${r.figure.id} (${r.file}) in ${r.path}.`;
+    },
+  ),
+  tool(
+    "datasheet_table",
+    "Add a table of a datasheet page that isn't rows of one quantity (a function table, a command list, a register's bits, tape sizes): title in your words, the cells as CSV with a header line (codes and names as the page has them, explanations short and in your own words, never copied prose), columns {column: what it is} where the header doesn't say, from {page, table}. Numbers with min, typ and max go in claims (datasheet_claim), one table of a family's variants in the family.",
+    {
+      mpn: z.string().optional(), path: z.string().optional(), id: z.string().optional(), title: z.string(), csv: z.string(), layout: z.enum(["timing"]).optional().describe("A timing diagram, one time a row: columns time,from,from edge,from level,to,to edge,to level,records (edge: rise, fall or change; level as printed; records: claim ids, separated by ;)"), columns: z.record(z.string(), z.string()).optional(), at: z.record(z.string(), z.string()).optional(),
+      page: z.number().int().min(1).optional(), table: z.string().optional().describe('Its name on the page ("Table 3")'), note: z.string().optional(), how: z.string().optional(),
+    },
+    async (a, ctx) => {
+      const from = { ...(a.page ? { page: a.page } : {}), ...(a.table ? { table: a.table } : {}) };
+      const r = await ctx.call("datasheet.table.add", { ...(a.mpn ? { mpn: a.mpn } : {}), ...(a.path ? { path: a.path } : {}), table: { ...(a.id ? { id: a.id } : {}), title: a.title, csv: a.csv, ...(a.layout ? { layout: a.layout } : {}), ...(a.columns ? { columns: a.columns } : {}), ...(a.at ? { at: a.at } : {}), ...(Object.keys(from).length ? { from } : {}), ...(a.note ? { note: a.note } : {}), ...(a.how ? { how: a.how } : {}) } });
+      return `Added table ${r.table.id} (${r.file}) in ${r.path}.`;
+    },
+  ),
+  tool(
+    "datasheet_inventory",
+    "The inventory of a datasheet (Qixi Q0583): one line for each table, figure, drawing, note and section of every page, saying whether its facts were taken (yes, part, no), by which records, and if not all, why. So a gap is seen and never silent: a figure you can't read is a line with why, and a page with nothing to take has a line too. Answers with what is still open: pages without a line, records no line names. With no lines it only says what is open.",
+    {
+      mpn: z.string().optional(), path: z.string().optional(),
+      lines: z.array(z.object({
+        id: z.string().optional(), what: z.enum(["table", "figure", "drawing", "note", "section", "page"]), name: z.string().describe('Its name on the page ("Fig. 3", "Table 7", "Features")'), page: z.number().int().min(1),
+        pages: z.array(z.number().int().min(1)).optional().describe("The other pages it is on"), source: z.string().optional(), taken: z.enum(["yes", "part", "no"]), records: z.array(z.string()).optional(), why: z.string().optional(),
+        heads: z.array(z.object({ says: z.string().describe("As printed, short"), at: z.record(z.string(), z.string()).optional(), unless: z.boolean().optional().describe('"unless otherwise noted": a row may have its own'), records: z.array(z.string()).optional().describe("Left out: every row") })).optional().describe("A table's: each condition that stands over rows (under the title, a column's head, a line above a group). Each of those rows then has it in at, or in conditions. [] when nothing does"),
+        count: z.object({ numbers: z.number().int().min(0).optional(), rows: z.number().int().min(0).optional(), why: z.string().optional() }).optional().describe("A table's or drawing's: how many filled number cells and pins (numbers) and rows of a datasheet_table (rows) the page has for this part, counted on the page before looking at the records; why, if not as many are recorded"),
+      })).optional(),
+    },
+    async (a, ctx) => {
+      const r = await ctx.call("datasheet.inventory.set", { ...(a.mpn ? { mpn: a.mpn } : {}), ...(a.path ? { path: a.path } : {}), lines: (a.lines ?? []) as never });
+      return `${r.lines.length ? `Wrote ${r.lines.length} line${r.lines.length === 1 ? "" : "s"} in ${r.path}. ` : ""}${r.open.length ? `Still open: ${r.open.join("; ")}.` : "Every page and record is accounted for."}`;
     },
   ),
   tool(

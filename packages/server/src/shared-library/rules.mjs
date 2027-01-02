@@ -6,7 +6,7 @@
 // Allow lists wherever possible: what isn't known is refused, with the reason in plain words.
 
 /** The library folder's format: Qixi's library format (`parts/README.md`, schemaVersion). */
-export const LIBRARY_FORMAT = 9;
+export const LIBRARY_FORMAT = 10;
 /** The library's name, in every id. Fixed: another name could give a shared part the id of a part someone already has. */
 export const LIBRARY_NAME = "shared";
 
@@ -21,7 +21,9 @@ export const LIMITS = {
   small: 260_000,
   model: 64_000,
   part: 16_000_000,
-  filesPerPart: 60,
+  filesPerPart: 200,
+  /** Letters in a statement said in words. */
+  statement: 400,
   checksPerModel: 200,
   /** Objects and lists inside each other; the deepest in the first three parts is 6. */
   depth: 40,
@@ -383,8 +385,164 @@ const SYMBOL_KEYS = new Set(["libId", "fields", "power", "unitCount", "pins", "g
 const ENTRY_KEYS = new Set("aliases cell checks corners datasheet default entry file form id kind language level limits method name numbers part pins ports provenance simModelSchemaVersion sims source title validation whyThisForm".split(" "));
 const GENERATORS = new Set(["zhinu.ipc7351b", "zhinu.nport", "zhinu.connector-1xn", "zhinu.generic-symbol", "qixi.fasteners", "qixi.connectors", "niulang.feature-tree"]);
 
+/** What a datasheet number says in words or digits: always text, which is what Qixi and the parts page show. */
+const CLAIM_TEXTS = ["id", "quantity", "parameter", "label", "symbol", "min", "typ", "max", "value", "unit", "conditions", "column", "note"];
+
+/** What the page itself has: letter for letter, and only what is seen there. */
+const PRINTED = ["symbol", "name", "unit"];
+const INVENTORY_WHAT = ["table", "figure", "drawing", "note", "section", "page"];
+/** The columns of a table with layout "timing": a time between two edges, one a row (Qixi's Q0583). */
+const TIMING = ["time", "from", "from edge", "from level", "to", "to edge", "to level", "records"], EDGES = ["rise", "fall", "change", ""];
+const NUMBER = String.raw`[+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?`, SYMBOL = String.raw`(?:[A-Za-z]\w*|\([A-Za-z]\w*[+-]\))`;
+const PLAIN = new RegExp(`^±?${NUMBER}$`, "i"), RANGE = new RegExp(`^${NUMBER} to ${NUMBER}$`, "i"), TERM = new RegExp(`^(?:(?:${NUMBER}\\*)?(${SYMBOL})|${NUMBER}(?: (\\S+))?)$`, "i");
+/** A CSV's cells, quotes understood. */
+const csvRows = (text) => text.replace(/\r/g, "").split("\n").filter((l) => l.trim()).map((l) => {
+  const cells = [...l.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].map((m) => m[1].replace(/^"(.*)"$/, "$1").replaceAll('""', '"'));
+  return l.endsWith(",") ? cells : cells.slice(0, -1); // the match at the line's end is no cell
+});
+/** Why a min, typ or max isn't written the one way numbers and formulas are: "4.5", "±20", "0.7*VCC", "(VCC-) + 1.5", "±(1.0 % + 0.05 Ohm)". */
+function limitProblem(text, which, unit) {
+  if (PLAIN.test(text) || (which === "typ" && RANGE.test(text))) return undefined;
+  const inner = /^±\((.*)\)$/.exec(text)?.[1] ?? text, terms = inner.split(/ [+-] /).map((t) => TERM.exec(t));
+  if (terms.some((t) => !t)) return `"${text.slice(0, 40)}" is neither a number nor a formula as the guide writes them (0.7*VCC, VCC - 0.2, (VCC-) + 1.5, ±(1.0 % + 0.05 Ohm))`;
+  for (const t of terms) if (t[2] !== undefined && unitProblem(t[2])) return unitProblem(t[2]);
+  if (terms.some((t) => t[1]) && typeof unit !== "string") return `"${text.slice(0, 40)}" is a formula, so it says its unit`;
+  return terms.length === 1 && !terms[0][1] && text !== inner ? undefined : terms.every((t) => t[1] === undefined && t[2] === undefined) ? `"${text.slice(0, 40)}" is a sum of numbers: give the number the page has` : undefined;
+}
+
+// Written by Qixi's scripts/shared-library-words.mjs from its list of quantities; change them there.
+export const WORDS = {
+  version: "1",
+  /** Names a number can have. */
+  quantities: new Set(`
+  adjustment_pin_current adjustment_pin_current_change ambient_temperature angle application application_advice
+  application_circuit average_forward_current base_cutoff_current base_emitter_saturation_voltage base_emitter_voltage
+  boot_voltage breakdown_voltage breakdown_voltage_temperature_coefficient bus_input_current bus_voltage capacitance
+  capacitance_change case_temperature category_voltage cathode_current cathode_voltage channel_separation
+  charge_pump_voltage chip_select_high_time clamping_voltage collector_base_breakdown_voltage collector_base_voltage
+  collector_current collector_cutoff_current collector_emitter_breakdown_voltage collector_emitter_saturation_voltage
+  collector_emitter_voltage colour colour_temperature common_mode_output_voltage common_mode_rejection
+  common_mode_voltage common_mode_voltage_beyond_supply contact_resistance control_voltage current_limit
+  current_transfer_ratio cutoff_frequency dark_resistance data_rate dc_current_gain dc_resistance delay_time derating
+  differential_input_threshold differential_input_voltage differential_output_voltage differential_output_voltage_change
+  diode_forward_current diode_forward_voltage diode_pulsed_current disable_time discharge_leakage_current
+  discharge_saturation_voltage dissipation_factor dominant_wavelength drain_current drain_gate_voltage
+  drain_leakage_current drain_source_breakdown_voltage drain_source_on_voltage drain_source_voltage drive_level
+  dropout_voltage dynamic_impedance efficiency emi_rejection emitter_base_breakdown_voltage emitter_base_voltage
+  emitter_collector_breakdown_voltage emitter_collector_voltage emitter_cutoff_current emitter_terminal_current
+  enable_hysteresis enable_input_current enable_threshold_voltage enable_time enable_voltage endurance equation
+  erase_time esd_air esd_cdm esd_contact esd_hbm esd_mm fall_time feature feedback_voltage flammability forward_current
+  forward_voltage frequency frequency_aging frequency_stability frequency_tolerance function fusing_rating
+  gain_bandwidth gamma gate_charge gate_drain_charge gate_leakage_current gate_resistance gate_source_charge
+  gate_source_voltage gate_threshold_voltage ground_current halogen_free handling height high_level_input_voltage
+  high_level_output_current high_level_output_voltage hold_time hysteresis_voltage impedance inductance
+  input_bias_current input_capacitance input_clamp_current input_current input_impedance input_leakage_current
+  input_noise_current input_noise_voltage input_noise_voltage_rms input_offset_current input_offset_current_drift
+  input_offset_voltage input_offset_voltage_drift input_on_voltage input_output_voltage input_resistance
+  input_transition_rate input_voltage insulation_rc insulation_resistance isolation_capacitance isolation_resistance
+  isolation_voltage junction_capacitance junction_temperature lead_free lead_temperature leakage_current length
+  light_resistance line_regulation load_capacitance load_regulation long_term_stability low_level_input_voltage
+  low_level_output_current low_level_output_voltage luminous_intensity marking material max_clock_frequency max_current
+  max_drive_level max_duty_cycle max_power max_pulse_power max_voltage memory_size min_on_time minimum_cathode_current
+  minimum_load_current moisture_sensitivity motional_capacitance motional_inductance negative_charge_pump_voltage
+  negative_going_threshold_voltage negative_supply_voltage noise_figure nominal_frequency
+  non_repetitive_peak_reverse_voltage normalized_on_resistance normalized_phase_shift normalized_slew_rate
+  normalized_thermal_impedance normalized_unity_gain_bandwidth off_state_current on_resistance on_state_drain_current
+  open_loop_gain open_loop_output_impedance operating_force operating_temperature ordering_code output_admittance
+  output_capacitance output_clamp_current output_current output_impedance output_leakage_current output_noise_voltage
+  output_power output_resistance output_sink_current output_source_current output_voltage output_voltage_change
+  output_voltage_swing overload_recovery_time overload_voltage overshoot packing packing_quantity parabolic_coefficient
+  peak_collector_current peak_forward_current peak_forward_recovery_voltage peak_pulse_current peak_surge_current
+  peak_wavelength phase_angle phase_margin phase_shift pin positive_going_threshold_voltage power
+  power_dissipation_capacitance power_down_current power_supply_rejection product_status program_time propagation_delay
+  pulse_width pulsed_drain_current qualification quality_factor quiescent_current quiescent_current_change rated_voltage
+  reach recovery_time rectification_efficiency reference_current reference_current_deviation reference_voltage
+  reference_voltage_deviation reference_voltage_ratio relative_intensity relative_power relative_resistance
+  relative_response reliability repetitive_peak_forward_current repetitive_peak_reverse_voltage reset_current reset_time
+  reset_voltage resistance resistance_change response_time reverse_current reverse_recovery_charge reverse_recovery_time
+  reverse_transfer_capacitance reverse_voltage ripple_current ripple_rejection rise_time rms_voltage rohs
+  safety_approval self_resonant_frequency series_resistance settling_time setup_time short_circuit_current
+  short_circuit_duration short_circuit_peak_current shunt_capacitance shutdown_current skew slew_rate
+  small_signal_current_gain soft_start_time soldering soldering_temperature soldering_time spectral_peak spectral_width
+  standby_current storage_conditions storage_temperature storage_time supply_current supply_power supply_voltage
+  surge_voltage switch_saturation_voltage switch_voltage switching_frequency temperature temperature_coefficient
+  temperature_ramp_rate temperature_stability terminal_gap terminal_length test_method
+  thermal_characterization_junction_board thermal_characterization_junction_top thermal_regulation thermal_resistance
+  thermal_resistance_junction_ambient thermal_resistance_junction_board thermal_resistance_junction_case
+  thermal_resistance_junction_lead thermal_resistance_junction_solder_point thermal_shutdown threshold_current
+  threshold_voltage threshold_voltage_temperature_coefficient timing_error timing_supply_sensitivity
+  timing_temperature_coefficient tolerance total_harmonic_distortion transconductance transition_frequency
+  transition_time travel trigger_current trigger_voltage turn_off_delay_time turn_off_time turn_on_delay_time
+  turn_on_time turnover_temperature undervoltage_lockout undervoltage_lockout_hysteresis use_restriction viewing_angle
+  voltage_feedback_ratio voltage_rate_of_change wavelength weight width withstand_voltage working_voltage write_time
+  `.trim().split(/\s+/)),
+  /** Names only a condition has. */
+  conditions: new Set(`
+  base_current base_current_off base_current_on base_emitter_off_voltage channels current_slope cycles distance
+  drive_voltage duration duty emitter_current exemption from_signal gain gain_forced gate_source_resistance headroom
+  illuminance irradiance lead_length load load_resistance measured_at mode mounting order_code output_capacitor package
+  pins preconditioning pulse rating relative_humidity signal solder_temperature source_current source_resistance
+  standard state supply time time_after_light_off to_signal waveform which
+  `.trim().split(/\s+/)),
+  /** What a unit is made of, with its prefix. */
+  units: new Set(`
+  % A B Bd C Cel F GA GC GF GH GHz GJ GN GOhm GPa GS GT GV GW Gbit Gcd Gg Glm Glx Gm Gs Gsqrt(Hz) H Hz J K MA MC MF MH
+  MHz MJ MN MOhm MPa MS MT MV MW Mbit Mcd Mg Mlm Mlx Mm Ms Msqrt(Hz) N Ohm Pa S T TA TC TF TH THz TJ TN TOhm TPa TS TT
+  TV TW Tbit Tcd Tg Tlm Tlx Tm Ts Tsqrt(Hz) V W bit cd cm dB dBm deg fA fC fF fH fHz fJ fN fOhm fPa fS fT fV fW fbit fcd
+  fg flm flx fm fs fsqrt(Hz) g gf h in kA kC kF kH kHz kJ kN kOhm kPa kS kT kV kW kbit kcd kg kgf klm klx km ks
+  ksqrt(Hz) lm lx m mA mC mF mH mHz mJ mN mOhm mPa mS mT mV mW mbit mcd mg mil min mlm mlx mm ms msqrt(Hz) nA nC nF nH
+  nHz nJ nN nOhm nPa nS nT nV nW nbit ncd ng nlm nlx nm ns nsqrt(Hz) oz pA pC pF pH pHz pJ pN pOhm pPa pS pT pV pW pbit
+  pcd pg plm plx pm ppb ppm ps psqrt(Hz) s sqrt(Hz) uA uC uF uH uHz uJ uN uOhm uPa uS uT uV uW ubit ucd ug ulm ulx um us
+  usqrt(Hz) year
+  `.trim().split(/\s+/)),
+  /** Said in words, one of a few. */
+  values: {
+    "rohs": [ "compliant", "compliant with exemptions", "not compliant", "not stated" ],
+    "reach": [ "compliant", "contains listed substances", "not compliant", "not stated" ],
+    "halogen_free": [ "yes", "no", "not stated" ],
+    "lead_free": [ "yes", "no", "not stated" ],
+    "moisture_sensitivity": [ "1", "2", "2a", "3", "4", "5", "5a", "6", "not stated" ]
+  },
+  /** What a part can be found under (Q0580). */
+  categories: new Set(`
+  actuator battery bjt-npn bjt-pnp bridge-rectifier capacitor ceramic-capacitor comparator connector crystal diode
+  driver ferrite-bead fuse ic inductor led linear-regulator logic memory module mosfet-n mosfet-p nport opamp
+  optocoupler other potentiometer power rectifier reference resistor resistor-array schottky sensor solar-panel source
+  switch switching-diode switching-regulator tantalum-capacitor timer transceiver tvs zener
+  `.trim().split(/\s+/)),
+};
+// (end of the written words)
+
+/** One spelling for each unit, as Qixi writes it: "uA", "kOhm", "Cel", "K/W", "nV/sqrt(Hz)". */
+export function unitProblem(unit) {
+  if (unit === "") return undefined;
+  if (unit === "1") return undefined; // a plain count or ratio
+  const sides = unit.split("/"), atoms = sides.map((s) => s.split(".").map((a) => (WORDS.units.has(a) ? a : a.replace(/[23]$/, ""))));
+  if (sides.length > 2 || atoms.some((s) => s.some((a) => !WORDS.units.has(a)))) return `the unit "${unit.slice(0, 30)}" isn't in Qixi's list ("uA", "Ohm", "Cel", "K/W"); what the page has goes in printed.unit`;
+  if (atoms[1]?.includes("Cel") || (atoms[0].includes("Cel") && atoms[1]?.some((a) => /^[fpnumkMGT]?W$/.test(a)))) return `"${unit}": a step of one degree is written K ("K/W", "mV/K")`;
+  return undefined;
+}
+/** The size of a printed unit, where its letters say it plainly: "µA" is "uA", never "mA". */
+function otherSize(printed, unit) {
+  const p = printed.replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/[Ωω\u2126]/g, "Ohm").replace(/ohms?/gi, "Ohm").replace(/℃|[°º]C/g, "Cel").replace(/\/(Cel|C)$/, "/K").replace(/^(Cel|C)\/(?=[a-zA-Z]*W$)/, "K/").replace(/^K(?=Ohm|Hz)/, "k").replace(/²/g, "2");
+  return p !== unit && unitProblem(p) === undefined;
+}
+/** Which class of datasheet goes with which kind of part. An IC is anything but a single diode, transistor or passive. */
+const CLASSES = {
+  "bjt-npn": ["bjt"], "bjt-pnp": ["bjt"], "mosfet-n": ["mosfet"], "mosfet-p": ["mosfet"], "njf": ["jfet"], "pjf": ["jfet"], diode: ["diode", "zener", "tvs"], led: ["led", "diode"], opamp: ["opamp"],
+  capacitor: ["capacitor"], inductor: ["inductor", "ferrite_bead"], resistor: ["resistor", "photoresistor", "thermistor"], crystal: ["crystal"], switch: ["switch"], source: ["solar_panel", "battery", "source"],
+};
+const SINGLE = new Set(Object.entries(CLASSES).flatMap(([k, v]) => (k === "opamp" ? [] : v)));
+function classProblem(partClass, partKind) {
+  if (typeof partClass !== "string" || !/^[a-z][a-z0-9_]{1,40}$/.test(partClass)) return "the header says what class of part this is (partClass)";
+  if (partKind === "other" || partKind === undefined) return undefined;
+  if (partClass === "other") return `partClass is "other", but the part is a ${partKind}`;
+  const fits = CLASSES[partKind];
+  return (fits ? fits.includes(partClass) : partKind !== "ic" || !SINGLE.has(partClass)) ? undefined : `partClass ${partClass} doesn't go with a part of kind ${partKind}${fits ? ` (${fits.join(", ")})` : ""}`;
+}
+
 /** What a part's README may say about it. The rest of a part is in its own files, where it is checked. */
-const README_KEYS = new Set("id kind schemaVersion title library name partKind role implements source keywords datasheet sourcing board plugsInto proposal revision revisions provenance".split(" "));
+const README_KEYS = new Set("id kind schemaVersion title library name partKind role implements source keywords categories datasheet sourcing board plugsInto proposal revision revisions provenance".split(" "));
 const LIBRARY_KEYS = new Set(["format", "schemaVersion", "id", "kind", "name", "title"]);
 const GRAPHICS = { polyline: (g) => g.pts, bezier: (g) => g.pts, rect: (g) => [g.a, g.b], circle: (g) => [g.center, { x: g.radius, y: 0 }], arc: (g) => [g.start, g.mid, g.end], text: (g) => [g.at] };
 
@@ -543,7 +701,7 @@ export function checkLibrary(entries, opts = {}) {
   else if (lib.fm && (lib.fm.format !== "zhinu-library" || lib.fm.kind !== "library" || !library)) bad("README.md", "format", "isn't a Qixi library's README (format: zhinu-library, kind: library, name)");
   else if (lib.fm && library !== LIBRARY_NAME) bad("README.md", "id", `the library's name is ${LIBRARY_NAME}, not ${String(library).slice(0, 60)}`);
   else if (lib.fm && Object.keys(lib.fm).some((k) => !LIBRARY_KEYS.has(k))) bad("README.md", "format", `unknown fields: ${Object.keys(lib.fm).filter((k) => !LIBRARY_KEYS.has(k)).join(", ")}`);
-  else if (lib.fm && lib.fm.schemaVersion !== LIBRARY_FORMAT) bad("README.md", "format", `library format ${lib.fm.schemaVersion}; this check knows ${LIBRARY_FORMAT}`);
+  else if (lib.fm && lib.fm.schemaVersion !== LIBRARY_FORMAT && !(opts.released && lib.fm.schemaVersion === LIBRARY_FORMAT - 1)) bad("README.md", "format", `library format ${lib.fm.schemaVersion}; this check knows ${LIBRARY_FORMAT}`);
 
   // 4. Each part.
   const ids = new Map(), partIds = new Set();
@@ -593,8 +751,16 @@ export function checkLibrary(entries, opts = {}) {
     else claim(path, fm.id);
     if (fm.library !== library || fm.name !== p.name) bad(path, "id", `library and name must be ${library} and ${p.name}`);
     checkProvenance(path, fm.provenance);
+    p.partKind = fm.partKind;
     if (typeof fm.partKind !== "string" || !fm.partKind) bad(path, "format", "says what kind of part it is (partKind)");
     if (!isObj(fm.sourcing) || !fm.sourcing.manufacturer) bad(path, "source", "names the maker (sourcing: manufacturer)");
+    for (const k of ["manufacturer", "mpn"]) if (fm.sourcing?.[k] !== undefined && typeof fm.sourcing[k] !== "string") bad(path, "format", `sourcing: ${k} is text (in quotes if it is all digits)`);
+    if (fm.keywords !== undefined && !(Array.isArray(fm.keywords) && fm.keywords.every((k) => typeof k === "string"))) bad(path, "format", "keywords is a list of words (in quotes if all digits)");
+    if (fm.categories !== undefined) {
+      const c = fm.categories, strange = Array.isArray(c) ? c.filter((k) => !WORDS.categories.has(k)) : [];
+      if (!Array.isArray(c) || !c.length || new Set(c).size !== c.length || c.some((k) => typeof k !== "string")) bad(path, "category", "categories is a list of names, each once");
+      else if (strange.length && !opts.released) bad(path, "category", `${strange.map((k) => `"${k.slice(0, 40)}"`).join(", ")} isn't one of Qixi's categories`);
+    } else if (["ic", "other", "diode"].includes(fm.partKind)) notes.push({ path: p.name, message: `no categories: people find it only under ${fm.partKind}` });
     if (fm.datasheet !== undefined && !webAddress(fm.datasheet)) bad(path, "link", "datasheet is an http(s) address");
     if (fm.datasheetFile !== undefined) bad(path, "maker-pdf", "names a kept PDF; give its address instead");
     if (!/^## Known gaps\n\s*\S/m.test(body)) bad(path, "gaps", 'has a "## Known gaps" section saying what is missing or unsure');
@@ -626,7 +792,7 @@ export function checkLibrary(entries, opts = {}) {
       // `path` is also a sweep's path: a sketch's id, which has no folder or ending.
       if (/^(file|path|src|step|mesh|image)$/i.test(key) && !files.has(t.replace(`libraries/${LIBRARY_NAME}/`, "")) && (!/^(path|step)$/i.test(key) || /[/\\]|\.[a-z]/i.test(t))) bad(f.path, "outside", `reads ${t.slice(0, 60)}, which isn't one of the library's files`);
     }
-    if (f.kind === "datasheet") checkDatasheet(f, get);
+    if (f.kind === "datasheet") checkDatasheet(p, f, get);
     if (f.kind === "entry") checkEntry(p, f, get);
   }
 
@@ -700,9 +866,91 @@ export function checkLibrary(entries, opts = {}) {
     if (same) bad(f.path, "kicad-model", `has the same points as KiCad's ${same}, which is CC-BY-SA 4.0 and can't be given under CC0`);
   }
 
-  function checkDatasheet(f, get) {
+  /** The page's words beside ours, and who matched them (Qixi's Q0579). */
+  function checkWords(r, name, path, word) {
+    if (r.quantity === undefined && r.label === undefined && r.column === undefined) word("word", `${name} has no name: a quantity from Qixi's list, or a label where the list has none`);
+    if (typeof r.quantity === "string" && r.quantity !== "pin" && !WORDS.quantities.has(r.quantity)) word("word", `${name}: "${r.quantity.slice(0, 60)}" isn't one of Qixi's names for a quantity`);
+    for (const k of isObj(r.at) ? Object.keys(r.at) : []) {
+      if (!WORDS.quantities.has(k) && !WORDS.conditions.has(k)) word("word", `${name}: the condition "${k.slice(0, 60)}" isn't one of Qixi's names`);
+      if (/[µμΩ\u2126°º℃]|deg ?C/.test(r.at[k])) word("unit", `${name}: at.${k} is written with Qixi's units ("25 Cel", "10 uA"); the page's own sentence goes in conditions`);
+    }
+    const few = Object.hasOwn(WORDS.values, r.quantity ?? "") ? WORDS.values[r.quantity] : undefined;
+    if (few && !few.includes(r.value)) word("word", `${name}: ${r.quantity} is one of ${few.join(", ")}`);
+    const unit = typeof r.unit === "string" ? unitProblem(r.unit) : undefined;
+    if (unit) word("unit", `${name}: ${unit}`);
+    const { printed, matched } = r;
+    if (printed !== undefined) {
+      if (!isObj(printed) || !Object.keys(printed).length || Object.entries(printed).some(([k, v]) => !PRINTED.includes(k) || typeof v !== "string" || !v.trim())) return bad(path, "format", `${name}: printed has the page's symbol, name and unit as text; leave out what isn't seen there`);
+      if (printed.unit !== undefined && typeof r.unit === "string" && !unit && otherSize(printed.unit, r.unit)) bad(path, "unit", `${name}: the page has ${printed.unit.slice(0, 30)}, the unit is ${r.unit}; the numbers stay in the printed unit`);
+      if (r.quantity !== undefined && r.quantity !== "pin" && matched === undefined) bad(path, "provenance", `${name}: says who matched the page's words with ${r.quantity} (matched: kind, id, at, list)`);
+    }
+    if (matched !== undefined && (!isObj(matched) || !["agent", "human", "extracted"].includes(matched.kind) || ["id", "at"].some((k) => typeof matched[k] !== "string" || !matched[k]))) bad(path, "provenance", `${name}: matched says who (kind, id) and when (at)`);
+  }
+
+  /**
+   * A table or drawing that was taken: what stands over its rows is on each of them (`heads`), and as many numbers, pins and
+   * rows are recorded as the page has for this part (`count`). Lost conditions and lost rows were the second readers' findings.
+   */
+  function checkTable(l, name, held, path, open, data) {
+    const rows = held.filter((r) => r.kind === "claim" && r.quantity !== "pin"), { heads, count } = l;
+    if (heads === undefined) {
+      if (l.what === "table" && rows.length) open(`${name}: doesn't say what stands over its rows (heads; [] when nothing does)`);
+    } else if (!Array.isArray(heads) || heads.some((h) => !isObj(h) || typeof h.says !== "string" || !h.says.trim() || (h.at !== undefined && (!isObj(h.at) || !Object.keys(h.at).length)) || (h.unless !== undefined && typeof h.unless !== "boolean") || (h.records !== undefined && !(Array.isArray(h.records) && h.records.length && h.records.every((x) => typeof x === "string"))))) {
+      bad(path, "format", `${name}: heads is a list of { says, at, unless, records }`);
+    } else for (const h of heads) {
+      const mine = new Map(held.map((r) => [r.id, r])), flat = (t) => String(t ?? "").replace(/\s+/g, " ").toLowerCase(), says = h.says.slice(0, 50);
+      const strange = (h.records ?? []).filter((x) => !mine.has(x));
+      if (strange.length) bad(path, "inventory", `${name}: "${says}" stands over ${strange.slice(0, 5).join(", ")}, which the line doesn't name`);
+      const lost = (h.records ? h.records.map((x) => mine.get(x)).filter(Boolean) : rows).filter((r) => (h.at ? Object.entries(h.at).some(([k, v]) => r.at?.[k] === undefined || (!h.unless && r.at[k] !== v)) : !flat(r.conditions).includes(flat(h.says))));
+      if (lost.length) open(`${name}: "${says}" stands over ${lost.slice(0, 12).map((r) => r.id).join(", ")}${lost.length > 12 ? ` and ${lost.length - 12} more` : ""}, which ${lost.length > 1 ? "don't" : "doesn't"} say it`);
+    }
+    const filled = (o, keys) => keys.filter((k) => o[k] !== undefined && o[k] !== "").length, cells = (text, column) => csvRows(text).filter((r, i) => i && (column === undefined || (r[csvRows(text)[0].findIndex((h) => h.replace(/\s*\[.*$/, "") === column)] ?? "").trim())).length;
+    let numbers = 0, lines = 0;
+    for (const r of held) {
+      if (r.kind === "claim") numbers += r.quantity === "pin" ? 1 : typeof r.column === "string" ? cells(data(r.column.split("#")[0]), r.column.split("#")[1]) : filled(r, ["min", "typ", "max"]) + (PLAIN.test(r.value ?? "") || RANGE.test(r.value ?? "") ? 1 : 0);
+      if (r.kind === "drawing") for (const d of r.dims ?? []) numbers += filled(d, ["min", "nom", "max"]);
+      if (r.kind === "table") lines += cells(data(r.data));
+    }
+    if (count === undefined) return void ((numbers || lines) && open(`${name}: doesn't say how many numbers and rows the page has (count)`));
+    const whole = (n) => n === undefined || (Number.isInteger(n) && n >= 0);
+    if (!isObj(count) || Object.keys(count).some((k) => !["numbers", "rows", "why"].includes(k)) || !whole(count.numbers) || !whole(count.rows) || (count.why !== undefined && typeof count.why !== "string")) return bad(path, "format", `${name}: count is { numbers, rows, why }`);
+    for (const [what, page, here] of [["numbers", count.numbers ?? 0, numbers], ["rows", count.rows ?? 0, lines]]) if (page !== here && !count.why?.trim()) open(`${name}: the page has ${page} ${what} for this part, ${here} are recorded; if that is right, count says why`);
+  }
+
+  /** Each page of each source has a line that says what was taken and what wasn't (Qixi's Q0583). `open` gets what is missing. */
+  function checkInventory(head, rows, path, open, data) {
+    const lines = rows.filter((r) => r.kind === "inventory"), records = new Map(rows.filter((r) => r.kind !== "inventory").map((r) => [r.id, r])), named = new Set();
+    for (const l of lines) {
+      const name = `inventory ${l.id}`, { from, pages, records: by } = l;
+      if (!INVENTORY_WHAT.includes(l.what) || typeof l.name !== "string" || !l.name || !["yes", "part", "no"].includes(l.taken) || !Number.isInteger(from?.page) || (pages !== undefined && !(Array.isArray(pages) && pages.every(Number.isInteger))) || (by !== undefined && !(Array.isArray(by) && by.every((x) => typeof x === "string")))) {
+        bad(path, "format", `${name}: says what (${INVENTORY_WHAT.join(", ")}), its name on the page, taken (yes, part, no) and from (source, page)`);
+        continue;
+      }
+      if (l.taken !== "no" && !by?.length) bad(path, "inventory", `${name}: taken, so it names the records that hold it`);
+      if (l.taken !== "yes" && !(typeof l.why === "string" && l.why.trim())) bad(path, "inventory", `${name}: not taken in full, so it says why`);
+      for (const x of by ?? []) records.has(x) ? named.add(x) : bad(path, "inventory", `${name}: names ${x.slice(0, 40)}, which isn't there`);
+      if (l.taken !== "no" && ["table", "drawing"].includes(l.what)) checkTable(l, name, (by ?? []).map((x) => records.get(x)).filter(Boolean), path, open, data);
+    }
+    for (const s of head.sources) {
+      if (!Number.isInteger(s.pages) || s.pages < 1) { open(`source ${s.id} doesn't say how many pages it has`); continue; }
+      const seen = new Set(lines.filter((l) => l.from?.source === s.id).flatMap((l) => [l.from.page, ...(Array.isArray(l.pages) ? l.pages : [])])), none = [];
+      for (let i = 1; i <= Math.min(s.pages, 5000); i++) if (!seen.has(i)) none.push(i);
+      if (none.length) open(`source ${s.id}: nothing says what was taken from page ${none.slice(0, 30).join(", ")}${none.length > 30 ? " ..." : ""} (kind inventory)`);
+    }
+    const loose = [...records.values()].filter((r) => ["claim", "figure", "table", "drawing"].includes(r.kind) && r.from?.page && !named.has(r.id)).map((r) => r.id);
+    if (loose.length) open(`no inventory line names ${loose.slice(0, 20).join(", ")}${loose.length > 20 ? ` and ${loose.length - 20} more` : ""}`);
+    if (!rows.some((r) => r.kind === "claim" && r.quantity === "rohs")) open('says nothing about RoHS: a claim rohs with what the page states, or "not stated"');
+  }
+
+  function checkDatasheet(p, f, get) {
     const [head, ...rows] = f.json;
-    if (head.kind !== "datasheet" || head.schemaVersion !== 4 || !Array.isArray(head.sources)) return bad(f.path, "format", "line 1 is the header (kind: datasheet, schemaVersion: 4, part, sources)");
+    if (head.kind !== "datasheet" || !(head.schemaVersion === 5 || (head.schemaVersion === 4 && opts.released)) || !Array.isArray(head.sources)) return bad(f.path, "format", "line 1 is the header (kind: datasheet, schemaVersion: 5, part, sources)");
+    // Names and units: refused here; in a part that is already released, a word this copy of the list doesn't have is only noted.
+    const word = (rule, message) => (opts.released ? notes.push({ path: p.name, message }) : bad(f.path, rule, message));
+    if (head.schemaVersion === 5) {
+      const why = classProblem(head.partClass, p.partKind);
+      if (why) word("class", why);
+    }
     checkProvenance(f.path, head.provenance);
     const sources = new Set();
     for (const s of head.sources) {
@@ -712,13 +960,44 @@ export function checkLibrary(entries, opts = {}) {
       for (const k of ["file", "kept", "origin"]) if (s[k] !== undefined) bad(f.path, "maker-pdf", `source ${s.id} names a kept file (${k}); give its address instead`);
     }
     if (!sources.size) bad(f.path, "source", "names no datasheet (sources)");
+    if (head.schemaVersion === 5) checkInventory(head, rows, f.path, (message) => word("inventory", message), (t) => get(`views/datasheet/${t}`)?.text ?? "");
     const seen = new Set();
     for (const r of rows) {
       const name = `${r.kind} ${r.id}`;
+      if (r.kind === "claim") {
+        const odd = CLAIM_TEXTS.filter((k) => r[k] !== undefined && typeof r[k] !== "string");
+        if (isObj(r.at)) odd.push(...Object.keys(r.at).filter((k) => typeof r.at[k] !== "string").map((k) => `at.${k}`));
+        else if (r.at !== undefined) odd.push("at");
+        if (odd.length) bad(f.path, "format", `${name}: ${odd.join(", ")} must be text ("min": "4.5")`);
+        if (!odd.length && head.schemaVersion === 5) checkWords(r, name, f.path, word);
+        for (const k of head.schemaVersion === 5 && !odd.length ? ["min", "typ", "max"] : []) {
+          const why = r[k] === undefined ? undefined : limitProblem(r[k], k, r.unit);
+          if (why) word("limit", `${name}: ${k}: ${why}`);
+        }
+        if (r.about !== undefined && !(Array.isArray(r.about) && r.about.length && r.about.every((x) => rows.some((o) => o.id === x)))) bad(f.path, "format", `${name}: about is a list of this datasheet's records`);
+        // Facts in our own words, with the page: not the maker's text.
+        if (typeof r.value === "string" && r.value.length > LIMITS.statement) bad(f.path, "vendor", `${name}: ${r.value.length} letters; a statement is short and in your own words (at most ${LIMITS.statement})`);
+        if (r.from?.page !== undefined && !(Number.isInteger(r.from.page) && r.from.page > 0)) bad(f.path, "format", `${name}: page is a whole number from 1`);
+      }
       if (seen.has(name)) bad(f.path, "id", `${name} is there twice`);
       seen.add(name);
-      if (r.kind === "claim" && !sources.has(r.from?.source)) bad(f.path, "source", `${name} doesn't say which source it was read from`);
-      for (const t of [r.column?.split?.("#")[0], r.kind === "variants" ? r.table : undefined, r.kind === "figure" ? r.data : undefined]) {
+      if (r.kind === "table" && (typeof r.title !== "string" || !r.title || typeof r.data !== "string")) bad(f.path, "format", `${name}: a table has a title and its cells (data: data/<file>.csv)`);
+      if (r.kind === "table" && r.layout !== undefined) {
+        const t = csvRows(get(`views/datasheet/${r.data}`)?.text ?? "");
+        if (r.layout !== "timing" || t[0]?.join() !== TIMING.join()) bad(f.path, "format", `${name}: the one layout is "timing", with the columns ${TIMING.join(", ")}`);
+        else for (const c of t.slice(1)) {
+          const gone = (c[7] ?? "").split(";").map((x) => x.trim()).filter((x) => x && !rows.some((o) => o.id === x));
+          if (!c[0] || !c[1] || !c[4] || !EDGES.includes(c[2]) || !EDGES.includes(c[5]) || gone.length) bad(f.path, "format", `${name}: ${c[0] || "a row"}: a time from a signal's edge (rise, fall, change) to another's${gone.length ? `; ${gone.join(", ")} isn't there` : ""}`);
+        }
+      }
+      if (r.kind === "figure" && head.schemaVersion === 5 && r.data !== undefined && !["vectors", "pixels", "eye"].includes(r.read)) bad(f.path, "source", `${name}: says how its points were read (read: vectors, pixels or eye)`);
+      if (r.kind === "figure" && head.schemaVersion === 5) for (const k of ["x", "y"]) { 
+        const q = r[k]?.quantity, wrong = typeof r[k]?.unit === "string" ? unitProblem(r[k].unit) : undefined;
+        if (wrong) word("unit", `${name}: ${k}: ${wrong}`);
+        if (typeof q !== "string" || !(WORDS.quantities.has(q) || WORDS.conditions.has(q))) word("word", `${name}: ${k}: "${String(q).slice(0, 40)}" isn't one of Qixi's names`);
+      }
+      if (["claim", "figure", "table", "inventory"].includes(r.kind) && !sources.has(r.from?.source)) bad(f.path, "source", `${name} doesn't say which source it was read from`);
+      for (const t of [r.column?.split?.("#")[0], r.kind === "variants" ? r.table : undefined, ["figure", "table"].includes(r.kind) ? r.data : undefined]) {
         if (t !== undefined && !get(`views/datasheet/${t}`)) bad(f.path, "outside", `${name} reads ${t}, which isn't there`);
       }
     }
