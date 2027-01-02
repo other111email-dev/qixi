@@ -10,6 +10,7 @@ import { phoneDock } from "../shell/phone-dock.ts";
 import { rowsShown } from "../shell/PhoneRows.tsx";
 import { CHAT_PLACE, FILES_PLACE } from "../shell/phone-places.ts";
 import { phoneSide } from "../shell/phone-side.ts";
+import { tabsTogether } from "../shell/window-tabs.ts";
 import { type Behind, type Control, find, type Place } from "./find.ts";
 import { placeLabel, ringText } from "./label.ts";
 
@@ -76,6 +77,8 @@ export const page: Place = {
     const { chat, files, seen: now } = phoneSide.get(), front = phoneDock.shown(), over = (chat || files) && !now.includes(front?.id ?? "");
     return phoneDock.windows().map((p) => ({ title: inEnglish(p.title ?? p.id), front: phoneLayout() ? !over && (p === front || now.includes(p.id)) : p.api.isVisible, show: async () => (p.api.setActive(), phoneSide.set({ menu: undefined }), drawn()) })).sort((a, b) => +b.front - +a.front);
   },
+  // On a phone all lie behind one another, and the person sees no tabs.
+  tabs: () => (phoneLayout() ? [] : tabsTogether(phoneDock.api()?.groups ?? [])),
   behind: () => {
     if (!phoneLayout()) return [];
     const was = phoneSide.get(), out: Behind[] = [];

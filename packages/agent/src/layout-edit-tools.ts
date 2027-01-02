@@ -249,9 +249,10 @@ export const LAYOUT_EDIT_TOOLS: ToolDef[] = [
   ),
   tool(
     "export_layout_kicad",
-    "Write the cell's own layout as a .kicad_pcb (exports/layout/) and, with drc, run KiCad's own DRC on it (kicad-cli pcb drc): violations by type and the unconnected count (unrouted connections, expected before routing).",
-    { drc: z.boolean().default(true) },
-    async ({ drc }, ctx) => {
+    "Write the cell's own layout as a .kicad_pcb (exports/layout/), each library part's own 3D shape beside it, and, with drc, run KiCad's own DRC on it (kicad-cli pcb drc): violations by type and the unconnected count (unrouted connections, expected before routing). format step: the board and its parts' 3D shapes as one STEP assembly instead, for mechanical CAD.",
+    { drc: z.boolean().default(true), format: z.enum(["kicad", "step"]).default("kicad") },
+    async ({ drc, format }, ctx) => {
+      if (format === "step") return (await ctx.call("layout.exportStep", {})).text;
       const r = await ctx.call("layout.exportKicad", { drc });
       return `Wrote ${r.file}.${r.warnings.length ? ` Warnings: ${r.warnings.slice(0, 6).join("; ")}.` : ""}${r.drc ? `\n${r.drc.text}` : ""}`;
     },

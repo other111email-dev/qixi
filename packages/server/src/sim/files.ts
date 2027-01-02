@@ -194,6 +194,7 @@ export function runFromFolder(dir: string, r: RunInfo): SimRun | undefined {
     // The run itself said it already, unless it was read with other limits then.
     warnings: [...new Set([...unread.map((u) => `Too much for one run: ${u}.`), ...(rec.warnings ?? [])])],
     ...(rec.error ? { error: rec.error } : {}),
+    ...(rec.limits ? { limits: rec.limits } : {}),
     sim: r.sim,
     dir: r.dir,
     circuitHash: rec.circuitHash,

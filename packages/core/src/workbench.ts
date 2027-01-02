@@ -293,6 +293,8 @@ export interface PointAnswer {
   /** Nothing fits: the names that are there, and the open windows. */
   there?: string[];
   windows?: string[];
+  /** Of those, the ones that are tabs of one window (Zhinü D0595), each window's in one list, the tab in front first. */
+  tabs?: string[][];
   /** A ring was there and is gone (`clear`). */
   cleared?: boolean;
   /** The page is in a tab behind another one, or its window is down. */
@@ -319,6 +321,7 @@ export function checkPointAnswer(raw: unknown): PointAnswer {
     app: r.app === "niulang" ? "niulang" : "zhinu",
     ...(name ? { found: { name, ...(where ? { where } : {}), ...(f?.covered === true ? { covered: true } : {}) } } : {}), ...(opened ? { opened } : {}),
     ...(r.others ? { others: names(r.others, 10) } : {}), ...(r.there ? { there: names(r.there, 80) } : {}), ...(r.windows ? { windows: names(r.windows, 30) } : {}),
+    ...(Array.isArray(r.tabs) ? { tabs: r.tabs.slice(0, 15).map((t) => names(t, 15)).filter((t) => t.length > 1) } : {}),
     ...(r.cleared === true ? { cleared: true } : {}), ...(r.hidden === true ? { hidden: true } : {}), ...(r.phone === true ? { phone: true } : {}),
   };
 }

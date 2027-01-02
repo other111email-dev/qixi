@@ -1143,6 +1143,11 @@ kbd { font-family: "DejaVu Sans Mono", ui-monospace, monospace; font-size: 12px;
 .dv-tabs-and-actions-container:not(.dv-single-tab) .dv-tab.dv-active-tab { background: var(--bar); color: var(--fg); font-weight: 600; box-shadow: var(--shadow); }
 .dv-tabs-and-actions-container:not(.dv-single-tab) .dv-tab:hover:not(.dv-active-tab) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 
+/* While a window is dragged (D0595, @qixi/workbench window-tabs.ts) the bar's free space reaches under the window's buttons: the whole bar takes the drop. */
+.dv-groupview[data-drop-room] > .dv-tabs-and-actions-container > .dv-void-container { flex-basis: calc(4px + var(--drop-room)); margin-right: calc(-1 * var(--drop-room)); position: relative; z-index: 2; }
+/* The window a menu's entry means, where the keyboard or the mouse is on it. */
+.dv-groupview[data-meant] { border-color: var(--accent-blue); box-shadow: 0 0 0 2px var(--accent-blue); }
+
 /* Explode sub-sheets (D0081) */
 .explode-form { width: 260px; gap: 6px; padding: 8px; }
 .explode-form .explode-note { padding: 0 4px; font-size: 11px; color: var(--muted); }
@@ -1588,6 +1593,7 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
 .libview-3d { position: relative; width: 100%; min-height: 260px; flex: 1 1 auto; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .libview-3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* Niulang library preview (Niulang D0141): its bar shows only with the pointer in the pane; key dimensions' words. */
+.libview-3d-place { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; font-size: 12px; }
 .libview-3d-bar { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; align-items: center; opacity: 0; transition: opacity 0.15s; pointer-events: none; }
 .libview-3d:hover .libview-3d-bar, .libview-3d:focus-within .libview-3d-bar { opacity: 1; pointer-events: auto; }
 .libview-dim { position: absolute; transform: translate(6px, -50%); font-size: 11px; color: var(--accent); background: var(--bg); border-radius: 4px; padding: 0 3px; pointer-events: none; white-space: nowrap; }

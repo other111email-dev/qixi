@@ -2,5 +2,6 @@
 export * from "./model.ts";
 export * from "./pcb-extras.ts";
 export * from "./link.ts";
+export { outlineLoops } from "./outline.ts";
 export * from "./layout/index.ts";
 export * from "./stroke-font.ts";

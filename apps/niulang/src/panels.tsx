@@ -391,7 +391,8 @@ export function ViewPanel({ ink, searchFirst, find }: { ink: InkStore; searchFir
   useEffect(() => {
     const el = win3d.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => { setWidth(el.clientWidth); setLow(el.clientHeight > 0 && el.clientHeight < LOW); };
+    // Behind another tab it has no size: the rows and the pane stay as they were.
+    const measure = () => { if (!el.clientWidth || !el.clientHeight) return; setWidth(el.clientWidth); setLow(el.clientHeight < LOW); };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     measure();

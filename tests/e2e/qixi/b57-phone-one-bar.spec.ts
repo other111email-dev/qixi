@@ -636,9 +636,9 @@ async function slow(p: Page) {
 }
 /** The windows' titles and widths in px, left to right. */
 const wide = (p: Page) => p.locator(".dv-groupview").evaluateAll((l) => l.map((g) => ({ title: [...g.querySelectorAll(".dv-tab")].map((t) => t.textContent!.trim()).join(" + "), x: g.getBoundingClientRect().x, w: Math.round(g.getBoundingClientRect().width) })).sort((a, b) => a.x - b.x).map(({ title, w }) => ({ title, w })));
-/** As before, and still so when everything has come to rest. Within 10 px: a page starts with Files and Chat at 216 and 354, and Zhinü's width keeper makes them its 220 and 360 at some point, the schematic 9 px less. */
+/** As before, each within 8 px, and still so when everything has come to rest. */
 async function widthsAre(p: Page, was: { title: string; w: number }[]) {
-  const near = async () => { const now = await wide(p); return now.length === was.length && now.every((w, i) => w.title === was[i]!.title && Math.abs(w.w - was[i]!.w) <= 10) ? "as they were" : JSON.stringify({ was, now }); };
+  const near = async () => { const now = await wide(p); return now.length === was.length && now.every((w, i) => w.title === was[i]!.title && Math.abs(w.w - was[i]!.w) <= 8) ? "as they were" : JSON.stringify({ was, now }); };
   await expect.poll(near).toBe("as they were");
   await p.waitForTimeout(1000);
   expect(await near()).toBe("as they were");

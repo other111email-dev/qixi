@@ -153,9 +153,13 @@ function differences(was: string, is: string): string[] {
   return out;
 }
 
+/** The footprint a cell stands on: the maker's pads, else the one stored for its usual package. */
+export function cellFootprint(library: string, c: LibraryCell): string | undefined {
+  const pkg = cellDefaultPackage(c) ?? Object.keys(cellPackages(c))[0], maker = makerFootprint(library, c, pkg);
+  return maker.asked && maker.why === undefined ? maker.libId : pkg ? cellPackages(c)[pkg]?.footprint : undefined;
+}
 const looks = (c: LibraryCell) => {
-  const pkg = cellDefaultPackage(c) ?? Object.keys(cellPackages(c))[0], maker = makerFootprint(SHARED_LIBRARY, c, pkg);
-  const footprint = maker.asked && maker.why === undefined ? maker.libId : pkg ? cellPackages(c)[pkg]?.footprint : undefined;
+  const footprint = cellFootprint(SHARED_LIBRARY, c);
   return { symbol: c.symbol, ...(footprint ? { footprint } : {}) };
 };
 

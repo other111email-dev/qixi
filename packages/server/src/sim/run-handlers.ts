@@ -8,7 +8,7 @@ import { cpus } from "node:os";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, renameSync, appendFileSync as appendFile } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
-  type Actor, actorLabel, isUnsourcedText, defaultJobs, emptySetup, fnv1a64, parseRun, plotsFrom, type PlotData, pointFolder, pointPass, type PointSettings, pointSettings, readSetup, RESULTS_FILE, resultLineText, resultsText, resultsTable, type ResultLine,
+  type Actor, actorLabel, addReport, isStop, type LimitMode, limitPoint, limitText, isUnsourcedText, defaultJobs, emptySetup, fnv1a64, parseRun, plotsFrom, type PlotData, pointFolder, pointPass, type PointSettings, pointSettings, readSetup, RESULTS_FILE, resultLineText, resultsText, resultsTable, type ResultLine,
   type RunRecordV2, type SetupBinding, type SetupOutput, type SimPoint, type SimRun, type SimRunChange, type SimSetup, type SimSetupMethods, SIM_SETUP_FILE, SIM_POINTS_DIR, RAW_FILE, setupPoints, setupProblems, setupText, simTextHash, specPass, type SpiceNetlist, type ComputeAnswer,
 } from "@zhinu/core";
 import { asked } from "../access/limits.ts";
@@ -45,7 +45,7 @@ export interface PreparedLike {
 /** What the runner needs from simHandlers (its closure: the netlist, safety checks, ngspice). */
 export interface RunDeps<P extends PreparedLike> {
   prepareRun(actor: Actor, tests: TestToRun[], opts: { standIns: boolean; beforeChange?: () => void; bindings?: SetupBinding[]; config?: string; fill?: SlotFill; boardCopper?: boolean }): Promise<P>;
-  runTest(prep: P, actor: Actor, test: { name: string; text: string }, abs: string, opts: { saveAll?: boolean; point?: PointSettings; label: string; onStart?: (jobId: string) => void }): Promise<TestResult>;
+  runTest(prep: P, actor: Actor, test: { name: string; text: string }, abs: string, opts: { saveAll?: boolean; point?: PointSettings; label: string; onStart?: (jobId: string) => void; /** At the first datasheet limit passed (D0599). */ limits?: LimitMode }): Promise<TestResult>;
   baseRecord(prep: P, actor: Actor, at: string, o: { why?: string | undefined; name?: string; tests: string[]; points: number; mode: RunRecordV2["mode"]; kind: RunRecordV2["kind"]; jobs?: number; netlist?: RunRecordV2["netlist"] }): RunRecordV2;
   /** Whether a person wrote this text of a simulation file, or last changed it (Q0095). */
   personsOwn(name: string, text: string): boolean;
@@ -130,10 +130,14 @@ function plotOf(abs: string, nodes: Record<string, string>): { plot: PlotData; c
   return undefined;
 }
 
+/** The tests of a point whose results stop at a limit, each with the finding in words. */
+const stoppedTests = (l: Pick<ResultLine, "tests">): Record<string, string> =>
+  Object.fromEntries(Object.entries(l.tests).flatMap(([t, r]) => (r.limits?.stopped.length ? [[t, limitText(r.limits.findings.find(isStop) ?? r.limits.findings[0]!)]] : [])));
+
 const pyName = (n: string) => /^[A-Za-z_]\w*$/.test(n);
 
 /** A point's outputs (expressions) evaluated, each against its spec. Earlier outputs of the same test are variables. */
-async function evaluateOutputs(host: RunHost, actor: Actor, outputs: SetupOutput[], tests: string[], pointAbs: (test: string) => string, nodes: Record<string, string>): Promise<ResultLine["outputs"]> {
+async function evaluateOutputs(host: RunHost, actor: Actor, outputs: SetupOutput[], tests: string[], pointAbs: (test: string) => string, nodes: Record<string, string>, /** Tests whose results stop at a datasheet limit (D0599), with what it was. */ stopped: Record<string, string> = {}): Promise<ResultLine["outputs"]> {
   const out: ResultLine["outputs"] = {};
   for (const test of tests) {
     const mine = outputs.filter((o) => o.test === test && o.kind === "expression");
@@ -144,6 +148,10 @@ async function evaluateOutputs(host: RunHost, actor: Actor, outputs: SetupOutput
       const key = `${o.test}/${o.name}`;
       if (!plot) {
         out[key] = { value: null, error: "no waveforms for this point (its test failed, or Keep waveforms dropped them)", ...(o.spec ? { pass: false } : {}) };
+        continue;
+      }
+      if (stopped[test]) {
+        out[key] = { value: null, error: `not evaluated: the results stop where a datasheet limit was passed (${stopped[test]})`, ...(o.spec ? { pass: false } : {}) };
         continue;
       }
       // A number from a part of a waveform would look like any other.
@@ -192,7 +200,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
     const done = new Set(readRunResults(view, runRel).map((r) => r.point));
     const todo = points.filter((p) => !done.has(p.n));
     const me: Live = reserved ?? reserve(view, runRel);
-    const total = points.length;
+    const total = points.length, mode = readRun(view, runRel)?.limitMode;
     const isPart = (n: string) => !!prep.elementName(n);
     const work = async () => {
       let next = 0;
@@ -219,6 +227,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
               const r = await withJobSlot(() => (me.stop ? Promise.resolve({ out: { plots: [], log: "", stopped: "stopped" }, made: { warnings: [] } as never, analyses: [], seconds: 0 } as TestResult) : deps.runTest(prep, actor, { name, text }, tAbs, {
                 ...(setup.options.saveAll ? { saveAll: true } : {}),
                 point: { params: settings.params, alters: settings.alters, ...(p.temp !== undefined ? { temp: p.temp } : {}) },
+                ...(mode ? { limits: mode } : {}),
                 label: `simulate ${name} · point ${p.n} of ${total}`,
                 onStart: (id) => me.jobs.add(id),
               })));
@@ -226,7 +235,11 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
                 stopped = true;
                 break;
               }
-              line.tests[name] = { state: r.error ? "failed" : "done", ...(r.error ? { error: r.error } : {}), analyses: r.analyses, warnings: r.made.warnings.slice(0, 20), files: readdirSafe(tAbs), ...(r.made.op ? { op: r.made.op } : {}), seconds: r.seconds };
+              line.tests[name] = { state: r.error ? "failed" : "done", ...(r.error ? { error: r.error } : {}), analyses: r.analyses, warnings: r.made.warnings.slice(0, 20), files: readdirSafe(tAbs), ...(r.made.op ? { op: r.made.op } : {}), ...(r.made.limits ? { limits: limitPoint(r.made.limits) } : {}), seconds: r.seconds };
+              if (r.made.limits) {
+                const c = readRun(view, runRel);
+                if (c) deps.writeRunFile(view, runRel, { ...c, limits: addReport(c.limits, r.made.limits, { point: p.n, test: name }) });
+              }
             } catch (e) {
               // The deck couldn't be built for this point (a part that can't be altered…): the point fails, the run goes on.
               line.tests[name] = { state: "failed", error: (e as Error).message, analyses: [], warnings: [], files: readdirSafe(tAbs) };
@@ -234,7 +247,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
           }
           if (stopped || me.stop) return; // no line: the point runs again on resume
           const rec = readRun(view, runRel)!;
-          line.outputs = await evaluateOutputs(host, actor, setup.outputs, Object.keys(tests), (t) => join(pAbs, t), rec.nodes);
+          line.outputs = await evaluateOutputs(host, actor, setup.outputs, Object.keys(tests), (t) => join(pAbs, t), rec.nodes, stoppedTests(line));
           const pass = pointPass(line);
           if (pass !== undefined) line.pass = pass;
           // Keep waveforms: all / failed / none (outputs are always kept).
@@ -314,7 +327,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
   };
 
   return {
-    "sim.setup.run": ({ why, name, mode, jobs: jobsIn, wait, config, group, fill: fillIn, entry, pins }, client) => counted(async (until) => {
+    "sim.setup.run": ({ why, name, limits, mode, jobs: jobsIn, wait, config, group, fill: fillIn, entry, pins }, client) => counted(async (until) => {
       const benchView = viewOrThrow(host);
       // A bench's slot (Qixi Q0045): which part fills it for this run. A library bench with a project's cell in the
       // slot saves the run in that cell (views/simulation/benches/<bench>/), never in the library.
@@ -356,6 +369,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
         ...deps.baseRecord(prep, client.actor, at, { why, ...(name?.trim() ? { name: name.trim().slice(0, 80) } : {}), tests: Object.keys(tests), points: points.length, mode: setup.options.mode, kind: "run", jobs: jobsAtOnce, netlist: setup.netlist }),
         ...(group?.trim() ? { group: group.trim().slice(0, 80) } : {}),
         setupHash: fnv1a64(setupText(setup)),
+        limitMode: limits ?? "stop",
         testHashes: Object.fromEntries(toRun.map((t) => [t.name, simTextHash(t.text)])),
       };
       deps.writeRunFile(view, runRel, rec);
@@ -433,7 +447,7 @@ export function runHandlers<P extends PreparedLike>(host: RunHost, deps: RunDeps
       const lines = readRunResults(view, dir);
       const next: ResultLine[] = [];
       for (const l of lines) {
-        const outputs = await evaluateOutputs(host, client.actor, setup.outputs, rec.tests, (t) => join(runAbs, SIM_POINTS_DIR, l.dir, t), rec.nodes);
+        const outputs = await evaluateOutputs(host, client.actor, setup.outputs, rec.tests, (t) => join(runAbs, SIM_POINTS_DIR, l.dir, t), rec.nodes, stoppedTests(l));
         const n: ResultLine = { ...l, outputs, evaluatedAt: new Date().toISOString() };
         delete n.pass;
         const pass = pointPass(n);

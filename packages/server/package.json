@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./features": "./src/features.ts",
+    "./board-models": "./src/board-models.ts",
     "./access": "./src/access/store.ts",
     "./leave-for-good": "./src/leave-for-good.ts",
     "./own-keys": "./src/ai/own-keys.ts",

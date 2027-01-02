@@ -18,6 +18,7 @@ import type { PlotData, PlotTrace } from "./plot.ts";
 import { MOTOR_SPEED } from "./dc-motor.ts";
 import { magDb, parseRaw, phaseDeg, type RawPlot } from "./sim-raw.ts";
 import type { SpiceNetlist } from "./spice.ts";
+import { LimitReport } from "./limit-report.ts";
 
 // ---------- Analyses ----------
 
@@ -137,6 +138,8 @@ export const SimRun = z.object({
   /** circuit.cir and the sim file as they ran (D0124): a change in either makes the run out of date. */
   circuitHash: z.string().optional(),
   simHash: z.string().optional(),
+  /** What the limit watcher found and looked at (D0599); none for a failed run or one from before it. */
+  limits: LimitReport.optional(),
 });
 export type SimRun = z.infer<typeof SimRun>;
 

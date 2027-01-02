@@ -141,10 +141,11 @@ function Drawn({ board, side, highlight, background, highlightColor, useStep, on
     let cancelled = false;
     const ask = () => void chosenModels(client, board.footprints).then((m) => !cancelled && setChosen(m));
     ask();
-    const off = client.on("models3d", ask);
+    // A part's own shape is in its library cell (Q0593): saved there, shown here.
+    const offs = [client.on("models3d", ask), client.on("libraries", ask)];
     return () => {
       cancelled = true;
-      off();
+      offs.forEach((off) => off());
     };
   }, [board, client]);
 

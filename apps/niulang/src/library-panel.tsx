@@ -222,7 +222,10 @@ function RecipePreview({ recipe }: { recipe: SolidRecipe }) {
         l.style.top = `${((1 - p.y) / 2) * h}px`;
       });
     };
+    let fitted = false;
     const fit = () => {
+      if (fitted && !el.clientWidth) return; // behind another tab: it stays as it is
+      fitted = true;
       const w = el.clientWidth || 300, h = el.clientHeight || 220;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
@@ -457,7 +460,10 @@ function StepPreview({ file }: { file: string }) {
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.target.copy(centre);
         const draw = () => renderer.render(scene, camera);
+        let fitted = false;
         const fit = () => {
+          if (fitted && !el.clientWidth) return; // behind another tab: it stays as it is
+          fitted = true;
           const w = el.clientWidth || 300, h = el.clientHeight || 220;
           renderer.setSize(w, h);
           camera.aspect = w / h;

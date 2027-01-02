@@ -52,6 +52,7 @@ import { DRIVER_LIMIT, driverLimits, driverOf, driverPins, driverPorts, driverSu
 import { computeNetlist, type NetlistResult } from "./connectivity.ts";
 import { designHash, fnv1a64, parseValue } from "./debug-sim.ts";
 import type { LibSymbol, Project, SymbolInstance } from "./model.ts";
+import type { PartBinding } from "./library-stack.ts";
 import { docHash, modelDeckText, unsafeSpice, modelForPart, modelPinMatch, partNames, type PinMatch, reviewLevel, type SimModelDoc, type SimModelEntry } from "./sim-models.ts";
 import type { PartModelUse } from "./model-entries.ts";
 import { type PartPin, standInById, standInParams, suggestStandIns } from "./sim-standins.ts";
@@ -289,6 +290,17 @@ export interface MissingModel {
   suggestions: string[];
 }
 
+export interface SimPart {
+  ref: string;
+  symbol: string;
+  libId: string;
+  value: string;
+  fields: Record<string, string>;
+  /** The library cell it is, when it was placed from a library. */
+  binding?: PartBinding;
+  pins: { number: string; name: string; node?: string }[];
+}
+
 export interface SpiceNetlist {
   /** The deck: title, includes, models, directives, elements, .end. No analysis or .control (the runner adds those). */
   text: string;
@@ -312,6 +324,8 @@ export interface SpiceNetlist {
   pinChecks: ModelPinCheck[];
   /** What every part used (Qixi Q0020): its model entry (cell, entry, hash), its KiCad fields, a stand-in, or why it was left out. Recorded in run.json. */
   partModels: PartModelUse[];
+  /** Every placed part with its symbol's pins and the node each is on, whether it has a model or not (the limit watcher, D0599). */
+  placed: SimPart[];
   /** Verilog-A modules (by name) the deck needs loaded with pre_osdi (D0122); the host compiles them. */
   osdi: string[];
   /** Parts with no electrical role (fewer than two connected pins: mounting holes, logos, test points), left out quietly (D0124). */
@@ -543,6 +557,7 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
   const osdi: string[] = [];
   const pinChecks: ModelPinCheck[] = [];
   const partModels: PartModelUse[] = [];
+  const placed: SimPart[] = [];
   /** Parts placed with a functional (XSPICE) entry: their digital ports get nodes after every part is placed (bridges). */
   const functional: { part: Part; el: SpiceElement; subckt: string; ports: Map<string, "in" | "out"> }[] = [];
   /** Parts running firmware (D0526), and the supplies their boards give, added once every part is placed. */
@@ -582,6 +597,8 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
       const net = pinNet.get(`${ref}.${pin}`);
       return net === undefined ? undefined : { net, node: nodes[net]! };
     };
+    const binding = project.libraries?.bindings[sym.uuid];
+    placed.push({ ref, symbol: sym.uuid, libId: sym.libId, value, fields: sym.fields, ...(binding ? { binding } : {}), pins: symPins.map((p) => ((at) => ({ number: p.number, name: p.name, ...(at ? { node: at.node } : {}) }))(node(p.number))) });
     // Connected pins: on a net with another pin. A part with fewer than two has no electrical role (D0124).
     const wired = (p: { number: string }) => (netSize.get(pinNet.get(`${ref}.${p.number}`) ?? "") ?? 0) > 1;
     const connected = symPins.filter(wired).length;
@@ -867,7 +884,7 @@ export function buildSpice(project: Project, opts: SpiceOptions = {}, netlist: N
     const u = partModels.find((m) => m.ref === b.ref);
     if (u && !/bridges/.test(u.why ?? "")) u.why = `${u.why ? `${u.why}; ` : ""}${u.source === "verilog" ? "" : "functional (XSPICE), "}bridges: ${bridges.filter((x) => x.ref === b.ref).map((x) => `${x.pin} ${x.dir} ${x.family}`).join(", ")}`;
   }
-  return { text, hash: fnv1a64(text), designHash: designHash(project, netlist), elements, nodes, includes, missing, disabled, sheetAnalyses: analyses, warnings, pinChecks, partModels, osdi, inert, ties, circuit: circuit.replace(/\n$/, `\n${nameLines.map((l) => `${l}\n`).join("")}`), loops, digital, bridges, xspice: [body.join("\n"), ...libTexts].some((t) => /^[^\S\r\n\u2028\u2029]*a\S*\s/im.test(t)), firmware, verilog: uses, risks };
+  return { text, hash: fnv1a64(text), designHash: designHash(project, netlist), elements, nodes, includes, missing, disabled, sheetAnalyses: analyses, warnings, pinChecks, partModels, placed, osdi, inert, ties, circuit: circuit.replace(/\n$/, `\n${nameLines.map((l) => `${l}\n`).join("")}`), loops, digital, bridges, xspice: [body.join("\n"), ...libTexts].some((t) => /^[^\S\r\n\u2028\u2029]*a\S*\s/im.test(t)), firmware, verilog: uses, risks };
 }
 
 interface BoardSupply { ref: string; symbol: string; name: string; node: string; net: string; gnd: string; pin: string; volts: number; what: string }

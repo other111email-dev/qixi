@@ -3,7 +3,7 @@
  * until a person or their agent takes the newer one there. From a local copy of the library, no network.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { type Actor, connectSession, releaseCellsFor, releaseCheck, type SessionClient } from "@zhinu/core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { kicadFootprintDir } from "./export.ts";
 import { serve } from "./index.ts";
 import { PartLibraries } from "./part-libraries.ts";
 import { modelHash } from "./shared-library/rules.mjs";
@@ -144,6 +145,31 @@ describe("a cell stays on the version it was made with", () => {
     expect([await bindings(), await r10(), await drawn()]).toEqual([[6, 6], ["17k"], ["Drawn longer"]]);
     await s.call("undo", {});
     expect([await bindings(), await r10()]).toEqual([[4, 4], ["12k"]]);
+  });
+
+  it.skipIf(!kicadFootprintDir())("another 3D shape in the newer version: said, and the cell keeps its own until it is taken (Q0593)", async () => {
+    const ref = (await place()).reference!, libs = new PartLibraries(() => kb);
+    const shape = async () => { const at = cellFor(libs, (await s.call("state.get", {}))!.project, "shared", GL); return readFileSync(join(kb, at.folder, at.cell!.views.model3d!.stored!.file), "utf8"); };
+    const board = async () => {
+      const now = () => s.call("models3d.chosenFor", { parts: [{ footprint: "OptoDevice:R_LDR_D6.4mm_P3.4mm_Vertical", mpns: [], ref }] });
+      await vi.waitFor(async () => expect((await now()).reading).toBeUndefined(), 20_000);
+      const { own, hash, placement } = (await now()).chosen[0]!; // its path changes: the version it keeps moves aside
+      return { own, hash, placement };
+    };
+    const was = await shape(), before = await board();
+    await vi.waitFor(() => expect(readdirSync(join(kb, "libraries/shared", GL, "views/3d/imported")).some((f) => f.endsWith(".mesh"))).toBe(true), 20_000); // looked at: not an edit of the part
+    const step = readdirSync(part("views/3d/imported")).find((f) => /\.step$/.test(f))!;
+    change(part("views/3d/imported", step), /FILE_DESCRIPTION\(/, "/* another shape */ FILE_DESCRIPTION(");
+    release(5, "Its lens redrawn", "16k");
+    expect((await s.call("libraries.getShared", {})).state.offer!.parts[0]).toMatchObject({ name: GL, what: expect.arrayContaining(["3D shape"]) });
+    await take();
+    const [v] = (await s.call("libraries.versions", { cell: GL })).parts;
+    expect(v!.what).toContain("3D shape");
+    expect(await shape()).toBe(was);
+    expect(await board()).toEqual(before);
+    expect(before.own).toBe(true);
+    await s.call("libraries.updateParts", { library: "shared", cell: GL });
+    expect(await shape()).toContain("another shape");
   });
 
   it("an agent takes it where its edits apply; where they wait for the person, it asks them", async () => {

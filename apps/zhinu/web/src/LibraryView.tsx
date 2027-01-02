@@ -491,7 +491,7 @@ export function LibraryView({ req }: { req: LibraryRequest }) {
   );
   const right: ReactNode = !cell ? null : shownView === "model3d" ? (
     // Its own 3D view; else (b1) the footprint's 3D model, labelled as only that.
-    cell.views.model3d || !footprint ? <CellModel3D out={out} client={client} {...(offBoard(cell) ? { offBoard: true } : {})} /> : <FootprintModel3D client={client} libId={footprint} {...(gen ? { fp: gen.footprint } : {})} />
+    cell.views.model3d || !footprint ? <CellModel3D out={out} client={client} library={library} cell={cell.name} {...(offBoard(cell) ? { offBoard: true } : {})} /> : <FootprintModel3D client={client} libId={footprint} {...(gen ? { fp: gen.footprint } : {})} />
   ) : shownView === "footprint" && offBoard(cell) && !hasFootprint(cell) ? (
     <OffBoardNote cell={cell} onMate={(m) => (pickLibrary(m.library), setCellName(m.cell))} />
   ) : shownView === "benches" ? (

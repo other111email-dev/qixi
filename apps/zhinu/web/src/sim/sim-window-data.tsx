@@ -5,7 +5,7 @@
  * `sim.runs.*` for runs. The agent's tools call the same methods, so both see and change one setup.
  */
 import { onCellRenamed, useCellVisit } from "../cell-renames.ts";
-import { type CommandCall, DECK_FILE, LOG_FILE, RESULTS_FILE, emptySetup, parseSimPath, simPaths, newSimText, simForm, type ResultLine, type ResultsTable, type SetupOp, type SimFileInfo, type SimRunSummary, type SimSetup } from "@zhinu/core";
+import { type CommandCall, DECK_FILE, LOG_FILE, RESULTS_FILE, emptySetup, type LimitReport, parseSimPath, simPaths, newSimText, simForm, type ResultLine, type ResultsTable, type SetupOp, type SimFileInfo, type SimRunSummary, type SimSetup } from "@zhinu/core";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { signalOutcome } from "@qixi/workbench/companion";
 import type { useZhinu } from "../context.tsx";
@@ -50,6 +50,8 @@ export interface SimulationData {
   busy: boolean;
   notice: ReactNode;
   warnings: string[];
+  /** The shown run against the parts' datasheet limits (D0599). */
+  limits: LimitReport | undefined;
   actions(o: { canEdit: boolean; canRun: boolean; openFile(id: string, line?: number): void }): SimActions;
 }
 
@@ -219,14 +221,15 @@ export function useSimulationData(client: Client | undefined, cell: string | und
         void editOps((s) => (s.tests.some((x) => x.name === t.name) ? [{ op: "test.remove", name: t.name }] : undefined)).then((ok) =>
           ok && byName.has(t.name) ? serial(() => dispatchOk({ type: "sim.file.remove", args: { name: t.name } } as CommandCall)).then(refresh) : undefined);
       },
-      run: () => {
+      run: (o) => {
+        const past = o?.pastLimits ? { limits: "goOn" as const } : {};
         setBusy(true);
         // Also run (Q0022): one run per config, one group, side by side in Results like corners.
         const also = alsoRun.filter((c) => c !== (setup.config ?? ""));
         const group = also.length ? `also-${Date.now().toString(36)}` : undefined;
         // After the edits before it, so a Run right after a change runs the changed setup.
-        void serial(() => call(client.call("sim.setup.run", { why: "Run in the Simulation window", ...(group ? { group } : {}) }))).then(async (r) => {
-          if (r) for (const c of also) await call(client.call("sim.setup.run", { why: `Run in the Simulation window: also ${c}`, config: c, group: group! }));
+        void serial(() => call(client.call("sim.setup.run", { why: "Run in the Simulation window", ...past, ...(group ? { group } : {}) }))).then(async (r) => {
+          if (r) for (const c of also) await call(client.call("sim.setup.run", { why: `Run in the Simulation window: also ${c}`, config: c, group: group!, ...past }));
           setBusy(false);
           if (!r) return signalOutcome(false, "simulation");
           const show: Record<string, string[]> = {};
@@ -294,6 +297,7 @@ export function useSimulationData(client: Client | undefined, cell: string | und
     busy,
     notice,
     warnings: run?.record.warnings ?? [],
+    limits: run?.record.limits,
     actions,
   };
 }

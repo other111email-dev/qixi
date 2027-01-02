@@ -97,6 +97,7 @@ export function MotionForm() {
     const tick = (now: number) => {
       const o = motionNow();
       if (!o) return;
+      if (s.viewer.current?.seen === false) return (was = now, void (raf = requestAnimationFrame(tick))); // behind another tab it waits
       const at = Math.min(end, o.t + Math.min(0.1, (now - was) / 1000) * o.speed);
       was = now;
       patchMotion({ t: at, ...(at >= end ? { playing: false } : {}) });
