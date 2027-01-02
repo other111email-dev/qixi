@@ -26,9 +26,9 @@ class El extends Node_ {
   get parentNode() { return this.parentElement; }
   get previousElementSibling(): El | null { const l = this.parentElement?.childNodes ?? []; return l[l.indexOf(this) - 1] ?? null; }
   get nextElementSibling(): El | null { const l = this.parentElement?.childNodes ?? []; return l[l.indexOf(this) + 1] ?? null; }
-  get firstElementChild() { return this.childNodes[0] ?? null; }
-  get lastElementChild() { return this.childNodes.at(-1) ?? null; }
-  get firstChild() { return this.childNodes[0] ?? null; }
+  get firstElementChild(): El | null { return this.childNodes[0] ?? null; }
+  get lastElementChild(): El | null { return this.childNodes.at(-1) ?? null; }
+  get firstChild(): El | null { return this.childNodes[0] ?? null; }
   get isConnected() { return true; }
   getRootNode() { return globalThis.document; }
   insertBefore(x: El, at: El | null) {
@@ -72,7 +72,7 @@ beforeAll(async () => {
   ({ createDockview } = (await import("dockview-react")) as unknown as { createDockview: typeof createDockview });
   ({ installWindowFit } = await import("./windows.tsx"));
   ({ backToWide, withGaps } = await import("./wide-layout.ts"));
-});
+}, 60_000); // the whole workbench is read in, slowly on a busy machine
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
@@ -168,4 +168,52 @@ it("stacked windows get their heights back", () => {
   expect(sizes()).not.toBe(was);
   d.at(W);
   expect(sizes()).toBe(was);
+});
+
+for (const [how, side] of [["left of", "left"], ["below", "bottom"]] as const) for (const whole of [false, true])
+  it(`a window the person moves ${how} another while one is folded stays there (${whole ? "the window" : "its tab"})`, () => {
+    const d = dock(ROWS["three"]!);
+    d.at(700);
+    const chat = d.api.getPanel("chat")!, to = { group: d.api.getPanel("schematic")!.group, position: side };
+    if (whole) chat.group.api.moveTo(to);
+    else chat.api.moveTo(to);
+    const stands = () => {
+      const all: string[] = [];
+      const walk = (n: { data: unknown }, row: boolean): void => {
+        if (!Array.isArray(n.data)) return;
+        const names = (k: { data: unknown }): string[] => (Array.isArray(k.data) ? k.data.flatMap(names) : (k.data as { views: string[] }).views);
+        n.data.forEach((k, i) => n.data instanceof Array && names(k).includes("chat") && n.data.slice(i + 1).flatMap(names).includes("schematic") && all.push(row ? "left" : "top"));
+        n.data.forEach((k, i) => n.data instanceof Array && names(k).includes("chat") && n.data.slice(0, i).flatMap(names).includes("schematic") && all.push(row ? "right" : "bottom"));
+        n.data.forEach((k) => walk(k, !row));
+      };
+      const { root, orientation } = d.api.toJSON().grid as unknown as { root: { data: unknown }; orientation: string };
+      walk(root, orientation === "HORIZONTAL");
+      return all;
+    };
+    expect(stands()).toEqual([side]);
+    vi.advanceTimersByTime(200);
+    expect(stands()).toEqual([side]);
+    d.at(W);
+    expect(stands()).toEqual([side]);
+    expect(d.api.groups).toHaveLength(3);
+  });
+
+it("the window on the divider's other side isn't kept as small as the narrow dock makes it", () => {
+  const d = dock([["explorer", 200], ["schematic", 340], ["library", 420], ["chat", 300]]);
+  d.at(940);
+  expect(d.now()).toHaveLength(3);
+  const sash = new El();
+  sash.className = "dv-sash";
+  const down = new Event("pointerdown");
+  Object.defineProperty(down, "target", { value: sash });
+  win.dispatchEvent(down);
+  const chat = d.api.getPanel("chat")!.group.api;
+  chat.setSize({ width: chat.width - 20 });
+  win.dispatchEvent(new Event("pointerup"));
+  vi.advanceTimersByTime(10);
+  const chosen = chat.width;
+  d.at(W);
+  expect(d.now().map((w) => w[0])).toEqual(["explorer", "schematic", "library", "chat"]);
+  expect(Math.abs(d.api.getPanel("chat")!.group.api.width - chosen)).toBeLessThanOrEqual(1);
+  expect(d.now()[2]![1]).toBeGreaterThanOrEqual(418);
 });

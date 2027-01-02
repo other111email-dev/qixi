@@ -311,9 +311,12 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
         const to = sizes();
         const walk = (n: SizedNode) => {
           if (n.type === "leaf") return;
-          for (const kid of n.data) {
+          const changed = n.data.flatMap((kid) => {
             const key = kid.type === "leaf" ? [...kid.data.views].sort().join("\n") : "", was = from.get(key), now = to.get(key);
-            if (was === undefined || now === undefined || Math.abs(now - was) < 2) continue;
+            return was === undefined || now === undefined || Math.abs(now - was) < 2 || !kid.size ? [] : [{ kid, now, far: Math.abs(now - kid.size) / kid.size }];
+          }).sort((a, b) => a.far - b.far);
+          // Of the two beside the divider the one nearer to its own size: the other may only be as small as this narrow dock makes it.
+          for (const { kid, now } of changed.slice(0, 1)) {
             // The widest of the others gives or takes the difference.
             const other = n.data.filter((k) => k !== kid).sort((a, b) => (b.size ?? 0) - (a.size ?? 0))[0];
             if (!other?.size || !kid.size) continue;
@@ -452,7 +455,11 @@ export function installWindowFit(api: DockviewApi, s: Pick<WindowSetup, "minWidt
   for (const g of api.groups) watch(g as WindowGroup);
   const subs = [
     api.onDidAddPanel(later),
-    api.onDidMovePanel(later),
+    // Moved by the person (the app's own moves are made while busy): the arrangement from before the fold is not theirs any more.
+    api.onDidMovePanel(() => {
+      if (!busy) before = undefined;
+      later();
+    }),
     api.onDidRemovePanel(later),
     api.onDidMaximizedGroupChange(later),
     api.onDidAddGroup((g) => watch(g as WindowGroup)),
