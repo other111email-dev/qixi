@@ -19,7 +19,6 @@ export const FEW_INSTRUCTIONS = `Qixi is where a person designs electronics and 
 - A circuit: draw_circuit, then check_cell. A simulation: ${FIND_TOOLS} "simulate"; it needs a source in the circuit, such as Simulation_SPICE:VSIN or VDC (place_part). What there is: list_cells, then cell_summary.
 - Do the whole job before you answer. If a tool refuses, read why, mend it or take another way; ask the person only for what nobody but they can know.
 - What the person left open (a size, a name) you may choose: say what you chose. Never make up a measurement, a rating, a price or a part number.
-- Give role for each part you draw: what it does there. When an answer lists what isn't written down yet, call document_cell.
 - Say only what a tool's answer says was done. They see your work in Qixi in their browser.`;
 
 const FIND = {

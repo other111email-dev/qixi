@@ -667,7 +667,7 @@ export class ChatHost {
 
   /** An agent's own connection, on the design of the window its chat (`id`) was asked from: looked up when it connects (`placeOf`). */
   private linkFor(id: string, actor: Actor, chat: () => Conversation): SessionLink {
-    return new SessionLink(() => connectSession("memory://session", actor, this.socketFor(chat().askedIn, chat().window), 5000, undefined, { follow: id }), { programs: () => this.programsFor(chat().window), me: () => actor });
+    return new SessionLink(() => connectSession("memory://session", actor, this.socketFor(chat().askedIn, chat().window), 5000, undefined, { follow: id }), { programs: () => this.programsFor(chat().window) });
   }
 
   /** Nothing is being answered, and the window's AI is another one now: the next message won't go on with this conversation. */

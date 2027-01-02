@@ -19,11 +19,11 @@ import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { expandHome, isInside, datasheetCellFor, datasheetRecordsFile, datasheetViewFile, loadDatasheetView, looseRecordsFile, readingFiles, writeDatasheetView } from "@zhinu/kb-host";
+import { expandHome, isInside, datasheetCellFor, datasheetRecordsFile, datasheetViewFile, loadDatasheetView, viewLinkFindings, looseRecordsFile, readingFiles, writeDatasheetView } from "@zhinu/kb-host";
 import {
   type Actor, actorLabel, DATASHEET_LIB, type DatasheetDoc, DatasheetDoc as DatasheetDocSchema, datasheetDoc, type DatasheetOp, type DatasheetSummary, datasheetSlug, DATASHEETS_DIR, editDatasheet, footprintFor, guessMpn, type PdfTextItem, planSymbol,
   type SymbolCheck, symLibTableWith, linesOf, cellsOf, type SymbolProposal, upsertLibrarySymbol, planBoxSymbol, type BoxSymbolSpec, diffReadings, cellOf, type LandDensity,
-  readingFromView, viewFromReading, type DatasheetView, datasheetFindings, pinFindings, listClaims, addClaim, editClaim, addFigure, raiseIssue, setGroups, groupsByColumn, addSource, type RecordActor, type DatasheetViewResult,
+  readingFromView, viewFromReading, type DatasheetView, datasheetFindings, pinFindings, listClaims, addClaim, editClaim, addFigure, addTable, addMisfit, addSecondReading, inventoryGaps, setInventory, raiseIssue, setGroups, groupsByColumn, addSource, type RecordActor, type DatasheetViewResult,
 } from "@zhinu/core";
 import { parseSymbolLibrary } from "@zhinu/kicad-io";
 import { kicadFootprintDir } from "./export.ts";
@@ -478,7 +478,7 @@ export function findView(ws: string | undefined, q: { mpn?: string; path?: strin
 /** The view for the window / CLI / agent: records, data files, findings, and the cell's symbol against the pin claims. */
 export function viewResult(ws: string, d: { path: string; view: DatasheetView }): DatasheetViewResult {
   const dir = dirname(d.path);
-  const findings = datasheetFindings(d.view);
+  const findings = [...datasheetFindings(d.view), ...viewLinkFindings(ws, d.path, d.view)];
   const m = /^(.*)\/views\/datasheet$/.exec(dir);
   if (m) {
     try {
@@ -556,6 +556,35 @@ export function datasheetHandlers(host: DatasheetHost): DsHandlers {
       const path = saveView(host.workspace()!, d.path, r.view, d.view.files, client.actor);
       host.changed(d.doc.part.mpn);
       return { path, figure: r.figure, file: r.file };
+    },
+    "datasheet.table.add": (q, client) => {
+      const d = findView(host.workspace(), q);
+      const r = addTable(d.view, q.table, recordActor(client.actor));
+      const path = saveView(host.workspace()!, d.path, r.view, d.view.files, client.actor);
+      host.changed(d.doc.part.mpn);
+      return { path, table: r.table, file: r.file };
+    },
+    "datasheet.misfit.add": (q, client) => {
+      const d = findView(host.workspace(), q);
+      const r = addMisfit(d.view, q.misfit, recordActor(client.actor));
+      const path = saveView(host.workspace()!, d.path, r.view, d.view.files, client.actor);
+      host.changed(d.doc.part.mpn);
+      return { path, misfit: r.misfit };
+    },
+    "datasheet.reading.second": (q, client) => {
+      const d = findView(host.workspace(), q);
+      const view = addSecondReading(d.view, q.notRead, recordActor(client.actor));
+      const path = saveView(host.workspace()!, d.path, view, d.view.files, client.actor);
+      host.changed(d.doc.part.mpn);
+      return { path, readings: view.header.secondReadings!.length };
+    },
+    "datasheet.inventory.set": (q, client) => {
+      const d = findView(host.workspace(), q);
+      if (!q.lines.length) return { path: d.path, lines: [], open: d.view.records.some((r) => r.kind === "inventory") ? inventoryGaps(d.view) : ["there is no inventory yet"] };
+      const r = setInventory(d.view, q.lines, recordActor(client.actor));
+      const path = saveView(host.workspace()!, d.path, r.view, d.view.files, client.actor);
+      host.changed(d.doc.part.mpn);
+      return { path, lines: r.lines, open: inventoryGaps(r.view) };
     },
     "datasheet.issue.raise": (q, client) => {
       const d = findView(host.workspace(), q);

@@ -987,8 +987,6 @@
  "how agents' changes are kept": "智能体更改的保留方式",
  "Claude Code's mode": "Claude Code 的模式",
  "whether agents ask before they add a library": "智能体添加库之前是否询问",
- "which AI reads what agents wrote down": "由哪个 AI 审读智能体写下的内容",
- "whether the chat's AI is asked once more to explain what it drew": "是否再次请聊天的 AI 说明它所画的内容",
  "Not saved: {0}. {1} When this page loads again, it is as it was before.": "未保存：{0}。{1} 此页面再次加载时会恢复原样。",
  "Not saved: “{0}”. {1}": "未保存：“{0}”。{1}",
  "No connection, so you may still be signed in here. Try again in a moment.": "没有连接，所以你可能仍在这里登录着。请稍后重试。",
