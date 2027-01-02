@@ -60,6 +60,20 @@ describe("limits from a record", () => {
     const r = judgeLimits([part(view, { "V+": "p", "V-": "0", "IN1+": "a" })], [tran([0, 1], { "v(p)": [5, 5], "v(a)": [4, 12] })], { mode: "stop" });
     expect(r.findings).toMatchObject([{ what: "IN1+ voltage above V+", limit: 5, value: 12 }]);
   });
+  it("format 2's rows: a rated voltage, sunk and sourced current apart, and a second row for a lower supply", () => {
+    const cap = partLimits(record([pin("1", "1"), pin("2", "2"), { quantity: "rated_voltage", max: "16", unit: "V", from: { page: 1, source: "s1" } }], { partClass: "capacitor" }));
+    expect(cap.limits).toMatchObject([{ what: "voltage across it", max: { value: 16 } }]);
+    const abs = { rating: "absolute maximum" };
+    const view = record([pin("V+", "8", "power_in"), pin("V-", "4", "power_in"), pin("IO", "3", "bidirectional"),
+      { quantity: "output_sink_current", at: { ...abs, pins: "IO" }, max: "25", unit: "mA" }, { quantity: "output_source_current", at: { ...abs, pins: "IO" }, max: "20", unit: "mA" },
+      { quantity: "common_mode_voltage", at: { ...abs, pins: "IO", against: "V-" }, min: "-0.3", max: "32", unit: "V" },
+      { quantity: "common_mode_voltage", at: { ...abs, pins: "IO", against: "V-", supply_voltage: "below 32 V" }, min: "-0.3", max: "(V+)", unit: "V" }]);
+    const run = (v: number, i: number) => judgeLimits([part(view, { "V+": "p", "V-": "0", IO: "a" }, { elements: [{ name: "x1", source: "fields", pins: [{ pin: "3", port: "io", node: "a" }] }] as WatchPart["elements"] })], [tran([0, 1], { "v(p)": [5, 5], "v(a)": [v, v], "i(x1:io)": [i, i] })], { mode: "goOn" }).findings;
+    expect(run(7, 0)).toMatchObject([{ limit: 5, value: 7, sure: "passed" }]);
+    expect(run(-1, 0)).toHaveLength(1);
+    expect(run(2, 0.022)).toEqual([]);
+    expect(run(2, -0.022)).toMatchObject([{ what: "IO current out of the pin", limit: 0.02, value: 0.022, sure: "passed" }]);
+  });
   it("of several packages only the part's own row counts; not said, not checked", () => {
     const view = record([...ic, ...["SOT-23", "SOT-223"].map((p, i) => ({ quantity: "max_power", at: { rating: "absolute maximum", package: p }, max: String(0.25 + i), unit: "W" }))]);
     expect(partLimits(view, { package: "SOT-223" }).limits.map((x) => x.max!.value)).toEqual([1.25]);

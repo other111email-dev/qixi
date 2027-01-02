@@ -135,7 +135,7 @@ function pulseOf(text: string): { seconds: number; duty?: number } | undefined {
 // ---------- What a row is about ----------
 
 /** Rows of a ratings table that describe the part rather than limit it. */
-const DESCRIBES = /^(forward_voltage|reverse_current|capacitance|junction_capacitance|reverse_recovery_time|thermal_.*|working_voltage|derating|rms_voltage|fusing_rating|max_clock_frequency|max_drive_level|max_on_resistance)$/;
+const DESCRIBES = /^(forward_voltage|reverse_current|capacitance|junction_capacitance|reverse_recovery_time|thermal_.*|working_voltage|derating|rms_voltage|fusing_rating|max_clock_frequency|max_drive_level|max_on_resistance|equation|test_method)$/;
 const TEMPERATURE = /temperature/, STATIC = /^esd_|isolation_voltage/;
 /** Limits that are limits by what they are, in records that don't say so (a resistor's rated power). */
 const RATED = /^max_(power|voltage|current|drain_source_voltage|gate_source_voltage|drain_gate_voltage|drain_current|collector_emitter_voltage|collector_base_voltage|emitter_base_voltage|collector_current|reverse_voltage|forward_current|supply_voltage|input_voltage|output_voltage|output_current)$/;
@@ -265,6 +265,8 @@ export function partLimits(view: DatasheetView, known: Record<string, string> = 
     const at = isObj(r.at) ? r.at : {}, from = isObj(r.from) ? r.from : {};
     const words = [from.table, from.figure, r.parameter, r.label].map(str).join(" ");
     let q = str(r.quantity) || PARAMETERS.find(([re]) => re.test(str(r.parameter)))?.[1] || "";
+    // What a capacitor or a resistor is rated for is what may be across it.
+    if (q === "rated_voltage" && twoEnds && /^(capacitor|resistor|varistor|ferrite_bead|inductor)/.test(partClass)) q = "max_voltage";
     const rated = RATED.test(q);
     const marked = str(at.rating) === "absolute maximum" || /absolute.max|limiting val|maximum rat|largest allowed/i.test(`${words} ${str(r.value)}`) || /limit that may not be passed|never to be passed/i.test(`${str(r.note)} ${str(r.value)}`) || /(^|[-.])abs($|[-.])/.test(str(r.id));
     if (str(at.rating) === "recommended" || (!at.rating && /recommended|operating conditions/i.test(words)) || !(marked || rated) || DESCRIBES.test(q)) continue;
@@ -330,7 +332,9 @@ export function partLimits(view: DatasheetView, known: Record<string, string> = 
         if (!ref) return no("the record doesn't say which pin it is measured against");
         const volts = list.filter((p) => p !== ref);
         if (!volts.length) return no("the record doesn't say which pin it is for");
-        for (const p of volts) push(`${p} ${what}`, `v:${p}`, { kind: "voltage", plus: [p], minus: ref });
+        // "At most the supply, below a 32 V supply" stands beside "32 V": both hold, neither allows more than the other.
+        const overSupply = only.max?.above !== undefined && pins.some((p) => p.name === only.max!.above && isSupply(p)) && at.supply_voltage !== undefined;
+        for (const p of volts) push(`${p} ${what}`, overSupply ? `vs:${p}` : `v:${p}`, { kind: "voltage", plus: [p], minus: ref });
       };
       const signals = (type: RegExp) => pins.filter((p) => type.test(p.type) && !isGround(p)).map((p) => p.name);
       const pair = PAIRS[q];
@@ -402,6 +406,7 @@ export function partLimits(view: DatasheetView, known: Record<string, string> = 
         if (!list.length) { no("the record doesn't say which pin it is for"); continue; }
         if (q === "output_sink_current") for (const p of list) push(`${p} current into the pin`, `i:${p}`, { kind: "current", pins: [p] }, undefined, { max: size.max });
         else if (/together|total|whole chip/i.test(`${text} ${str(r.note)}`) && list.length > 1) push(`current of ${list.join(", ")} together`, `i:${list.join()}`, { kind: "current", pins: list, sum: true, size: true }, undefined, size);
+        else if (q === "output_source_current") for (const p of list) push(`${p} current out of the pin`, `io:${p}`, { kind: "current", pins: [p], out: true }, undefined, { max: size.max });
         else for (const p of list) push(`${p} current`, `i:${p}`, { kind: "current", pins: [p], size: true }, undefined, size);
       } else no("Qixi has no rule for this kind of limit yet");
     }
@@ -413,6 +418,8 @@ export function partLimits(view: DatasheetView, known: Record<string, string> = 
     if (out.limits.some((x) => x.group === l.group && x !== l && (peaks.includes(x) || (x.time.kind === "moment" && repetitive.has(x.id) && (x.max?.value ?? 0) > (l.max?.value ?? 0))))) l.time = { kind: "heat" };
   }
   for (const l of peaks) l.time = { kind: "moment" };
+  // The lower end both rows print is one limit, not two.
+  for (const l of out.limits) if (l.group.startsWith("vs:") && l.min && out.limits.some((x) => x.group === l.group.replace("vs:", "v:") && x.min?.value === l.min!.value && x.min?.above === l.min!.above)) delete l.min;
   const heat = new Map((view.records as Obj[]).map((r) => [str(r.id), degrees(isObj(r.at) ? r.at : {})]));
   const hot = (l: PartLimit) => heat.get(l.id)! > HOT;
   const cooler = out.limits.filter((l) => !hot(l));
