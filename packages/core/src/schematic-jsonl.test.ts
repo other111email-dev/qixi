@@ -20,7 +20,7 @@ function host(): Host {
   return { now: () => `2026-12-05T21:${String(10 + t++).padStart(2, "0")}:00Z`, newId: () => `${(++n).toString(16).padStart(4, "0")}-id` };
 }
 const empty = (): Project => ({
-  schemaVersion: 31, name: "led", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+  schemaVersion: 32, name: "led", rootFile: SHEET, warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
   sheets: { [SHEET]: { file: SHEET, uuid: "root", libSymbols: {}, symbols: [], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
 });
 const lib = genericLibrary();
@@ -55,7 +55,7 @@ describe("schematic.jsonl (D0482)", () => {
     const { e, r1, d1 } = led();
     const files = saveProject(e.state, batchTransactions(e.log, e.state, 1));
     const ls = lines(files);
-    expect(ls[0]).toMatchObject({ kind: "schematic", schemaVersion: 31, unit: "100nm", name: "led", root: SHEET });
+    expect(ls[0]).toMatchObject({ kind: "schematic", schemaVersion: 32, unit: "100nm", name: "led", root: SHEET });
     const ids = ls.slice(1).map((l) => String(l.id));
     expect(ids).toEqual([...ids].sort());
     const r = ls.find((l) => l.id === r1)!;

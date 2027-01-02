@@ -11,7 +11,7 @@ const box = (uuid: string, file: string) => ({ uuid, name: uuid.toUpperCase(), f
 /** root ⊃ box B ⊃ box C ⊃ box D: the deep-hierarchy shape Ben tried ("Module B"). */
 const design = (): Project =>
   ({
-    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: {
       "r.kicad_sch": sheet("r.kicad_sch", "root", [box("b", "b.kicad_sch")]),
       "b.kicad_sch": sheet("b.kicad_sch", "bb", [box("c", "c.kicad_sch")]),

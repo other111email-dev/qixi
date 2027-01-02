@@ -173,7 +173,7 @@ import { changesOpenCell, CHAT_WRITES, checkEditorParams, EVENT_ACCESS, type Gua
 import { checkKeeper, keeperMay, NOT_WHILE_PAUSED, PAUSED } from "./access/keeper.ts";
 import { type Named, personKey, rightsOf, samePerson } from "./access/store.ts";
 import { type Asker, cellBy, examplesBy, isMine, madeBy, projectBy } from "./whose.ts";
-import { topCell } from "@zhinu/board";
+import { describeReading, reviewReading, topCell } from "@zhinu/board";
 import { LastMoves, MAX_TEXT, movedInstances, movedSymbols, personBehind, PersonColours, POINTER_MS, pointerAt, Selections, smallEnough } from "./people.ts";
 import { memorySocket, type ServerSocket } from "./memory.ts";
 import { ModelFiles } from "./model3d.ts";
@@ -372,7 +372,7 @@ for (const m of ["sim.model.write", "sim.model.validate", "sim.model.review", "s
 for (const m of ["layout.technology.save", "layout.technology.importKicad", "layout.technology.propose", "layout.technology.decide", "layout.technology.refresh", "layout.technology.review", "layout.technology.update"]) METHOD_CAPABILITIES[m] = "edit_design";
 // Datasheet readings are shared knowledge, symbols go into the design's project library (D0135): engineers and their agents.
 for (const m of ["models3d.fetchKicad", "models3d.add", "models3d.generate", "models3d.check", "models3d.choose", "models3d.verify"]) METHOD_CAPABILITIES[m] = "edit_design";
-for (const m of ["datasheet.read", "datasheet.edit", "datasheet.family.propose", "datasheet.symbol.propose", "datasheet.symbol.make", "datasheet.symbol.decide", "datasheet.footprint.propose", "datasheet.footprint.crossCheck", "datasheet.footprint.decide", "partsPolicy.set", "datasheet.claim.add", "datasheet.claim.edit", "datasheet.figure.add", "datasheet.issue.raise", "datasheet.groups.set", "datasheet.source.add"]) METHOD_CAPABILITIES[m] = "edit_design";
+for (const m of ["datasheet.read", "datasheet.edit", "datasheet.family.propose", "datasheet.symbol.propose", "datasheet.symbol.make", "datasheet.symbol.decide", "datasheet.footprint.propose", "datasheet.footprint.crossCheck", "datasheet.footprint.decide", "partsPolicy.set", "datasheet.claim.add", "datasheet.claim.edit", "datasheet.figure.add", "datasheet.table.add", "datasheet.misfit.add", "datasheet.reading.second", "datasheet.inventory.set", "datasheet.issue.raise", "datasheet.groups.set", "datasheet.source.add"]) METHOD_CAPABILITIES[m] = "edit_design";
 // Runs write run folders and may add stand-ins (a design edit; the commands check that too); removing and cleaning runs deletes files (D0124).
 for (const m of ["sim.runs.remove", "sim.runs.clean"]) METHOD_CAPABILITIES[m] = "edit_design";
 METHOD_CAPABILITIES["sim.run"] = "annotate";
@@ -5204,7 +5204,7 @@ export class Session {
       return { removed };
     },
     // Layout review (D0095): plain code over the design's board; findings as overlays on both views.
-    "layout.review": async ({ show }, client) => {
+    "layout.review": async ({ show, reading }, client) => {
       const e = this.requireEngine();
       const b = await this.designBoard();
       if (!b) throw new Error("The cell has no routed board to review: attach the .kicad_pcb (Layout window → Open board), or link the KiCad project that has one");
@@ -5215,7 +5215,10 @@ export class Session {
         e.dispatch(client.actor, [{ type: "overlay.clear", args: { group: REVIEW_GROUP } }, ...add.map((o) => ({ type: "overlay.add", args: o }))], { why: "layout review (plain code, D0095)" });
         overlays = add.length;
       }
-      return { review, text: describeLayoutReview(review), overlays };
+      if (!reading) return { review, text: describeLayoutReview(review), overlays };
+      // Names and rows (D0596), for agents: in words, never marked on the person's board.
+      const { db } = await drcLayout(this.drcEnv()), read = db.technology.kind === "pcb" ? reviewReading(db) : undefined;
+      return { review, text: [describeLayoutReview(review), ...(read ? [describeReading(read)] : [])].join("\n"), overlays, ...(read ? { reading: read } : {}) };
     },
     // Placement from the board sketch (D0094): plain code, sized from KiCad's library when it's installed.
     "layout.placement.plan": ({ sketch, shapes }, client) => {
@@ -5462,7 +5465,7 @@ export class Session {
         if (outside.length) throw new Error(`${to} isn't about ${outside.join(", ")}: record a new node instead of amending it`);
       }
       if (lvl === "schematic") {
-        const r = this.dispatchFrom(client.actor, { type: "knowledge.node.add", args: { kind, about, text, ...(title ? { title } : {}), fields: fields ?? {}, links: links ?? [] } }, `recording ${kind === "observation" || kind === "attempt" ? "an" : "a"} ${kind}`);
+        const r = this.dispatchFrom(client.actor, { type: "knowledge.node.add", args: { kind, about, text, ...(title ? { title } : {}), fields: fields ?? {}, links: links ?? [] } }, `recording ${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}`);
         const id = r.created[0]!;
         // The file of the record's kind (Qixi Q0042).
         const rel = ws && dir ? relative(ws, placeOf(dir, `knowledge/${knowledgeFileOf(kind)}`)).split(sep).join("/") : `knowledge/${knowledgeFileOf(kind)}`;

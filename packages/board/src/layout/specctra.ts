@@ -28,6 +28,7 @@
  */
 import { collectDrcItems, type DrcItem } from "./drc.ts";
 import type { Layout, LayoutVia, NmPoint } from "./model.ts";
+import { boardTenting } from "./via-mask.ts";
 import { topCell } from "./model.ts";
 import { blocksOf } from "./blocks.ts";
 import type { PlaceOp } from "./placement.ts";
@@ -362,6 +363,8 @@ export function readSes(text: string, db: Layout): SesResult {
   const lib = child(routes, "library_out") ?? [];
   const conductors = db.technology.layers.filter((l) => l.role === "conductor").sort((a, b) => a.order - b.order).map((l) => l.id);
   const warnings: string[] = [];
+  // A session says nothing of the solder mask: the board's own way (D0597).
+  const tented = boardTenting(db);
   const padstack = new Map<string, number>();
   for (const ps of children(lib, "padstack")) {
     const circle = child(child(ps, "shape") ?? [], "circle");
@@ -393,7 +396,7 @@ export function readSes(text: string, db: Layout): SesResult {
         warnings.push(`A wire_via refers to missing padstack '${v.padstack}'`);
         continue;
       }
-      const via: LayoutVia = { at: v.at, net: known.has(name) ? name : null, diameter, drill: drill ?? Math.round(diameter / 2), from: conductors[0]!, to: conductors[conductors.length - 1]!, tented: [] };
+      const via: LayoutVia = { at: v.at, net: known.has(name) ? name : null, diameter, drill: drill ?? Math.round(diameter / 2), from: conductors[0]!, to: conductors[conductors.length - 1]!, tented };
       if (!drill) warnings.push(`Via padstack ${v.padstack} doesn't say its drill: half the diameter (FITTED)`);
       ops.push({ op: "add_via", via });
       nv++;

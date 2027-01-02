@@ -60,7 +60,7 @@ export function digestLibrary(gz: Uint8Array): Incoming {
   const refused = new Map<string, string>();
   let left = entries;
   for (;;) {
-    const { problems, notes } = checkLibrary(left);
+    const { problems, notes } = checkLibrary(left, { released: true });
     if (!problems.length) {
       const files = left.filter((e) => e.type === "file");
       const readme = files.find((e) => e.path === "README.md")!;

@@ -123,12 +123,14 @@ const CLEARLY = 0.05;
 /**
  * Two footprints stand the same way: the same pad numbers, and each pad lies nearest to the other's pad of its number.
  * A quarter or half turn, a mirror image or another numbering doesn't. Pads of other sizes, or a little further out, do.
+ * Two contacts on one pad (a USB-C's A1 and B12, drawn as two pads in one place) are each that pad.
  */
 export function standAlike(a: readonly Pick<ComparePad, "number" | "x" | "y">[], b: readonly Pick<ComparePad, "number" | "x" | "y">[]): boolean {
   const ours = a.filter((p) => p.number), theirs = b.filter((p) => p.number), numbers = (l: typeof ours) => [...new Set(l.map((p) => p.number))].sort().join("\u0000");
   if (!ours.length || numbers(ours) !== numbers(theirs)) return false;
   return ours.every((p) => {
-    const to = (own: boolean) => Math.min(...theirs.filter((q) => (q.number === p.number) === own).map((q) => Math.hypot(q.x - p.x, q.y - p.y)));
+    const mine = theirs.filter((q) => q.number === p.number), shared = (q: (typeof theirs)[number]) => mine.some((m) => Math.hypot(m.x - q.x, m.y - q.y) < 1e-3);
+    const to = (own: boolean) => Math.min(...(own ? mine : theirs.filter((q) => !shared(q))).map((q) => Math.hypot(q.x - p.x, q.y - p.y)));
     return to(true) + CLEARLY < to(false);
   });
 }

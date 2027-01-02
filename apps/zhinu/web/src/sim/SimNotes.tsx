@@ -5,7 +5,7 @@
  * the details to the chat, so the long explanation comes from there; with no
  * model chosen it shows the details in place instead (works without AI, D0009).
  */
-import { isUnsourcedText, type SimNetlistInfo } from "@zhinu/core";
+import { isStop, isUnsourcedText, limitLines, type LimitReport, limitSummary, limitText, type SimNetlistInfo } from "@zhinu/core";
 import { type ReactNode, useState } from "react";
 import { showOnSchematic } from "../show.ts";
 
@@ -25,6 +25,9 @@ interface Props {
   pinChecks?: Info["pinChecks"];
   /** Other notes from the netlist and the last run. */
   warnings: string[];
+  /** The shown run against the limits in the parts' datasheet records (D0599), and a run that goes on past the first one. */
+  limits?: LimitReport | undefined;
+  runOn?: (() => void) | undefined;
   /** A run happened (Run adds the stand-ins that fit). */
   ran: boolean;
   hasModel: boolean;
@@ -61,7 +64,30 @@ function Note({ label, children, details, question, hasModel, ask, error }: { la
   );
 }
 
-export function SimNotes({ sim, stand, auto, missing, loops, ties, pinChecks = [], warnings: allWarnings, ran, hasModel, ask, list }: Props) {
+/** Every run says it: what went past a datasheet limit, or that nothing compared did, and behind its link what wasn't compared (D0599). */
+function LimitNote({ sim, r, runOn, hasModel, ask }: { sim: string; r: LimitReport; runOn?: (() => void) | undefined; hasModel: boolean; ask: Props["ask"] }) {
+  const first = r.findings.find(isStop) ?? r.findings[0];
+  const lines = limitLines(r, r.findings.length);
+  return (
+    <Note
+      label="Datasheet limits"
+      error={!!first && first.sure === "passed" && !first.settling}
+      hasModel={hasModel} ask={ask}
+      question={`Simulating ${sim}, Qixi compared the run with the limits in the parts' datasheet records:\n${lines.join("\n")}\nWhat does this mean for the circuit, and what should I change?`}
+      details={<ul className="sim-lines">{lines.slice(1).map((l, i) => <li key={i}>{l.replace(/^- /, "")}</li>)}</ul>}
+    >
+      {(toggle) => (
+        <>
+          {first ? limitText(first) : limitSummary(r)}{" "}
+          <button className="link" onClick={toggle} title="Every limit passed, and the parts that weren't compared, with why">{r.findings.length > 1 ? `All ${r.findings.length}, and what wasn't checked` : "What wasn't checked"}</button>
+          {runOn && r.mode === "stop" && r.findings.some(isStop) && <>{" · "}<button className="link" onClick={runOn} title="The results stop here. Run again without stopping, to see what else would be hit; what comes after the first limit can't be trusted">Run on past it</button></>}
+        </>
+      )}
+    </Note>
+  );
+}
+
+export function SimNotes({ sim, stand, auto, missing, loops, ties, pinChecks = [], warnings: allWarnings, limits, runOn, ran, hasModel, ask, list }: Props) {
   const pinTexts = new Set(pinChecks.map((c) => c.text));
   const said = [...new Set(allWarnings)].filter((w) => !pinTexts.has(w));
   const unsourced = said.filter(isUnsourcedText), warnings = said.filter((w) => !isUnsourcedText(w));
@@ -74,10 +100,11 @@ export function SimNotes({ sim, stand, auto, missing, loops, ties, pinChecks = [
     refs.length <= shown + 1 ? list(refs) : (
       <>{list(refs.slice(0, shown))} <button className="link" onClick={toggle} title="List them all">… {refs.length - shown} more</button></>
     );
-  if (!standRefs.length && !missing.length && !loops.length && !ties.length && !pinChecks.length && !said.length) return null;
+  if (!standRefs.length && !missing.length && !loops.length && !ties.length && !pinChecks.length && !said.length && !limits) return null;
   return (
     <section aria-label="Models to check" className="sim-notes">
       {unsourced.map((w) => <div key={w} className="sim-note sim-warn" role="note" aria-label="Supply without a source">{w}</div>)}
+      {limits && <LimitNote sim={sim} r={limits} runOn={runOn} hasModel={hasModel} ask={ask} />}
       {loops.map((l) => (
         <Note
           key={l.elements.join()}

@@ -5,7 +5,7 @@
  * errors. Every change goes through the session's command API and carries
  * the agent's identity (D0004, D0016, D0024).
  */
-import { applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, ercMarkText, readabilityMarkText, readabilityAnchor, noteGroup, checkReadability, fieldBox, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification, alsoText, fileThereWords, type ShownTo } from "@zhinu/core";
+import { type Actor, applyRow, applyTransform, symbolTransform, COMPANION_DEFAULTS, resolveKnowledge, DesignDecision, contextPrompt, sessionMapText, jobLine, bomRows, refRanges, reviewQueue, runErc, ercAnchor, ercMarkText, readabilityMarkText, readabilityAnchor, noteGroup, checkReadability, fieldBox, readabilityText, sheetInstances, GUIDE_ID, REAL_ID, GUIDES, findWalkthroughs, contentBox, findFreeSpot, inside, libSymbolBox, paperBox, ACTIONS_OF, APP_NAMES, DEFAULTS_OF, defaultsPatch, KEYMAP_APPS, keymapOf, overridesOf, rebindApp, showCombo, type Anchor, type LibSymbol, pinLocation, pinPoints, type Point, type SheetDoc, enrichedNetlist, Equation, Expected, type Fact, FactKind, type FactTarget, groupsOf, isGroupStale, isStale, type KnowledgeGroup, type Member, memberText, type Methods, OverlayKind, type Project, busMembers, isBusName, splitPinRef, GENERIC_LIBRARY, genericLibrary, isGroundRail, librariesOf, placeCell, powerSpot, dropStub, placingPoints, movingPoints, stubSpot, stubFixAll, onSegment, junctionNeeded, railPointsDown, styleFor, type SymbolStyle, KICAD_LIBRARY, KICAD_LIBRARY_TITLE, kicadLibrariesHowTo, partLeftovers, leftoversText, kbRootOf , renameNote, cellFolderName, projectForNew, projectOfCell, type ProjectInfo, renameOldArgs, resolveToolName, unnamedNetLabel, unnamedSignalNets, computeNetlist, netSignal, resolveSignal, settleVerification, alsoText, fileThereWords, type ShownTo, alike, isShown, showable, shownText } from "@zhinu/core";
 import { BOARD_DELETE_TOOLS, DELETE_TOOLS } from "./delete-tools.ts";
 import { PROJECT_COPY_TOOLS } from "./project-copy-tools.ts";
 import { z } from "zod";
@@ -33,6 +33,7 @@ import { WORKBENCH_TOOLS } from "./workbench-tools.ts";
 import { CHAT_WINDOW_TOOLS } from "./chat-tools.ts";
 import { KB_TOOLS } from "./kb-tools.ts";
 import { CHAIN_TOOLS } from "./chain-tools.ts";
+import { DOCUMENT_TOOLS, withRole } from "./document-tools.ts";
 import { KNOWLEDGE_NODE_TOOLS, otherNodesText } from "./knowledge-node-tools.ts";
 import { NOTE_TOOLS } from "./note-tools.ts";
 import { SYSTEM_TOOLS } from "./system-tools.ts";
@@ -89,6 +90,8 @@ export interface ToolContext {
    * agent runs inside the server). What the session runs for them goes through `call`, with its checks and limits.
    */
   programs?: boolean;
+  /** Who the agent is, as its changes are recorded; not said: nothing is asked of it afterwards (Qixi Q0592). */
+  me?(): Actor;
 }
 
 /** A picture a tool shows the model (D0308): models that can see get it; the text always says it in words too. */
@@ -162,7 +165,7 @@ async function moveText(ctx: ToolContext, uuid: string, ref: string, text: strin
   if (turn) throw new Error("Give turn in a call of its own: it turns the part, not its text");
   const shown = (x: typeof s) => Object.entries(x.fieldStyles).filter(([n, f]) => !f.style.hidden && x.fields[n]);
   const middle = (x: typeof s, n: string) => {
-    const b = fieldBox(x, x.fieldStyles[n]!, x.fields[n]!);
+    const b = fieldBox(x, x.fieldStyles[n]!, shownText(n, x.fields[n]!));
     return { x: (b.min.x + b.max.x) / 2, y: (b.min.y + b.max.y) / 2 };
   };
   if (text === "auto") {
@@ -1998,6 +2001,57 @@ export const TOOLS: ToolDef[] = [
   ),
 
   tool(
+    "show_texts",
+    'Choose which texts parts show on the schematic: any field they carry (Reference, Value, Footprint, MPN, LCSC, Manufacturer, an internal part number, …). This is how the person sets what the sheet shows: "hide the value on all test points" is parts ["TP*"], hide ["Value"]; "show footprint sizes on the capacitors" is parts ["C*"], show ["Footprint"] (it reads "0402", not the long library name). Only the sheet changes, never what a field says; one undo step. Without show and hide it lists what the parts show and could show.',
+    {
+      parts: z.array(z.string()).min(1).optional().describe('References, "TP*" for all that start so; leave out for every part in the cell'),
+      like: z.string().optional().describe('Instead of parts: every part of the same kind as this one, e.g. "TP1"'),
+      show: z.array(z.string()).default([]), hide: z.array(z.string()).default([]), why: z.string().optional(),
+    },
+    async ({ parts, like, show, hide, why }, ctx) => {
+      const p = await design(ctx);
+      const all = Object.values(p.sheets).flatMap((d) => d.symbols.filter((s) => d.libSymbols[s.libId]?.power === "none"));
+      const refsOf = (s: (typeof all)[number]) => [s.fields["Reference"] ?? "", ...s.annotations.map((a) => a.reference)];
+      if (parts && like) throw new Error("Give parts or like, not both");
+      let chosen = all;
+      if (like) {
+        const one = all.find((s) => refsOf(s).some((r) => r.toLowerCase() === like.toLowerCase()));
+        if (!one) throw new Error(`No part ${like}`);
+        chosen = alike(p, one);
+      } else if (parts) {
+        const hits = (w: string) => {
+          const lead = w.slice(0, -1).toLowerCase();
+          // "C*" is C1, C2…, not CN1: what follows the letters is the number.
+          return all.filter((s) => refsOf(s).some((r) => (w.endsWith("*") ? r.toLowerCase().startsWith(lead) && /^\d/.test(r.slice(lead.length)) : r.toLowerCase() === w.toLowerCase())));
+        };
+        const none = parts.filter((w) => !hits(w).length);
+        if (none.length) throw new Error(`No part ${none.join(", ")}`);
+        chosen = [...new Set(parts.flatMap(hits))];
+      }
+      if (!chosen.length) return "The cell has no parts.";
+      const carried = [...new Set(chosen.flatMap(showable))];
+      const named = (n: string) => {
+        const own = carried.find((c) => c.toLowerCase() === n.toLowerCase());
+        if (!own) throw new Error(`None of these parts has a field "${n}". They have: ${carried.join(", ")}. A new one is set with set_field first`);
+        return own;
+      };
+      const want = Object.fromEntries([...show.map((n) => [named(n), true] as const), ...hide.map((n) => [named(n), false] as const)]);
+      if (show.length + hide.length !== Object.keys(want).length) throw new Error("A text is named twice");
+      const state = (list: typeof chosen) => carried.map((n) => {
+        const has = list.filter((s) => s.fields[n]), on = has.filter((s) => isShown(s, n)).length;
+        return `${n}: ${!on ? "hidden" : on === has.length ? "shown" : `shown on ${on} of ${has.length}`}${has.length < list.length ? ` (${has.length} of ${list.length} parts have it)` : ""}`;
+      }).join("; ");
+      const count = `${chosen.length} part${chosen.length === 1 ? "" : "s"}`;
+      if (!Object.keys(want).length) return `${count}. ${state(chosen)}.`;
+      const to = chosen.filter((s) => Object.entries(want).some(([n, on]) => s.fields[n] && isShown(s, n) !== on));
+      if (!to.length) return `Nothing to change on ${count}: it is so already. ${state(chosen)}.`;
+      await dispatch(ctx, [{ type: "symbol.showTexts", args: { uuids: to.map((s) => s.uuid), show: want } }], why ?? "changed which texts show");
+      const ids = new Set(chosen.map((s) => s.uuid));
+      return `Changed ${to.length} of ${count}. ${state(Object.values((await design(ctx)).sheets).flatMap((d) => d.symbols).filter((s) => ids.has(s.uuid)))}.`;
+    },
+  ),
+
+  tool(
     "move_part",
     "Move a part (its designator and value move with it); or rotate/mirror it in place like KiCad's R / X / Y. Wires don't follow: reconnect afterwards if needed. With `text` only that text moves, its middle to `at`, and the part stays; a power symbol by its #PWR reference.",
     { ref: z.string(), at: z.object({ x: z.number(), y: z.number() }).optional(), text: z.string().optional().describe('"Reference", "Value" or another shown field; "auto" (without at) puts all its texts back beside it'), turn: z.enum(["rotateCCW", "rotateCW", "mirrorX", "mirrorY"]).optional(), why: z.string().optional() },
@@ -2356,6 +2410,7 @@ export const TOOLS: ToolDef[] = [
   ...PART_TOOLS,
   ...LIBRARY_TOOLS,
   ...CIRCUIT_TOOLS,
+  ...DOCUMENT_TOOLS,
   // Library cells edited in place and read as the Library view shows them (D0514, batch 34 k3).
   ...LIBRARY_CELL_TOOLS,
   ...MASK_TOOLS,
@@ -2382,7 +2437,7 @@ export const TOOLS: ToolDef[] = [
   // Single tools of add-ons whose list is otherwise core (D0127).
   const tag = SINGLE_TOOL_MODULES[t.name];
   return tag ? { ...t, ...tag } : t;
-});
+}).map((t) => (t.name === "place_part" || t.name === "place_library_part" ? withRole(t) : t)); // what the part is for, said as it is placed (Qixi Q0592)
 
 /** The tools to offer with these add-ons on (D0127): the core's, and those of add-ons that are on. */
 export function toolsFor(on: ReadonlySet<string>): ToolDef[] {

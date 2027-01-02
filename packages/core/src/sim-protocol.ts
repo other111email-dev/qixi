@@ -2,6 +2,7 @@
  * Session methods for simulation (D0098), merged into protocol.ts `Methods`.
  * The server host runs ngspice; the netlist is built in portable code.
  */
+import type { LimitMode } from "./limit-report.ts";
 import type { Element } from "./debug-sim.ts";
 import type { SimRisk } from "./sim-files.ts";
 import type { FirmwareChip, FirmwareRun } from "./firmware.ts";
@@ -261,7 +262,7 @@ export interface SimSetupMethods {
    * each point × test a separate ngspice job (at most `jobs` at once), outputs evaluated in Python as each point ends.
    * Returns when the run has started (`wait`: when it has finished). `mode` overrides the setup's for this run.
    */
-  "sim.setup.run": { params: { why?: string; name?: string; mode?: "single" | "sweeps"; jobs?: number; wait?: boolean; /** Run this config instead of the setup's (Also run, Qixi Q0022); the run records it. */ config?: string; /** Runs started together (Also run): shown side by side in Results. */ group?: string;
+  "sim.setup.run": { params: { why?: string; name?: string; mode?: "single" | "sweeps"; jobs?: number; wait?: boolean; /** As in sim.run (D0599). */ limits?: LimitMode; /** Run this config instead of the setup's (Also run, Qixi Q0022); the run records it. */ config?: string; /** Runs started together (Also run): shown side by side in Results. */ group?: string;
     /** A testbench's slot (Qixi Q0045; additive): the part (cell id or folder) that fills it for this run; `entry` its model entry (default: its usable one); `pins` the slot's pin (number or name) → the part's port, when names don't match. A run of a library bench with a project's cell in the slot is saved in that cell (views/simulation/benches/<bench id>/runs/), never in the library. */
     fill?: string; entry?: string; pins?: Record<string, string> }; result: { dir: string; points: number; record: RunRecordV2; /** Where the run is when it isn't the open cell's (a project cell's bench runs), relative to the knowledge base. */ path?: string } };
   /** The open cell's runs (runs/ and scratch/), newest first. */
@@ -332,6 +333,8 @@ export interface SimMethods extends SimSetupMethods {
       why?: string;
       /** Keep every node voltage (sub-circuits' insides too) and every device and pin current, for browsing big runs afterwards (D0123). */
       saveAll?: boolean;
+      /** At the first datasheet limit passed: keep the results up to there ("stop", the default), or all of them, marked ("goOn", D0599). */
+      limits?: LimitMode;
     };
     result: {
       run: SimRun;

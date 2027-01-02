@@ -10,7 +10,7 @@ const Q = {
 const sym = (uuid: string, ref: string, value: string, x: number) => ({ uuid, libId: "Device:Q_NPN_BCE", at: { x, y: 10 }, rotation: 0 as const, mirror: null, unit: 1, bodyStyle: 1, fields: { Reference: ref, Value: value }, fieldStyles: {}, inBom: true, onBoard: true, dnp: false, fieldsAutoplaced: false, annotations: [{ path: "/root", reference: ref, unit: 1 }] });
 function project(): Project {
   const p: Project = {
-    schemaVersion: 31, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "t", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "r.kicad_sch": { file: "r.kicad_sch", uuid: "root", libSymbols: { "Device:Q_NPN_BCE": Q }, symbols: [sym("q25", "Q25", "MMBT3904", 10), sym("q2", "Q2", "BC547", 40), sym("q250", "Q250", "MMBT3904", 70)], wires: [], junctions: [], noConnects: [], labels: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   };
   p.sheets["r.kicad_sch"]!.labels.push({ uuid: "l1", kind: "local", text: "ECB_SW", at: pinLocation(p, "Q25", "2")!.at, angle: 0, size: 1.27 } as never);

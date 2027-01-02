@@ -106,6 +106,12 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
   });
   const auto = new Set(Object.values(project.sheets).flatMap((d) => d.symbols).filter((s) => /automatic choice/.test(s.fields["Zhinu.Sim.Note"] ?? "")).map((s) => s.annotations[0]?.reference ?? ""));
 
+  const actions = data.actions({ canEdit, canRun: canRun && !!status?.available, openFile: z.openFile });
+  // A check that fails doesn't stop the run: the server asks for the yes itself.
+  const run = () => void unallowed(client, project).catch(() => []).then((list) => (list.length ? setAsk(list) : (setAsk(undefined), actions.run())));
+  /** The same run again, not stopping at the first datasheet limit passed (D0599). */
+  const runOn = canRun && status?.available && !data.busy ? () => actions.run({ pastLimits: true }) : undefined;
+
   const notice = (
     <>
       {status && !status.available && (
@@ -119,7 +125,7 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
   );
   const footer = (
     <>
-      <SimNotes sim="the tests" stand={stand} auto={auto} missing={info?.missing ?? []} loops={info?.loops ?? []} ties={info?.ties ?? []} pinChecks={info?.pinChecks ?? []} warnings={[...(info?.warnings ?? []), ...data.warnings]} ran={data.runs.length > 0} hasModel={hasModel ?? true}
+      <SimNotes sim="the tests" stand={stand} auto={auto} missing={info?.missing ?? []} loops={info?.loops ?? []} ties={info?.ties ?? []} pinChecks={info?.pinChecks ?? []} limits={data.limits} runOn={runOn} warnings={[...(info?.warnings ?? []), ...data.warnings]} ran={data.runs.length > 0} hasModel={hasModel ?? true}
         ask={async (q) => {
           const m = hasModel ?? (await modelChosen());
           setHasModel(m);
@@ -135,9 +141,6 @@ export function SimulationWindow({ panelId }: { panelId: string }) {
       )}
     </>
   );
-  const actions = data.actions({ canEdit, canRun: canRun && !!status?.available, openFile: z.openFile });
-  // A check that fails doesn't stop the run: the server asks for the yes itself.
-  const run = () => void unallowed(client, project).catch(() => []).then((list) => (list.length ? setAsk(list) : (setAsk(undefined), actions.run())));
   return (
     <SimulationView
       setup={data.setup}

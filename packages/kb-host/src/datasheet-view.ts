@@ -17,7 +17,7 @@
  */
 import { lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, unlinkSync, writeFileSync } from "./confined-fs.ts";
 import { basename, dirname, join } from "node:path";
-import { datasheetFindings, type DatasheetView, datasheetSlug, datasheetViewText, migrateReadingV3, parseDatasheetView, viewDataFiles } from "@zhinu/core";
+import { datasheetFindings, linkFindings, type DatasheetFinding, type DatasheetView, datasheetSlug, datasheetViewText, migrateReadingV3, parseDatasheetView, viewDataFiles } from "@zhinu/core";
 import { DATASHEET_RECORDS_FILE, DATASHEET_VIEW, DATASHEET_VIEW_FILE, isDataFile, OLD_DATASHEETS_DIR, parseDatasheetRecords, spliceFamilyRecords, VIEWS_DIR } from "@zhinu/kb";
 import { cellFolders, rewritePaths } from "./cell-layout.ts";
 import { cellFm, cellIdOf, cellForPart, cellInfos } from "./model-cells.ts";
@@ -259,6 +259,12 @@ export function adoptReading(kb: string, slug: string, cellDir: string): { moved
   return { moved };
 }
 
+/** What a view says it keeps elsewhere, or belongs to, against the cell's registers.jsonl and errata.jsonl (`rel`: the view's datasheet.jsonl). */
+export function viewLinkFindings(kb: string, rel: string, v: Pick<DatasheetView, "records">): DatasheetFinding[] {
+  const dir = dirname(rel), regs = join(kb, dir, "registers.jsonl");
+  return linkFindings(v, { ...(isFile(regs) ? { registers: readFileSync(regs, "utf8") } : {}), errata: isFile(join(kb, dir, "../../knowledge/errata.jsonl")) });
+}
+
 /**
  * `zhinu kb check`'s findings for every datasheet view (Qixi Q0036): lines that can't be read (kept as they are),
  * quantity and condition words not in the shared list (allowed, flagged, like the knowledge engine's kinds), data
@@ -272,7 +278,8 @@ export function datasheetRecordFindings(kb: string): { severity: "warning" | "in
       continue;
     }
     try {
-      for (const f of datasheetFindings(loadDatasheetView(kb, rel))) out.push({ severity: f.level === "info" ? "info" : "warning", code: f.level === "info" ? "datasheet-word" : "datasheet-record", path: rel, message: `${f.record ? `${f.record}: ` : ""}${f.message}` });
+      const view = loadDatasheetView(kb, rel);
+      for (const f of [...datasheetFindings(view), ...viewLinkFindings(kb, rel, view)]) out.push({ severity: f.level === "info" ? "info" : "warning", code: f.level === "info" ? "datasheet-word" : "datasheet-record", path: rel, message: `${f.record ? `${f.record}: ` : ""}${f.message}` });
     } catch (e) {
       out.push({ severity: "warning", code: "datasheet-record", path: rel, message: (e as Error).message });
     }

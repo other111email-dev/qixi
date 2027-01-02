@@ -35,7 +35,7 @@ export function mcuProject(): Project {
     nets.forEach((n, k) => labels.push({ uuid: `l-${ref}-${k}`, kind: "global", text: n, at: { x, y: -k * 10 }, angle: 0, size: 1.27, shape: "passive" } as never));
   });
   return {
-    schemaVersion: 31, name: "mcu", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "mcu", rootFile: "r.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "r.kicad_sch": { file: "r.kicad_sch", uuid: "root", libSymbols: libs, symbols, labels, wires: [], junctions: [], noConnects: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as Project;
 }

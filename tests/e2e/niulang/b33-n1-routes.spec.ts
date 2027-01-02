@@ -26,7 +26,7 @@ function cableProject(): Project {
   const symbols = ["J1", "J2"].map((ref, i) => ({ uuid: `u-${ref}`, libId, at: { x: i * 20, y: 0 }, rotation: 0, mirror: null, unit: 1, bodyStyle: 1, fields: { Reference: ref, Value: "Conn" }, fieldStyles: {}, inBom: true, onBoard: true, dnp: false, fieldsAutoplaced: false, annotations: [{ path: "/root", reference: ref, unit: 1 }] }));
   const labels = ["J1", "J2"].flatMap((ref, i) => ["vin", "gnd"].map((net, k) => ({ uuid: `l-${ref}-${k}`, kind: "local", text: net, at: { x: i * 20, y: -k * 10 }, angle: 0, size: 1.27 })));
   return {
-    schemaVersion: 31, name: "e2e-power-lead", rootFile: "w.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
+    schemaVersion: 32, name: "e2e-power-lead", rootFile: "w.kicad_sch", warnings: [], provenance: {}, overlays: {}, walkthroughs: {}, knowledge: {}, groups: {}, proposals: {}, comments: {}, sketches: {},
     sheets: { "w.kicad_sch": { file: "w.kicad_sch", uuid: "root", libSymbols: { [libId]: lib }, symbols, labels, wires: [], junctions: [], noConnects: [], sheets: [], buses: [], busEntries: [], busAliases: {}, notes: [], paper: { x: 297, y: 210 } } },
   } as unknown as Project;
 }
