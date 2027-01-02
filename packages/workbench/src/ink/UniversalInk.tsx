@@ -568,7 +568,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     if (no !== fail && kept?.length) void store?.erase(kept).catch(() => undefined);
   };
   /** The line with Try again says it (below): no passing message as well. */
-  const said = (e: Error, no: (e: Error) => void) => no === fail && !!(e as Error & { kept?: string[] }).kept?.length && !!store?.refused?.();
+  const toldBelow = (e: Error, no: (e: Error) => void) => no === fail && !!(e as Error & { kept?: string[] }).kept?.length && !!store?.refused?.();
   /** `no`: instead of a passing message when it is refused. */
   const add = (list: Item[], no: (e: Error) => void = fail) => {
     if (!list.length) return;
@@ -586,7 +586,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
     void sent?.catch((e: Error) => {
       setPending((p) => p.filter((i) => !items.includes(i)));
       giveUp(e, no);
-      if (!said(e, no)) no(e);
+      if (!toldBelow(e, no)) no(e);
     });
   };
   /** Of these strokes, the ones sent but not back in this page's state yet: erased once their add has landed. */
@@ -639,7 +639,7 @@ function InkLayerIn({ store, across, item, historyKey: designId, sameItem, me, d
       setHidden(new Set());
       setPending((p) => p.filter((i) => !after.includes(i)));
       giveUp(e, no);
-      if (!said(e, no)) no(e);
+      if (!toldBelow(e, no)) no(e);
     });
   };
   // Strokes across places (Q0030): kept and removed as whole strokes, one undo step each change.
