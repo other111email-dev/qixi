@@ -377,11 +377,12 @@ export function OpenDialog({ client, title = "Open a run or file", accept = () =
             )}
             {where && (
               <div className="open-where">
-                {((place === "cells" && cell) || listing?.parent !== undefined) && <button className="mini" onClick={back}>Up</button>}
+                {((place === "cells" && cell) || listing?.parent !== undefined) && <button className="mini" onClick={() => (back(), input.current?.focus())}>Up</button>}
                 <span className="muted small open-path" title={where}>{where}</span>
               </div>
             )}
-            <div className="open-list" ref={list} role="listbox" aria-label="Files">
+            {/* A click on a row leaves the focus in the filter: the keys are heard there, and a row can't have it. */}
+            <div className="open-list" ref={list} role="listbox" aria-label="Files" onMouseDown={(e) => e.target !== e.currentTarget && e.preventDefault()}>
               {!places && !error && <div className="muted">Loading…</div>}
               {places && loading && (place === "kb" || place === "computer") && (
                 <div className={loading.slow ? "error" : "muted"} role="status" data-testid="open-loading">

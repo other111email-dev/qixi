@@ -2094,14 +2094,18 @@ body:has(> .popout-note) > .dv-popout-window { position: relative !important; fl
   .chip.win-cell .win-cell-page { max-width: 5.5em; }
 }
 
+/* The schematic's row has one chip more (Highlight net, Zhinü D0586): what doesn't fit, the find first, takes a second
+   line, so the page's name and the chips' words stay whole. (A row can't ask its own width: it is the window's.) */
+@container (max-width: 900px) {
+  .win-row[data-kind="schematic"] { flex-wrap: wrap; }
+  .win-row[data-kind="schematic"] > .chip { white-space: nowrap; flex-shrink: 0; }
+}
+
 /* A narrow window folds the find to an icon with its pill count; a click (or Ctrl+F) opens it. */
 @container (max-width: 520px) {
   .win-find:not(.open) .win-find-field { display: none; }
   .win-find:not(.open) .win-find-icon { display: inline-block; }
   .win-find.open { max-width: 70%; }
-  /* The schematic's row has one chip more (Highlight net, Zhinü D0586): it takes a second row instead of running over the edge. */
-  .win-row[data-kind="schematic"] { flex-wrap: wrap; }
-  .win-row[data-kind="schematic"] > .chip { white-space: nowrap; }
   .win-row[data-kind="schematic"] > .win-find:not(.open) { flex: none; }
 }
 .bar-drop { position: fixed; z-index: 1500; max-height: min(60vh, 420px); overflow-y: auto; background: var(--panel, var(--bg)); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow); padding: 4px; font-size: 13px; font-weight: 400; }

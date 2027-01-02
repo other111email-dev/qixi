@@ -98,6 +98,71 @@ it("a cell or part that a design still uses stays, and goes when it isn't used a
   expect([amp, opamp].map((e) => there(e.id))).toEqual([false, false]);
 });
 
+it("a folder made again under the old name doesn't hide that what was in the old one is used", async () => {
+  cell("projects/boards/psu", "psu-1"), cell("libraries/parts/opamp", "opamp-1"), cell("projects/top/top", "top-1"), put("projects/plain/a.txt", "a");
+  const uses = (o: object[]) => put("projects/top/top/views/schematic/schematic.jsonl", o.map((x) => `${JSON.stringify(x)}\n`).join(""));
+  uses([{ kind: "part", ref: "A1", cell: "psu-1" }, { kind: "part", ref: "U1", cell: "parts/opamp" }]);
+  const used = ["projects/boards", "libraries/parts"].map((p) => del([p])), plain = del(["projects/plain"]);
+  cell("projects/boards/other", "other-1"), cell("libraries/parts/diode", "diode-1"), put("projects/plain/b.txt", "b");
+  expect((await eraseOld(kb, day(31))).erased).toBe(1);
+  expect([...used, plain].map((e) => there(e.id))).toEqual([true, true, false]);
+  uses([]);
+  expect((await eraseOld(kb, day(38))).erased).toBe(2);
+});
+
+it("a design in a project called scratch, runs, history, derived or releases uses its parts like any; a design's own past doesn't", async () => {
+  const at = ["projects/scratch/a", "projects/runs/b", "projects/history/c", "projects/derived/d", "projects/releases/e", "projects/p/scratch", "projects/p/history", "projects/p/releases", "projects/p/derived"];
+  const gone = at.map((dir, i) => {
+    cell(dir, `user-${i}`), cell(`libraries/parts/U${i}`, `part-${i}`);
+    put(`${dir}/views/schematic/schematic.jsonl`, `${JSON.stringify({ kind: "part", ref: "U1", cell: `parts/U${i}` })}\n`);
+    return del([`libraries/parts/U${i}`]);
+  });
+  cell("libraries/parts/was", "was-1"), put(`${at[0]}/history/2026-12.jsonl`, `${JSON.stringify({ cell: "parts/was" })}\n`);
+  const was = del(["libraries/parts/was"]);
+  expect((await eraseOld(kb, day(31))).erased).toBe(1);
+  expect([...gone, was].map((e) => there(e.id))).toEqual([...at.map(() => true), false]);
+});
+
+it("a cell stays while anything names it, in whatever field: Design, a servo's assembly, a page's own first part, by id or title", async () => {
+  const names = ["design", "titled", "arm", "mate", "subject", "idle", "top"];
+  for (const n of names) cell(`projects/p/${n}`, `${n}-1`);
+  put("projects/p/titled/README.md", "---\nid: titled-1\nkind: cell\ntitle: Power (5 V) supply\n---\n"), cell("projects/p/top", "top");
+  put("projects/b/b/views/schematic/schematic.jsonl", `${JSON.stringify({ kind: "part", ref: "U1", layer: "top", fields: { Design: "design-1" } })}\n${JSON.stringify({ kind: "part", ref: "U2", fields: { Design: "Power (5 V) supply" } })}\n`);
+  put("projects/b/b/views/code/servo-arms.json", JSON.stringify({ arms: [{ servo: "S1", assembly: "arm-1" }] }));
+  put("projects/b/b/README.md", "---\nid: b-1\nkind: cell\ntitle: b\nplugsInto:\n  mate: { cell: mate-1 }\n---\n# B\nIt needs [this](#cell:subject-1), and no idle one.\n");
+  const gone = names.map((n) => del([`projects/p/${n}`]));
+  expect((await eraseOld(kb, day(31))).erased).toBe(2);
+  expect(names.filter((_, i) => there(gone[i]!.id))).toEqual(["design", "titled", "arm", "mate", "subject"]);
+});
+
+it("another cell in a folder of that name isn't the one that is used", async () => {
+  cell("projects/a/psu", "psu"), cell("projects/b/b", "b-1"), put("projects/b/b/uses.json", JSON.stringify({ cell: "psu" }));
+  const e = del(["projects/a/psu"]);
+  cell("projects/c/psu", "psu-other");
+  expect((await eraseOld(kb, day(31))).erased).toBe(0);
+  expect(there(e.id)).toBe(true);
+});
+
+it("one file or one view out of something that stayed: kept while the file is named, or the cell is used elsewhere", async () => {
+  cell("libraries/parts/J1", "j-1"), put("libraries/parts/J1/views/3d/imported/J1.step", "s"), put("libraries/parts/J1/views/3d/model3d.json", JSON.stringify({ file: "J1/views/3d/imported/J1.step" }));
+  cell("projects/p/amp", "amp-1"), cell("projects/p/free", "free-1"), cell("projects/p/board", "board-1");
+  for (const n of ["amp", "free"]) put(`projects/p/${n}/views/layout/layout.jsonl`, "{}\n");
+  put("projects/p/board/uses.json", JSON.stringify({ cell: "amp-1" }));
+  const [step, amp, free] = ["libraries/parts/J1/views/3d/imported/J1.step", "projects/p/amp/views/layout", "projects/p/free/views/layout"].map((p) => del([p]));
+  expect((await eraseOld(kb, day(31))).erased).toBe(1);
+  expect([step, amp, free].map((e) => there(e!.id))).toEqual([true, true, false]);
+});
+
+it("what can't be read keeps what it may mean: a conflict in a file that names it, or in the deleted cell's own page", async () => {
+  cell("projects/b/b", "b-1"), cell("projects/p/one", "one-1"), cell("projects/p/two", "two-1"), cell("projects/p/three", "three-1");
+  put("projects/b/b/views/assembly/a.json", '<<<<<<< ours\n{"item":"one-1"}\n=======\n{}\n>>>>>>> theirs\n');
+  put("projects/b/b/views/schematic/schematic.jsonl", `${JSON.stringify({ kind: "part", ref: "A1", cell: "real-2" })}\n`);
+  put("projects/p/two/README.md", "---\n<<<<<<< ours\nid: real-2\n=======\nid: two-9\n>>>>>>> theirs\nkind: cell\n---\n");
+  const [one, two, three] = ["one", "two", "three"].map((n) => del([`projects/p/${n}`]));
+  expect((await eraseOld(kb, day(31))).erased).toBe(1);
+  expect([one, two, three].map((e) => there(e!.id))).toEqual([true, true, false]);
+});
+
 it("a page that something links to stays; a file whose place a newer one took goes", async () => {
   cell("projects/a/a", "a-1");
   put("notes/a.md", "---\nid: note-a\nkind: note\n---\n# A\n"), put("notes/b.md", "# B\nSee [A](a.md).\n");
@@ -118,6 +183,16 @@ it("one that was cut off in the middle is finished, and isn't listed meanwhile",
   expect(listTrash(kb)).toEqual([]);
   await eraseOld(kb, day(30));
   expect(readdirSync(join(kb, TRASH_DIR))).toEqual([]);
+});
+
+it("a deleted chat's picture stays when a page shows it, or a chat's line that can't be read names it", async () => {
+  const dir = join(kb, "chat"), images = ["page", "cut", "alone"].map((n) => `attachments/${n}.png`);
+  for (const i of images) put(`chat/${i}`, "p");
+  appendExchange(dir, "gone", { at: day(0).toISOString(), by: "Mei", question: "q", answer: "a", model: "m", attachments: images.map((image) => ({ kind: "image", name: "p", image })) } as unknown as ChatExchange);
+  trashChat(dir, "gone", "Mei", day(0).toISOString());
+  put("notes/a.md", "# A\n![](../chat/attachments/page.png)\n"), put("chat/chats/cut.jsonl", '{"attachments":[{"image":"attachments/cut.png"');
+  expect((await eraseOld(kb, day(30))).erased).toBe(1);
+  expect(readdirSync(join(dir, "attachments")).sort()).toEqual(["cut.png", "page.png"]);
 });
 
 it("deleted chats go with the pictures that no other chat shows; others, and one without a date, stay", async () => {

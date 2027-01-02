@@ -13,7 +13,7 @@ import { refuseFile, sameName } from "./archive.ts";
 import { withoutOwn, withoutPlaces } from "./places.ts";
 import { lookOf, thereIs } from "./swap.ts";
 import { mayHoldVerdicts, withoutMarks } from "./verdicts.ts";
-import { isLines, isPage, isPast, walk } from "./files.ts";
+import { isLines, isPage, isPast, isPastInKb, walk } from "./files.ts";
 import { plainWords, type Unpacked } from "./unpack.ts";
 
 export interface Staged {
@@ -38,16 +38,14 @@ export interface Planned {
 const TEXT = /\.(json|jsonl|md|ya?ml|txt)$/i;
 const VERILOG = /\.(v|sv|vh|svh)$/i;
 const MAX_TEXT = 32 * 1024 * 1024;
-/** Not renamed in: a name in the past, or in anything called so, stays as it was written. */
-const PAST = /(^|\/)(history|releases|runs|scratch)\//;
 
-/** Rename a folder in the unpacked file, and the paths its files say (never its history: that stays as written). */
+/** Rename a folder in the unpacked file, and the paths its files say (never its history, `isPastInKb`: that stays as written). */
 export async function renameStaged(kb: string, from: string, to: string): Promise<void> {
   if (from === to) return;
   await rename(join(kb, from), join(kb, to));
   const w = await walk(kb);
   for (const f of w.files) {
-    if (f.path.startsWith("_kb/") || !TEXT.test(f.path) || PAST.test(f.path) || f.size > MAX_TEXT) continue;
+    if (f.path.startsWith("_kb/") || !TEXT.test(f.path) || isPastInKb(f.path) || f.size > MAX_TEXT) continue;
     const text = await readFile(join(kb, f.path), "utf8"), next = rewritePaths(text, new Map([[from, to]]));
     if (next !== text) await writeFile(join(kb, f.path), next);
   }

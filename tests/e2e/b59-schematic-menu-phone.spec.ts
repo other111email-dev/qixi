@@ -74,7 +74,7 @@ test("the schematic's Tools menu: even rows, Undo | Redo in one pill, one Checks
   await open(page);
   for (const name of ["Value", "Rotate", "Delete", "Let go"]) await expect(button(page, name)).toBeVisible();
   const picked = await lines(page);
-  expect([picked[0], ...picked.slice(-5)]).toEqual([ALL[0], ...ALL.slice(1)]);
+  expect([picked[0], ...picked.slice(1 - ALL.length)]).toEqual([ALL[0], ...ALL.slice(1)]);
   await shot(page, "picked");
   await button(page, "Rotate").tap();
   await expect.poll(turned).not.toBe(part.rotation);
